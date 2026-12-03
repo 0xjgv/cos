@@ -489,7 +489,7 @@ class Distill:
         """The suggestion box's triage (ideas.py) on the causes outcomes.jsonl holds: printed on a dry run, else its
         asks and settles filed and its report written beside the main report, which links it, an empty box's too."""
         self.triaged = True
-        lines, summary = ideas.triage(self.state, self.outcome_rows, self.append, self.suggestions, self.dry)
+        lines, summary = ideas.triage(self.state, self.outcome_rows, self.suggestions, self.dry)
         if self.dry:
             print("\n".join(lines))
         else:

@@ -49,8 +49,11 @@ class IdeasTests(unittest.TestCase):
         (self.pkg / "cos/bin/review_queue.py").write_text(QUEUE)
         bin_ = t / "bin"
         bin_.mkdir()
-        # The real ledger, but an answer to item N fails while $STUB/fail-answer-N exists.
+        # The real ledger, but an answer to item N fails while $STUB/fail-answer-N exists, and an ask in ledger L while
+        # $STUB/fail-ask-L does.
         stub(bin_, "ledger", f'#!/bin/sh\n[ "$1" = answer ] && [ -e "$STUB/fail-answer-$2" ] && '
+                             f'{{ echo "ledger: refused for the test" >&2; exit 1; }}\n'
+                             f'[ "$1" = ask ] && [ -e "$STUB/fail-ask-${{LEDGER_DIR##*/}}" ] && '
                              f'{{ echo "ledger: refused for the test" >&2; exit 1; }}\n'
                              f"PYTHONPATH={shlex.quote(str(self.pkg))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
@@ -83,10 +86,10 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         return int(re.match(rf"filed idea #(\d+) in {to};", got.stdout)[1])
 
-    def ledger(self, ledger, *args, env=None):
+    def ledger(self, ledger, *args, env=None, code=0):
         got = subprocess.run(["ledger", *args], capture_output=True, text=True,
                              env=dict(env or self.env, LEDGER_DIR=str(self.state / ledger)))
-        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(got.returncode, code, got.stderr)
         return got.stdout
 
     def items(self, ledger):
@@ -103,18 +106,22 @@ class IdeasTests(unittest.TestCase):
         return [i for i in self.items(ledger) if i["to"] == "human"]
 
     def asked(self, ledger="cos-x"):
-        """ledger's open asks to the human that outcomes.jsonl records, by the idea seqs it records each covers."""
-        covers = {r["ask"]: tuple(r["ideas"]) for r in self.rows("idea-ask") if r["ledger"] == ledger}
-        return {covers[i["n"]]: i for i in self.asks(ledger) if i["n"] in covers}
+        """ledger's open asks to the human, by the idea seqs that each one's key, idea-ask:<ledger>:<seqs>, names."""
+        got = {}
+        for i in self.asks(ledger):
+            m = re.fullmatch(r"idea-ask:[^:]+:([0-9]+(?:\+[0-9]+)*)", i["key"] or "")
+            if m:
+                got[tuple(map(int, m[1].split("+")))] = i
+        return got
 
-    def decide(self, n, verdict, reason=None, crash=False):
-        """The human's decision on ask #n in cos-x, as cos decide records it (ledger decide --answer), from a human's
+    def decide(self, n, verdict, reason=None, crash=False, ledger="cos-x", code=0):
+        """The human's decision on ask #n in ledger, as cos decide records it (ledger decide --answer), from a human's
         terminal; crash, the ledger stopped between the decision and the answer it writes after it."""
         env = dict(self.env, PATH=f"{ROOT / 'tests/fixtures/bin'}:{self.env['PATH']}")
-        self.ledger("cos-x", "decide", "-", verdict, "--id", f"cos-x:ask:#{n}", "--kind", "ask", "--answer", str(n),
-                    "--as", "human", *([f"--reason={reason}"] if reason else []), env=env)
+        self.ledger(ledger, "decide", "-", verdict, "--id", f"{ledger}:ask:#{n}", "--kind", "ask", "--answer", str(n),
+                    "--as", "human", *([f"--reason={reason}"] if reason else []), env=env, code=code)
         if crash:
-            events = self.state / "cos-x/events.jsonl"
+            events = self.state / ledger / "events.jsonl"
             lines = events.read_text().splitlines(keepends=True)
             self.assertEqual((json.loads(lines[-1])["kind"], json.loads(lines[-2])["kind"]), ("answer", "decision"))
             events.write_text("".join(lines[:-1]))
@@ -175,12 +182,11 @@ class IdeasTests(unittest.TestCase):
                          [(a, "cos-a/lead-1", "open", None), (b, "cos-b/driver", "open", None),
                           (c, "cos-a/lead-1", "open", None)])
         self.assertEqual(seen[1]["evidence"], [str(self.tmp / "one.log")])
-        # Each ask's ideas are recorded in outcomes.jsonl, and its key is the hash of their seqs.
+        # Each ask's key names the ideas it covers.
         asked = self.asked()
         self.assertEqual(sorted(asked), [(a, b), (c,)])
         board = asked[a, b]
-        self.assertRegex(board["key"], r"^idea-ask:cos-x:[0-9a-f]{16}$")
-        self.assertNotEqual(board["key"], asked[c, ]["key"])
+        self.assertEqual((board["key"], asked[c, ]["key"]), (f"idea-ask:cos-x:{a}+{b}", f"idea-ask:cos-x:{c}"))
         self.assertEqual(board["text"].splitlines()[0], "Suggestion box, cos-x (slow-board): build it? 2 sources, "
                                                          "0 tasks with lessons on its cause.")
         self.assertIn(f"#{a} ", board["text"])
@@ -193,8 +199,7 @@ class IdeasTests(unittest.TestCase):
         self.assertIn(".suggestions.md", self.report("md"))
         # The next run asks nothing again, and starts no session: every idea has its cause.
         self.assertTrue(self.distill().startswith("distill: no closed tasks since "))
-        self.assertEqual((len(self.asks()), len(self.rows("idea-ask")), (self.tmp / "claude.log").read_text()),
-                         (2, 2, "ran\n"))
+        self.assertEqual((len(self.asks()), (self.tmp / "claude.log").read_text()), (2, "ran\n"))
 
     def test_an_idea_with_no_cause_filed_before_the_window_starts_no_session(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
@@ -363,8 +368,6 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual(self.item(other)[0], "answered")
         self.assertIn(f"- cos-x beta: later (ask #{beta['n']})", self.report())
         self.assertIn(f"- cos-x alpha: dropped (ask #{alpha['n']}): not worth a lead", self.report())
-        self.assertEqual([(r["ask"], r["ideas"]) for r in self.rows("idea-ask")],
-                         [(beta["n"], [moved]), (alpha["n"], [other])])
 
     def test_asks_on_two_rows_that_merge_both_wait_and_the_latest_decision_holds(self):
         a = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
@@ -388,8 +391,6 @@ class IdeasTests(unittest.TestCase):
         self.distill()
         said = f"dropped by the human: one cache is enough (ask #{second['n']})"
         self.assertEqual((self.item(a), self.item(b)), (("answered", said), ("answered", said)))
-        self.assertEqual([(r["ask"], r["ideas"]) for r in self.rows("idea-ask")],
-                         [(first["n"], [a]), (second["n"], [b])])
 
     def test_rows_never_share_an_ask_whatever_their_names(self):
         (self.state / "cos y").mkdir()
@@ -411,7 +412,7 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual(list(self.asked("cos y")), [(spaced,)])
         self.assertNotIn("the ask failed", self.report())
 
-    def test_a_decision_recorded_before_its_answer_decides_the_ask(self):
+    def test_a_decision_recorded_before_its_answer_decides_the_ask_and_answers_it(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         self.cause(n, "slow-board")
         self.distill()
@@ -420,8 +421,130 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual(self.item(ask["n"]), ("open", None))
         self.distill()
         said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
-        self.assertEqual((self.item(n), self.asks()), (("answered", said), [ask]))
+        # The ask is answered from its decision, so cos queue lists it no more and it takes no second decision.
+        self.assertEqual((self.item(n), self.item(ask["n"]), self.asks()),
+                         (("answered", said), ("answered", "approve: drop: not worth a lead"), []))
+        self.decide(ask["n"], "approve", "build", code=1)
         self.assertIn(f"- cos-x slow-board: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
+    def test_a_plain_answer_on_a_merged_rows_other_ask_yields_to_the_humans_decision(self):
+        a = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        b = self.idea("cos-b/lead-2", "memoize board reads", "--problem", "9s here too")
+        self.distill()
+        first, second = self.asks()
+        self.cause(a, "slow-board")
+        self.cause(b, "slow-board")
+        self.decide(first["n"], "approve", "build")
+        # The driver closes the other ask as a duplicate after the human decided the first.
+        self.ledger("cos-x", "answer", str(second["n"]), f"duplicate of #{first['n']}", "--as", "driver")
+        self.distill()
+        said = f"approved to build by the human (ask #{first['n']})"
+        self.assertEqual((self.item(a), self.item(b)), (("answered", said), ("answered", said)))
+        self.assertIn(f"- cos-x slow-board: building (ask #{first['n']})", self.report())
+
+    def test_a_dropped_idea_filed_again_under_a_cause_of_its_own_asks_no_one(self):
+        first = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        # The same idea, sender and evidence, and the session gives only the refile a cause.
+        again = self.idea("cos-a/lead-1", "Cache the  board", "--evidence", "one.log")
+        self.cause(again, "slow-board")
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(), self.item(first), self.item(again)),
+                         ([], ("answered", said), ("answered", said)))
+        self.assertIn(f"- cos-x slow-board: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
+    def test_a_dropped_idea_filed_again_with_less_evidence_asks_no_one(self):
+        first = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log", "--evidence", "two.log")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        fewer = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(), self.item(fewer)), ([], ("answered", said)))
+        self.assertIn(f"- cos-x #{first}: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
+    def test_an_idea_split_from_its_row_and_filed_again_there_brings_nothing_new(self):
+        a = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
+        b = self.idea("cos-b/lead-2", "memoize board reads", "--evidence", "two.log")
+        self.cause(a, "slow-board")
+        self.cause(b, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        # b moves to a cause of its own, then its sender files it again, with the path the ask showed, under a's.
+        self.cause(b, "board-reads")
+        again = self.idea("cos-b/lead-2", "memoize board reads", "--evidence", "two.log")
+        self.cause(again, "slow-board")
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(), self.item(again)), ([], ("answered", said)))
+        self.assertIn(f"- cos-x slow-board: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
+    def test_an_idea_answered_before_the_triage_reads_it_is_no_new_evidence(self):
+        first = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(first, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        # Another source's idea on the cause, which its sender withdraws before a run reads it.
+        other = self.idea("cos-b/lead-2", "cache the board reads", "--problem", "9s here too")
+        self.cause(other, "slow-board")
+        self.ledger("cos-x", "answer", str(other), "withdrawn", "--as", "flag")
+        self.distill()
+        self.assertEqual((self.asks(), self.item(other)), ([], ("answered", "withdrawn")))
+        self.assertIn(f"- cos-x slow-board: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
+    def test_a_tell_that_fails_leaves_its_idea_open_and_the_next_run_tells_it(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        (self.tmp / "fail-ask-cos-a").touch()
+        self.distill()
+        self.assertEqual((self.item(n), self.items("cos-a")), (("open", None), []))
+        self.assertIn(f"telling cos-a about #{n} failed, so it stays open for the next run: ledger: refused for the "
+                      "test", self.report())
+        self.assertIn("0 rows settled", self.summary())
+        (self.tmp / "fail-ask-cos-a").unlink()
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual(self.item(n), ("answered", said))
+        self.assertEqual([i["key"] for i in self.items("cos-a")], [f"idea-outcome:cos-x:{n}"])
+        self.assertIn("1 row settled", self.summary())
+
+    def test_a_settled_idea_with_no_cause_is_not_counted_open(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.distill()
+        self.assertIn("- note: 1 open idea with no cause yet", self.report())
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        self.assertEqual(self.item(n)[0], "answered")
+        self.assertNotIn("open idea with no cause yet", self.report())
+
+    def test_ledgers_named_alike_once_hashed_tell_one_source_twice(self):
+        # A ledger whose name no key holds, and one named as that name's hash.
+        for name in ("team ledger", "b8ee7636efe5d179"):
+            (self.state / name).mkdir()
+            (self.state / name / "events.jsonl").write_text("")
+            n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s", to=name)
+            self.assertEqual(n, 1)
+        self.distill()
+        for name in ("team ledger", "b8ee7636efe5d179"):
+            [ask] = self.asks(name)
+            self.decide(ask["n"], "approve", "drop: not worth a lead", ledger=name)
+        self.distill()
+        self.assertEqual(sorted(i["key"] for i in self.items("cos-a")),
+                         ["idea-outcome:=b8ee7636efe5d179:1", "idea-outcome:b8ee7636efe5d179:1"])
 
     def test_an_answer_that_is_no_decision_of_the_humans_reads_as_later(self):
         first = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
@@ -457,17 +580,17 @@ class IdeasTests(unittest.TestCase):
         self.decide(ask["n"], "approve", "drop: not worth a lead")
         (self.tmp / f"fail-answer-{two}").touch()
         self.distill()
+        told = [f"idea-outcome:cos-x:{one}", f"idea-outcome:cos-x:{two}"]
         self.assertEqual((self.item(one)[0], self.item(two)[0]), ("answered", "open"))
-        self.assertEqual([i["key"] for i in self.items("cos-a")], [f"idea-outcome:cos-x:{one}"])
+        self.assertEqual([i["key"] for i in self.items("cos-a")], told)
         self.assertIn(f"answering #{two} failed, so it stays open for the next run: ledger: refused for the test",
                       self.report())
         self.assertIn("0 rows settled", self.summary())
-        # The retry answers the other and tells its source about that one only.
+        # The retry answers the other, and its tell, still open, finds the first: its source is told once.
         (self.tmp / f"fail-answer-{two}").unlink()
         self.distill()
         self.assertEqual(self.item(two)[0], "answered")
-        self.assertEqual([i["key"] for i in self.items("cos-a")],
-                         [f"idea-outcome:cos-x:{one}", f"idea-outcome:cos-x:{two}"])
+        self.assertEqual([i["key"] for i in self.items("cos-a")], told)
         self.assertIn("1 row settled", self.summary())
 
     def test_a_row_approved_to_build_is_settled_and_never_asked_again(self):
@@ -514,24 +637,40 @@ class IdeasTests(unittest.TestCase):
         self.assertFalse((self.tmp / "claude.log").exists())
         self.assertIn("## Open, ranked\n\n- none\n", self.report())
 
-    def test_an_ask_with_no_record_of_its_ideas_is_ignored_and_filed_again_on_its_key(self):
+    def test_an_ask_holds_its_ideas_in_its_key_so_a_run_stopped_after_it_loses_no_decision(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         self.cause(n, "slow-board")
         self.distill()
         [ask] = self.asks()
-        # A run that stopped between an ask and its record, and an ask on the box's key the triage never recorded.
         outcomes = self.state / "distill/outcomes.jsonl"
-        outcomes.write_text("".join(line + "\n" for line in outcomes.read_text().splitlines()
-                                    if json.loads(line)["kind"] != "idea-ask"))
+
+        def stopped():
+            """outcomes.jsonl as a run left it that stopped right after the ledger took the ask: the causes alone."""
+            outcomes.write_text("".join(line + "\n" for line in outcomes.read_text().splitlines()
+                                        if json.loads(line)["kind"] == "idea"))
+        # A retry finds the open ask, with no second one.
+        stopped()
+        self.distill()
+        self.assertEqual(self.asks(), [ask])
+        # The human's drop holds, whatever outcomes.jsonl holds.
+        stopped()
+        self.decide(ask["n"], "approve", "drop: not worth a lead")
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(), self.item(n)), ([], ("answered", said)))
+        self.assertEqual(ask["key"], f"idea-ask:cos-x:{n}")
+
+    def test_an_open_ask_on_the_box_key_that_names_no_ideas_is_ignored(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
         stray = json.loads(self.ledger("cos-x", "ask", "-", "build it?", "--to", "human", "--as", "driver",
                                        "--key", "idea-ask:cos-x:stray", "--json"))["seq"]
         self.distill()
-        # The same ideas ask on the same key, which finds the open ask: its record is written, with no second ask.
-        self.assertEqual(([a["n"] for a in self.asks()], list(self.asked())), ([ask["n"], stray], [(n,)]))
+        self.assertEqual(sorted(self.asked()), [(n,)])
+        [ask] = self.asked().values()
         self.assertIn(f"1. cos-x slow-board: asked (ask #{ask['n']})", self.report())
-        self.assertIn(f"ask #{stray} in cos-x has no record in outcomes.jsonl of the ideas it covers: ignored",
+        self.assertIn(f"ask #{stray} in cos-x is keyed idea-ask:cos-x:stray, which names no ideas: ignored",
                       self.report())
-        self.assertNotIn(f"ask #{ask['n']} in cos-x has no record", self.report())
 
     def test_a_run_that_fails_once_its_session_would_start_still_triages(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")

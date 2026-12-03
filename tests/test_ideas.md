@@ -1,15 +1,16 @@
 `tests/test_ideas.py`: the suggestion box (`cos flag --idea`, then `cos distill`'s triage in `cos/bin/ideas.py`),
 run from a package copy whose `review_queue.py` is a stub `cos queue --json` that logs the state root it reads,
 on temp ledgers written by the real ledger,
-whose `answer` the test can make fail;
+whose `answer` to an item,
+and `ask` in a ledger,
+the test can make fail;
 the session, `cos teammates`, notices and `gh` are stubbed, and the human's decisions are the real `ledger decide --answer` from a fake human terminal (`tests/fixtures/bin/ps`).
 Two ideas from two sources that the session gives one cause fold into one row counting 2 sources,
 ranked above a row of 1,
 and each row gets one ask for the human (options build, later and drop),
-keyed `idea-ask:<ledger>:<hash>` of the idea seqs it covers,
-which an `idea-ask` row in `outcomes.jsonl` records,
+keyed `idea-ask:<ledger>:<the idea seqs it covers, joined by +>`,
 its first line the counts and each idea on a line;
-an empty week runs the session for ideas with no cause and hands it each idea with its source, evidence and status, and a rerun asks and records nothing again and starts no session.
+an empty week runs the session for ideas with no cause and hands it each idea with its source, evidence and status, and a rerun asks nothing again and starts no session.
 An open idea with no cause filed before the window's start starts no session in an empty week, and the triage still asks about it as a row of its own, `#<seq>`.
 distill records a causes line naming an idea as an `idea` row in `outcomes.jsonl` and refuses one naming an item that is no idea, and an idea's null cause, counting both in the report.
 A run files at most 3 asks, the most sources plus tasks with lessons on the cause first, then the first filed, ideas filed in one second included, and the next run asks the rest;
@@ -17,19 +18,27 @@ none while `cos queue` holds `COS_QUEUE_MAX` items, when its output is no JSON l
 `cos queue` is read under the triage's state root, not the root of a `LEDGER_DIR` set elsewhere.
 A row the human drops is settled: its idea answered with the reason, and the source's ledger told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>`;
 the idea filed again with nothing new folds into the dropped row and is answered, with no ask, and the same idea filed with a new evidence path is asked again, the ask covering every idea of the row and saying why.
-The same idea, sender and evidence filed again after a drop, which the session gives no cause, joins the dropped row by its key and is answered, with no ask.
+The same idea, sender and evidence filed again after a drop, which the session gives no cause, joins the dropped row and is answered, with no ask.
 An idea filed from another source while the row's ask waited files no second ask, and after the drop it is new evidence, which the drop never covered: the row is asked again and nothing is settled.
 A row keeps its ask through a change of its idea's cause: the open ask on the idea's own row is the ask of the row the cause puts it in, with no second ask, and dropped, it stays dropped and is settled under a later cause.
 An idea moved from one cause to another keeps the decision of the ask that covered it (later), whatever a later drop on its old cause's ask, which covered only another idea.
 Two rows asked about apart that merge under one cause show both open asks and file no third; built on one ask, the row still waits on the other, its ideas open, and the other's later drop is the row's.
+Two such rows, one ask built by the human and the other closed by the driver with a plain answer, are building, and both ideas answered so.
+A dropped idea filed again asks no one and is answered with the drop when the session gives only the refile a cause, and when it brings fewer evidence paths, joining the dropped row.
+An idea dropped with another, moved to a cause of its own, then filed again by its sender with the path the ask showed under the first cause, brings nothing new: no ask, and it is answered with the drop.
+An idea from another source that its sender answered before a run read it is no new evidence for a dropped row.
 Rows never share an ask: two causes past the key's length that share a prefix, a cause spelled like an uncaused idea's old label, and a ledger whose name holds a space each get their own.
-A decision recorded without its answer (the ledger stopped between the two writes) decides the still-open ask, and the row is settled.
+A decision recorded without its answer (the ledger stopped between the two writes) decides the still-open ask: the row is settled, the ask answered from the decision, and a second decision on it refused.
 A plain answer, though it names the human as its actor, is no decision, and a decision that is none of build, later or drop is not one either: each reads as later with a note naming it, and leaves the idea open.
-A settle whose second answer fails answers and tells about the first idea only, says the failure, and counts no row settled; the retry answers the second and tells about it alone, so each idea is told once.
+A settle whose second answer fails tells about both ideas, answers the first only, says the failure, and counts no row settled; the retry answers the second, and its tell finds the first, still open, so each idea is told once.
+A settle whose tell fails leaves the idea open, says the failure and counts no row settled; the next run tells and answers it.
+A settled idea with no cause is not counted among the open ideas with no cause.
+Two ledgers, `team ledger` and one named as that name's hash, each tell one source about their idea #1 by keys of their own.
 A row approved to build answers its ideas, a later one from another source included, tells each source ledger, and is never asked again; a later idea of a source already told is told by an item of its own.
 Only a flag's taskless idea is in the box: a question with an IDEA header on the task of a lead named `ideas`, one from the driver and one with no header are not, and start no session.
 A last line with no newline, which the ledger never committed, is no idea: no ask and no session.
-An open ask on the box's key with no `idea-ask` row is ignored and named in the report, and when a run stopped between an ask and its row, the next run asks on the same key, finds the open ask, and records it, with no second ask.
+An ask holds its ideas in its key, so a run that stopped right after the ledger took it loses nothing: `outcomes.jsonl` left holding only the causes, a retry files no second ask, and the human's drop settles the idea.
+An open ask on the box's key prefix whose key names no ideas is ignored and named in the report.
 A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1;
 a triage that fails too goes in the log before the run's own error, which stands;
 a triage that fails after the run returned its failure adds no notice of its own.
