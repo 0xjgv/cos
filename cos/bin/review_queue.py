@@ -229,9 +229,10 @@ def redeliver():
         requests = {r.get("id") for r in found.get("requests") or []}
         live = effects.live_workers() if live is None else live
         for i in waiting:
-            # A request's answer, like a task-less one's, is the chief's.
-            chiefs = not i.get("task") or i["task"] in requests
-            t = {} if chiefs else tasks.get(i["task"])
+            # A request's answer, like a task-less one's or one on a task with no lead (the chief's own), is the chief's.
+            t = tasks.get(i["task"])
+            chiefs = not i.get("task") or i["task"] in requests or t is not None and not prstate.has_lead(t)
+            t = {} if chiefs else t
             who = "the chief" if chiefs else i["to"]
             if t is None:
                 lines.append(f"{Path(ledger).name}: #{i['n']} for {who}: its task {i['task']} is not on the board")

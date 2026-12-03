@@ -469,6 +469,18 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
                                         '(your question "Ship it?"): reject, reason: split it'])
 
+    def test_an_answer_on_a_task_with_no_lead_waits_for_the_chief_then_reaches_it(self):
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        out = self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it", code=1)
+        self.assertIn("the chief was not reached (left as inbox item #", out)
+        self.chief()
+        self.assertRegex(self.decide("cos-x:ready:g", "note", "--reason", "later"),
+                         r"delivered #\d+ to the chief: sent to its session")
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
         old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],

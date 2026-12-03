@@ -47,7 +47,7 @@ a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`.
-A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task.
+A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run.
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
