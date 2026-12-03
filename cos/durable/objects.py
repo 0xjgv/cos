@@ -260,12 +260,6 @@ def held(state, me):
         and pending.get("phase", "delivered") == "delivered" else None
 
 
-def current(wake, last):
-    """Whether wake, the PR's stored pending or missed wake (None for none), is for the state its last read found. A
-    later read may have moved the PR to another key, and a read after that back to wake's."""
-    return bool(wake) and (not last or last.get("wake_key") == wake["key"])
-
-
 def offline(subs, owner, why, at):
     return [dict(s, status="offline", offline={"why": why, "at": at}) if s["owner"] == owner and s["status"] != "declined"
             else s for s in subs]
@@ -284,11 +278,8 @@ def wake_text(key, base, nxt):
 async def nobody(ctx, key, wake_key, base, subs):
     ctx.clear("owner")
     ctx.clear("pending")
-    old = await ctx.get("missed", type_hint=dict) or {}
-    # at: when the wake went missed, kept while it stays missed. A push after it answers it (PR.subscribe).
-    missed = {"key": wake_key, "packet": base,
-              "at": old["at"] if old.get("key") == wake_key and "at" in old else await ctx.time()}
-    if old != missed:
+    missed = {"key": wake_key, "packet": base}
+    if await ctx.get("missed", type_hint=dict) != missed:
         ctx.set("missed", missed)
         ctx.set("wake", missed)
     sha, flags = wake_key.split("/")[:2]
@@ -305,16 +296,12 @@ async def nobody(ctx, key, wake_key, base, subs):
 
 
 async def offer(ctx, wake, tried=(), failover=False, first=None):
-    """Offers the wake to the next candidate (walk), first first, while it is current (current()): one the PR's last
-    read no longer has goes to nobody, and the pending wake is cleared. A candidate backed off from this wake
-    (back_off), other than first, is skipped when its offer failed (offline), and, but in a failover, holds the wake
-    when it went unread (active): nothing is offered and the next read due for it tries again. A failover never holds:
-    the reads skip a delivered wake key, so nothing would try it again."""
+    """Offers the wake to the next candidate (walk), first first. A candidate backed off from this wake (back_off), other
+    than first, is skipped when its offer failed (offline), and, but in a failover, holds the wake when it went unread
+    (active): nothing is offered and the next read due for it tries again. A failover never holds: the reads skip a
+    delivered wake key, so nothing would try it again."""
     from .owner import offer as owner_offer
-    key, subs, last = ctx.key(), await entries_of(ctx), await ctx.get("last", type_hint=dict) or {}
-    if not current(wake, last):
-        ctx.clear("pending")
-        return False
+    key, subs = ctx.key(), await entries_of(ctx)
     found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
              if s["owner"] == first or s["status"] == "active" or not await backed_off(ctx, wake["key"], s["owner"])]
     if not found:
@@ -327,6 +314,7 @@ async def offer(ctx, wake, tried=(), failover=False, first=None):
     pending: Pending = {"key": wake["key"], "to": target["owner"], "at": iso(await ctx.time()), "gen": gen,
                         "phase": "offered", "tried": list(tried), **({"failover": True} if failover else {})}
     ctx.set("pending", pending)
+    last = await ctx.get("last", type_hint=dict) or {}
     ctx.object_send(owner_offer, key=target["owner"], arg={
         "pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"], "next": footer_next(found[1:]),
         "s": last if last.get("wake_key") == wake["key"] else None, **location(target)},
@@ -468,10 +456,9 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     pending = await ctx.get("pending", type_hint=dict)
     acks = pushed and owner == me and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
-    # A push of another head than the missed wake's, made after the wake went missed, answers it: its session worked
-    # on it past its ack timer. A missed wake an earlier build kept has no at, and no push answers it.
-    answered = pushed and bool(missed) and pending is None and "at" in missed and new["push"]["at"] > missed["at"] \
-        and missed["key"].split("/", 1)[0] != new["push"]["sha"]
+    # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
+    answered = pushed and bool(missed) and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
+        and (await ctx.get("delivered", type_hint=dict) or {}).get(missed["key"]) == me
     # An ended PR left the poller: a subscribe reads it again, in case it reopened.
     if merged is None and not owns and not acks and not missed and not ended:
         return {"changed": False}
@@ -480,7 +467,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if answered:
         ctx.clear("missed")
         missed = None
-    if owns or answered and next(s for s in merged or subs if s["owner"] == me)["status"] == "active":
+    if owns or answered and next(s for s in merged or subs if s["owner"] == me)["status"] != "declined":
         ctx.set("owner", me)
     if acks or owns and pending is not None and pending["to"] != me:
         ctx.clear("pending")
@@ -558,11 +545,12 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
-    last = await ctx.get("last", type_hint=dict) or {}
-    s = keep_conflict(s, last)
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
+    last = await ctx.get("last", type_hint=dict) or {}
+    kept = keep_conflict(s, last)
+    held, s = kept is not s, kept
     since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
@@ -588,7 +576,8 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     wake_key = s["wake_key"]
     if (await ctx.get("backoff", type_hint=dict) or {}).get("key", wake_key) != wake_key:
         ctx.clear("backoff")
-    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
+    # A conflict held through UNKNOWN (keep_conflict) wakes nobody: GitHub has yet to confirm it.
+    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}) or held:
         return
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
@@ -672,8 +661,9 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_ACK_MIN after a delivery with no ack: its holder is offline (no ack) and the wake goes to the next. A
-    retry timer (an unread report in a failover) offers it again. A wake the PR's last read no longer has (current())
-    is cleared and goes to nobody. A pending written before phase reads as delivered."""
+    retry timer (an unread report in a failover) offers it again. Neither acts once the PR's last read has another
+    wake key: the pending wake stays for its holder to ack, until a read clears it. A pending written before phase
+    reads as delivered."""
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
     if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") \
@@ -682,8 +672,8 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     phase, tried = pending.get("phase", "delivered"), pending.get("tried", [])
     if phase == "offered":
         return
-    if not current(pending, await ctx.get("last", type_hint=dict)):
-        ctx.clear("pending")
+    last = await ctx.get("last", type_hint=dict)
+    if last and last["wake_key"] != pending["key"]:
         return
     if phase == "delivered":
         ctx.set("subscribers", offline(await entries_of(ctx), pending["to"], "no ack", iso(await ctx.time())))
@@ -697,8 +687,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     holds to the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd,
     records them, marks an offline entry active and, with missed and no owner, gives it the missed wake, or gives it
     again a wake it holds (held()) unacked that reached its last process while it ran, which may have died before it
-    read it: the hook prints the packet this returns, which is the delivery, and the ack timer starts over. Each
-    hands out a wake only while the PR's last read has its key (current())."""
+    read it: the hook prints the packet this returns, which is the delivery, and the ack timer starts over."""
     conv = arg.get("conv") if isinstance(arg, dict) else None
     live = arg.get("live") if isinstance(arg, dict) else None
     extra = set(arg) - {"conv", "live"} if isinstance(arg, dict) else set()
@@ -735,11 +724,11 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if status == "offline" or moved:
         subs = mark(subs, me, status="active", offline=None, **at)
         ctx.set("subscribers", subs)
-    missed, last = await ctx.get("missed", type_hint=dict), await ctx.get("last", type_hint=dict)
+    missed = await ctx.get("missed", type_hint=dict)
     pending, wake = await ctx.get("pending", type_hint=dict), await ctx.get("wake", type_hint=dict)
     again = bool(held({"owner": owner, "pending": pending, "subscribers": subs}, me)) and not pending.get("started") \
-        and bool(wake) and wake["key"] == pending["key"] and current(pending, last)
-    if not again and (not current(missed, last) or owner):
+        and bool(wake) and wake["key"] == pending["key"]
+    if not again and (not missed or owner):
         return {"changed": status == "offline" or moved, "packet": None}
     gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
     wake = wake if again else missed

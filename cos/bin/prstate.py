@@ -400,13 +400,11 @@ def wake_due(s, seen, now):
     """Whether s's wake_key is due at now (epoch seconds), and the settle record {"key", "first_seen"} to keep for
     the next read; seen is the record the last read kept while holding a wake, cleared once one goes out. One burst
     of activity can span two reads, so a key is due once a later read finds it again with no checks pending, or
-    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once when
-    GitHub reads it (mergeable CONFLICTING), and one held through UNKNOWN (keep_conflict) settles."""
+    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once."""
     key = s["wake_key"]
     again = bool(seen) and seen["key"] == key
     record = {"key": key, "first_seen": seen["first_seen"] if seen else now}
-    due = s["flags"] == ["conflict"] and s.get("mergeable") == "CONFLICTING" or again and not pending(s) \
-        or now - record["first_seen"] >= SETTLE_MAX_S
+    due = s["flags"] == ["conflict"] or again and not pending(s) or now - record["first_seen"] >= SETTLE_MAX_S
     return due, record
 
 

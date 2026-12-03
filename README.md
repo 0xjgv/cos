@@ -837,14 +837,14 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `cleared`, `still` | The wake's flags no longer set (not flagged, not proven fixed) and still set |
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
-**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING, or UNKNOWN on a head and base branch the last read found conflicting: GitHub answers that while it recomputes after the base moves),
+**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING, or UNKNOWN on a head and base branch the last read found conflicting, as GitHub answers while it recomputes after the base moves: such a read keeps the conflict and wakes nobody),
 `ci-failed`,
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
 a bot's conversation comment, such as a coverage report, never counts, a bot's review body does).
 When they are non-empty and differ from the last wake for that head SHA,
 flags and set of open threads,
-and a later read finds the same key with no checks pending (a conflict alone that GitHub reads CONFLICTING at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
+and a later read finds the same key with no checks pending (a conflict alone at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
 one session,
 picked as Who gets a WAKE says,
 gets one Reason message,
@@ -891,11 +891,10 @@ Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
+A push of another head than the missed wake's, from the session it was delivered to, answers it too: `missed` is cleared and that session, unless it declined the PR, is the owner again.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
-A push answers a missed wake too: a push of another head than the wake's, made after the wake went missed, clears `missed` and makes the pusher, unless it declined the PR, the owner; the next read of the new head wakes it as usual.
-A wake goes out only while the PR's last read has its key: an ack timer, a failed send, a `--take`, a session's end or its resume hands a wake the reads have since left to nobody, and a missed wake stays kept until a read finds its key again.
 
 A candidate's `Owner` never sends the packet itself: it asks the session's own machine.
 Reason resolves a conversation's address only on that machine,
