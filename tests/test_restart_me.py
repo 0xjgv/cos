@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_restart import NEW, RC_REFUSAL, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
+from test_restart import NEW, PINNED, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
 import effects  # noqa: E402
 import restart  # noqa: E402
 
@@ -150,10 +150,6 @@ class Ask(Me):
 
 
 class Pass(Me):
-    def setUp(self):
-        super().setUp()
-        self.c.rc = False
-
     def as_chief(self, stack):
         """Make the pane's session the ledger's chief, and no rex-agents worker."""
         ledger = self.tmp / "state" / "cos-x"
@@ -278,13 +274,14 @@ class Pass(Me):
 
         def key(name):
             real(name)
-            if self.c.restarts == 1 and RC_REFUSAL[5:20] not in self.c.log.read_text():  # an old reply written anew
-                self.c.record({"type": "system", "content": RC_REFUSAL})
+            if self.c.restarts == 1 and PINNED[:20] not in self.c.log.read_text():  # an old reply written anew
+                self.c.record({"type": "system", "content": PINNED})
         self.c.key = key
         self.ask(NOTE)
-        self.run_main("--auto")
+        _, out = self.run_main("--auto")
         self.assertEqual(self.c.restarts, 1)
-        self.assertNotIn(("send", "/remote-control"), self.c.keys)
+        self.assertIn("lead-a: restarted on request", out)
+        self.assertEqual(self.popped, [])
 
     def test_a_newer_prompt_drops_the_request_and_alerts_nobody(self):
         self.ask(NOTE)
@@ -317,23 +314,29 @@ class Pass(Me):
         self.assertEqual(self.c.restarts, 1)
 
     def test_its_own_failed_restart_is_no_newer_prompt(self):
-        self.c.rc = True
+        self.c.refusal = "Can't restart while a background shell runs."
         self.ask(NOTE)
-        with mock.patch.object(restart, "disconnect", lambda s: (False, "the dialog did not show", True)):
-            _, out = self.run_main("--auto")  # /restart entered and refused: the transcript gains <command-name>
-        self.assertIn("not restarted on request: Remote Control: the dialog did not show", out)
+        _, out = self.run_main("--auto")  # /restart entered and refused: the transcript gains <command-name>
+        self.assertIn("not restarted on request: still not restarted after", out)
         self.assertIn("<command-name>/restart", self.c.log.read_text())
+        self.c.refusal = None
         self.t += 60
         self.run_main("--auto")
         self.assertEqual((self.c.restarts, len(self.request()["tries"])), (1, 2))
 
-    def test_a_lead_with_remote_control_is_disconnected_then_restarted(self):
-        self.c.rc = True
-        self.ask(NOTE)
-        _, out = self.run_main("--auto")
-        self.assertIn("lead-a: restarted on request", out)
-        self.assertIn(("send", "/remote-control"), self.c.keys)
-        self.assertEqual(self.c.restarts, 1)
+    def test_a_lead_with_remote_control_or_no_folder_gets_no_key_and_its_chief_is_told_at_once(self):
+        self.lead = ("/state/cos-x", {"id": "t1", "lead": "lead-a"})
+        for case, want in (("remote", "Remote Control is connected, which /restart refuses"),
+                           ("orphan", "is gone, so it is orphaned; close it")):
+            with self.subTest(case):
+                self.c.rc, self.c.cwd, self.chief = case == "remote", str(self.tmp / "gone") if case == "orphan" else None, []
+                self.ask(NOTE)
+                _, out = self.run_main("--auto")
+                (ledger, text), = self.chief
+                self.assertIn(f"cos restart-me: lead-a ({CONV}) asked to restart and cos could not: ", text)
+                self.assertIn(want, text)
+                self.assertEqual((self.c.keys, self.popped), ([], []))
+                self.assertFalse(self.path().exists())
 
     def test_a_chief_with_remote_control_is_asked_once_and_never_disconnected(self):
         self.c.rc = True
@@ -362,17 +365,6 @@ class Pass(Me):
         _, out = self.run_main("--auto")
         self.assertIn("lead-a: asked it to disconnect Remote Control, which cos leaves to it", out)
         self.assertEqual((self.told, self.c.keys, self.c.rc), ([(CONV, restart.RC_ASK)], [], True))
-
-    def test_a_chief_is_never_disconnected_even_when_its_registry_does_not_show_remote_control(self):
-        self.c.rc = True
-        real = self.c.registry
-        self.c.registry = lambda: {k: v for k, v in real().items() if k != "bridgeSessionId"}
-        self.ask(NOTE)
-        with ExitStack() as stack:
-            self.as_chief(stack)
-            _, out = self.run_main("--auto")
-        self.assertIn("lead-a: not restarted on request: Remote Control is connected", out)
-        self.assertEqual((self.c.keys, self.c.rc), ([("send", "/restart"), ("key", "enter")], True))
 
     def test_a_launch_restart_cannot_carry_over_alerts_at_once(self):
         self.c.pinned = True
@@ -440,7 +432,6 @@ class Pass(Me):
         self.assertIn(f"{CONV}: its restart-me request changed while this pass acted on it; the next pass takes it", out)
 
     def test_a_session_under_its_own_config_dir_is_restarted_by_a_pass_under_another(self):
-        self.c.rc = True  # its refusal is read from its transcript, then Remote Control disconnected
         with ExitStack() as stack:
             self.own_config(stack)
             self.assertEqual(self.ask(NOTE)[0], 0)
@@ -448,7 +439,6 @@ class Pass(Me):
             self.assertIn("lead-a: restarted on request; its note goes over Reason on the next pass", out)
             self.serve("--auto")
             self.assertEqual((self.c.restarts, self.told), (1, [(CONV, LINE)]))
-            self.assertIn(("send", "/remote-control"), self.c.keys)
             self.assertIn("nothing it reloads changed since", self.ask("again")[2])
 
     def test_a_newer_prompt_in_its_own_config_dir_drops_the_request(self):

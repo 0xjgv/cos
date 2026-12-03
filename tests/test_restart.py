@@ -25,8 +25,6 @@ REAL_TRANSCRIPT = restart.transcript
 OLD, NEW = "2.1.332", "2.1.333"
 RULE = "─" * 58 + " lead-a ─"
 STATUS_LINES = ["─" * 80, "  Haiku 5.5 (low) cos [feat/x] 5306168  personal", "  -- INSERT -- ⏵⏵ bypass permissions on"]
-RC_REFUSAL = ("  ⎿  Can't restart while Remote Control is connected. To use the installed version, exit and start Claude "
-              "Code again, then run /resume.")
 # Claude Code 2.1.334's reply to /restart in a session launched with --append-system-prompt-file (2026-12-02)
 PINNED = ("Can't switch to the new version from inside this session — it has restrictions a restart can't carry over "
           "(launch flags: a custom system prompt, a tool allowlist, or restricted settings). Nothing was changed; exit "
@@ -37,15 +35,15 @@ class Claude:
     """One Claude Code session in a Rex pane, as the experiments saw it: its registry entry, its screen, and what each
     key does to them."""
 
-    def __init__(self, pid=101, status="idle", idle_s=600, rc=True, version=OLD, sid="5e551011-0000-4000-8000-000000000001"):
+    def __init__(self, pid=101, status="idle", idle_s=600, rc=False, version=OLD, sid="5e551011-0000-4000-8000-000000000001"):
         self.pid, self.status, self.rc, self.version, self.sid = pid, status, rc, version, sid
         self.idle_since = 1_000_000.0 - idle_s
-        self.composer, self.dialog, self.cursor = "", None, 2
+        self.composer, self.dialog = "", None
+        self.cwd = None  # its folder, in its registry when set
         self.mode = "insert"  # vim insert, vim "normal" (2.1.332 draws no label for it), or "plain" (no vim)
         self.has_restart = True  # a build outside the native install root says Unknown command: /restart
-        self.pinned = False  # launched with --append-system-prompt-file: /restart refused before Remote Control
-        self.width = 170  # a refusal wider than this wraps
-        self.rows = None  # the transcript lines the screen has room for; None: all
+        self.pinned = False  # launched with --append-system-prompt-file: /restart refused
+        self.refusal = None  # a reply that refuses /restart and changes nothing, as "a background shell has run 1 h"
         self.log = None  # its transcript file, which gets each command's reply
         self.history = ["⏺ OK", "", "✻ Brewed for 1s · done 10:18 AM", ""]
         self.ghost = ""  # Claude Code's dim suggestion on an empty prompt
@@ -64,6 +62,8 @@ class Claude:
             reg["waitingFor"] = self.waiting_for
         if self.rc:
             reg["bridgeSessionId"] = "session_01abc"
+        if self.cwd:
+            reg["cwd"] = self.cwd
         return reg
 
     def screen(self):
@@ -71,14 +71,9 @@ class Claude:
             body = ["Bash command", "  touch /tmp/x", "Do you want to proceed?", "❯ 1. Yes", "  2. No",
                     "Esc to cancel · Tab to amend", RULE]
             return "\n".join(["⏺ working"] + body) + "\n"
-        if self.dialog == "rc":
-            items = ["Disconnect this session", "Show QR code   Scan with your phone to open this session", "Continue"]
-            rows = [("  ❯ " if i == self.cursor else "    ") + t for i, t in enumerate(items)]
-            return "\n".join(["▔" * 80, "  Remote Control", "", "  This session is available in the Claude app.", "",
-                              *rows, "", "  ↑/↓ to navigate · Enter to select · Esc to close"]) + "\n"
         first, *more = (self.composer or self.ghost).split("\n")
         status = STATUS_LINES[:2] + [STATUS_LINES[2] if self.mode == "insert" else "  ⏵⏵ bypass permissions on"]
-        return "\n".join([*self.history[-self.rows if self.rows else 0:], RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
+        return "\n".join([*self.history, RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
 
     def vt(self):
         """The VT capture: colored rules, and the suggestion drawn dim, as Claude Code 2.1.332 draws them."""
@@ -104,15 +99,6 @@ class Claude:
 
     def key(self, name):
         self.keys.append(("key", name))
-        if self.dialog == "rc":
-            if name in ("up", "down"):
-                self.cursor = max(0, min(2, self.cursor + (-1 if name == "up" else 1)))
-            elif name == "enter":
-                self.rc = self.rc and self.cursor != 0
-                self.dialog = None
-            elif name == "escape":
-                self.dialog = None
-            return
         if self.dialog == "permission":
             self.dialog, self.status = None, "idle"  # Enter approves, Esc cancels: either answers it
             return
@@ -124,21 +110,19 @@ class Claude:
                 self.record({"type": "user", "timestamp": "2099-01-01T00:00:00.000Z", "message": {
                     "role": "user", "content": f"<command-name>{line}</command-name>\n"
                                                f"<command-message>{line[1:]}</command-message>"}})
-            if line == "/remote-control" and self.rc:
-                self.dialog, self.cursor = "rc", 2
-            elif line == "/restart" and not self.has_restart:
+            if line == "/restart" and not self.has_restart:
                 self.history.append("⏺ Unknown command: /restart")
                 self.record({"type": "system", "subtype": "informational", "content": "Unknown command: /restart"})
             elif line == "/restart" and self.pinned:
                 self.history += ["❯ /restart", "  ⎿  " + PINNED[:66], "     " + PINNED[66:]]
                 self.record({"type": "system", "subtype": "local_command",
                              "content": f"<local-command-stdout>{PINNED}</local-command-stdout>"})
-            elif line == "/restart" and self.rc:
-                self.history += ["❯ /restart"] + [RC_REFUSAL[i:i + self.width] for i in range(0, len(RC_REFUSAL), self.width)]
+            elif line == "/restart" and self.refusal:
+                self.history += ["❯ /restart", "  ⎿  " + self.refusal]
                 self.record({"type": "system", "subtype": "local_command",
-                             "content": f"<local-command-stdout>{RC_REFUSAL.split('⎿', 1)[1].strip()}</local-command-stdout>"})
+                             "content": f"<local-command-stdout>{self.refusal}</local-command-stdout>"})
             elif line == "/restart" and self.status == "idle":
-                self.version, self.restarts, self.rc = NEW, self.restarts + 1, True
+                self.version, self.restarts = NEW, self.restarts + 1
                 self.started += 15_772
             elif line and not line.startswith("/"):
                 self.entered.append(line)
@@ -227,6 +211,13 @@ class Verdict(Base):
         c = Claude()
         self.assertEqual(restart.verdict(restart.session(c.registry(), None, "chief"), NEW, self.t), "tell")
 
+    def test_only_a_newer_installed_version_restarts(self):
+        # ~/.local/bin/claude flipped 2.1.334 <-> 2.1.335 sixteen times in one night (2026-12-03).
+        for version, installed, want in (("2.1.335", "2.1.334", "current"), ("2.1.99", "2.1.100", "restart"),
+                                         ("2.1.334", "2.1.335", "restart"), ("2.1.334", "2.1.334", "current"),
+                                         ("2.1.x", "2.1.334", "restart"), ("2.1.x", "2.1.x", "current")):
+            self.assertEqual(restart.verdict(self.s(version=version), installed, self.t), want, (version, installed))
+
     def test_idle_with_no_time_waits(self):
         reg = Claude().registry()
         del reg["statusUpdatedAt"]
@@ -246,8 +237,6 @@ class Screen(unittest.TestCase):
     def test_no_prompt_line_while_a_dialog_is_open(self):
         c = Claude()
         c.dialog = "permission"
-        self.assertIsNone(restart.prompt_line(c.screen()))
-        c.dialog = "rc"
         self.assertIsNone(restart.prompt_line(c.screen()))
 
 
@@ -332,12 +321,11 @@ class Homes(Base):
 
 class Typing(Base):
     def test_a_dim_suggestion_on_the_prompt_is_typed_over(self):
-        self.c.rc, self.c.ghost = False, "run it again"
+        self.c.ghost = "run it again"
         self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
     def test_typed_after_one_idle_check_and_entered_after_another(self):
-        self.c.rc = False
         self.assertEqual(restart.type_command(self.pane, self.c.pid, "/restart")[0], True)
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
@@ -373,7 +361,7 @@ class Typing(Base):
         self.assertEqual(self.c.keys, [])
 
     def test_its_own_text_left_by_an_earlier_stop_is_entered_not_typed_again(self):
-        self.c.rc, self.c.composer = False, "/restart"
+        self.c.composer = "/restart"
         self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
         self.assertEqual(self.c.keys, [("key", "enter")])
 
@@ -404,7 +392,7 @@ class Typing(Base):
         self.assertEqual(self.c.keys, [])
 
     def test_a_prompt_without_vim_needs_no_insert_label(self):
-        self.c.mode, self.c.rc = "plain", False
+        self.c.mode = "plain"
         self.assertTrue(restart.type_command(self.pane, self.c.pid, "/restart")[0])
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
@@ -438,42 +426,21 @@ class Typing(Base):
 
 
 class Restart(Base):
-    def test_remote_control_is_disconnected_then_restart_lands_on_the_installed_version(self):
-        s = restart.session(self.c.registry(), self.pane, "worker")
-        ok, why, keyed = self.restart(s)
-        self.assertTrue(ok, why)
-        self.assertEqual((self.c.version, self.c.restarts, self.c.dialog), (NEW, 1, None))
-        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter"),  # refused while Remote Control is on
-                                       ("send", "/remote-control"), ("key", "enter"), ("key", "up"), ("key", "up"),
-                                       ("key", "enter"), ("send", "/restart"), ("key", "enter")])
-
-    def test_a_refusal_wrapped_in_a_narrow_pane_is_still_read(self):
-        for width in (35, 40, 45, 50):  # wrapped inside a word too
-            with self.subTest(width=width):
-                self.c = Claude()
-                self.c.log, self.c.width = self.tmp / f"t{width}.jsonl", width
-                self.c.log.write_text("")
-                ok, why, keyed = self.restart()
-                self.assertTrue(ok, why)
-                self.assertEqual(self.c.restarts, 1)
-
-    def test_a_refusal_that_looks_like_the_last_one_on_a_full_screen_is_still_read(self):
-        # The screen has room for one refusal: the new one scrolls the old one off and the screen reads the same.
-        self.c.rows = 1 + len(RC_REFUSAL) // self.c.width + 1
-        self.c.history += ["❯ /restart"] + [RC_REFUSAL]
+    def test_restart_is_typed_once_and_lands_on_the_installed_version(self):
         ok, why, keyed = self.restart()
         self.assertTrue(ok, why)
-        self.assertEqual(self.c.restarts, 1)
+        self.assertEqual((self.c.version, self.c.restarts), (NEW, 1))
+        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
-    def test_a_refusal_redrawn_after_the_re_exec_is_not_a_reply(self):
-        # Re-exec'd, the session redraws its transcript, old refusals included, before its registry says the version.
-        self.c.rc, lag = False, {}
+    def test_a_reply_redrawn_after_the_re_exec_is_not_a_reply(self):
+        # Re-exec'd, the session redraws its transcript, old replies included, before its registry says the version.
+        lag = {}
         real_key, real_reg = self.c.key, self.c.registry
 
         def key(name):
             real_key(name)
             if self.c.restarts == 1 and not lag:
-                self.c.history.append(RC_REFUSAL)
+                self.c.history.append("  ⎿  " + PINNED)
                 lag["at"] = self.t + 2
 
         def registry():
@@ -484,88 +451,29 @@ class Restart(Base):
         with mock.patch.object(restart, "binary", lambda pid: NEW if self.c.restarts else OLD):
             ok, why, keyed = self.restart()
         self.assertTrue(ok, why)
-        self.assertNotIn(("send", "/remote-control"), self.c.keys)
+        self.assertEqual(self.c.restarts, 1)
 
-    def test_remote_control_left_in_the_prompt_by_an_earlier_pass_is_erased_first(self):
-        self.c.composer = "/remote-control"
-        ok, why, keyed = self.restart()
-        self.assertTrue(ok, why)
-        self.assertEqual(self.c.keys[:16], [("key", "backspace")] * 15 + [("send", "/restart")])
-
-    def test_with_remote_control_off_restart_is_typed_once(self):
-        self.c.rc = False
-        ok, why, keyed = self.restart()
-        self.assertTrue(ok, why)
-        self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
-
-    def test_a_build_without_restart_keeps_remote_control_and_an_empty_prompt(self):
-        # Faults A and C: Remote Control was disconnected before /restart turned out unknown (2026-12-01).
+    def test_a_build_without_restart_is_final_and_keeps_an_empty_prompt(self):
         self.c.has_restart = False
         ok, why, keyed = self.restart()
         self.assertEqual((ok, why, keyed), (False, restart.CANNOT, True))
-        self.assertEqual((self.c.rc, self.c.composer, self.c.dialog), (True, "", None))
+        self.assertEqual((self.c.composer, self.c.dialog), ("", None))
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
-    def test_a_launch_restart_cannot_carry_over_keeps_remote_control_and_is_final(self):
-        self.c.pinned = True  # --append-system-prompt-file: refused before Remote Control is looked at
+    def test_a_launch_restart_cannot_carry_over_is_final(self):
+        self.c.pinned = True  # --append-system-prompt-file
         ok, why, keyed = self.restart()
         self.assertEqual((ok, why, keyed), (False, restart.FLAGS, True))
-        self.assertEqual((self.c.rc, self.c.restarts), (True, 0))
+        self.assertEqual(self.c.restarts, 0)
         self.assertEqual(self.c.keys, [("send", "/restart"), ("key", "enter")])
 
-    def test_an_unexpected_remote_control_dialog_is_closed_with_escape_and_nothing_restarts(self):
-        real = self.c.screen
-
-        def odd():
-            return real().replace("Disconnect this session", "Pause this session")
-        self.c.screen = odd
-        s = restart.session(self.c.registry(), self.pane, "worker")
-        ok, why, keyed = self.restart(s)
-        self.assertFalse(ok)
-        self.assertEqual((self.c.version, self.c.dialog, self.c.keys[-1]), (OLD, None, ("key", "escape")))
-        self.assertEqual(self.c.keys.count(("send", "/restart")), 1)  # only the one Remote Control refused
-
-    def test_a_remote_control_dialog_that_never_shows_gets_no_escape(self):
-        real = self.c.key
-
-        def key(name):
-            real(name)
-            if self.c.dialog == "rc":  # a turn started instead: no dialog, the session busy
-                self.c.dialog, self.c.status = None, "busy"
-        self.c.key = key
-        ok, why, keyed = self.restart()
-        self.assertFalse(ok)
-        self.assertNotIn(("key", "escape"), self.c.keys)
-        self.assertEqual(self.c.keys[2:], [("send", "/remote-control"), ("key", "enter")])
-
-    def test_a_remote_control_dialog_with_no_cursor_row_is_closed_with_escape(self):
-        real = self.c.screen
-        self.c.screen = lambda: real().replace("  ❯ Continue", "  > Continue")
-        ok, why, keyed = self.restart()
-        self.assertEqual((ok, self.c.dialog, self.c.keys[-1]), (False, None, ("key", "escape")))
-
     def test_a_registry_on_the_new_version_with_lsof_on_the_old_is_no_success(self):
-        self.c.rc = False
         with mock.patch.object(restart, "binary", lambda pid: OLD):
             ok, why, keyed = self.restart()
         self.assertFalse(ok)
         self.assertIn(NEW, why)
 
-    def test_a_remote_control_dialog_replaced_during_navigation_gets_no_escape(self):
-        real = self.c.key
-
-        def key(name):
-            real(name)
-            if name == "up" and self.c.cursor == 0:  # a permission prompt takes the screen after the last Up
-                self.c.dialog, self.c.status, self.c.waiting_for = "permission", "waiting", "permission prompt"
-        self.c.key = key
-        ok, why, keyed = self.restart()
-        self.assertFalse(ok)
-        self.assertEqual(self.c.keys[-1], ("key", "up"))
-        self.assertEqual(self.c.dialog, "permission")  # unanswered
-
     def test_a_restart_that_does_not_show_the_installed_version_fails(self):
-        self.c.rc = False
         self.c.key = lambda name: self.c.keys.append(("key", name))  # Claude refuses: nothing changes
         s = restart.session(self.c.registry(), self.pane, "worker")
         ok, why, keyed = self.restart(s)
@@ -612,12 +520,12 @@ class Pass(Base):
         recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
         self.assertEqual(recs["claude-code:5e551011-0000-4000-8000-000000000001"]["tries"], [])
 
-    def test_a_session_now_current_leaves_the_record_on_the_next_pass(self):
-        self.run_main("--auto")
-        self.assertEqual(self.c.version, NEW)
-        self.run_main("--auto")
-        recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
-        self.assertEqual(recs, {})
+    def test_an_installed_version_flipping_back_and_forth_restarts_a_session_once(self):
+        for installed in (NEW, OLD, NEW, OLD, NEW):
+            with mock.patch.object(restart, "installed", lambda: installed):
+                self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual((self.c.restarts, self.c.version), (1, NEW))
 
     def test_dry_run_types_nothing_and_writes_no_record(self):
         _, out = self.run_main("--dry-run")
@@ -704,13 +612,49 @@ class Alert(Base):
             self.assertIn("background shell or Monitor", self.popped[0])
             self.assertIn("lead-a: alerted the human by pop-up", out)
 
+    def test_a_long_shell_is_told_once_per_version_across_flips_of_the_installed_one(self):
+        self.shell(restart.SHELL_S)
+        for installed in ("2.1.334", "2.1.335", "2.1.334", "2.1.335", "2.1.334"):
+            with mock.patch.object(restart, "installed", lambda: installed):
+                self.run_main("--auto")
+            self.t += 60
+        self.assertEqual(sorted(text.split("not the installed ")[1][:7] for _, text in self.chief),
+                         ["2.1.334", "2.1.335"])
+
+    def test_a_lead_with_remote_control_attached_by_hand_gets_no_key_and_its_chief_is_told_once(self):
+        self.c.rc = True  # cos launches a lead without it: a human ran /remote-control in its pane
+        for _ in range(3):
+            _, out = self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual((self.c.keys, self.c.restarts, self.popped), ([], 0, []))
+        (ledger, text), = self.chief
+        for want in ("lead-a", self.CONV, OLD, NEW, "Remote Control is connected", "/remote-control in its pane",
+                     "restart it by hand", "cos-x"):
+            self.assertIn(want, text)
+        self.assertIn("lead-a: cannot restart: Remote Control", out)
+        with mock.patch.object(restart, "installed", lambda: "2.1.334"):
+            self.run_main("--auto")
+        self.assertEqual(len(self.chief), 2)
+
+    def test_a_lead_whose_folder_is_gone_gets_no_key_and_its_chief_is_told_once_to_close_it(self):
+        self.c.cwd = str(self.tmp / "deleted-worktree")
+        for _ in range(3):
+            self.run_main("--auto")
+            self.t += restart.RETRY_S
+        self.assertEqual((self.c.keys, self.popped), ([], []))
+        (ledger, text), = self.chief
+        for want in ("lead-a", self.CONV, str(self.tmp / "deleted-worktree"), "orphaned", "close it"):
+            self.assertIn(want, text)
+        (self.tmp / "deleted-worktree").mkdir()  # a folder that is there restarts
+        self.run_main("--auto")
+        self.assertEqual(self.c.restarts, 1)
+
     def test_a_short_shell_sends_nothing(self):
         self.shell(restart.SHELL_S - 1)
         self.run_main("--auto")
         self.assertEqual((self.chief, self.popped), ([], []))
 
     def test_a_failing_restart_is_tried_at_most_cap_times_then_alerts_once_with_the_last_why(self):
-        self.c.rc = False
         self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
         for _ in range(restart.CAP + 3):
             self.run_main("--auto")
@@ -729,7 +673,7 @@ class Alert(Base):
         self.assertEqual(self.c.keys.count(("send", "/restart")), 1)
         self.assertIn("lead-a: not restarted: " + restart.CANNOT, outs[0])
         self.assertIn("lead-a: cannot restart", outs[-1])
-        self.assertEqual((self.c.rc, self.c.composer), (True, ""))
+        self.assertEqual(self.c.composer, "")
         self.assertEqual(len(self.chief), 1)
         self.assertIn("no /restart", self.chief[0][1])
 
@@ -742,18 +686,17 @@ class Alert(Base):
         self.assertEqual((self.c.keys.count(("send", "/restart")), len(self.chief)), (1, 1))
         self.assertIn("launch flags rule out /restart", self.chief[0][1])
         self.assertIn("lead-a: cannot restart: " + restart.FLAGS, outs[-1])
-        self.assertNotIn(("send", "/remote-control"), self.c.keys)
 
     def test_nobody_reached_records_nothing_and_the_next_pass_tries_again(self):
         self.shell(restart.SHELL_S)
         self.chief_ok = self.popup_ok = False
         self.run_main("--auto")
-        self.assertNotIn("alerted", self.record())
+        self.assertEqual(self.record().get("alerted", []), [])
         self.popup_ok = True
         self.run_main("--auto")
         self.run_main("--auto")
         self.assertEqual((len(self.chief), len(self.popped)), (2, 2))
-        self.assertEqual(self.record()["alerted"], ["shell"])
+        self.assertEqual(self.record()["alerted"], [[NEW, "shell"]])
 
     def test_an_unread_ledger_pops_up_the_human_once(self):
         self.shell(restart.SHELL_S)
@@ -762,7 +705,7 @@ class Alert(Base):
         self.run_main("--auto")
         self.assertEqual((self.chief, len(self.popped)), ([], 1))
         self.assertNotIn("It leads", self.popped[0])
-        self.assertEqual(self.record()["alerted"], ["shell"])
+        self.assertEqual(self.record()["alerted"], [[NEW, "shell"]])
 
     def test_a_worker_missed_one_pass_is_not_alerted_again(self):
         self.shell(restart.SHELL_S)
