@@ -3,26 +3,35 @@
 (open inbox items to `ideas`, which ring no one), folded by ledger and cause, ranked, and the top ones put to the human
 in cos queue.
 
-An idea's cause is the slug distill's session gave it (an `idea` row in outcomes.jsonl); one with none is a row of its
-own, idea-<seq>. A row ranks by its distinct sources (the <ledger>/<task> that filed each idea) plus the distinct tasks
-whose lessons carry its cause, then oldest first. Its status is never stored: it comes from the human's latest ask on
-the row, keyed idea-ask:<ledger>:<cause> in the row's ledger, or keyed for a row one of its ideas was in before its
-cause changed (idea-<seq>, or a cause it was given earlier). proposed: no ask; asked: the ask is open; building, later
-or dropped: the human answered it build, later or drop with cos decide (a reject drops it); closed: no ask, and every
-idea answered without one.
+An idea is an item flag filed to `ideas` with no task, its text an IDEA header (flag.parse), on a line the ledger
+committed. Its cause is the slug distill's session gave it last (an `idea` row in outcomes.jsonl). One with none joins
+the row of the last earlier idea with its key (the same idea from the same sender with the same evidence, filed again),
+else is a row of its own, #<seq>, which no slug can be. A row ranks by its distinct sources (the <ledger>/<task> that
+filed each idea) plus the distinct tasks whose lessons carry its cause, then oldest first.
+
+Which ideas an ask to the human covers is recorded, never derived from its key: right after the ledger takes an ask,
+the triage appends an `idea-ask` row (ledger, ask seq, idea seqs) to outcomes.jsonl, and it ignores an open ask with no
+such row, naming it in the report. The human's answer is the decision ledger decide records on the ask (its n), never
+an answer's actor: approve with build, later or drop, or reject, which drops; any other decision, or an ask answered
+with none, reads as later with a note. An ask with a decision is decided though it is still open. Status is never
+stored: a row is asked while an ask covering one of its ideas is open and undecided, else takes the latest decision on
+the asks covering its ideas, else is proposed, or closed when none of its ideas is open.
 
 A run asks about at most 3 rows, the highest ranked first: proposed ones, and later or dropped ones with new evidence
-(an idea filed after the answer from a new source or with a new evidence path); fewer as cos queue nears COS_QUEUE_MAX
-items (5), and none when it cannot be read. A row answered build or drop is settled: each open idea answered, and each
-source ledger's chief told by an inbox item that rings no one. A dropped idea filed again folds into its dropped row
-and is settled there, unless it brings new evidence.
+(an idea no ask covered, from a source or with an evidence path none of the row's covered ideas has); fewer as cos queue
+nears COS_QUEUE_MAX items (5), and none when it cannot be read. A row with an open ask gets no other, so two rows that
+merge while each has an open ask wait on both. A row decided build, or drop with no new evidence, is settled: each open
+idea answered with the decision, then each source ledger's chief told about each idea answered in this run, by an inbox
+item that rings no one.
 
 Runs under the system python3 (3.9); stdlib only."""
+import hashlib
 import json
 import os
 import re
 import shlex
 import sys
+import time
 
 import effects
 import flag
@@ -42,9 +51,14 @@ SESSION_FIELDS = ("ledger", "seq", "at", "source", "text", "evidence", "status",
 OPEN = ("proposed", "asked")  # a row's statuses that wait on the human; the rest are decided
 
 
-def ask_key(ledger, cause):
-    # The ledger takes keys of up to 128 characters; every reader cuts the key the same way, so a cut one still matches.
-    return f"idea-ask:{ledger}:{cause}"[:128]
+def digest(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+def tag(ledger):
+    """A ledger's name as part of an item's key, which takes 1-128 of A-Z a-z 0-9 . _ : / @ # + = -: the name when it
+    has 64 of those at most, else its hash."""
+    return ledger if re.fullmatch(r"[A-Za-z0-9._:/@#+=-]{1,64}", ledger) else digest(ledger)
 
 
 def ledger_dir(state, name):
@@ -61,43 +75,76 @@ def causes(rows):
             and isinstance(r.get("seq"), int) and (r.get("cause") is None or isinstance(r.get("cause"), str))}
 
 
+def recorded(rows):
+    """The idea seqs each ask covers, by (ledger, ask seq), from outcomes.jsonl's idea-ask rows."""
+    got = {}
+    for r in rows:
+        if isinstance(r.get("ledger"), str) and isinstance(r.get("ask"), int) and isinstance(r.get("ideas"), list):
+            got.setdefault((r["ledger"], r["ask"]), set()).update(s for s in r["ideas"] if isinstance(s, int))
+    return got
+
+
+def committed(path):
+    """Each event of a ledger's events.jsonl, skipping a line that is no JSON object with a seq, as
+    distill.closed_tasks does, and a last line with no newline, which the ledger never committed (cos/ledger/store.py)."""
+    with open(path, "rb") as f:
+        lines = f.read().split(b"\n")[:-1]
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("seq"), int):
+            yield e
+
+
+def verdict(ask, decision):
+    """The human's answer to ask, given the decision ledger decide recorded on it last (None for none): {status,
+    reason, note, seq, ask}, seq the decision's or, with none, the answer's; None while the ask waits on the human. cos
+    decide records an approve's reason as "<option id>[: <the human's words>]"."""
+    if decision is None and ask["status"] == "open":
+        return None
+    where, said = f"ask #{ask['seq']} in {ask['ledger']}", str((decision or {}).get("reason") or "")
+    choice, _, words = said.partition(":")
+    if decision is None:
+        status, reason, note = "later", "", (f"{where} was answered {ask['answer']!r} with no decision of the "
+                                             "human's: read as later")
+    elif decision.get("verdict") == "approve" and choice.strip() in CHOICES:
+        status, reason, note = CHOICES[choice.strip()][1], words.strip(), ""
+    elif decision.get("verdict") == "reject":
+        status, reason, note = "dropped", said, ""
+    else:
+        status, reason, note = "later", "", (f"{where}: the human decided {decision.get('verdict')} {said!r}, not "
+                                             "build, later or drop: read as later")
+    return {"status": status, "reason": reason, "note": note,
+            "seq": ask["closed"] if decision is None else decision["seq"], "ask": ask}
+
+
 def read(state, idea_rows):
-    """(every idea item on the machine with the cause idea_rows give it last and every one they gave it (given), each
-    ledger's latest ask on a row by (ledger, key)), read straight from each ledger's events.jsonl, as
-    distill.closed_tasks does; a line that is no JSON object is skipped."""
-    given, ideas, asks = {}, [], {}
-    for r in idea_rows:
-        if isinstance(r.get("ledger"), str) and isinstance(r.get("seq"), int) and isinstance(r.get("cause"), str):
-            given.setdefault((r["ledger"], r["seq"]), []).append(r["cause"])
+    """(every idea on the machine, with the cause idea_rows give it last; every ask to the human on the box's key, by
+    (ledger, seq), with its verdict), read straight from each ledger's events.jsonl, as distill.closed_tasks does."""
+    given, ideas, asks = causes(idea_rows), [], {}
     for name in sorted(os.listdir(state)):
         if not ledger_dir(state, name):
             continue
-        items = {}
-        with open(os.path.join(state, name, "events.jsonl"), encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    e = json.loads(line)
-                except ValueError:
-                    continue
-                if not isinstance(e, dict) or not isinstance(e.get("seq"), int):
-                    continue
-                if e.get("kind") == "ask":
-                    items[e["seq"]] = {"ledger": name, "seq": e["seq"], "at": str(e.get("at") or ""),
-                                       "to": e.get("to"), "key": str(e.get("key") or ""),
-                                       "text": str(e.get("text") or ""), "status": "open", "answer": None,
-                                       "by": None, "answered": None}
-                elif e.get("kind") == "answer" and isinstance(e.get("item"), int) \
-                        and items.get(e["item"], {}).get("status") == "open":
-                    items[e["item"]].update(status="answered", answer=str(e.get("text") or ""), by=e.get("actor"),
-                                            answered=e["seq"])
+        items, decisions = {}, {}
+        for e in committed(os.path.join(state, name, "events.jsonl")):
+            if e.get("kind") == "ask":
+                items[e["seq"]] = {"ledger": name, "seq": e["seq"], "at": str(e.get("at") or ""), "to": e.get("to"),
+                                   "task": e.get("task"), "actor": e.get("actor"), "key": str(e.get("key") or ""),
+                                   "text": str(e.get("text") or ""), "status": "open", "answer": None, "closed": None}
+            elif e.get("kind") == "answer" and isinstance(e.get("item"), int) \
+                    and items.get(e["item"], {}).get("status") == "open":
+                items[e["item"]].update(status="answered", answer=str(e.get("text") or ""), closed=e["seq"])
+            elif e.get("kind") == "decision" and e.get("by") == "human" and isinstance(e.get("n"), int):
+                decisions[e["n"]] = e
         for i in items.values():
-            if i["to"] == IDEAS:
-                said, was = flag.parse(i["text"]) or {}, given.get((name, i["seq"]), [])
-                ideas.append(dict(i, source=said.get("who", "-"), idea=said.get("issue", i["text"]),
-                                  problem=said.get("problem", ""), evidence=said.get("evidence", []),
-                                  cause=was[-1] if was else None, given=was))
+            said = flag.parse(i["text"])
+            if i["to"] == IDEAS and i["task"] is None and i["actor"] == "flag" and said and said["word"] == "IDEA":
+                ideas.append(dict(i, source=said["who"], idea=said["issue"], problem=said["problem"],
+                                  evidence=said["evidence"], cause=given.get((name, i["seq"]), {}).get("cause")))
             elif i["to"] == "human" and i["key"].startswith("idea-ask:"):
-                asks[(name, i["key"])] = i
+                asks[name, i["seq"]] = dict(i, verdict=verdict(i, decisions.get(i["seq"])))
     return ideas, asks
 
 
@@ -107,74 +154,61 @@ def items(state, idea_rows):
     return [{k: i[k] for k in SESSION_FIELDS} for i in read(state, idea_rows)[0]]
 
 
-def decided(ask, waiting):
-    """(a row's status, the human's reason, a note for the report) from its latest ask; waiting, whether an idea of the
-    row is open."""
-    if ask is None:
-        return ("proposed" if waiting else "closed"), "", ""
-    if ask["status"] == "open":
-        return "asked", "", ""
-    # cos decide answers an ask "<verdict>: <reason>", and an approve's reason is "<option id>[: <the human's words>]".
-    verdict, _, reason = ask["answer"].partition(": ")
-    choice, _, words = reason.partition(":")
-    if ask["by"] == "human" and verdict == "approve" and choice.strip() in CHOICES:
-        return CHOICES[choice.strip()][1], words.strip(), ""
-    if ask["by"] == "human" and verdict == "reject":
-        return "dropped", reason, ""
-    return "later", "", (f"ask #{ask['seq']} in {ask['ledger']} was answered {ask['answer']!r} by {ask['by'] or '-'}, "
-                         "not build, later or drop by the human: read as later")
-
-
-def row(ledger, cause, ideas, ask, tasks):
-    """The row of ideas sharing ledger and cause: ask, the human's latest on it or None; tasks, how many distinct tasks
+def row(ledger, cause, ideas, tasks):
+    """The row of ideas sharing ledger and cause, each idea with the asks covering it; tasks, how many distinct tasks
     have lessons with the cause."""
-    waiting = [i for i in ideas if i["status"] == "open"]
-    status, reason, note = decided(ask, bool(waiting))
+    asks = list({a["seq"]: a for i in ideas for a in i["asks"]}.values())
+    waiting = [a for a in asks if a["verdict"] is None]
+    last = max((a["verdict"] for a in asks if a["verdict"]), key=lambda v: v["seq"], default=None)
+    pending = [i for i in ideas if i["status"] == "open"]
+    if waiting or not last:
+        status, reason, note, shown = ("asked" if waiting else "proposed" if pending else "closed"), "", "", waiting
+    else:
+        status, reason, note, shown = last["status"], last["reason"], last["note"], [last["ask"]]
     fresh = []
     if status in ("later", "dropped"):
-        before = [i for i in ideas if i["seq"] < ask["answered"]]
-        seen, paths = {i["source"] for i in before}, {p for i in before for p in i["evidence"]}
-        fresh = [i for i in waiting if i["seq"] > ask["answered"]
-                 and (i["source"] not in seen or set(i["evidence"]) - paths)]
+        covered = [i for i in ideas if i["asks"]]
+        seen, paths = {i["source"] for i in covered}, {p for i in covered for p in i["evidence"]}
+        fresh = [i for i in ideas if not i["asks"] and (i["source"] not in seen or set(i["evidence"]) - paths)]
     sources = list(dict.fromkeys(i["source"] for i in ideas))
-    return {"ledger": ledger, "cause": cause, "ideas": ideas, "ask": ask, "sources": sources, "tasks": tasks,
+    return {"ledger": ledger, "cause": cause, "ideas": ideas, "asks": shown, "sources": sources, "tasks": tasks,
             "evidence": list(dict.fromkeys(p for i in ideas for p in i["evidence"])),
             "first": min(i["at"] for i in ideas), "last": max(i["at"] for i in ideas), "status": status,
             "reason": reason, "note": note, "fresh": fresh, "score": len(sources) + tasks,
             "eligible": status == "proposed" or bool(fresh),
-            "settle": bool(waiting) and (status == "building" or status == "dropped" and not fresh)}
+            "settle": bool(pending) and (status == "building" or status == "dropped" and not fresh)}
 
 
-def rows(ideas, asks, lesson_rows):
+def rows(ideas, asks, covers, lesson_rows):
     """The ideas folded by (ledger, cause) into rows, ranked: the most sources plus tasks with lessons on the cause
-    first, then the oldest (filed first, within a ledger by seq)."""
-    tasks, groups = {}, {}
+    first, then the oldest (filed first, within a ledger by seq). covers, the idea seqs each ask covers."""
+    tasks, covering, groups, last = {}, {}, {}, {}
     for r in causes(lesson_rows).values():
         if r.get("cause") is not None:
             tasks.setdefault(r["cause"], set()).add((r["ledger"], str(r.get("task"))))
+    for (ledger, n), covered in covers.items():
+        if (ledger, n) in asks:
+            for seq in covered:
+                covering.setdefault((ledger, seq), []).append(asks[ledger, n])
     for i in ideas:
-        groups.setdefault((i["ledger"], i["cause"] or f"idea-{i['seq']}"), []).append(i)
-    return sorted((row(ledger, cause, mine, latest_ask(ledger, cause, mine, asks), len(tasks.get(cause, ())))
-                   for (ledger, cause), mine in groups.items()),
+        same = (i["ledger"], i["key"] or i["seq"])  # a keyless idea folds with no other
+        cause = last[same] = i["cause"] or last.get(same) or f"#{i['seq']}"
+        groups.setdefault((i["ledger"], cause), []).append(dict(i, asks=covering.get((i["ledger"], i["seq"]), [])))
+    return sorted((row(ledger, cause, mine, len(tasks.get(cause, ()))) for (ledger, cause), mine in groups.items()),
                   key=lambda r: (-r["score"], r["first"], r["ledger"], r["ideas"][0]["seq"]))
 
 
-def latest_ask(ledger, cause, ideas, asks):
-    """The human's latest ask on the row, so that one survives a cause change: the latest keyed for its cause, for
-    idea-<seq> of one of its ideas (its row before it had a cause), or for any cause it was given before."""
-    named = (cause, *(f"idea-{i['seq']}" for i in ideas), *(c for i in ideas for c in i["given"]))
-    keys = {ask_key(ledger, c) for c in named}
-    return max((asks[ledger, k] for k in keys if (ledger, k) in asks), key=lambda a: a["seq"], default=None)
-
-
-def slots():
+def slots(state):
     """(how many asks this run may file, why that is fewer than MAX_ASKS or ""): COS_QUEUE_MAX, read as cos start reads
-    it, less every item in cos queue now, whose output counts whenever it is a JSON list, whatever its exit code, as cos
-    start reads it; none when it is not."""
+    it, less every item in cos queue now under state, whose output counts whenever it is a JSON list, whatever its exit
+    code, as cos start reads it; none when it is not."""
     cap = os.environ.get("COS_QUEUE_MAX") or "5"
     if not re.fullmatch(r"[1-9][0-9]*", cap):
         return 0, f"COS_QUEUE_MAX must be a whole number from 1, not {cap!r}"
-    _, out, err = effects.run(sys.executable, os.path.join(HERE, "review_queue.py"), "queue", "--json", timeout=120)
+    # cos queue reads the ledgers beside LEDGER_DIR's before COS_STATE's.
+    env = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
+    _, out, err = effects.run(sys.executable, os.path.join(HERE, "review_queue.py"), "queue", "--json",
+                              env=dict(env, COS_STATE=state), timeout=120)
     try:
         queued = json.loads(out)
     except ValueError:
@@ -200,8 +234,8 @@ def idea_line(i):
 
 
 def outcome(r):
-    """A row's status as the report and its ask show it: the status, its ask and the human's reason."""
-    return r["status"] + (f" (ask #{r['ask']['seq']})" if r["ask"] else "") + (f": {r['reason']}" if r["reason"] else "")
+    """A row's status as the report and its ask show it: the status, its asks and the human's reason."""
+    return r["status"] + (f" (ask {seqs(r['asks'])})" if r["asks"] else "") + (f": {r['reason']}" if r["reason"] else "")
 
 
 def counts(r):
@@ -221,10 +255,11 @@ def ask_text(r, report):
                       *([f"evidence: {evidence(r)}"] if r["evidence"] else []), f"Ranked with the rest in {report}"])
 
 
-def file_ask(r, state, report):
-    """File the human's ask on row r in its ledger: (its seq, None), else (None, why)."""
+def file_ask(r, covered, state, report):
+    """File the human's ask on row r in its ledger, keyed by the idea seqs it covers, so the same ideas asked again
+    find it while it is open: (its seq, None), else (None, why)."""
     ok, out, err = effects.run("ledger", "ask", "-", ask_text(r, report), "--to", "human", "--as", "driver", "--json",
-                               "--key", ask_key(r["ledger"], r["cause"]),
+                               "--key", f"idea-ask:{tag(r['ledger'])}:{digest(','.join(map(str, covered)))}",
                                *(a for c, (what, _) in CHOICES.items() for a in ("--option", f"{c}: {what}")),
                                env=dict(os.environ, LEDGER_DIR=os.path.join(state, r["ledger"])))
     try:
@@ -234,39 +269,39 @@ def file_ask(r, state, report):
 
 
 def settle(r, state):
-    """Answer row r's open ideas with the human's decision, once each source ledger's chief is told (an inbox item to
-    driver keyed idea-outcome:<ledger>:<ask>:<the idea seqs it tells about, joined by +>, which rings no one, so a later
-    settle on the ask tells its new ideas; an idea from a ledger not on this machine is answered untold): (what it did,
-    notes)."""
+    """Answer row r's open ideas with the human's decision, then tell each source ledger's chief about each idea
+    answered here, by an inbox item to driver keyed idea-outcome:<the row's ledger>:<the idea's seq>, which rings no
+    one; an idea whose answer fails stays open, to be answered and told about by a later run, and one from a ledger not
+    on this machine is answered untold: (whether every answer was written, what it did, notes)."""
     word, then = SETTLED[r["status"]]
-    said = f"{word} by the human" + (f": {r['reason']}" if r["reason"] else "") + f" (ask #{r['ask']['seq']})"
-    by_ledger, done, notes = {}, [], []
-    for i in r["ideas"]:
-        if i["status"] == "open":
-            by_ledger.setdefault(i["source"].partition("/")[0], []).append(i)
-    for name, mine in by_ledger.items():
+    [ask] = r["asks"]
+    said = f"{word} by the human" + (f": {r['reason']}" if r["reason"] else "") + f" (ask #{ask['seq']})"
+    label, pending = f"{r['ledger']} {r['cause']}", [i for i in r["ideas"] if i["status"] == "open"]
+    answered, done, notes = [], [], []
+    for i in pending:
+        ok, _, err = effects.run("ledger", "answer", str(i["seq"]), said, "--as", IDEAS,
+                                 env=dict(os.environ, LEDGER_DIR=os.path.join(state, r["ledger"])))
+        if ok:
+            i.update(status="answered", answer=said)
+            answered.append(i)
+            done.append(f"answered #{i['seq']}")
+        else:
+            notes.append(f"{label}: answering #{i['seq']} failed, so it stays open for the next run: {err.strip()}")
+    for i in answered:
+        name = i["source"].partition("/")[0]
         where = ledger_dir(state, name)
         if where is None:
-            notes.append(f"{r['ledger']} {r['cause']}: {mine[0]['source']} is in no ledger on this machine, so no one "
-                         f"is told about {seqs(mine)}")
+            notes.append(f"{label}: {i['source']} is in no ledger on this machine, so no one is told about #{i['seq']}")
+            continue
+        ok, _, err = effects.run("ledger", "ask", "-", f"Suggestion box: your idea #{i['seq']} in {r['ledger']} "
+                                 f"({r['cause']}) was {said}. {then.format(ledger=r['ledger'])}", "--to", "driver",
+                                 "--as", IDEAS, "--key", f"idea-outcome:{tag(r['ledger'])}:{i['seq']}",
+                                 env=dict(os.environ, LEDGER_DIR=where))
+        if ok:
+            done.append(f"told {name} about #{i['seq']}")
         else:
-            ok, _, err = effects.run("ledger", "ask", "-", f"Suggestion box: your idea {seqs(mine)} in {r['ledger']} "
-                                     f"({r['cause']}) was {said}. {then.format(ledger=r['ledger'])}", "--to", "driver",
-                                     "--as", IDEAS, "--key", f"idea-outcome:{r['ledger']}:{r['ask']['seq']}:"
-                                     f"{'+'.join(str(i['seq']) for i in mine)}"[:128],
-                                     env=dict(os.environ, LEDGER_DIR=where))
-            if not ok:
-                notes.append(f"{r['ledger']} {r['cause']}: telling {name} failed, so {seqs(mine)} stay open: "
-                             f"{err.strip()}")
-                continue
-            done.append(f"told {name}")
-        for i in mine:
-            ok, _, err = effects.run("ledger", "answer", str(i["seq"]), said, "--as", IDEAS,
-                                     env=dict(os.environ, LEDGER_DIR=os.path.join(state, r["ledger"])))
-            done.append(f"answered #{i['seq']}" if ok else f"answering #{i['seq']} failed: {err.strip()}")
-            if ok:
-                i.update(status="answered", answer=said)
-    return done, notes
+            notes.append(f"{label}: telling {name} about #{i['seq']} failed: {err.strip()}")
+    return len(answered) == len(pending), done, notes
 
 
 def render(ranked, run, dry):
@@ -291,40 +326,52 @@ def render(ranked, run, dry):
     return lines + ["", "## This run", "", *run]
 
 
-def triage(state, idea_rows, lesson_rows, report, dry):
-    """The suggestion box's run over every ledger under state: (its report's lines, one line for the main report), or
-    ([], "") for an empty box. idea_rows and lesson_rows are outcomes.jsonl's idea and lesson rows; report, where the
-    report goes, which each ask names. A dry run files nothing and reads cos queue only to count its slots."""
-    ideas, asks = read(state, idea_rows)
-    ranked = rows(ideas, asks, lesson_rows)
-    if not ranked:
-        return [], ""
+def triage(state, outcomes, record, report, dry):
+    """The suggestion box's run over every ledger under state: (its report's lines, one line for the main report).
+    outcomes(kind) reads outcomes.jsonl's rows of a kind, and record(rows) appends rows to it; report, where the report
+    goes, which each ask names. A dry run files and records nothing, and reads cos queue only to count its slots."""
+    ideas, asks = read(state, outcomes("idea"))
+    covers = recorded(outcomes("idea-ask"))
+    ranked = rows(ideas, asks, covers, outcomes("lesson"))
     eligible = [r for r in ranked if r["eligible"]]
-    n, why = slots() if eligible else (0, "")
-    asked, settled, notes = [], [], [r["note"] for r in ranked if r["note"]]
+    n, why = slots(state) if eligible else (0, "")
+    asked, settled, whole, notes = [], [], 0, [r["note"] for r in ranked if r["note"]]
+    # shortcut: the queue is counted once, before the asks, so an ask another writer files meanwhile can take cos queue
+    # past COS_QUEUE_MAX, as cos start's read-then-write can; serialize the queue's writers if that ever matters.
     for r in eligible[:n]:
-        seq, failed = (None, None) if dry else file_ask(r, state, report)
+        covered = sorted(i["seq"] for i in r["ideas"])
+        seq, failed = (None, None) if dry else file_ask(r, covered, state, report)
         if failed:
             notes.append(f"{r['ledger']} {r['cause']}: the ask failed: {failed}")
         elif dry:
             asked.append(f"would ask: {r['ledger']} {r['cause']}")
         else:
+            # Right after the ask: a run that stops between the two finds the ask again on its key.
+            record([{"v": 1, "kind": "idea-ask", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                     "ledger": r["ledger"], "ask": seq, "ideas": covered}])
+            covers[r["ledger"], seq] = set(covered)
             asked.append(f"asked #{seq}: {r['ledger']} {r['cause']}")
-            r.update(status="asked", ask={"seq": seq}, reason="")
+            r.update(status="asked", asks=[{"seq": seq}], reason="")
     for r in (r for r in ranked if r["settle"]):
         if dry:
             settled.append(f"would settle {r['ledger']} {r['cause']}: answer "
                            f"{seqs([i for i in r['ideas'] if i['status'] == 'open'])}")
         else:
-            done, more = settle(r, state)
-            settled.append(f"settled {r['ledger']} {r['cause']}: {', '.join(done) or 'nothing'}")
+            complete, did, more = settle(r, state)
+            whole += 1 if complete else 0
+            settled.append(f"{'settled' if complete else 'settled in part'} {r['ledger']} {r['cause']}: "
+                           f"{', '.join(did) or 'nothing'}")
             notes += more
+    notes += [f"ask #{k} in {ledger} has no record in outcomes.jsonl of the ideas it covers: ignored"
+              for (ledger, k), a in asks.items() if a["status"] == "open" and (ledger, k) not in covers]
     uncaused = sum(1 for i in ideas if i["status"] == "open" and not i["cause"])
     if uncaused:
-        notes.append(f"{many(uncaused, 'open idea')} with no cause yet, each a row of its own until the session names one")
-    fewer = why or (f"{many(len(eligible), 'row')} eligible" if len(eligible) < MAX_ASKS else "")
+        notes.append(f"{many(uncaused, 'open idea')} with no cause yet, each in its own row or its key's until the "
+                     "session names one")
+    fewer = why or ("the box is empty" if not ranked
+                    else f"{many(len(eligible), 'row')} eligible" if len(eligible) < MAX_ASKS else "")
     run = [f"- {line}" for line in asked + settled]
     run += [f"- {many(len(asked), 'ask')} of at most {MAX_ASKS}: {fewer}"] if fewer else []
     opened = sum(1 for r in ranked if r["status"] in OPEN)
     return render(ranked, run + [f"- note: {note}" for note in notes], dry), \
-        f"{many(opened, 'open row')}, {many(len(asked), 'ask')} filed, {many(len(settled), 'row')} settled: {report}"
+        f"{many(opened, 'open row')}, {many(len(asked), 'ask')} filed, {many(whole, 'row')} settled: {report}"

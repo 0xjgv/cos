@@ -111,7 +111,7 @@ cp "$cursor" "$tmp/cursor.was"
 log="$COS_STATE/distill/$(date +%Y-%m-%d).log"
 rm -f "$log" "$tmp/osascript.log"
 out=$("$tmp/quiet/distill.py" --dry-run 2>/dev/null) && s=0 || s=$?
-[[ $s -eq 1 && $out == "distill: suggestion box: empty"$'\n'"distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept" ]] &&
+[[ $s -eq 1 && $out == "# Suggestion box (dry run: nothing filed or written)"$'\n'*$'\n'"- 0 asks of at most 3: the box is empty"$'\n'"distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept" ]] &&
   cmp -s "$cursor" "$tmp/cursor.was" && [[ ! -e $log && ! -e $tmp/osascript.log ]] ||
   fail "dry run, empty retro with a closed task: exit $s: $out / log $(cat "$log" 2>&1) / notice $(cat "$tmp/osascript.log" 2>&1)"
 out=$("$tmp/quiet/distill.py" 2>/dev/null) && s=0 || s=$?
