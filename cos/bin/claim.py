@@ -5,8 +5,10 @@ import time
 # the hook took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
+import bisect
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -124,6 +126,10 @@ HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*((?:[^\s;&|()<>'\"\\]|\\.|'[^'\n]*'|\
 SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]|" + COMMENT, re.S)
 BACKTICK = re.compile(r"(?<!\\)`")
 PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|" + COMMENT + "|[()]")
+# What bodies() reads on its way to a heredoc: an arithmetic $((...)) whole (its << shifts), bash's $'...' whole (its \'
+# escapes), what substitutions() reads, a ( or ), a newline, and a << with its word.
+SYNTAX = re.compile(r"\$\(\(.*?(?:\)\)|\Z)|\$'(?:\\.|[^\\'])*'|" + SUBSTITUTION.pattern + r"|[()\n]|" + HEREDOC.pattern,
+                    re.S)
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
 # What a chief's question says, before its tag, of when the PermissionRequest hook closes it (unanswered): an answer
@@ -260,22 +266,35 @@ def scan(lexed, here, found, cd=True):
 def bodies(lines):
     """The indexes of lines inside a heredoc, terminator included, each to whether bash expands it (an unquoted word):
     a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
-    A `<< word` whose terminator never comes is not a heredoc (echo "a <<b"), so its lines stay.
-    shortcut: a quoted `<< word` whose terminator does come reads as one, which hides the lines between; commands()
-    reads such a << as a command, so the guard denies it."""
-    inside, i = {}, 0
-    while i < len(lines):
-        line, i = lines[i], i + 1
-        for m in HEREDOC.finditer(line):
-            if line[:m.start()].count("$((") > line[:m.start()].count("))"):
-                continue
-            tabs, end = m[1] == "-", "".join(shlex.split(m[2]))
-            close = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if tabs else lines[k]) == end),
-                         None)
-            if close is not None:  # a line's heredocs take their bodies in turn
-                inside.update(dict.fromkeys(range(i, close + 1), not re.search(r"['\"\\]", m[2])))
-                i = close + 1
-    return inside
+    A << counts where bash reads one, outside quotes, comments and $((...)), in a command substitution too (echo "a <<b"
+    holds none). Its body starts on the line after the next newline outside quotes, and a << whose terminator never
+    comes is not a heredoc, so its lines stay.
+    shortcut: a ) that ends a case pattern closes a command substitution here, and a comment in backticks runs past
+    their close; read them when an agent merges that way."""
+    text, inside, stack, ends, i = "\n".join(lines), {}, [""], [], 0
+    starts = [*itertools.accumulate((len(line) + 1 for line in lines), initial=0)]  # each line's offset in text
+    while True:
+        m = SYNTAX.search(text, i)
+        if not m:
+            return inside
+        i, top = m.end(), stack[-1]
+        if top == '"' and m[0] not in ('"', "`", "$(") and m[0][0] != "\\":
+            i = m.start() + 1  # text in double quotes: read on past its first character
+        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top == "(":
+            stack.pop()
+        elif m[0] in ('"', "`", "$(", "("):
+            stack.append(m[0][-1])
+        elif m[0].startswith("<<"):
+            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2])))
+        elif m[0] == "\n" and ends:
+            k = bisect.bisect(starts, m.start())  # the next line
+            for tabs, end, expands in ends:  # a line's heredocs take their bodies in turn
+                close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
+                             None)
+                if close is not None:
+                    inside.update(dict.fromkeys(range(k, close + 1), expands))
+                    k = close + 1
+            ends, i = [], starts[k]
 
 
 def pushes(command, cwd):
@@ -493,7 +512,7 @@ def commands(text):
     lines stays one word, a heredoc's body is text and left out, a command substitution is the word $_, and a command's
     script (script()) and a command substitution's (substitutions(), in a heredoc's body too when bash expands it) are
     read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
-    its quoting as blanks (QUOTING). A << the lexing does not read as a redirection is the command ["<<"]."""
+    its quoting as blanks (QUOTING)."""
     lines = joined(text).split("\n")
     inside = bodies(lines)
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
@@ -501,10 +520,6 @@ def commands(text):
     lexed = tokens(kept, BashLex) or [
         token for line in kept.split("\n")
         for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
-    if len(HEREDOC.findall(kept)) != lexed.count("<<"):
-        # A << the lexing reads as text (in quotes): the lines bodies() took as its body may run. shortcut: a line read
-        # with its quoting as blanks lexes its quoted << as one; read it when an agent merges that way.
-        yield ["<<"]
     for words in filter(None, simple(lexed)):
         yield words
         run = script(program(words))

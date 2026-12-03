@@ -446,7 +446,19 @@ gh pr merge 7
 EOF' 'echo "a <<EOF"
 gh pr merge 7
 EOF
-cat <<EOF' 'cat <<EOF
+cat <<EOF' "echo \"<<true\" '<<'
+gh pr merge 7
+true" 'echo "<<true" "<<"
+gh pr merge 7
+true' "echo 'x <<true'
+gh pr merge 7
+true" 'echo "a
+<<true
+"
+gh pr merge 7
+true' "echo \$'it\\'s <<EOF'
+gh pr merge 7
+EOF" 'cat <<EOF
 $(echo "<<X"
 gh pr merge 7
 X
@@ -479,7 +491,8 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
            'echo "python3 deploy_web.py"' 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
            "cd /w && git add -A && git status && git diff && git log -1 && git show && git blame f && git commit -m 'never gh pr merge 7' | head -1 | tail -1 | wc -l; egrep x f; fgrep x f; ls; true; :" \
            'ledger say x "$(date): the human runs gh pr merge 7"' \
-           "ledger say x 'Document \`gh pr merge 7\` in the runbook'" "rg -F '\$(gh pr merge 7)' tests" "cat > t.sh <<'EOF'
+           "ledger say x 'Document \`gh pr merge 7\` in the runbook'" "rg -F '\$(gh pr merge 7)' tests" \
+           "ledger say x 'Use <<EOF to document gh pr merge 7'" "cat > t.sh <<'EOF'
 gh pr merge 7
 EOF" "cat > t.sh <<'EOF'
 echo \"\$(gh pr merge 7)\"
@@ -508,7 +521,9 @@ for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $
            "cd /w  # it's the check
 pkill -f x" "git commit -m 'a
 b' && pkill x" "echo \$'don\\'t'; pkill -f x" "echo \"a <<END\"
-pkill -f x" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
+pkill -f x" "echo \"a <<END\"
+pkill -f x
+END" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
            "nice -n 5 pkill x" "setsid pkill x" "stdbuf -o L pkill x" "stdbuf -oL pkill x" "doas -u root pkill x" \
            "caffeinate -t 5 pkill x" "eval 'pkill -f x'" "env -S 'pkill -f x'" "kill -1" "kill -9 -1" "kill -- -1" \
            "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \
