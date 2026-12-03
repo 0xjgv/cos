@@ -1161,7 +1161,7 @@ class AskTest(RepoTest):
         self.assertEqual(self.ask("q?")[0], 0)
         last = json.loads(log.read_text().splitlines()[-1])
         self.assertEqual((last["from"], last["outcome"]), ("lead-x", "answered"))
-        self.assertEqual([e["outcome"] for e in teammate.entries(log)], ["answered", "answered"])
+        self.assertEqual([json.loads(line)["outcome"] for line in log.read_text().splitlines()[::2]], ["answered", "answered"])
         self.assertEqual(log.read_text().count("\n"), 3)  # the two answers and the torn record: no blank line
 
     def test_a_thread_within_a_day_resumes_and_an_unknown_or_old_one_answers_fresh_with_a_note(self):

@@ -294,20 +294,12 @@ def new(name, description, harness, globally=False):
 
 
 def entries(log):
-    """Each record in log; a line that is no JSON object (one cut short by a killed ask) is skipped."""
-    found = []
-    for line in log.read_text().splitlines() if log.exists() else []:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(entry, dict):
-            found.append(entry)
-    return found
+    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
 
 
 def record(log, entry):
-    """Append entry as one line; after a record cut short with no newline, start a new line, so readers keep both."""
+    """Append entry as one line; after a record cut short with no newline, start a new line, so the record is lost
+    alone and cos evidence, reading one record per line, still reads this one."""
     with log.open("a+b") as f:
         torn = False
         if f.tell():

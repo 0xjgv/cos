@@ -8,4 +8,4 @@ The lead terms ask `reviewer`, or a `reviewer-<x>` of another family, before `DO
 Each machine that runs leads needs a local `reviewer`: `cos teammate new reviewer --global` writes the packaged role (Codex),
 and a lead whose family is `reviewer`'s (a Codex lead, with the packaged role) needs a `reviewer-<x>` of another family,
 made with `cos teammate new reviewer-<x> --global --description "<text>" --harness claude:<model>:<effort>`.
-A teammate log record cut short no longer hides the answer written after it: `cos teammate ask` starts a new line after it, and its readers skip it.
+A teammate log record cut short no longer hides the answer written after it: `cos teammate ask` starts a new line after it, and `cos evidence` skips it.
