@@ -659,6 +659,27 @@ class Chief(Base):
         self.run_main("--auto")
         self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
 
+    def test_a_chief_back_on_its_conversation_on_another_version_landed_and_says_so(self):
+        # The installed claude flipped while it resumed: it is back, on the version cos chief found.
+        with mock.patch.object(restart, "installed", lambda: "2.1.334"):
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"lead-a: restarted {OLD} -> 2.1.334: it came back on Claude Code {NEW}, not 2.1.334", out)
+        self.assertEqual((len(self.c.typed), self.popped), (1, []))
+
+    def test_a_claude_code_on_another_conversation_in_its_pane_is_not_it_coming_back(self):
+        real = self.c.key
+
+        def key(name):  # cos chief started a new conversation, not its own
+            real(name)
+            if self.c.typed and self.c.state == "claude":
+                self.c.sid = "5e551011-0000-4000-8000-0000000000ff"
+        self.c.key = key
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        (text,) = self.popped
+        self.assertIn(f"cos chief did not bring it back in {restart.START_S} s. By hand: ", text)
+
     def test_a_suspended_chief_with_another_claude_code_in_front_gets_no_key(self):
         # Its registry says idle, and the prompt on screen is the other session's: /exit would end that one.
         with mock.patch.object(restart, "foreground", lambda pane: self.c.pid + 1):

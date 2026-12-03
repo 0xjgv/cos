@@ -1096,7 +1096,8 @@ The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
 A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt and no open question (`AskUserQuestion` makes its registry say `waiting`), but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
 cos types `/exit`, waits for its process to end and its pane to show its shell, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> 'cos: restarted onto <version>.'` (`env -u CLAUDE_CONFIG_DIR` on the default account) and Enter.
-It counts once a Claude Code process in that pane runs the same conversation on the installed version: a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
+It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
+That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
 A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
@@ -1141,7 +1142,7 @@ A Reason message is `isMeta`, so a WAKE does not drop it.
 A requester is restarted once its registry has said `idle` for 5 seconds, a chief too and on any version: the request is its consent.
 A worker's restart is the same `/restart`, typed and checked the same way, but it counts once the registry's `startedAt` grows: `/restart` rewrites it on the same pid, on the same version too, where lsof and the version show nothing.
 A worker with Remote Control connected, or whose folder is gone, gets no key: its request is given up at once and its task's chief told why.
-A chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) is exited and resumed as a stale chief is, with `cos: restarted onto <version>; continue: <note>` as its resume's first prompt, and its request is done once it is back;
+A chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) is exited and resumed as a stale chief is, with `cos: restarted onto <version>; continue: <note>` as its resume's first prompt, and its request is done once it is back, on any version;
 one no `chief.json` names, or whose `chief.json` records no pane, waits, and is given up after 30 minutes.
 A session whose launch flags `/restart` cannot carry over (see Stale sessions) has its request given up at once; the refusal is kept in the request, so when the alert reaches nobody, the next pass alerts again and types nothing.
 For a worker, the pass after the restart, not the same one, sends `cos: restarted onto <version>; continue: <note>` (`cos: restarted onto <version>.` with no note) over Reason to the conversation, so the session takes a turn on it: a Reason message sent while a session re-execs can be lost.

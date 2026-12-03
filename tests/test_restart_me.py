@@ -209,6 +209,17 @@ class Pass(Me):
         (self.home / "sessions" / f"{self.c.pid}.json").write_text(json.dumps(self.c.registry()))  # its new process
         self.assertIn("nothing it reloads changed since", self.ask("again")[2])
 
+    def test_a_chief_back_on_another_version_than_the_installed_one_is_done_and_says_so(self):
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            self.as_chief(stack)
+            stack.enter_context(mock.patch.object(restart, "installed", lambda: "2.1.334"))  # it lands on NEW
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"lead-a: restarted on request: it came back on Claude Code {NEW}, not 2.1.334", out)
+        self.assertEqual((len(self.c.typed), self.popped), (1, []))
+        self.assertFalse(self.path().exists())
+
     def test_a_busy_chief_with_a_request_gets_no_key(self):
         self.ask(NOTE)
         self.c.status = "busy"

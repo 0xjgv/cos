@@ -49,6 +49,8 @@ alert or pop-up,
 and nothing typed on the next pass;
 a chief on the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief with Remote Control connected keeps it and never gets `/remote-control`;
+a chief back on its conversation on another version than the installed one (a flip while it started) counts as restarted, its output naming both, with no pop-up;
+a Claude Code on another conversation in its pane is not it coming back: the human gets the by-hand pop-up;
 a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt gets no key;
 a suspended chief with another Claude Code in front of it in its pane gets no key, though its registry says idle and a prompt shows;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;

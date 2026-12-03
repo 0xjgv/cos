@@ -19,6 +19,7 @@ The pass: a request from the ledger's chief gets `/exit`,
 then `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> 'cos: restarted onto <version>; continue: <note>'` in its pane's shell,
 and is done in that pass with no Reason line or pop-up,
 and its next request is refused by the receipt;
+a chief back on another version than the installed one is done, its output naming both, with no pop-up;
 a busy chief with a request gets no key;
 a request on the installed version restarts, and counts as restarted only once `startedAt` grows, never by version;
 a busy session, or one idle under 5 s, waits and gets no key;

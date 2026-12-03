@@ -535,12 +535,13 @@ def flags(args):
 def reopen_chief(s, text, stuck, to=None, config=None, after=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
-    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows its shell, after() when given (failover's
-    transcript copy: why it failed, or None), and `cd <its cwd> && env <config> LEDGER_DIR=<ledger> cos chief <its
-    flags> --resume <id> <text>` typed there, under config (its own by default). ok once a Claude Code process in its
-    pane runs that conversation, on to when given; Remote Control, which its settings turn on, comes back by itself on
-    the same link. entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human:
-    stuck, then why and the line to run by hand."""
+    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
+    its shell, after() when given (failover's transcript copy: why it failed, or None), and `cd <its cwd> && env
+    <config> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> <text>` typed there, under config (its own by
+    default). ok once a Claude Code process in its pane runs that conversation, with why naming its version when to is
+    given and it runs another; Remote Control, which its settings turn on, comes back by itself on the same link.
+    entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human: stuck, then why
+    and the line to run by hand."""
     pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
     config = config or s["config"]
     try:
@@ -560,6 +561,7 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return False, "another pass is reopening it", False
+
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
             return ready(pane, pid, s["config"]) if foreground(pane) == pid else \
                 f"its pane's foreground is not its Claude Code (pid {pid})"
@@ -580,13 +582,15 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
         rex_send(pane, line)
         rex_key(pane, "enter")
 
-        def back():
+        def back():  # its registry, once a Claude Code in its pane runs its conversation
             fg = foreground(pane)
             reg = registry(fg, config) if fg else None
-            return bool(reg) and reg["sessionId"] == sid and (not to or reg.get("version") == to)
-        if not until(back, START_S):
+            return reg if reg and reg["sessionId"] == sid else None
+        reg = until(back, START_S)
+        if not reg:
             return down(f"cos chief did not bring it back in {START_S} s")
-        return True, "", True
+        version = reg.get("version")
+        return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
 
 def alive(pid, start):
@@ -861,12 +865,12 @@ def answer(name, dry, heads):
                 ok, why, keyed = reopen_chief(
                     head, f"cos: restarted onto {version}" + (f"; continue: {req['note']}" if req["note"] else "."),
                     f"cos restart-me: {s['name']} ({s['conv']}) asked to restart; cos typed /exit to restart it onto "
-                    f"{version}")
+                    f"{version}", installed())
             else:
                 ok, why, keyed = restart(s, lambda: started(registry(s["pid"], s["config"])) > req["started"],
                                          "restarted")
             print(label + ("restarted on request" + ("" if head else "; its note goes over Reason on the next pass")
-                           if ok else f"not restarted on request: {why}"))
+                           if ok else "not restarted on request") + (f": {why}" if why else ""))
             failed += not ok
             if ok and head:  # its note was its first prompt: done
                 receipt(dict(head, pid=foreground(head["pane"])))
@@ -1063,7 +1067,7 @@ def main(argv):
                                               f"restart it onto {to}", to)
             else:
                 ok, why, keyed = restart(s, onto(s["pid"], to), f"on {to}")
-            print(label + (f"restarted {s['version']} -> {to}" if ok else f"not restarted: {why}"))
+            print(label + (f"restarted {s['version']} -> {to}" if ok else "not restarted") + (f": {why}" if why else ""))
             failed += not ok
             if ok:
                 r["done"] = now()
