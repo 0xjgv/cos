@@ -14,7 +14,7 @@ from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 from watches import find_pr
 
-POLL = timedelta(seconds=max(1, int(os.environ.get("COS_POLL_S") or 330)))
+POLL = timedelta(seconds=prstate.POLL_S)
 HOT = min(POLL, timedelta(seconds=max(1, int(os.environ.get("COS_POLL_HOT_S") or 60))))
 FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))

@@ -68,7 +68,7 @@ class Admin(BaseHTTPRequestHandler):
 def admin(test, replies=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
     server.replies = replies or {}
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
     test.addCleanup(server.server_close)
     test.addCleanup(server.shutdown)
     return f"http://127.0.0.1:{server.server_port}"
@@ -559,7 +559,7 @@ class DoctorTests(unittest.TestCase):
         self.replies = {}
         server = ThreadingHTTPServer(("127.0.0.1", 0), DoctorAdmin)
         server.replies = self.replies
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.up = f"http://127.0.0.1:{server.server_port}"
@@ -1209,24 +1209,18 @@ class DoctorTests(unittest.TestCase):
                "be woken; in each session run `/mcp` and reconnect reason-network, or restart the session; "
                "`reason-network doctor` checks the daemon")
 
-    def test_agent_sessions_missing_from_reason_are_a_problem(self):
-        self.ps.write_text("  31 ttys001 /u/.local/bin/claude --resume a\n  32 ttys002 claude\n"
-                           "  33 ttys003 codex resume\n")
-        self.sessions("claude-code", "cli")
-        got = self.doctor()
-        self.assertEqual(got.returncode, 1, got.stdout)
-        self.assertIn("PROBLEM " + self.MISSING.format("2 claude-code running, 1 on Reason; 1 codex running, 0 on Reason"),
-                      got.stdout.splitlines())
-
-    def test_as_many_sessions_on_reason_as_run_is_healthy(self):
+    def test_as_many_sessions_on_reason_as_run_is_healthy_and_one_more_is_a_problem(self):
         self.ps.write_text("  31 ttys001 /u/.local/bin/claude --resume a\n  32 ttys002 codex\n")
         self.sessions("claude-code", "codex", me=False)  # outside a session: the top-level machine
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         with self.ps.open("a") as ps:
-            ps.write("  33 ttys003 claude\n")
-        self.assertIn("PROBLEM " + self.MISSING.format("2 claude-code running, 1 on Reason"), self.doctor().stdout)
+            ps.write("  33 ttys003 claude\n  34 ttys004 codex resume\n")
+        got = self.doctor()
+        self.assertEqual(got.returncode, 1, got.stdout)
+        self.assertIn("PROBLEM " + self.MISSING.format("2 claude-code running, 1 on Reason; 2 codex running, 1 on Reason"),
+                      got.stdout.splitlines())
 
     def test_non_interactive_agent_runs_are_not_sessions(self):
         self.ps.write_text("  41 ttys001 claude -p hi --output-format json\n  42 ttys001 claude --print hi\n"
@@ -1773,7 +1767,7 @@ class WatchTests(unittest.TestCase):
         (self.root / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": pr}}}))
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
         self.server.seen, self.server.replies = [], {}
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", COS_STATE=str(self.root / "state"),
