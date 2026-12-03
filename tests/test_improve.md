@@ -2,7 +2,7 @@
 `metrics`: the typed-turn rule (human prompts counted, an accepted suggestion counted and reported apart;
 a peer prompt, a WAKE packet, a prompt with only a `<system-reminder>`, a task notification, a cos notice and a tool result not;
 a forked transcript's copy counted once;
-a lead's brief (read first from a fork, or a later recovery brief) and `cos revive`'s notice not);
+a lead's brief (read first from a fork, or a later recovery brief) and `cos revive`'s notices, after a reboot too, not);
 the product and overhead split (a product origin's worktree branch product, its default branch and another repository overhead, a product list from `improve.json`;
 a fork with the product's name, a repository whose origin/HEAD is `trunk` and a detached HEAD in a removed worktree overhead, a renamed checkout of the product product);
 the change join (a one-to-one cross-repository body link, a ticket key across weeks landing in the week its last PR merged, an unrelated `UTF-8` title or dated branch not a ticket);

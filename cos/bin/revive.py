@@ -22,11 +22,17 @@ from identities import OWNER, as_conversation, other_model, owner_hash, worker_c
 USAGE = "usage: cos revive [--all] [--dry-run] | cos revive --auto"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
         '(cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
+DIED = "Any command you had running (tests, servers, watchers) died with it."
+BOOT_TEXT = ("This machine restarted since your session last ran, and cos revive reopened this conversation. " + DIED
+             + ' Check your worktree, your PR (cos pr "$LEDGER_AS") and ledger show "$LEDGER_AS", then carry on.')
 CHIEF_TEXT = ("cos: your last session ended uncleanly and leads wrote to you since: {n} open in ledger inbox. "
               "cos serve reopened it; run ledger inbox and act on them.")
+BOOT_CHIEF_TEXT = ("cos: this machine restarted since your last session ran, and cos serve reopened it. " + DIED
+                   + " Run ledger board and ledger inbox, then carry on.")
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
-# --auto: a no-PR lead seen dead GRACE_S is resumed. After the 1st and 2nd
-# resume in an hour the next waits RETRY_S[0] and RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd),
+LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
+# --auto: a lead seen dead GRACE_S is resumed, at once when it last ran before this machine booted. After the 1st and
+# 2nd resume in an hour the next waits RETRY_S[0] and RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd),
 # one pop-up goes to the human instead, and the session stays down until it is seen live or cos revive runs by hand.
 GRACE_S = 180
 RETRY_S = (60, 300, 900)
@@ -157,10 +163,11 @@ def reopen(ledger, t, pane, text, say, config=None):
 
 
 def still_due(ledger, t):
-    """Whether the task is still active with no PR, on a fresh read of its ledger: a pass reads each board once."""
+    """Whether t's lead may be resumed now, on a fresh read of its ledger (a pass reads each board once): its task is
+    still active, in review or blocked, and effects.refusal() has no objection, an unread PR or Reason included."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     now_t = next((x for x in (board or {}).get("tasks", []) if x.get("id") == t.get("id")), None)
-    return bool(now_t) and now_t.get("state") == "active" and not (now_t.get("fields") or {}).get("pr")
+    return bool(now_t) and now_t.get("state") in LEADING and effects.refusal(now_t) is None
 
 
 def revive_ledger(ledger, live, dry):
@@ -173,7 +180,7 @@ def revive_ledger(ledger, live, dry):
     failed = 0
     for t in board["tasks"]:
         task, lead, f = t.get("id"), t.get("lead") or t.get("id"), t.get("fields") or {}
-        if t.get("state") not in ("active", "review", "blocked"):
+        if t.get("state") not in LEADING:
             continue
         say = lambda msg: print(f"{label}/{task}: {msg}")
         what, pane = look(t, live)
@@ -255,17 +262,46 @@ def hooked(home):
 
 
 def tracked(conv):
-    """Whether cos tracks conv's exits: a Claude Code session whose config runs the SessionEnd hook and whose
-    transcript was written since --auto first ran. One that ended before then may have exited cleanly with no record
-    of it. A Codex session records its clean exits (any SessionEnd) but is not tracked here: its transcript is
-    not read, so --auto leaves it to cos revive."""
+    """When conv last wrote its transcript, if cos tracks its exits, else None: tracked is a Claude Code session whose
+    config runs the SessionEnd hook and whose transcript was written since --auto first ran. One that ended before
+    then may have exited cleanly with no record of it. A Codex session records its clean exits (any SessionEnd) but is
+    not tracked here: its transcript is not read, so --auto leaves it to cos revive."""
     kind, native = OWNER.fullmatch(conv).groups()
     home = deliver.transcript_home(native) if kind == "claude-code" else None
     path = home and hooked(home) and next(Path(home).glob(f"projects/*/{native}.jsonl"), None)
     try:
-        return bool(path) and path.stat().st_mtime >= since().stat().st_mtime
+        last = path.stat().st_mtime if path else None
+        return last if last is not None and last >= since().stat().st_mtime else None
     except OSError:
-        return False
+        return None
+
+
+def booted():
+    """When this machine booted, in epoch seconds; None when that cannot be read. A session that last wrote its
+    transcript before then died with the machine (or before it)."""
+    try:
+        if sys.platform == "darwin":
+            import ctypes
+            import ctypes.util
+
+            class Timeval(ctypes.Structure):
+                _fields_ = [("sec", ctypes.c_long), ("usec", ctypes.c_int32)]
+            tv, size = Timeval(), ctypes.c_size_t(ctypes.sizeof(Timeval))
+            libc = ctypes.CDLL(ctypes.util.find_library("c"))
+            failed = libc.sysctlbyname(b"kern.boottime", ctypes.byref(tv), ctypes.byref(size), None, ctypes.c_size_t(0))
+            return None if failed or not tv.sec else tv.sec + tv.usec / 1e6
+        with open("/proc/stat") as f:
+            return next(float(line.split()[1]) for line in f if line.startswith("btime "))
+    except (OSError, AttributeError, StopIteration, ValueError, IndexError):
+        return None
+
+
+def since_boot(recs, boot):
+    """Drops each --auto record from before this machine booted: after a restart, a session's death is timed, its
+    tries counted and any stop lifted from then on."""
+    for key in [k for k, r in recs.items()
+                if boot and max(r.get("dead") or 0, r.get("stopped") or 0, *(r.get("tries") or [])) < boot]:
+        del recs[key]
 
 
 def gate(recs, save, conv, ledger, first_s, act, stuck, say, ready=lambda: True):
@@ -303,9 +339,9 @@ def alive(recs, conv):
         r.pop("since", None)  # a chief's: its next death counts from that death's last write
 
 
-def auto_ledger(ledger, live, recs, save):
-    """One --auto pass over a ledger: its active no-PR leads that died uncleanly. Only a tracked session (tracked())
-    is resumed."""
+def auto_ledger(ledger, live, recs, save, boot):
+    """One --auto pass over a ledger: its leads (active, review or blocked, with a PR or not) that died uncleanly.
+    Only a tracked session (tracked()) is resumed; one that last ran before boot, at once."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     if board is None:
@@ -313,8 +349,7 @@ def auto_ledger(ledger, live, recs, save):
         return
     seen = set()
     for t in board["tasks"]:
-        f = t.get("fields") or {}
-        if t.get("state") != "active" or f.get("pr"):
+        if t.get("state") not in LEADING:
             continue
         conv = effects.lead_conversation(t)
         if not conv or end_mark(conv).exists():
@@ -332,26 +367,30 @@ def auto_ledger(ledger, live, recs, save):
         if what == "live" or address or running:  # live here, or elsewhere
             alive(recs, conv)
             continue
-        if not (recs.get(conv) or {}).get("stopped") and not tracked(conv):
+        last = tracked(conv)
+        if not (recs.get(conv) or {}).get("stopped") and not last:
             continue
+        rebooted = bool(boot and last and last < boot)  # it died with the machine: at once, and told so
+        text = BOOT_TEXT if rebooted else TEXT
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
-        stuck = (f"cos: {label}/{t.get('id')}, a lead with no PR, is still down after {CAP} resume attempts in an "
-                 f"hour, so cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
-        # A PR its task does not record yet wakes it, and an unread one waits.
-        gate(recs, save, conv, ledger, GRACE_S, lambda r, t=t, pane=pane, say=say: reopen(ledger, t, pane, TEXT, say),
-             stuck, say, ready=lambda t=t: still_due(ledger, t) and effects.branch_has_pr(t) is False)
+        stuck = (f"cos: {label}/{t.get('id')}, a lead, is still down after {CAP} resume attempts in an hour, so cos "
+                 f"stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
+        gate(recs, save, conv, ledger, 0 if rebooted else GRACE_S,
+             lambda r, t=t, pane=pane, say=say, text=text: reopen(ledger, t, pane, text, say),
+             stuck, say, ready=lambda t=t: still_due(ledger, t))
     t0 = now()
-    # A lead not looked at this pass (its pane unread, its task now with a PR) keeps its stop and its tries in the
-    # hour: only seen live or a hand-run cos revive lifts them.
+    # A lead not looked at this pass (its pane unread, its task closed) keeps its stop and its tries in the hour: only
+    # seen live or a hand-run cos revive lifts them.
     for c in [c for c, r in recs.items() if r.get("ledger") == ledger and c not in seen and not r.get("stopped")
               and not any(t0 - x < HOUR for x in r.get("tries") or [])]:
         del recs[c]
 
 
-def auto_chief(ledger, recs, save):
+def auto_chief(ledger, recs, save, boot):
     """One --auto pass over a ledger's chief, keyed by the ledger in recs: a Claude Code chief that died uncleanly
-    is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died. A
-    Codex or agy chief is left to `cos chief`, which resumes one that exited uncleanly."""
+    is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or at
+    once when it last ran before boot and its ledger has a task in LEADING. A Codex or agy chief is left to
+    `cos chief`, which resumes one that exited uncleanly."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:
@@ -378,16 +417,26 @@ def auto_chief(ledger, recs, save):
     # It died at its transcript's last write when first seen dead, kept until it is seen live (alive()): a reopen
     # that writes to it and dies before it answers leaves that mail counting. Ledger times are whole seconds.
     died = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []}).setdefault("since", int(last))
-    inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
-                              env=dict(os.environ, LEDGER_DIR=ledger))
-    if inbox is None:
-        print(f"{label} chief: ledger inbox read failed")
-        return
-    # The chief's own held notes are from driver; an item from before it died it may have seen.
-    mail = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
-            and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) >= died]
-    if not mail:
-        return
+    env = dict(os.environ, LEDGER_DIR=ledger)
+    if boot and last < boot:  # it died with the machine: its leads come back, so it does too, at once
+        board = effects.read_board(env)
+        if board is None:
+            print(f"{label} chief: ledger read failed")
+            return
+        if not any(t.get("state") in LEADING for t in board["tasks"]):
+            return
+        text, first_s = BOOT_CHIEF_TEXT, 0
+    else:
+        inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json", env=env)
+        if inbox is None:
+            print(f"{label} chief: ledger inbox read failed")
+            return
+        # The chief's own held notes are from driver; an item from before it died it may have seen.
+        mail = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
+                and i.get("from") != "driver" and (prstate.epoch(i.get("at")) or 0) >= died]
+        if not mail:
+            return
+        text, first_s = CHIEF_TEXT.format(n=len(mail)), GRACE_S
     address = effects.conversation_address(conv)
     elsewhere = None if address is effects.READ_FAILED else bool(address) or effects.running(native)
     if elsewhere is None:  # Reason or ps unread: no decision, and the record stays
@@ -395,7 +444,7 @@ def auto_chief(ledger, recs, save):
     if elsewhere:
         alive(recs, ledger)
         return
-    line = chief_line(ledger, rec, native, CHIEF_TEXT.format(n=len(mail)), "" if home == default else home)
+    line = chief_line(ledger, rec, native, text, "" if home == default else home)
     say = lambda msg: print(f"{label} chief: {msg}")
 
     def act(r):
@@ -407,9 +456,9 @@ def auto_chief(ledger, recs, save):
         except leadpane.Error as exc:
             return say(f"failed: Rex did not open a session for it: {exc}")
         say(f"reopened in Rex session {(made or {}).get('session_id')}")
-    gate(recs, save, ledger, ledger, GRACE_S, act,
-         f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour while leads' mail waits, so cos "
-         f"stopped reopening it; reopen it by hand: {line}", say)
+    gate(recs, save, ledger, ledger, first_s, act,
+         f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour, so cos stopped reopening it; "
+         f"reopen it by hand: {line}", say)
 
 
 def main(argv):
@@ -418,21 +467,25 @@ def main(argv):
         return 2
     if argv == ["--auto"]:
         since()
-        if (machine.read() or {}).get("auto_chief_revive") != "off":
-            with records("chief-revives.json") as (recs, save):
-                for ledger in effects.ledgers()[1]:
-                    try:
-                        auto_chief(ledger, recs, save)
-                    except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
-                        print(f"{Path(ledger).name} chief: cos revive --auto failed: {type(exc).__name__}: {exc}")
+        # Rex unread (as just after a boot) decides nothing, for a chief too, whose reopen opens a Rex session.
         live = effects.live_workers()
         if live is None:
             print("cos revive --auto: rex-agents status --all failed", file=sys.stderr)
             return 1
+        boot = booted()
+        if (machine.read() or {}).get("auto_chief_revive") != "off":
+            with records("chief-revives.json") as (recs, save):
+                since_boot(recs, boot)
+                for ledger in effects.ledgers()[1]:
+                    try:
+                        auto_chief(ledger, recs, save, boot)
+                    except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
+                        print(f"{Path(ledger).name} chief: cos revive --auto failed: {type(exc).__name__}: {exc}")
         with records() as (recs, save):
+            since_boot(recs, boot)
             for ledger in effects.ledgers()[1]:
                 try:
-                    auto_ledger(ledger, live, recs, save)
+                    auto_ledger(ledger, live, recs, save, boot)
                 except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
                     print(f"{Path(ledger).name}: cos revive --auto failed: {type(exc).__name__}: {exc}")
         return 0

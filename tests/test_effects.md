@@ -10,7 +10,7 @@ a real repo and temp rex-agents records and state: `lead_pr` reads the recorded 
 else the branch's: none for a branch never pushed,
 a merged one when its tracking ref was pruned,
 or below a newer local commit,
-an open PR from its repository or an ended one at a commit the worktree holds,
+an open PR from its repository (its owner's login in any case) or an ended one at a commit the worktree holds,
 never an older one at another commit,
 one whose head is already on the default branch (unless it is HEAD itself: the lead's own, merged),
 or a fork's;

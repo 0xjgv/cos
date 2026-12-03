@@ -43,13 +43,6 @@ def pr_state(url, timeout=30):
     return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
 
 
-def branch_has_pr(t, timeout=30):
-    """Whether the lead's branch has its PR on GitHub, one its task may not record yet (lead_pr()); None when it
-    cannot be read."""
-    state = lead_pr(dict(t, fields={k: v for k, v in (t.get("fields") or {}).items() if k != "pr"}), timeout)[1]
-    return None if state is None else state != "NONE"
-
-
 def running(native):
     """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
     --session-id); None when ps cannot be read."""

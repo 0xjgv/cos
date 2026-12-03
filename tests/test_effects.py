@@ -303,6 +303,8 @@ class Guards(unittest.TestCase):
         for prs, want in (([], (None, "NONE")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": "0" * 40}], (None, "NONE")),
                           ([dict(fork, url=PR, state="OPEN", headRefOid="0" * 40)], (None, "NONE")),
+                          ([{"url": PR, "state": "OPEN", "headRefOid": "0" * 40,
+                             "headRepositoryOwner": {"login": "O"}}], (PR, "OPEN")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": self.pushed}], (PR, "MERGED")),
                           ([{"url": PR + "0", "state": "OPEN", "headRefOid": "0" * 40}], (PR + "0", "OPEN"))):
             self.prs(*prs)
@@ -393,7 +395,6 @@ class Guards(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", self.pushed)
         self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
         self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"))
-        self.assertIs(effects.branch_has_pr(self.task()), True)
 
     def test_resume_lead_rechecks_the_pr_after_its_refresh(self):
         (self.tmp / "state").write_text("OPEN")
