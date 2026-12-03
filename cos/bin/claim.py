@@ -500,8 +500,8 @@ def merges(words):
     merge, or gh api's merge (API_MERGE)."""
     for i, word in enumerate(words):
         if os.path.basename(word) == "gh":
-            sub, args = subcommand(words[i + 1:])
-            if sub == "pr" and subcommand(args)[0] == "merge" or sub == "api" and API_MERGE.match(" ".join(args)):
+            sub, args = subcommand(words[i + 1:i + 9])  # a window keeps many gh words linear
+            if sub == "pr" and subcommand(args)[0] == "merge" or sub == "api" and API_MERGE.match(" ".join(words[i:])):
                 return True
     return False
 
@@ -526,7 +526,7 @@ def gated(command):
         return None
     try:
         found = commands(command)
-    except RecursionError:  # nested too deep to read: deny, the safe side
+    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side
         return GATED_REASON
     if any(merges(words) or deploys(words) for words in found) or any(map(opaque, found)) and NAMES.search(command):
         return GATED_REASON

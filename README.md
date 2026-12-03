@@ -258,7 +258,7 @@ a heredoc,
 `<<<` or `<(...)` (`echo 'gh pr merge 7' | bash`, `bash <<EOF`),
 or a `-c` or `eval` script that is a variable or a command substitution (`eval "$x"`).
 So `bash test.sh && git commit -m '...'` with a message that names `gh pr merge` is refused: run the two apart.
-It refuses a command nested too deep to read.
+It refuses a command it cannot read, one nested too deep say.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,
