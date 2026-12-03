@@ -15,5 +15,5 @@ removed when the process ends: a real-looking `LEDGER_AS`,
 `LEDGER_DIR`,
 `REASON_NETWORK`,
 `COS_INVOKED_AS` or a new variable in the runner's environment never reaches it.
-While other holders lock every slot in `$TMPDIR/cos-test-slots`, one per core, no unit starts; once one is free, the unit runs.
-Each run here points `TMPDIR` at its own temp dir, so it never takes the machine's slots.
+While other holders lock every slot in `~/.cache/cos-test-slots`, one per core, no unit starts; once one is free, the unit runs.
+Each run here points `HOME` at its own temp dir, so it never takes the machine's slots.

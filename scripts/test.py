@@ -42,9 +42,10 @@ def base():
     """Every unit's environment but HOME: a durable unit finds restate-sdk where the runner would, never downloads it."""
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
     env["PYTHONUSERBASE"] = site.getuserbase()
-    if uv := shutil.which("uv"):
-        env["UV_CACHE_DIR"] = subprocess.run([uv, "cache", "dir"], check=True, stdout=subprocess.PIPE,
-                                             text=True).stdout.strip()
+    if uv := shutil.which("uv"):  # a unit whose uv lookup failed resolves packages into its temp HOME instead
+        done = subprocess.run([uv, "cache", "dir", "--color", "never"], stdout=subprocess.PIPE, text=True)
+        if done.returncode == 0 and done.stdout.strip():
+            env["UV_CACHE_DIR"] = os.path.abspath(done.stdout.strip())
     return {**env, **JUNK}
 
 
@@ -67,9 +68,10 @@ def units(env):
 
 def slot():
     """The fd of a free one of the machine's slots, one per core, locked until it closes (or this process dies);
-    None while every runner's units hold them all."""
-    slots = Path(tempfile.gettempdir()) / "cos-test-slots"
-    slots.mkdir(exist_ok=True)
+    None while every runner's units hold them all. They live under HOME, which every lead and the canary share and
+    a runner inside a unit, with that unit's temp HOME, does not."""
+    slots = Path.home() / ".cache" / "cos-test-slots"
+    slots.mkdir(parents=True, exist_ok=True)
     for i in range(os.cpu_count()):
         fd = os.open(slots / str(i), os.O_CREAT | os.O_RDWR, 0o600)
         try:

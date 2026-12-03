@@ -54,13 +54,13 @@ def alive(pid):
 
 class RunnerTests(unittest.TestCase):
     def tree(self, files):
-        """A temp root holding the runner as scripts/test.py and files in tests/; TMPDIR is its tmp/, so the runner
+        """A temp root holding the runner as scripts/test.py and files in tests/; HOME is its home/, so the runner
         takes its slots there, never from the machine's."""
         root = Path(tempfile.mkdtemp(prefix="cos-runner-"))
         self.addCleanup(shutil.rmtree, root, True)
-        for d in ("scripts", "tests", "tmp"):
+        for d in ("scripts", "tests", "home"):
             (root / d).mkdir()
-        self.enterContext(mock.patch.dict(os.environ, TMPDIR=str(root / "tmp")))
+        self.enterContext(mock.patch.dict(os.environ, HOME=str(root / "home")))
         shutil.copy(RUNNER, root / "scripts" / "test.py")
         for name, text in files.items():
             (root / "tests" / name).write_text(text)
@@ -100,8 +100,7 @@ class RunnerTests(unittest.TestCase):
     def test_a_unit_sees_only_the_allowlist_the_junk_and_a_home_of_its_own(self):
         root = self.tree({"test_env.py": ENV_PROBE})
         real = Path.home() / ".local" / "state" / "cos"
-        env = {"PATH": os.environ["PATH"], "TMPDIR": os.environ["TMPDIR"], "HOME": str(Path.home()),
-               "LEDGER_AS": "cos-real-lead",
+        env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "LEDGER_AS": "cos-real-lead",
                "LEDGER_DIR": str(real / "cos-cos"), "REASON_NETWORK": str(Path.home() / ".local" / "bin" / "reason"),
                "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real)}
         run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
@@ -113,7 +112,7 @@ class RunnerTests(unittest.TestCase):
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
                              sorted(["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME",
-                                     "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK", "TMPDIR",
+                                     "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
             self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),
                              ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir",
@@ -131,8 +130,8 @@ class RunnerTests(unittest.TestCase):
     def test_a_unit_starts_only_once_a_slot_of_the_machine_s_budget_is_free(self):
         # As another runner whose units hold every slot, one per core.
         root = self.tree({"ok.sh": "echo ran >ran.txt\n"})
-        slots = root / "tmp" / "cos-test-slots"
-        slots.mkdir()
+        slots = root / "home" / ".cache" / "cos-test-slots"
+        slots.mkdir(parents=True)
         held = []
         for i in range(os.cpu_count()):
             f = (slots / str(i)).open("w")
