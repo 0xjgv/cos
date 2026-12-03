@@ -578,10 +578,13 @@ git_q -C "$HOME/.claude" worktree add -b distill-g "$tmp/wt-g" origin/main
 seq 3 >"$tmp/wt-g/g.txt" && printf 'x\n' >"$COS_STATE/distill/distill-g.body.md"
 entry "$HOME/.claude" distill-g >"$tmp/manifest"
 printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/.git/hooks/pre-commit" && chmod +x "$HOME/.claude/.git/hooks/pre-commit"
-causes_run "commit: a failed commit"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+rm -f "$tmp/osascript.log"
+"$root/bin/distill.py" >/dev/null 2>&1 && fail "commit: a failed commit exits 0"
 rm "$HOME/.claude/.git/hooks/pre-commit"
-[[ $out == "distill prepared 1, opened 0: distill-g: not opened, commit failed; see $COS_STATE/distill/$day.log; see $COS_STATE/distill/$day.md" &&
-  -n $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: a failed commit: $out / $report"
+[[ $(cat "$cursor") == 2026-11-01T00:00:00Z && -n $(git -C "$tmp/wt-g" status --porcelain) ]] &&
+  grep -qF "distill failed: prepared 1, opened 0: distill-g: not opened, commit failed; see $COS_STATE/distill/$day.log; see $COS_STATE/distill/$day.md" "$tmp/osascript.log" ||
+  fail "commit: a failed commit: cursor $(cat "$cursor") / $(cat "$tmp/osascript.log")"
 causes_run "commit: the session's edits"
 [[ $out == https://github.com/o/r/pull/* && $(git -C "$tmp/origin.git" log -1 --format=%s distill-g 2>/dev/null) == "distill: distill-g" &&
   -z $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: the session's edits: $out / $report"
@@ -619,6 +622,15 @@ git -C "$COS_SRC" rev-parse -q --verify distill-local >/dev/null || fail "no-rem
 
 echo "2026-11-01T00:00:00Z" >"$cursor"
 rm "$tmp/manifest"
+# Edits the session left in today's distill worktree but never listed are named, never "no changes".
+git_q -C "$HOME/.claude" worktree add -b "distill-$day-u" "$tmp/wt-u" origin/main
+echo u >"$tmp/wt-u/u.txt"
+out=$("$root/bin/distill.py")
+[[ $out == "distill prepared 1, opened 0: distill-$day-u: not opened, not in the manifest; see $COS_STATE/distill/$day.md" ]] ||
+  fail "unlisted notice: $out"
+git -C "$HOME/.claude" worktree remove --force "$tmp/wt-u"
+
+echo "2026-11-01T00:00:00Z" >"$cursor"
 out=$("$root/bin/distill.py")
 [[ $out == "no changes" ]] || fail "no-change notice: $out"
 

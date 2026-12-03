@@ -35,6 +35,10 @@ def notify(text):
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def tally(listed, urls, lines):
+    return f"prepared {listed}, opened {len(urls)}: {'; '.join(line[2:] for line in lines)}"
+
+
 def json_stream(text):
     decoder, values, i = json.JSONDecoder(), [], 0
     space = re.compile(r"[ \t\n\r]*")
@@ -125,7 +129,7 @@ class Distill:
         self.out = out = f"{state}/distill"
         self.cursor = f"{out}/last"
         self.now = time.strftime(ISO, time.gmtime())
-        day = time.strftime("%Y-%m-%d")
+        self.day = day = time.strftime("%Y-%m-%d")
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
@@ -220,7 +224,11 @@ class Distill:
         # shortcut: a retry on a later day names new branches, so a cause opened before the
         # failure gets a second draft PR; dedupe by cause if that happens.
         if not nonempty(self.manifest):
-            return 0, [], []
+            # The session may leave edits it never listed: name them, so the notice never says no changes.
+            unlisted = [f"- {branch}: not opened, not in the manifest" for repo in (self.src, CLAUDE)
+                        for branch, tree in self.worktrees(repo).items()
+                        if branch.startswith(f"distill-{self.day}-") and self.git(tree, "status", "--porcelain") != ""]
+            return len(unlisted), [], unlisted, False
         head, lines = ["", "## PRs opened by distill", ""], []
         bad = f"{self.manifest} is not JSON objects, one per line"
         try:
@@ -248,6 +256,7 @@ class Distill:
             elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
             elif not self.commit(repo, branch, title):
+                failed = True
                 lines.append(f"- {branch}: not opened, commit failed; see {self.log}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
                 lines.append(f"- local only, no remote: {repo} {branch}")
@@ -271,9 +280,7 @@ class Distill:
                     failed = True
                     print(f"distill: {exc}", file=sys.stderr)
         self.write_report(head + lines)
-        if failed:
-            raise RuntimeError(f"a push, PR open or pr row failed; see {self.report}")
-        return len(entries), urls, lines
+        return len(entries), urls, lines, failed
 
     @staticmethod
     def git(repo, *args):
@@ -281,14 +288,21 @@ class Distill:
                               stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         return done.stdout if done.returncode == 0 else None
 
+    def worktrees(self, repo):
+        """Each linked worktree's path by its branch; never the main checkout, whose edits are not the session's."""
+        blocks = [b.splitlines() for b in (self.git(repo, "worktree", "list", "--porcelain") or "").split("\n\n")]
+        return {row.removeprefix("branch refs/heads/"): rows[0].removeprefix("worktree ")
+                for rows in blocks[1:] for row in rows if row.startswith("branch refs/heads/")}
+
     def commit(self, repo, branch, title):
         """Commit the edits the session left in the worktree holding branch (Claude Code refuses the session git
-        there). False only when that commit fails."""
-        blocks = [b.splitlines() for b in (self.git(repo, "worktree", "list", "--porcelain") or "").split("\n\n")]
-        tree = next((rows[0].removeprefix("worktree ") for rows in blocks[1:] if f"branch refs/heads/{branch}" in rows),
-                    None)
-        if tree is None or not self.git(tree, "status", "--porcelain"):
+        there). False when the worktree's status or its commit fails."""
+        tree = self.worktrees(repo).get(branch)
+        if tree is None:
             return True
+        status = self.git(tree, "status", "--porcelain", "--untracked-files=all")
+        if not status:
+            return status is not None
         # A hook's output, and a process it leaves, go to the log, never a pipe.
         with open(self.log, "ab") as log:
             return all(subprocess.run(["git", "-C", tree, *args], stdin=subprocess.DEVNULL, stdout=log,
@@ -531,12 +545,15 @@ class Distill:
             self.write_report(["", "## Actions sync", "", *notes])
         if teammate_notes:
             self.write_report(["", "## Teammate runs", "", *teammate_notes])
-        listed, urls, lines = self.open_prs()
+        listed, urls, lines, failed = self.open_prs()
+        if failed:
+            # A failed commit, push, PR open or pr row keeps the cursor, so the next run tries again.
+            notify(f"distill failed: {tally(listed, urls, lines)}; see {self.report}")
+            return 1
         self.record_causes()
         suffix = self.failed_fixes()
         if listed and not urls:
-            why = "; ".join(line[2:] for line in lines)
-            notice = f"distill prepared {listed}, opened 0: {why}; see {self.report}{suffix}"
+            notice = f"distill {tally(listed, urls, lines)}; see {self.report}{suffix}"
         else:
             notice = f"{' '.join(urls) or 'no changes'}{suffix}"
         self.write_cursor()
