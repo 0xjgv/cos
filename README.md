@@ -102,6 +102,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
+| `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all]` | The board: each PR as Restate last read it, each lead's pane, the open requests |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
@@ -112,7 +113,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
-| `cos revive [--all] [--dry-run] \| --auto` | Reopens the leads a Rex kill or restart halted |
+| `cos revive [--all] [--dry-run] \| --auto` | Reopens the leads a Rex kill or restart halted, and with `--auto` a dead chief its leads wrote to |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
@@ -1058,7 +1059,24 @@ which records a clean end (any `SessionEnd`, which Codex sends only on `/quit` a
 stays down until `cos revive`.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that lead and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
 Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
-A chief is never resumed by `--auto`: a dead chief stays down until you start it.
+`--auto` reopens a dead chief only when its leads wrote to it since it died, the incident it exists for: a chief gone for hours while its leads' `DONE:` and `QUESTION:` waited.
+Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
+it left no clean-exit mark,
+Reason lists no live session for its conversation and no process here runs it,
+and `ledger inbox` holds an open item to `driver` from anyone else filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
+a time kept until it is seen live,
+so a reopen that writes to the transcript and dies before it answers leaves that mail counting.
+It runs `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
+the line `cos failover` types for a chief,
+under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
+`cos chief` gives claude `COS_CHIEF_PROMPT` as its last argument and keeps it out of the flags `chief.json` records, so no later reopen replays it.
+It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
+`cos chief` checks `chief.json` under its lock, so the reopened chief never runs beside another: with `COS_CHIEF_REVIVE=1` it is refused even by a live process of its own conversation, which a `cos chief --resume` by hand would join.
+A chief with no lead mail since it died stays down, however long ago that was.
+A Codex chief is left to `cos chief`, which resumes the last chief after any exit; `--auto` does not read its transcript.
+So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
+`cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
+A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
 
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.
@@ -1215,7 +1233,7 @@ An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
-A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, so `chief.json` records its new account; its flags (`--model`, `--settings`, ...)
+A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, so `chief.json` records its new account; its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
 A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
@@ -1234,9 +1252,9 @@ A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` m
 A record's `updated_at` is when its last report arrived; it does not track progress.
 `cos board` shows the state as `worker=<state>` and a waiting lead's prompt on its row; `cos queue` lists a lead whose pane waits on a prompt first.
 
-**The inbox.** A lead leaves each message to its parent in `ledger inbox` too (`ledger ask - "<lead>: <message>" --to driver` before each `QUESTION:`, `DONE:` or `FAILED:`), so its parent, or a session that opens the ledger after it ends, reads it there.
-A lead sends to the address `cos start` gave it and never looks it up again, so a parent that restarts with a new Reason address reads its leads' messages in the inbox.
-When the parent is gone (its address is `none`, or the send fails or is queued offline), the lead also sends the message to you with `notify: true`.
+**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver`), so its parent, or a session that opens the ledger after it ends, reads it there.
+`cos tell` then rings the ledger's live chief at the Reason address it has at that moment, never the address `cos start` gave the lead, so a parent that restarts with a new address still gets its leads' messages.
+When no live chief is reached, the lead also sends the message to you with `notify: true`.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.

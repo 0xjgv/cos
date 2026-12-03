@@ -434,5 +434,33 @@ LEDGER_DIR=$tmp/agy-ledger COS_ROLE=chief session "agy SessionStart, a claude ch
 jq -e '.conv == "claude-c"' "$tmp/agy-ledger/chief.json" >/dev/null ||
   fail "agy SessionStart: chief.json $(cat "$tmp/agy-ledger/chief.json")"
 [[ ! -s $log ]] || fail "agy SessionStart sent $(cat "$log")"
+# A Claude Code chief's record follows its conversation too: a /clear starts a new one, which a crash then resumes.
+mkdir -p "$tmp/claude-ledger"
+jq -nc --argjson pid $$ '{procs: [{pid: $pid, start: "x"}], conv: "c-1", previous: null, pane: "block:c", session: "s",
+                          cwd: "/w", config: null}' >"$tmp/claude-ledger/chief.json"
+LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear" \
+  '{"hook_event_name": "SessionStart", "session_id": "c-2", "source": "clear", "cwd": "/w"}' ""
+jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+  fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+[[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
+# A session the chief starts from its shell (`claude -p`, `claude --resume <other>`) runs its hooks under the chief's
+# process too, but under its own claude first: not the chief's. Fake agents are bash under a link named claude; the
+# chief here is one too, recording its own pid, and runs the child.
+mkdir -p "$tmp/child" && ln -s "$(command -v bash)" "$tmp/child/claude"
+for source in startup resume; do
+  printf '{"hook_event_name": "SessionStart", "session_id": "c-3", "source": "%s", "cwd": "/w"}' "$source" |
+    LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief "$tmp/child/claude" -c '
+      jq --argjson pid $$ ".procs[0].pid = \$pid" "$2" >"$2.tmp" && mv "$2.tmp" "$2"
+      "$0" -c "python3 \"\$1/bin/claim.py\"; true" _ "$1"; true' "$tmp/child/claude" "$root" "$tmp/claude-ledger/chief.json" \
+    >/dev/null 2>&1
+  jq -e '.conv == "c-2" and .previous == "c-1"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+    fail "claude SessionStart $source in a child session of the chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
+done
+# A chief process not named as an agent (an npm install's node wrapper) runs its harness as a child: that is its own.
+jq --argjson pid $$ '.procs[0].pid = $pid' "$tmp/claude-ledger/chief.json" >"$tmp/c.tmp" && mv "$tmp/c.tmp" "$tmp/claude-ledger/chief.json"
+printf '{"hook_event_name": "SessionStart", "session_id": "c-4", "source": "clear", "cwd": "/w"}' |
+  LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief "$tmp/child/claude" -c 'python3 "$1/bin/claim.py"; true' _ "$root" >/dev/null 2>&1
+jq -e '.conv == "c-4"' "$tmp/claude-ledger/chief.json" >/dev/null ||
+  fail "claude SessionStart under a wrapper chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"

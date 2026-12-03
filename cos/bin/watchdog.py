@@ -160,25 +160,13 @@ def act(r, kind, evidence, t0, tell):
     return tried
 
 
-def send(conv, text):
-    """delivered when Reason took text for conv's live address; unreachable with no live address, or queued for one
-    offline; unknown when Reason cannot be read or its send fails."""
-    address = effects.conversation_address(conv)
-    if address is effects.READ_FAILED:
-        return "unknown"
-    if not isinstance(address, str) or not address:
-        return "unreachable"
-    ok, out, _ = effects.run(effects.REASON, "send", address, text, timeout=60)
-    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
-
-
 def tell(rung, ledger, conv, text):
     if rung == "lead":
-        return send(conv, text)
+        return effects.send(conv, text)
     if rung == "chief":  # unreachable only when each of its conversations is
         got = set()
         for c in dict.fromkeys(review_queue.chief_conversations(ledger)):
-            got.add(send(c, text))
+            got.add(effects.send(c, text))
             if "delivered" in got:
                 return "delivered"
         return "unknown" if "unknown" in got else "unreachable"
