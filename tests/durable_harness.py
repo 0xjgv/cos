@@ -364,8 +364,8 @@ class Machine:
                     "REASON_NETWORK": str(bin_dir / "reason-network"), **h.urls}
         host = h.spawn(f"host-{person}", [sys.executable, "-m", "cos.cli", "teammate", "host"], self.env, cwd=ROOT)
         log = self.stubs / "reason-network.log"
-        # Ends at the host's first listen or its exit; as start_endpoint's, the deadline only bounds a hang, since a
-        # loaded make test took the host over 15 s to start.
+        # Ends at the host's first listen or its exit; as start_endpoint's, the deadline only bounds a hang: on a loaded
+        # machine the host can take over 15 s to start.
         wait_until(lambda: host.poll() is not None or log.exists() and "listen --as cos-actions" in log.read_text(),
                    timeout=120)
         if host.poll() is not None:
