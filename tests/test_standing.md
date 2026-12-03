@@ -4,7 +4,7 @@ a stub admin `/query` holding each PR's `last`,
 and stub `gh`,
 `rex-agents` and `reason-network`.
 A standing approval at head H merging at a later head H' that only merges main (`--match-head-commit H'`, the say `standing-merged:<seq>:`, the lead's and the human's notices naming both heads and the method, nothing more on the next run);
-a merge whose resolution stays in the conflicted paths merging and naming each with its lines changed;
+a merge whose resolution stays in the conflicted paths merging and naming each with its lines changed from the PR's side;
 an evil merge (a path with no conflict changed) lapsing;
 a commit of the lead's own lapsing, even inside a series of merges of main;
 a lapse asking the human once under `standing-lapsed:<seq>`, noting `standing-lapsed:<seq>:` on the task and leaving no live approval, a new standing approval at the new head live again;

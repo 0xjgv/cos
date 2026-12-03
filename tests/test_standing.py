@@ -229,7 +229,7 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertIn(f"merged https://github.com/o/r/pull/1 at {h2[:7]} (squash)", r.stdout)
         notice = next(e["text"] for e in self.log() if e["kind"] == "ask" and e["to"] == "human")
-        self.assertRegex(notice, r"; conflicts resolved: a\.txt \(\+1 -\d+\)$")
+        self.assertRegex(notice, r"; conflicts resolved: a\.txt \(\+1 -1\)$")
 
     def test_an_evil_merge_that_changes_a_path_with_no_conflict_lapses(self):
         self.base("b.txt", 8, "main's change")

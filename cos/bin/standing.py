@@ -19,7 +19,7 @@ worktree:
          yet, a git, gh or ledger call that failed (one stderr line)
   merge  none of these, the PR ready: cos decide's merge at H' (--match-head-commit H'), then a standing-merged:<seq>
          note on the task, an item for its lead (sent to its session as cos decide sends one) and one for the human,
-         each naming H, H', the method and the paths whose conflicts a merge resolved, with their lines changed
+         each naming H, H', the method and the paths whose conflicts a merge resolved, with their lines changed from the PR's side
 A lapse wins over a wait, but for a stale read, a head past it or a check log not yet written. A lapse asks the human (key standing-lapsed:<seq>), then writes its note; the PR returns to
 cos queue. Evidence and the check log are read, never rerun. Bare, it acts and prints each verdict; --auto (cos serve
 on the orchestrator, each minute, unless machine.json's auto_merge is off) prints only what it did; --dry-run prints
@@ -96,7 +96,7 @@ def commits(wt, s, head):
         if evil:
             return "lapse", f"merge {merge[:7]} changes {evil[0]}, which merging its parents does not", []
         if changed:
-            stat = git(wt, "diff", "--numstat", "--no-renames", "-z", tree, merge, "--", *sorted(changed))[1]
+            stat = git(wt, "diff", "--numstat", "--no-renames", "-z", parents[0], merge, "--", *sorted(changed))[1]
             for row in filter(None, stat.split("\0")):
                 added, deleted, path = row.split("\t", 2)
                 resolved.append((path, added, deleted))

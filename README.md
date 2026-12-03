@@ -272,7 +272,7 @@ once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
 and every commit from the approved head H to H' a merge of its base (`git fetch origin pull/<n>/head <base>` in the lead's worktree, then `git rev-list --no-merges H..H' ^origin/<base>` is empty) whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
-It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed.
+It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed from the PR's side.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git or gh call fails.
 The approval lapses on a commit of the lead's own,
 a merge that changes a path with no conflict,
