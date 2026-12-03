@@ -21,6 +21,8 @@ import leadpane  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
 
+LIVE_WORKERS = effects.live_workers  # the real one, which World patches
+
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
@@ -297,6 +299,27 @@ class Auto(World):
             self.tick(3)
         self.assertEqual(seen, [[self.t]])
 
+    def test_a_slow_rex_agents_is_waited_for_up_to_its_limit_and_its_failure_says_why(self):
+        # Under load, rex-agents status --all took longer than cos waited: each pass saw nothing and resumed nobody.
+        stub = self.tmp / "bin" / "rex-agents"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\nsleep 1.5\necho '{\"workers\": []}'\n")
+        stub.chmod(0o755)
+        on_path = {"PATH": f"{stub.parent}:{os.environ['PATH']}"}
+        with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
+                mock.patch.object(effects, "REX_STATUS_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
+            for _ in range(5):
+                self.assertEqual(revive.main(["--auto"]), 1)
+                self.t += MIN
+        self.assertEqual(self.reopened, [])
+        self.assertIn("cos: rex-agents status --all timed out after 1 s\n"
+                      "cos revive --auto: rex-agents status --all failed\n", err.getvalue())
+        with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
+                mock.patch.object(effects, "REX_STATUS_S", 5):
+            self.tick()
+            self.tick(3)
+        self.assertEqual(self.reopened, ["a"])
+
 
 NATIVE = CHIEF.split(":")[1]
 
@@ -534,6 +557,22 @@ class Externals(unittest.TestCase):
         self.assertIn("pr list -R o/r --head feat-a --state all --json url,state,headRefOid,headRepository,headRepositoryOwner",
                       (self.tmp / "gh.log").read_text())
         self.assertIs(effects.branch_has_pr(lead_task()), False, "no worktree or branch: no PR to find, as lead_pr")
+
+    def test_live_workers_says_why_rex_agents_could_not_be_read(self):
+        stub = self.bin / "rex-agents"
+        for body, why in (("echo 'Error: rex is down' >&2; echo 'at /x' >&2; exit 3",
+                           "exit status 3: Error: rex is down at /x"),
+                          ("echo 'rex-agents 1.0'", "printed no worker list: 'rex-agents 1.0'"),
+                          ("exec sleep 3", "timed out after 1 s")):
+            stub.write_text(f"#!/bin/sh\n{body}\n")
+            stub.chmod(0o755)
+            with mock.patch.object(effects, "REX_STATUS_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertIsNone(effects.live_workers())
+            self.assertEqual(err.getvalue(), f"cos: rex-agents status --all {why}\n")
+        stub.write_text("#!/bin/sh\necho '{\"workers\": [{\"name\": \"a\", \"owner\": \"h\"}, 7]}'\n")
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(effects.live_workers(), [{"name": "a", "owner": "h", "session": "", "block": ""}])
+        self.assertEqual(err.getvalue(), "")
 
     def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
         native = LEAD.split(":")[1]

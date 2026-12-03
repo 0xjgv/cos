@@ -15,9 +15,11 @@ a try is on disk before its resume runs;
 a lead whose task and rex-agents record name different conversations, or whose recorded one is malformed, is skipped and the ledger's next lead still resumes;
 a task dropped during a pass is not resumed (a fresh read when the resume is due);
 a pending pop-up is not sent once the branch has a PR;
+a stub `rex-agents status --all` slower than `effects.REX_STATUS_S` leaves every pass blind (exit 1, nothing resumed) with `cos: rex-agents status --all timed out after <n> s` above the pass's own failure line, and one within it lets the pass resume the lead;
 `running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;
 `tracked()` on its own: a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, never Codex;
 `branch_has_pr` (stub `gh` and a real repo, through `lead_pr`) counts an open PR from the lead's repository or one at the worktree's head, not an older merged one or a fork's, and is unknown with no worktree or a failed read;
+`effects.live_workers` against a stub `rex-agents` says why it read nothing: its exit status and one-line stderr, no worker list (what it printed), or the time it waited, and reads a list with nothing on stderr;
 `popup` notifies this machine's person and reports a failed send.
 The chief pass runs with `chief.json`, the transcript and the clean-exit mark on disk, and `restart.alive`, the ledger inbox and `rex new` patched.
 A Claude Code chief whose recorded process is dead,

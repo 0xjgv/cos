@@ -152,13 +152,32 @@ def read_board(env=None):
                      "ledger", "board", "--all", "--json", env=env, timeout=20)
 
 
+# rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206.
+REX_STATUS_S = 60
+
+
 def live_workers(env=None):
-    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("workers"), list),
-                     "rex-agents", "status", "--all", env=env, timeout=10)
-    if data is None:
-        return None
-    return [{"name": str(w.get("name")), "owner": str(w.get("owner")), "session": str(w.get("session") or ""),
-             "block": str(w.get("block") or "")} for w in data["workers"] if isinstance(w, dict)]
+    """Each worker rex-agents lists in any Rex session; None when that cannot be read, with why on stderr, above
+    its caller's own failure line."""
+    try:
+        done = subprocess.run(["rex-agents", "status", "--all"], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=env, timeout=REX_STATUS_S)
+    except subprocess.TimeoutExpired:
+        why = f"timed out after {REX_STATUS_S} s"
+    except OSError as exc:
+        why = str(exc)
+    else:
+        try:
+            data = json.loads(done.stdout) if done.returncode == 0 else None
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("workers"), list):
+            return [{"name": str(w.get("name")), "owner": str(w.get("owner")), "session": str(w.get("session") or ""),
+                     "block": str(w.get("block") or "")} for w in data["workers"] if isinstance(w, dict)]
+        why = f"exit status {done.returncode}: {' '.join(done.stderr.split())[-300:]}" if done.returncode \
+            else f"printed no worker list: {done.stdout.strip()[:100]!r}"
+    print(f"cos: rex-agents status --all {why}", file=sys.stderr)
+    return None
 
 
 def pane_records(w, env=None):
