@@ -209,6 +209,17 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
+    def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
+        self.observe(190)
+        self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.put(190, lambda st: st["last"].update(flags_since="2026-01-01T00:00:00Z"))
+        self.observe(190, "c2")
+        self.assertEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "the same head")
+        self.observe(190, "c3", sha="bbbbbbb2")
+        self.assertNotEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "a new head")
+        self.observe(190, "c4", sha="bbbbbbb2", flags=())
+        self.assertNotIn("flags_since", self.state(190)["last"], "no flags")
+
     def test_a_failed_who_read_changes_nothing(self):
         self.subscribe(104, 1, 2)
         self.flag("who-down")

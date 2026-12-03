@@ -89,7 +89,31 @@ and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
 on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
-on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log, popped up once and printed by plain `cos doctor`, a passing one a plain line, and another version's or another machine's none;
+on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log,
+printed by plain `cos doctor` too,
+filed by `--alert` once (the real ledger on PATH) as an open `cos flag cos` item keyed `canary:<sha7>:unknown` in the inbox of the cos ledger,
+`cos-cos`,
+though its chief shares `COS_SRC` with `cos-a`'s,
+with no pop-up,
+a flag that finds no cos ledger one stderr line and no record so the next run files it,
+a passing one a plain line,
+and another version's or another machine's none,
+its key leaving the record;
+on the orchestrator,
+from the real ledger's open tasks and the PR objects in the admin stub's `state` rows,
+today's lag replayed: open tasks' PRs last read 22 and 12 minutes ago,
+the Poller's reads 330 s apart,
+one `poller-lag` problem naming the count,
+the bound,
+the stalest PR and its age and the load on the cores,
+filed once for the cos ledger and printed by plain `cos doctor` too,
+while a read 5 minutes ago,
+a PR never read and another machine are none;
+in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
+A #212-like PR flagged `conflict` for 33 minutes with no push since and a newest `cos check` log of 1587 s is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
+past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
+the lag's item answered, a run with Restate's admin down only a `restate admin` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once the admin answers files no second item;
+an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),

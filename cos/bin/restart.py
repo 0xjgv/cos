@@ -1,35 +1,44 @@
 #!/usr/bin/env python3
 """cos restart-stale: move each agent session that runs a stale Claude Code onto the installed one, at a safe point.
 
-A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief. Claude
-Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A worker that has been idle IDLE_S
-gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the installed binary,
-with no SessionEnd. /restart refuses while Remote Control is connected, so only that refusal gets Remote Control
-disconnected and /restart typed again (it reconnects by itself after); a build without /restart keeps it. A chief is
-told once per version and never restarted unasked. A worker cos cannot restart (a shell held SHELL_S, CAP failed
-tries, no /restart) is reported once per installed version: to the chief of the task it leads, else to the human by
-pop-up. A record outlives a pass that misses its session (a failed pane read) until the session is unseen FORGET_S.
+A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief in a Rex
+pane. Claude Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A session is stale only
+when the installed version is newer than its own; an older one, a flip back, leaves it as it is. A stale worker that has
+been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the
+installed binary, with no SessionEnd. cos starts leads without Remote Control, which /restart refuses, so a worker a
+human attached it to gets no key, nor does one whose folder is gone. A stale chief idle IDLE_S exits and comes back by
+`cos chief --resume` typed into its pane's shell (reopen_chief, which cos failover shares), so its Remote Control, the
+human's, comes back by itself on the same link; each failure that leaves it down pops up the human with the line to run
+by hand. A worker cos cannot restart (Remote Control, its folder gone, a shell held SHELL_S, CAP failed tries, no
+/restart) is reported once per session, installed version and kind: to the chief of the task it leads, else to the human
+by pop-up. A session's record keeps its tries and what was reported per installed version, so a flip back and forth
+repeats neither, and its tries RETRY_S apart on any version; it outlives a pass that misses its session (a failed pane
+read) until the session is unseen FORGET_S.
 
 cos restart-me, run by a Claude Code session in a Rex pane, asks for its own restart: it writes REQUEST to
 <state root>/.sessions/restart-me/<sessionId>.json, unless one is pending, this machine's pass is off, or (without
 --force) its last restart's RECEIPTS entry shows nothing a restart reloads has changed. Each pass first restarts each
-requester, a chief too and on any version, once idle REQUEST_IDLE_S, and counts it done when the registry's startedAt
-grows (/restart rewrites it on the same pid, on the same version too); the pass after sends `cos: restarted onto
-<version>; continue: <note>` over Reason, never into the prompt. A prompt that reaches the session after it asked
-drops the request. A chief (by its COS_ROLE or a ledger's chief.json) with Remote Control connected is asked once to
-disconnect it, never disconnected. A request gets CAP tries within REQUEST_TTL_S, and none after a FINAL refusal;
-then the chief of the task it leads or the human is told. The stale pass leaves a session with a request alone. A
-restart reloads the Claude Code binary, plugins, skills, settings files and hook code; the appended system prompt (a
-lead's terms) stays as launched, and a session cos launched with `cos terms --hook` is pointed at its current terms
-on restart and compaction when they changed."""
+requester on any version once idle REQUEST_IDLE_S. A worker's /restart counts once the registry's startedAt grows
+(/restart rewrites it on the same pid, on the same version too), and the pass after sends `cos: restarted onto
+<version>; continue: <note>` over Reason, never into the prompt. A chief (by its COS_ROLE or a ledger's chief.json) is
+reopened as the stale pass reopens it, with that line as its first prompt, and its request is then done; one no
+chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the request. A
+worker with Remote Control or no folder has its request given up at once; any request gets CAP tries within
+REQUEST_TTL_S, and none after a FINAL refusal; then the chief of the task it leads or the human is told. The stale pass
+leaves a session with a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and
+hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
+terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
+terms anew."""
+import fcntl
 import json
 import os
 import re
+import signal
 import sys
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import actions
@@ -37,6 +46,7 @@ import deliver
 import effects
 import identities
 import machine
+import revive
 from claim import ancestors, state_root
 from revive import now, popup, records
 
@@ -50,30 +60,26 @@ CAP, RETRY_S = 3, 600  # tries per session and installed version, this far apart
 SHELL_S = 3600  # a worker whose status stays shell this long is reported: it never reaches idle by itself
 FORGET_S = 86400  # a session's record outlives passes that miss it this long: one failed read must not re-alert
 STEP_S, ANSWER_S, RESTART_S = 0.5, 10, 30
+EXIT_S = 30  # how long a session has to exit after /exit, and its pane to close or show its shell
+START_S = 30  # how long a chief's resume line has to bring it back
 PROMPT = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"  # ❯, Claude Code's prompt
-DISCONNECT = "Disconnect this session"
-RC_REFUSAL = "Can't restart while Remote Control is connected"
 UNKNOWN = "Unknown command: /restart"  # Claude Code without /restart: a binary outside its native install root, say
-# Launched with a flag /restart cannot carry over (--append-system-prompt-file, a tool allowlist, restricted settings);
-# Claude Code checks it before Remote Control.
+# Launched with a flag /restart cannot carry over (--append-system-prompt-file, a tool allowlist, restricted settings).
 PINNED = "Can't switch to the new version from inside this session"
 CANNOT = f"its Claude Code has no /restart ({UNKNOWN}); restart it by hand"
 FLAGS = (f"its launch flags rule out /restart ({PINNED}); exit it and start it again, with --continue to keep the "
          "conversation")
 FINAL = {UNKNOWN: CANNOT, PINNED: FLAGS}  # the replies no retry changes, and the why each gives
-TELL = ("cos: this session runs Claude Code {old}; {new} is installed. When you are idle, run /remote-control, "
-        "disconnect, then /restart: it keeps this conversation.")
+REMOTE = ("Remote Control is connected, which /restart refuses; disconnect it with /remote-control in its pane, or "
+          "restart it by hand")
 # A restart-me request, one file per conversation: its Claude Code pid, the registry's startedAt (ms) when it asked,
-# its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries,
-# the last failed one's why, and whether a chief was asked to disconnect Remote Control. Read with a default, since a
-# request from before them has none: config, its Claude Code config dir; chief, whether its COS_ROLE is chief; and
-# final, a FINAL refusal's why, once one came.
-REQUEST = ("conv", "pid", "started", "pane", "note", "at", "offset", "tries", "why", "told")
+# its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries and
+# the last failed one's why. Read with a default, since a request from before them has none: config, its Claude Code
+# config dir; chief, whether its COS_ROLE is chief; and final, a FINAL refusal's why, once one came.
+REQUEST = ("conv", "pid", "started", "pane", "note", "at", "offset", "tries", "why")
 REQUEST_IDLE_S = 5  # a requester ended its turn after asking: this short an idle is its safe point
 REQUEST_TTL_S = 1800  # a request not done in this long is dropped, and its chief or the human told
 NOTE_MAX = 500
-RC_ASK = ("cos restart-me: Remote Control is connected; run /remote-control, choose Disconnect this session, and the "
-          "restart follows.")
 # A transcript line of type user that starts no turn of its own: a local command (/restart, /remote-control) and its
 # output, and a background task's notice.
 NO_TURN = ("<command-name>", "<local-command-", "<task-notification>")
@@ -102,6 +108,117 @@ def registry(pid, config=None):
         if isinstance(reg, dict) and reg.get("pid") == pid and isinstance(reg.get("sessionId"), str):
             return reg
     return None
+
+
+def processes():
+    """{pid: (ppid, start, command)} of each process ps lists, zombies left out, start as identities.lstart prints it;
+    None when ps cannot be read."""
+    ok, out, _ = effects.run("ps", "-A", "-o", "pid=,ppid=,stat=,lstart=,command=", timeout=60,
+                             env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    if not ok:
+        return None
+    found = {}
+    for line in out.splitlines():
+        m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w+ \w+ +\d+ [\d:]+ \d+)\s*(.*)", line)
+        if m and not m[3].startswith("Z"):
+            found[int(m[1])] = int(m[2]), m[4], m[5]
+    return found
+
+
+def leftovers(conv, worktree, kept=None):
+    """What cos close stops of a task whose lead is the conversation conv and whose worktree is worktree (either may be
+    ''), as {pid: start}: each Claude Code process whose registry entry, under each of actions.homes(), names conv or a
+    cwd in worktree, with all its descendants; each process whose cwd is in worktree, or whose cwd or command line names
+    conv's scratchpad, <tmp>/claude-<uid>/<project>/<sessionId> (a server or a `tail -F` loop its lead left behind);
+    and each of kept, {pid: start}, that still runs with that start (the lead's tree, read before its pane closed).
+    Never this process or its ancestors. A worktree that is a repository's main checkout (its .git a directory) matches
+    nothing: the chief and the human work there. A registry entry outlives a killed process and its pid can be reused:
+    a process that started after the entry's startedAt is another one. None when ps or lsof cannot be read."""
+    procs = processes()
+    read, cwds, _ = effects.run("lsof", "-a", "-d", "cwd", "-Fpn", timeout=60)
+    if procs is None or not read:
+        return None
+    cwd, pid = {}, None
+    for line in cwds.splitlines():
+        if line[:1] == "p":
+            pid = int(line[1:])
+        elif line[:1] == "n" and pid:
+            cwd[pid] = line[1:]
+    wt = os.path.realpath(worktree) + "/" if worktree and not os.path.isdir(os.path.join(worktree, ".git")) else None
+    sid = actions.CONV.fullmatch(conv)
+    pad = re.compile(rf"/claude-{os.getuid()}/[^/]+/{re.escape(sid[1])}(?![\w-])") if sid else None
+
+    def inside(path):  # path is real, as lsof prints it
+        return bool(wt) and (path + "/").startswith(wt)
+    found = {p for p, start in (kept or {}).items() if p in procs and procs[p][1] == start}
+    found |= {p for p, c in cwd.items() if p in procs and (inside(c) or pad and pad.search(c))}
+    found |= {p for p, (_, _, command) in procs.items() if pad and pad.search(command)}
+    leads = []
+    for home in actions.homes():
+        for f in Path(home).glob("sessions/*.json"):
+            reg = registry(int(f.stem), home) if f.stem.isdigit() else None
+            if not reg or reg["pid"] not in procs or not (
+                    f"claude-code:{reg['sessionId']}" == conv
+                    or isinstance(reg.get("cwd"), str) and inside(os.path.realpath(reg["cwd"]))):
+                continue
+            try:
+                began = datetime.strptime(procs[reg["pid"]][1], "%a %b %d %H:%M:%S %Y")
+            except ValueError:
+                continue
+            if began.replace(tzinfo=timezone.utc).timestamp() <= started(reg) / 1000:
+                leads.append(reg["pid"])
+    mine, children = ancestors() | {os.getpid()}, {}
+    for p, (parent, _, _) in procs.items():
+        children.setdefault(parent, []).append(p)
+    tree = set()
+    while leads:  # each lead's tree; an ancestor's holds this process
+        p = leads.pop()
+        if p not in tree and p not in mine:
+            tree.add(p)
+            leads += children.get(p, [])
+    return {p: procs[p][1] for p in sorted((found | tree) - mine)}
+
+
+def close(verb, conv, worktree, kept):
+    """cos close's stop of what is left of a lead (leftovers), run by cos/bin/cos-close; kept: JSON, {pid: start}.
+    leftovers prints them as that JSON, a later call's kept. stop sends each TERM, and what still runs 3 s later KILL,
+    each only to a pid that ps, read just before, shows with the start it was found with, so a pid the system gave to
+    another process since gets none; it prints how many it stopped, or the pids still running after the KILL and
+    returns 3. 2 when ps or lsof cannot be read."""
+    kept = {int(p): start for p, start in json.loads(kept).items()}
+    found = leftovers(conv, worktree, kept)
+    if found is None:
+        return 2
+    if verb == "leftovers":
+        print(json.dumps(found))
+        return 0
+    kept.update(found)  # a child its lead's end leaves to PID 1 is out of the tree walk's reach
+
+    def kill(procs, sig):
+        live = processes() or {}
+        for p, start in procs.items():
+            if p in live and live[p][1] == start:
+                try:
+                    os.kill(p, sig)
+                except OSError:
+                    pass
+    left = found
+    kill(left, signal.SIGTERM)
+    for _ in range(16):  # 3 s
+        if not left:
+            break
+        sleep(0.2)
+        left = leftovers(conv, worktree, kept)
+        if left is None:
+            return 2
+    if left:
+        kill(left, signal.SIGKILL)
+        sleep(0.2)
+        left = leftovers(conv, worktree, kept)
+        if left is None:
+            return 2
+    print(" ".join(map(str, left)) if left else len(found))
+    return 3 if left else 0
 
 
 def home_of(pid, config=None):
@@ -150,6 +267,24 @@ def binary(pid):
     ok, out, _ = effects.run("lsof", "-p", str(pid), "-Fn", timeout=effects.PANE_READ_S)
     found = {line.rsplit("/", 1)[1] for line in out.splitlines() if ok and "/claude/versions/" in line}
     return found.pop() if len(found) == 1 else None
+
+
+def hung(pid):
+    """(command, seconds) of the oldest shell the Claude Code process pid runs for its Bash tool or Monitor, by ps, the
+    command cut to 120 characters; None when ps shows none. Claude Code 2.1.335 runs each as `<shell> -c source
+    <snapshot> ... && eval '<command>' < /dev/null && pwd -P >| ...`, and its MCP servers are children too, so only
+    that form counts."""
+    ok, out, _ = effects.run("ps", "-A", "-o", "ppid=,etime=,command=", timeout=effects.PANE_READ_S)
+    found = []
+    for line in out.splitlines() if ok else []:
+        m = re.fullmatch(r"\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+.*? && eval '(.*)' < /dev/null.*", line)
+        if m and m[1] == str(pid):
+            days, hours, mins, secs = (int(n or 0) for n in m.group(2, 3, 4, 5))
+            found.append((((days * 24 + hours) * 60 + mins) * 60 + secs, m[6].replace("'\"'\"'", "'")))
+    if not found:
+        return None
+    age, command = max(found)
+    return command[:120], age
 
 
 def rex(pane, *args):
@@ -233,16 +368,37 @@ def session(reg, pane, kind, config=None):
     """config: the session's Claude Code config dir, when actions.homes() may not hold it."""
     return {"pid": reg["pid"], "conv": f"claude-code:{reg['sessionId']}", "name": reg.get("name") or "?",
             "version": reg.get("version"), "status": reg.get("status"), "waiting": reg.get("waitingFor"),
-            "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "pane": pane, "kind": kind, "config": config}
+            "since": (reg.get("statusUpdatedAt") or 0) / 1000 or None, "pane": pane, "kind": kind, "config": config,
+            "remote": bool(reg.get("bridgeSessionId")), "cwd": reg.get("cwd")}
+
+
+def newer(to, version):
+    """Whether the installed version to is newer than a session's version, by dotted numbers; one that is not numbers
+    is newer when it differs. An older one never is."""
+    if not to or not version:
+        return False
+    try:
+        return tuple(map(int, to.split("."))) > tuple(map(int, version.split(".")))
+    except ValueError:
+        return to != version
 
 
 def verdict(s, to, t):
-    """current, tell (a chief), restart, or "wait: <why>": the one place that says when a session is safe."""
-    if not to or not s["version"] or s["version"] == to:
+    """current, restart, or "wait: <why>": the one place that says when a session is safe."""
+    if not newer(to, s["version"]):
         return "current"
-    if s["kind"] == "chief":
-        return "tell"
     return settled(s, t, IDLE_S) or "restart"
+
+
+def blocked(s):
+    """(kind, why) of what keeps any key from restarting the worker s, else None: its folder gone, where /restart
+    answers "Can't restart this session here. Its folder, <cwd>, can't be found", which no disconnect changes, or
+    Remote Control a human attached."""
+    if isinstance(s["cwd"], str) and s["cwd"] and not os.path.isdir(s["cwd"]):
+        return "orphan", f"its folder, {s['cwd']}, is gone, so it is orphaned; close it with cos close"
+    if s["remote"]:
+        return "remote", REMOTE
+    return None
 
 
 def settled(s, t, need):
@@ -358,46 +514,6 @@ def until(check, seconds):
         sleep(STEP_S)
 
 
-def disconnect(s):
-    """(ok, why, keyed): Remote Control off through its /remote-control dialog. Esc goes only to that dialog, shown on
-    screen: anywhere else it would cancel a turn."""
-    pane, pid = s["pane"], s["pid"]
-    ok, why, keyed = type_command(pane, pid, "/remote-control", lambda: ready(pane, pid, s["config"]))
-    if not ok:
-        return False, why, keyed
-    rows = until(lambda: menu(screen(pane)), ANSWER_S)
-    if not rows:
-        return False, "the Remote Control dialog did not show", True
-    at = next((i for i, r in enumerate(rows) if r.lstrip().startswith(PROMPT)), None)
-    want = next((i for i, r in enumerate(rows) if DISCONNECT in r), None)
-    if at is None or want is None:
-        rex_key(pane, "escape")
-        return False, f"the Remote Control dialog did not offer {DISCONNECT} with a cursor", True
-    for _ in range(abs(want - at)):
-        rex_key(pane, "up" if want < at else "down")
-    rows = menu(screen(pane))
-    if not rows:  # gone or unread: something else may hold the screen, so no key
-        return False, "the Remote Control dialog went away", True
-    if not any(DISCONNECT in r and r.lstrip().startswith(PROMPT) for r in rows):
-        rex_key(pane, "escape")
-        return False, "the cursor did not reach " + DISCONNECT, True
-    rex_key(pane, "enter")
-    if not until(lambda: not ((registry(pid, s["config"]) or {}).get("bridgeSessionId")), ANSWER_S):
-        return False, "Remote Control is still connected", True
-    return True, "", True
-
-
-def menu(text):
-    """The Remote Control dialog's options, cursor row marked with ❯, or None when that dialog is not on screen."""
-    lines = text.splitlines()
-    head = next((i for i, line in enumerate(lines) if line.strip() == "Remote Control"), None)
-    foot = next((i for i, line in enumerate(lines) if "to navigate" in line), None)
-    if head is None or foot is None or foot < head:
-        return None
-    rows = [line for line in lines[head + 1:foot] if line.startswith("    ") or line.lstrip().startswith(PROMPT)]
-    return rows or None
-
-
 def onto(pid, to):
     """The stale pass's landed check: the same process runs version to, by lsof and by its own registry."""
     return lambda: binary(pid) == to and (registry(pid) or {}).get("version") == to
@@ -410,13 +526,11 @@ def started(reg):
 
 
 def attempt(s, landed):
-    """(entered, why, keyed, reply): /restart typed and entered; reply "landed" once landed() says so, else RC_REFUSAL
-    or UNKNOWN once Claude Code writes it to the session's transcript, else None. landed() first: a re-exec'd session
-    can redraw old replies. The transcript, not the screen: a screen wraps a reply and scrolls an old one off."""
+    """(entered, why, keyed, reply): /restart typed and entered; reply "landed" once landed() says so, else one of
+    FINAL once Claude Code writes it to the session's transcript, else None. landed() first: a re-exec'd session can
+    redraw old replies. The transcript, not the screen: a screen wraps a reply and scrolls an old one off."""
     pane, pid = s["pane"], s["pid"]
     check = lambda: ready(pane, pid, s["config"])
-    if prompt(pane) == "/remote-control":  # an earlier pass's, left when its session stopped being ready
-        erase(pane, "/remote-control", check)
     log = transcript(pid, s["config"])
     try:
         at = log.stat().st_size if log else 0
@@ -435,23 +549,14 @@ def attempt(s, landed):
                 new = f.read().decode("utf-8", "replace")
         except (OSError, TypeError):
             return None
-        return next((m for m in (RC_REFUSAL, *FINAL) if m in new), None)
+        return next((m for m in FINAL if m in new), None)
     return True, "", True, until(reply, RESTART_S)
 
 
 def restart(s, landed, goal):
-    """(ok, why, keyed): /restart until landed() says it took, and when Claude Code refuses it for Remote Control,
-    Remote Control off and /restart again, a chief's excepted. Remote Control stays on until Claude Code has shown it
-    would restart: why is FINAL's when it will not. goal: what landed() waits for, as why words it ("on 2.1.333")."""
+    """(ok, why, keyed): /restart, ok once landed() says it took; why is FINAL's when Claude Code will not. goal: what
+    landed() waits for, as why words it ("on 2.1.333")."""
     ok, why, keyed, got = attempt(s, landed)
-    if got == RC_REFUSAL and s["kind"] == "chief":  # its Remote Control is the human's to end
-        return False, "Remote Control is connected", True
-    if got == RC_REFUSAL:
-        ok, why, _ = disconnect(s)
-        if not ok:
-            return False, f"Remote Control: {why}", True
-        ok, why, keyed, got = attempt(s, landed)
-        keyed = True
     if not ok:
         return False, why, keyed
     if got == "landed":
@@ -460,6 +565,63 @@ def restart(s, landed, goal):
         return False, FINAL[got], True
     line = next((l.strip() for l in screen(s["pane"]).splitlines() if "restart" in l.lower() and "⎿" in l), "")
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
+
+
+def reopen_chief(s, text, stuck, to=None, config=None, after=None):
+    """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
+    while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
+    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
+    its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
+    typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
+    with why naming its version when to is given and it runs another. entered: whether /exit was; each failure after
+    it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
+    pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
+    config = config or s["config"]
+    try:
+        rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
+    except (OSError, ValueError):
+        rec = {}
+    # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
+    default = not config or Path(config) == Path.home() / ".claude"
+    line = revive.chief_line(s["ledger"], rec if isinstance(rec, dict) else {}, sid, text, "" if default else config)
+    # cos serve runs this pass and failover side by side: two reopens at once would type each one's line into the
+    # Claude Code the other's started, so the second waits for its next pass.
+    with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False, "another pass is reopening it", False
+
+        def check():  # a suspended chief has another program in front of it, which a key would reach instead
+            if foreground(pane) != pid:
+                return f"its pane's foreground is not its Claude Code (pid {pid})"
+            return ready(pane, pid, s["config"])
+        ok, why, _ = type_command(pane, pid, "/exit", check)
+        if not ok:
+            return False, why, False
+
+        def down(why, by_hand=True):
+            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+            return False, why, True
+        if not until(lambda: not alive(pid, s["start"]), EXIT_S):
+            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+        if not until(lambda: effects.husk(pane), EXIT_S):
+            return down("its pane shows no shell to reopen it in")
+        failed = after and after()
+        if failed:
+            return down(failed)
+        rex_send(pane, line)
+        rex_key(pane, "enter")
+
+        def back():  # its registry, once a Claude Code in its pane runs its conversation
+            fg = foreground(pane)
+            reg = registry(fg, config) if fg else None
+            return reg if reg and reg["sessionId"] == sid else None
+        reg = until(back, START_S)
+        if not reg:
+            return down(f"cos chief did not bring it back in {START_S} s")
+        version = reg.get("version")
+        return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
 
 def alive(pid, start):
@@ -474,8 +636,9 @@ def chiefs():
 
 
 def chief_sessions(ledger):
-    """The ledger's live chief processes, from <ledger>/chief.json, as sessions. A chief from cos 0.9.0 holds
-    chief.lock instead, which carries its token, so it is not read: such a chief is not told."""
+    """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start. A chief
+    from cos 0.9.0 holds chief.lock instead, which carries its token, so it is not read: such a chief is not
+    restarted."""
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
@@ -484,12 +647,13 @@ def chief_sessions(ledger):
     for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
         if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
             # Its registry names the conversation it runs now; chief.json's can predate a /clear.
-            reg = registry(proc["pid"], proc.get("config") or rec.get("config"))
+            config = proc.get("config") or rec.get("config")
+            reg = registry(proc["pid"], config)
             # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
             # block ID wherever a session goes.
             pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
             if reg:
-                found.append(session(reg, pane, "chief"))
+                found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
     return found
 
 
@@ -523,14 +687,14 @@ def alert(conv, text):
     return "the human by pop-up" if popup(text) else None
 
 
-def stalled(s, r, to, kind, why):
-    """alert() once per session, installed version (r, its record, starts over on a new one) and kind of stall."""
-    if kind in r.get("alerted", []):
+def stalled(s, v, to, kind, why):
+    """alert() once per session, installed version to (v, the session's record of to) and kind of stall."""
+    if kind in v.get("alerted", []):
         return
     who = alert(s["conv"], f"cos restart-stale: {s['name']} ({s['conv']}) runs Claude Code {s['version']}, not the "
                            f"installed {to}, and cos cannot restart it: {why}.")
     if who:
-        r["alerted"] = r.get("alerted", []) + [kind]
+        v["alerted"] = v.get("alerted", []) + [kind]
         print(f"{s['name']}: alerted {who}: {why}")
 
 
@@ -645,10 +809,10 @@ def overtaken(req):
     return None
 
 
-def due(req, reg, t, chief):
-    """drop (its session is gone), deliver (it restarted), "cancel: <why>", "give up: <why>", "wait: <why>", defer (a
-    chief to ask to disconnect Remote Control) or restart: the one place that says what a pass does with a restart-me
-    request. chief: whether the requester is a ledger's chief."""
+def due(req, reg, t, chief, head):
+    """drop (its session is gone), deliver (it restarted), "cancel: <why>", "give up: <why>", "wait: <why>" or restart:
+    the one place that says what a pass does with a restart-me request. chief: whether the requester is a chief; head:
+    its session from a ledger's chief.json, which its reopen needs, else None."""
     if not reg or f"claude-code:{reg['sessionId']}" != req["conv"]:
         return "drop"
     if started(reg) > req["started"]:
@@ -658,6 +822,9 @@ def due(req, reg, t, chief):
         return f"cancel: a newer prompt reached it after it asked: {prompt[:60]!r}"
     if req.get("final"):  # a refusal no try changes, whose alert reached nobody yet
         return f"give up: {req['final']}"
+    block = not chief and blocked(session(reg, req["pane"], "request"))
+    if block:
+        return f"give up: {block[1]}"
     last = f", the last: {req['why']}" if req["why"] else ""
     if t - req["at"] >= REQUEST_TTL_S:
         return f"give up: not restarted within {REQUEST_TTL_S // 60} min{last}"
@@ -666,8 +833,10 @@ def due(req, reg, t, chief):
     wait = settled(session(reg, req["pane"], "request"), t, REQUEST_IDLE_S)
     if wait:
         return wait
-    if chief and reg.get("bridgeSessionId"):
-        return "wait: Remote Control is connected; it was asked to disconnect it" if req["told"] else "defer"
+    if chief and not head:
+        return "wait: no ledger's chief.json names its process, so cos cannot reopen it"
+    if chief and not head["pane"]:
+        return "wait: its chief.json records no pane, so cos cannot reopen it"
     return "restart"
 
 
@@ -681,10 +850,11 @@ def give_up(path, req, s, why):
           + (f"alerted {who}" if who else "nobody reached, so the next pass tries again"))
 
 
-def answer(name, dry, chief_pids):
-    """Act on each restart-me request, only that of --name's worker when given (by its registry's name or its
-    rex-agents pane); chief_pids: the pids of the ledgers' chiefs. (the conversations that have one, how many
-    failed)."""
+def answer(name, dry, heads):
+    """(the conversations that have one, how many failed): act on each restart-me request, only that of --name's
+    worker when given (by its registry's name or its rex-agents pane); heads: the ledgers' chief sessions by pid. A
+    chief's request is done once reopen_chief brings it back with its note as the first prompt; a worker's once
+    /restart landed and the pass after sent its note over Reason."""
     asked, failed = set(), 0
     blocks = {w["block"] for w in effects.live_workers() or [] if w["name"] == name} if name else set()
     for path in sorted(p for p in requests_dir().glob("*.json") if p.name != RECEIPTS):
@@ -698,8 +868,9 @@ def answer(name, dry, chief_pids):
         reg = registry(req["pid"], req.get("config"))
         if name and (reg or {}).get("name") != name and req["pane"].get("block") not in blocks:
             continue
-        chief = req.get("chief") or req["pid"] in chief_pids  # its COS_ROLE, or a ledger's chief.json
-        what = due(req, reg, now(), chief)
+        head = heads.get(req["pid"])
+        chief = req.get("chief") or bool(head)  # its COS_ROLE, or a ledger's chief.json
+        what = due(req, reg, now(), chief, head)
         if what == "drop" or what.startswith("cancel"):
             why = "its session is gone" if what == "drop" else what[len("cancel: "):]
             if dry or put(path, req, keep=False):
@@ -711,27 +882,33 @@ def answer(name, dry, chief_pids):
             print(label + what.replace("wait:", "restart-me waits:", 1))
             continue
         if dry:
-            print(label + {"deliver": "would send its restart-me note over Reason", "restart": "would restart on request",
-                           "defer": "would ask it to disconnect Remote Control"}.get(what, "would " + what))
+            print(label + {"deliver": "would send its restart-me note over Reason",
+                           "restart": "would restart on request"}.get(what, "would " + what))
             continue
         if what.startswith("give up"):
             give_up(path, req, s, what[len("give up: "):])
-        elif what == "defer":
-            if tell(s["conv"], RC_ASK):
-                req["told"], req["why"] = True, "its Remote Control stayed connected"
-                put(path, req)
-            print(label + ("asked it to disconnect Remote Control, which cos leaves to it" if req["told"] else
-                           "Remote Control is connected, and asking it to disconnect reached nobody"))
         elif what == "restart":
             req["tries"].append(now())
             if not put(path, req):  # the try is on disk before any key is typed
                 continue
-            ok, why, keyed = restart(s, lambda: started(registry(s["pid"], s["config"])) > req["started"],
-                                     "restarted")
-            print(label + ("restarted on request; its note goes over Reason on the next pass" if ok else
-                           f"not restarted on request: {why}"))
+            if head:
+                to = installed()
+                version = to or s["version"]
+                ok, why, keyed = reopen_chief(
+                    head, f"cos: restarted onto {version}" + (f"; continue: {req['note']}" if req["note"] else "."),
+                    f"cos restart-me: {s['name']} ({s['conv']}) asked to restart; cos typed /exit to restart it onto "
+                    f"{version}", to)
+                done = "restarted on request"
+            else:
+                ok, why, keyed = restart(s, lambda: started(registry(s["pid"], s["config"])) > req["started"],
+                                         "restarted")
+                done = "restarted on request; its note goes over Reason on the next pass"
+            print(label + (done if ok else "not restarted on request") + (f": {why}" if why else ""))
             failed += not ok
-            if ok:
+            if ok and head:
+                receipt(dict(head, pid=foreground(head["pane"])))
+                put(path, req, keep=False)
+            elif ok:
                 receipt(s)
             elif why in FINAL.values():
                 req["final"] = why  # on disk first: when the alert reaches nobody, the next pass alerts, never types
@@ -832,7 +1009,7 @@ def me(argv):
     path = requests_dir() / f"{sid}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     req = {"conv": conv, "pid": reg["pid"], "started": reg["startedAt"], "pane": pane, "note": note, "at": now(),
-           "offset": log.stat().st_size if log else 0, "tries": [], "why": "", "told": False,
+           "offset": log.stat().st_size if log else 0, "tries": [], "why": "",
            "config": str(config) if config else None, "chief": os.environ.get("COS_ROLE") == "chief"}
     if not create(path, req):
         old = read(path)
@@ -840,12 +1017,18 @@ def me(argv):
             print(f"cos restart-me: one is already pending, and its note stands: {old['note']!r}. End your turn now.")
             return 0
         store(path, req)  # one left from before this session's last restart, or from another process
+    if req["chief"]:
+        what = "types /exit here, then `cos chief --resume` in this pane" + (
+            " with your note as its first prompt" if note else "")
+    else:
+        what = "types /restart here, and the pass after sends " + (
+            "your note" if note else "a line saying it restarted") + " over Reason"
     print(f"cos restart-me: asked. End your turn now: once this session has been idle {REQUEST_IDLE_S} s, the next "
-          "`cos restart-stale` pass (`cos serve` runs one each minute) types /restart here, and the pass after sends "
-          + ("your note" if note else "a line saying it restarted") + " over Reason; a prompt that reaches you "
-          "first drops the request. The restart loads the installed Claude Code, plugins, skills, settings files and "
-          "hook code anew; your appended system prompt (your terms) stays as launched, and a session cos launched "
-          "with `cos terms --hook` gets a note at the restart naming a file of cos's current terms when they changed.")
+          f"`cos restart-stale` pass (`cos serve` runs one each minute) {what}; a prompt that reaches you first drops "
+          "the request. The restart loads the installed Claude Code, plugins, skills, settings files and hook code "
+          + ("and your terms anew." if req["chief"] else
+             "anew; your appended system prompt (your terms) stays as launched, and a session cos launched with "
+             "`cos terms --hook` gets a note at the restart naming a file of cos's current terms when they changed."))
     return 0
 
 
@@ -859,72 +1042,78 @@ def main(argv):
     to = installed()
     with (nullrecords() if dry else records("restarts.json")) as (recs, save):
         heads = chiefs()
-        asked, failed = answer(name, dry, {s["pid"] for s in heads})
+        asked, failed = answer(name, dry, {s["pid"]: s for s in heads})
         found = workers(name, effects.SUPERVISOR_S if auto else None)
         if found is None:
             print("cos restart-stale: rex-agents status --all failed", file=sys.stderr)
             return 1
         if not name:
-            found += heads
+            found += [s for s in heads if s["pane"]]
         for s in found:
+            if s["conv"] in recs:  # seen while current too, so a later pass that misses it keeps its record
+                recs[s["conv"]]["seen"] = now()
             if s["conv"] in asked:  # its restart-me request decides when it restarts
                 continue
             what = verdict(s, to, now())
             label = f"{s['name']}: "
             if what == "current":
                 continue
-            r = recs.get(s["conv"])
-            if not r or r.get("to") != to:
-                r = recs[s["conv"]] = {"to": to, "tries": []}
-            r["seen"] = now()
-            if what == "tell":
-                if dry:
-                    print(label + f"would tell it runs {s['version']}, not {to}")
-                elif r.get("told") != to and tell(s["conv"], TELL.format(old=s["version"], new=to)):
-                    r["told"] = to
-                    print(label + f"told it runs {s['version']}, not {to}")
+            r = recs[s["conv"]] = {"seen": now(), "versions": (recs.get(s["conv"]) or {}).get("versions") or {}}
+            v = r["versions"].setdefault(to, {"tries": []})
+            block = s["kind"] != "chief" and blocked(s)
+            if block:
+                print(label + "cannot restart: " + block[1])
+                if not dry:
+                    stalled(s, v, to, *block)
                 continue
             if what != "restart":
                 print(label + what.replace("wait:", "waits:", 1))
                 held = now() - s["since"] if s["since"] else 0
-                if not dry and s["status"] == "shell" and held >= SHELL_S:
-                    stalled(s, r, to, "shell", f"its background shell or Monitor has run {int(held // 3600)} h; "
-                                               "stop it, or restart the session by hand with /restart")
+                if not dry and s["kind"] != "chief" and s["status"] == "shell" and held >= SHELL_S:
+                    shell = hung(s["pid"])
+                    stalled(s, v, to, "shell", (f"its oldest background shell, `{shell[0]}`, has run "
+                                                f"{shell[1] // 3600} h {shell[1] // 60 % 60} min" if shell else
+                                                f"its background shell or Monitor has run {int(held // 3600)} h")
+                            + "; stop it, or restart the session by hand with /restart")
                 continue
             if dry:
                 print(label + f"would restart {s['version']} -> {to}")
                 continue
-            if r.get("cannot"):
-                why = r["cannot"] if isinstance(r["cannot"], str) else CANNOT  # a record from before FINAL holds True
-                print(label + "cannot restart: " + why)
-                stalled(s, r, to, "cannot", why)
+            if v.get("cannot"):
+                print(label + "cannot restart: " + v["cannot"])
+                stalled(s, v, to, "cannot", v["cannot"])
                 continue
-            if len(r["tries"]) >= CAP:
+            if len(v["tries"]) >= CAP:
                 print(label + f"stopped after {CAP} tries on {to}; restart it by hand")
-                stalled(s, r, to, "cap", f"{CAP} tries to /restart it failed"
-                        + (f", the last: {r['why']}" if r.get("why") else "") + "; restart it by hand")
+                stalled(s, v, to, "cap", f"{CAP} tries to /restart it failed"
+                        + (f", the last: {v['why']}" if v.get("why") else "") + "; restart it by hand")
                 continue
-            if r["tries"] and now() - r["tries"][-1] < RETRY_S:
-                print(label + f"waits: next try in {int(RETRY_S - (now() - r['tries'][-1]))} s")
+            last = max((x["tries"][-1] for x in r["versions"].values() if x["tries"]), default=0)
+            if now() - last < RETRY_S:
+                print(label + f"waits: next try in {int(RETRY_S - (now() - last))} s")
                 continue
-            r["tries"].append(now())
+            v["tries"].append(now())
             save()  # the try is on disk before any key is typed
-            ok, why, keyed = restart(s, onto(s["pid"], to), f"on {to}")
-            print(label + (f"restarted {s['version']} -> {to}" if ok else f"not restarted: {why}"))
+            if s["kind"] == "chief":
+                ok, why, keyed = reopen_chief(s, f"cos: restarted onto {to}.", f"cos restart-stale: {s['name']} "
+                                              f"({s['conv']}) runs Claude Code {s['version']}; cos typed /exit to "
+                                              f"restart it onto {to}", to)
+            else:
+                ok, why, keyed = restart(s, onto(s["pid"], to), f"on {to}")
+            print(label + (f"restarted {s['version']} -> {to}" if ok else "not restarted")
+                  + (f": {why}" if why else ""))
             failed += not ok
             if ok:
-                r["done"] = now()
+                v["done"] = now()
             elif why in FINAL.values():  # never tried again on this version
-                r["cannot"] = why
+                v["cannot"] = why
             elif not keyed:  # no key reached the pane: a race, not a try
-                r["tries"].pop()
+                v["tries"].pop()
             else:
-                r["why"] = why  # the last failed try's, for the alert at CAP
-        if not name:  # a session current, or unseen FORGET_S, needs no record
-            current = {s["conv"] for s in found if verdict(s, to, now()) == "current"}
+                v["why"] = why  # the last failed try's, for the alert at CAP
+        if not name:  # a session unseen FORGET_S needs no record
             seen = {s["conv"] for s in found}
-            for conv in [c for c in recs
-                         if c in current or c not in seen and now() - recs[c].get("seen", 0) > FORGET_S]:
+            for conv in [c for c in recs if c not in seen and now() - recs[c].get("seen", 0) > FORGET_S]:
                 del recs[conv]
     return 1 if failed and not auto else 0
 
