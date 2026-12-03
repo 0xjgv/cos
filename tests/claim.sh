@@ -400,7 +400,7 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "env A=1 gh pr merge 7" "echo 7 | xargs gh pr merge" "echo 7 | xargs -I{} gh pr merge {}" \
            "true; gh pr merge 7" "true && gh pr merge 7" "false || gh pr merge 7" "sudo gh pr merge 7" \
            "nohup gh pr merge 7 &" "find . -exec gh pr merge 7 \\;" "bash -c 'eval \"gh pr merge 7\"'" \
-           'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' "echo \"\$(echo ')'; gh pr merge 7)\"" \
+           'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' 'echo `echo \`gh pr merge 7\``' "echo \"\$(echo ')'; gh pr merge 7)\"" \
            'gh -R $(echo o/r) pr merge 7' 'gh pr merge $(echo 7)' 'gh -R `echo o/r` pr merge 7' \
            "echo 'gh pr merge 7' | bash" "echo 'gh pr merge 7' | sh" "echo 'gh pr merge 7' | bash -s" \
            "printf '%s\\n' 'gh pr merge 7' | zsh" "bash <<<'gh pr merge 7'" 'bash -s <<< "gh pr merge 7"' \

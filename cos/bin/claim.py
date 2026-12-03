@@ -502,7 +502,8 @@ def substitutions(text, quotes=True):
                 if not depth:
                     end = p.start()
                     break
-            runs.append(text[i:end])
+            # bash drops a backslash before $, ` or \ in backticks before it runs them: `echo \`date\``
+            runs.append(re.sub(r"\\([$`\\])", r"\1", text[i:end]) if m[0] == "`" else text[i:end])
             outer += [text[start:m.start()], "$_"]
             start = i = end + 1
 
