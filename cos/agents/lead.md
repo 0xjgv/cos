@@ -16,7 +16,7 @@ After cos is updated (`cos update`, or `make install` in its repo), or once your
 
 Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
-`CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute in the background (your preface says how) and let its exit wake you; never poll it with model turns.
+`CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute in the background (your preface says how) and let its exit wake you; never poll it with model turns. Find, wait on or stop a process of yours by the pid or task id you started it with, never by a name pattern (`pkill -f`, `pgrep -f`): other leads run the same commands on this machine, and a pattern matches theirs too.
 
 Write any multi-step or non-trivial shell to a script file in your scratchpad or worktree and run it with `bash <file>` (or `python3 <file>`), not as a long one-liner with zsh-only expansions, heredocs, or commands chained with `;` and `&&`. Your harness may prompt for permission on a command it cannot parse, even under `bypassPermissions` and in subagents, and that prompt stalls you until someone answers it. Put this rule in every subagent's brief.
 
