@@ -17,10 +17,11 @@ for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash 
   read -ra argv_ <<<"$args"
   status=0
   err=$(cd "$wt" && PATH=$lead_path git "${argv_[@]}" 2>&1) || status=$?
-  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"* ]] || fail "lead git $args: exited $status: $err"
+  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"*"git show <commit before the fix>:"* ]] || fail "lead git $args: exited $status: $err"
 done
 [[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f && ! -e $wt/f ]] ||
   fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
+[[ $(cd "$wt" && PATH=$lead_path git stash list 2>&1) == "stash@{0}: On sib: sibling" ]] || fail "lead git: stash list refused"
 [[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
 git -C "$repo" worktree remove "$sib"
 mkdir "$tmp/cwd-git"
@@ -32,6 +33,13 @@ err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
 [[ $status -eq 127 && $err == "git: no git on PATH after $root/shims" ]] || fail "lead git: shim-only PATH exited $status: $err"
 printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
 [[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
+# A test's fake git ahead of the shim that execs the git it found first, the shim, reaches the git after the shim.
+mkdir "$tmp/fake-git"
+printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || { echo looped; exit 1; }\nexec "%s/shims/git" "$@"\n' \
+  "$root" >"$tmp/fake-git/git"
+chmod +x "$tmp/fake-git/git"
+out=$(PATH="$tmp/fake-git:$root/shims:$tmp/cwd-git" git version 2>&1) || true
+[[ $out == "next git version" ]] || fail "lead git: a fake git ahead of the shim: $out"
 
 touch "$tmp/owner-only" "$tmp/owner-login"
 lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
@@ -52,6 +60,13 @@ done
 [[ $(lead_tok env GITHUB_TOKEN=mine gh) == tok= ]] || fail "lead gh: overrode the caller's GITHUB_TOKEN"
 [[ $(lead_tok "$root/bin/cos-gh" https://github.com/x/y) == tok= ]] || fail "lead cos-gh: rerouted to origin's owner"
 [[ $(lead_tok "$root/bin/cos-gh" https://github.com/o/y) == tok=owner-tok ]] || fail "lead cos-gh: lost the owner's token"
+# A fake gh ahead of the shim that execs the shim reaches the gh after it through cos-gh too.
+mkdir "$tmp/fake-gh"
+printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || { echo looped; exit 1; }\nexec "%s/shims/gh" "$@"\n' \
+  "$root" >"$tmp/fake-gh/gh"
+chmod +x "$tmp/fake-gh/gh"
+[[ $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z) == tok=owner-tok ]] ||
+  fail "lead gh: a fake gh ahead of the shim: $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z)"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 

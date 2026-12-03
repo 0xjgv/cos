@@ -2,8 +2,9 @@
 set -u
 [[ $# -ge 2 ]] || { echo "usage: cos-gh <github url> <gh args...>" >&2; exit 2; }
 url=$1; shift
-if [[ $url =~ github\.com[^:/]*[:/]([^/]+)/ ]] && token=$(gh auth token --user "${BASH_REMATCH[1]}" 2>/dev/null) &&
+gh=${COS_GH_BIN:-gh}
+if [[ $url =~ github\.com[^:/]*[:/]([^/]+)/ ]] && token=$("$gh" auth token --user "${BASH_REMATCH[1]}" 2>/dev/null) &&
   [[ -n $token ]]; then
   export GH_TOKEN=$token
 fi
-COS_GH=1 exec gh "$@"
+COS_GH=1 exec "$gh" "$@"

@@ -301,5 +301,50 @@ class CadenceTests(unittest.TestCase):
         self.assertEqual(self.h.log("stub/reason-network").count("WAKE ci-failed"), 1)
 
 
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class BaseTests(unittest.TestCase):
+    """The base branch's head moving under a PR whose session holds each WAKE unacked, as a lead at work does."""
+    fixture, send, rows = PollerTests.fixture, PollerTests.send, PollerTests.rows
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = durable_harness.Harness({"COS_ACK_S": "600"})
+        (cls.h.dir / "gh.py").write_text(GH)
+        cls.h.stub("gh", f'exec python3 "{cls.h.dir / "gh.py"}" "$@"')
+        cls.h.stub("ledger", 'cat "$LEDGER_DIR/board.json"')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    def read(self, owner, base, **more):
+        """GitHub now shows the PR on base head `base`, its baseRefOid held at b0 as for a conflicting PR, and the first
+        call subscribes the owner's session: waits for a read begun after this, and for the wake it sets off."""
+        self.fixture(f"pr-{owner}-r-1", node(owner, 1, baseRef={"target": {"oid": base}}, **more))
+        if not self.h.state("PR", url(owner, 1)).get("subscribers"):
+            (self.h.stubs / f"who-{owner}.json").write_text(json.dumps({"person": "me", "sessions": [
+                {"is_me": True, "status": "online", "address": f"{owner}/s1", "since": 1}]}))
+            self.addCleanup(self.send, "Poller", owner, "remove", {"key": url(owner, 1)})
+            self.h.call("PR", url(owner, 1), "subscribe", {"sub": {"conv": f"claude-code:{owner}", "via": "watch"}})
+        seen = len(self.rows(f"PR/{url(owner, 1)}/observe"))
+        wait_until(lambda: len(self.rows(f"PR/{url(owner, 1)}/observe")) >= seen + 2)
+        self.h.wait_undelayed(f"PR/{url(owner, 1)}/")
+
+    def wakes(self, owner):
+        return [text.split("\n")[:2] for to, text in durable_harness.arrived(self.h.stubs) if to == f"{owner}/s1"]
+
+    def test_a_conflicting_pr_wakes_once_per_base_head(self):
+        for base in ("b1", "b2", "b3"):
+            self.read("dirty", base, mergeable="CONFLICTING")
+        self.assertEqual(self.wakes("dirty"), [["WAKE conflict · PR #1 @ a1", f"conflict: feat conflicts with main @ {b}"]
+                                               for b in ("b1", "b2", "b3")])
+
+    def test_a_base_that_moves_without_conflict_wakes_nobody(self):
+        for base in ("b1", "b2", "b3"):
+            self.read("red", base, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
+        self.assertEqual(self.wakes("red"), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+        self.assertEqual(self.h.state("PR", url("red", 1))["last"]["base_sha"], "b3")
+
+
 if __name__ == "__main__":
     unittest.main()

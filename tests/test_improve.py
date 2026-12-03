@@ -395,6 +395,7 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.transcript("claude", "lead2", [user("k2", "Pick up where the last lead stopped.", c, "fix-y", LAST)])
         self.transcript("claude", "lead1", [user("k1", "# Do the thing\n\nBuild it.", c, "fix-y", LAST),
                                             user("v1", revive.TEXT, c, "fix-y", LAST),
+                                            user("v2", revive.BOOT_TEXT, c, "fix-y", LAST),
                                             user("h1", "also handle the empty case", c, "fix-y", LAST)])
         done = self.run_improve("metrics", "--weeks", "1")
         self.assertEqual(done.returncode, 0, done.stderr)

@@ -192,8 +192,13 @@ allows() {
   done <"$tmp/allowed"
   return 1
 }
-for c in "make test" "bash tests/retro.sh" "cos retro --since x" "git commit -m distill:x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl"; do
+for c in "make test" "bash tests/retro.sh" "cos retro --since x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl" \
+  "git -C $COS_SRC show abc" "git -C $HOME/.claude show abc"; do
   allows "$c" || fail "the session cannot run: $c"
+done
+# distill commits the session's edits; Claude Code refuses the session git in a worktree anyway.
+for c in "git add -A" "git commit -m distill:x"; do
+  allows "$c" && fail "the session may run: $c"
 done
 
 outcomes="$COS_STATE/distill/outcomes.jsonl"
@@ -564,7 +569,49 @@ rm "$HOME/.claude/.git/hooks/pre-push"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 entry "$HOME/.claude" distill-c >"$tmp/manifest"
 out=$("$root/bin/distill.py")
-[[ $out == "distill opened no PRs; see "* ]] || fail "all refused notice: $out"
+[[ $out == "distill prepared 1, opened 0: distill-c: not opened, 151 changed lines (limit 150); see $COS_STATE/distill/$day.md" ]] ||
+  fail "all refused notice: $out"
+# Claude Code refuses the session git in a worktree, so distill commits the edits it left there, the title the
+# subject; a failed commit (a pre-commit hook that exits 1) is a report line, and the next run commits them.
+git -C "$HOME/.claude" config user.name t && git -C "$HOME/.claude" config user.email t@t
+git_q -C "$HOME/.claude" worktree add -b distill-g "$tmp/wt-g" origin/main
+seq 3 >"$tmp/wt-g/g.txt" && printf 'x\n' >"$COS_STATE/distill/distill-g.body.md"
+entry "$HOME/.claude" distill-g >"$tmp/manifest"
+printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/.git/hooks/pre-commit" && chmod +x "$HOME/.claude/.git/hooks/pre-commit"
+echo "2026-11-01T00:00:00Z" >"$cursor"
+rm -f "$tmp/osascript.log"
+"$root/bin/distill.py" >/dev/null 2>&1 && fail "commit: a failed commit exits 0"
+rm "$HOME/.claude/.git/hooks/pre-commit"
+[[ $(cat "$cursor") == 2026-11-01T00:00:00Z && -n $(git -C "$tmp/wt-g" status --porcelain) ]] &&
+  grep -qF "distill failed: prepared 1, opened 0: distill-g: not opened, commit failed; see $COS_STATE/distill/$day.log; see $COS_STATE/distill/$day.md" "$tmp/osascript.log" ||
+  fail "commit: a failed commit: cursor $(cat "$cursor") / $(cat "$tmp/osascript.log")"
+causes_run "commit: the session's edits"
+[[ $out == https://github.com/o/r/pull/* && $(git -C "$tmp/origin.git" log -1 --format=%s distill-g 2>/dev/null) == "distill: distill-g" &&
+  -z $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: the session's edits: $out / $report"
+# A path that looks like a secret, or one over 1 MB, stops the branch: an unattended commit and push must not publish it.
+git_q -C "$HOME/.claude" worktree add -b distill-s "$tmp/wt-s" origin/main
+seq 3 >"$tmp/wt-s/s.txt" && echo TOKEN=x >"$tmp/wt-s/.env" && printf 'x\n' >"$COS_STATE/distill/distill-s.body.md"
+entry "$HOME/.claude" distill-s >"$tmp/manifest"
+causes_run "commit: a secret"
+[[ $out == "distill prepared 1, opened 0: distill-s: not opened, .env may be a secret or is over 1 MB; see $COS_STATE/distill/$day.md" &&
+  -n $(git -C "$tmp/wt-s" status --porcelain) ]] && ! git -C "$tmp/origin.git" rev-parse -q --verify distill-s >/dev/null ||
+  fail "commit: a secret: $out"
+[[ $(cat "$cursor") != 2026-11-01T00:00:00Z ]] || fail "commit: a secret kept the cursor"
+rm "$tmp/wt-s/.env" && mkdir "$tmp/wt-s/secrets" && echo x >"$tmp/wt-s/secrets/prod.json"
+causes_run "commit: a secret folder"
+[[ $out == *"distill-s: not opened, secrets/prod.json may be a secret or is over 1 MB;"* ]] || fail "commit: a secret folder: $out"
+rm -r "$tmp/wt-s/secrets" && head -c 1048577 /dev/zero >"$tmp/wt-s/big.bin"
+causes_run "commit: a big file"
+[[ $out == *"distill-s: not opened, big.bin may be a secret or is over 1 MB;"* ]] &&
+  ! git -C "$tmp/origin.git" rev-parse -q --verify distill-s >/dev/null || fail "commit: a big file: $out"
+# The main checkout is never committed, even on a listed branch: its edits are not the session's.
+git_q -C "$HOME/.claude" switch -c distill-h origin/main
+echo mine >"$HOME/.claude/h.txt" && printf 'x\n' >"$COS_STATE/distill/distill-h.body.md"
+entry "$HOME/.claude" distill-h >"$tmp/manifest"
+causes_run "commit: the main checkout"
+[[ -n $(git -C "$HOME/.claude" status --porcelain) && $(git -C "$HOME/.claude" log -1 --format=%s) != "distill: distill-h" ]] ||
+  fail "commit: the main checkout was committed: $out"
+rm "$HOME/.claude/h.txt" && git_q -C "$HOME/.claude" switch main
 
 echo "2026-11-01T00:00:00Z" >"$cursor"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/gh"
@@ -591,6 +638,15 @@ git -C "$COS_SRC" rev-parse -q --verify distill-local >/dev/null || fail "no-rem
 
 echo "2026-11-01T00:00:00Z" >"$cursor"
 rm "$tmp/manifest"
+# Edits the session left in today's distill worktree but never listed are named, never "no changes".
+git_q -C "$HOME/.claude" worktree add -b "distill-$day-u" "$tmp/wt-u" origin/main
+echo u >"$tmp/wt-u/u.txt"
+out=$("$root/bin/distill.py")
+[[ $out == "distill prepared 1, opened 0: distill-$day-u: not opened, not in the manifest; see $COS_STATE/distill/$day.md" ]] ||
+  fail "unlisted notice: $out"
+git -C "$HOME/.claude" worktree remove --force "$tmp/wt-u"
+
+echo "2026-11-01T00:00:00Z" >"$cursor"
 out=$("$root/bin/distill.py")
 [[ $out == "no changes" ]] || fail "no-change notice: $out"
 

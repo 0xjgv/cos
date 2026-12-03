@@ -83,10 +83,10 @@ def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
 
 
-def sessions():
+def sessions(timeout=None):
     """Each lead and chief here that runs Claude Code under an account, as {kind, name, pid, pane, ledger, account,
-    sid, conv, transcript}; None when rex-agents cannot be read."""
-    live = effects.live_workers()
+    sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
+    live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
     found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
@@ -144,7 +144,7 @@ def safe(s):
 def exited(s):
     """Whether the session's pane is ready for its next step after /exit: a shell, or for a lead closed by Rex,
     which closes a rex-agents worker's pane with its process."""
-    if revive.husk(s["pane"]):
+    if effects.husk(s["pane"]):
         return True
     live = effects.live_workers() if s["kind"] == "lead" else None
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
@@ -213,7 +213,7 @@ def move(s, at, uuid, to, moved, save, dry):
         say(f"failed: {failed}")
         return False
     # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
-    closed = restart.until(lambda: exited(s), restart.EXIT_S) and not revive.husk(s["pane"])
+    closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
     notes = []
     if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
@@ -246,7 +246,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     dry = argv == ["--dry-run"]
-    found = sessions()
+    found = sessions(effects.SUPERVISOR_S if argv == ["--auto"] else None)
     if found is None:
         print("cos failover: rex-agents status --all failed", file=sys.stderr)
         return 1

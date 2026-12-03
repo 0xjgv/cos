@@ -94,6 +94,10 @@ case "$1" in
   inbox) echo '[]'; exit 0 ;;
 esac
 echo "ledger $*" >>"$STUB/log"
+# set state=<s> moves a plain task (tasks/<task>), whose state show prints.
+if [ "$1" = set ] && [ -e "$STUB/tasks/$2" ]; then
+  for kv in "$@"; do case $kv in state=*) echo "${kv#state=}" >"$STUB/tasks/$2" ;; esac; done
+fi
 f="$STUB/tasks/$2.json"
 [ -e "$f" ] || exit 0
 case "$1" in

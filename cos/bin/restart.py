@@ -605,7 +605,7 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
             return False, why, True
         if not until(lambda: not alive(pid, s["start"]), EXIT_S):
             return down(f"it has not exited after {EXIT_S} s", by_hand=False)
-        if not until(lambda: revive.husk(pane), EXIT_S):
+        if not until(lambda: effects.husk(pane), EXIT_S):
             return down("its pane shows no shell to reopen it in")
         failed = after and after()
         if failed:
@@ -657,9 +657,10 @@ def chief_sessions(ledger):
     return found
 
 
-def workers(name=None):
-    """This machine's rex-agents panes running Claude Code, as sessions; None when rex-agents cannot be read."""
-    live = effects.live_workers()
+def workers(name=None, timeout=None):
+    """This machine's rex-agents panes running Claude Code, as sessions; None when rex-agents cannot be read within
+    timeout (effects.live_workers')."""
+    live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
     found = []
@@ -1042,7 +1043,7 @@ def main(argv):
     with (nullrecords() if dry else records("restarts.json")) as (recs, save):
         heads = chiefs()
         asked, failed = answer(name, dry, {s["pid"]: s for s in heads})
-        found = workers(name)
+        found = workers(name, effects.SUPERVISOR_S if auto else None)
         if found is None:
             print("cos restart-stale: rex-agents status --all failed", file=sys.stderr)
             return 1

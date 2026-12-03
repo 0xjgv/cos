@@ -30,6 +30,8 @@ failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
 Rex or Reason unread `unknown`, nothing done);
 a lead with a rex-agents record resumed with `rex-agents resume --name <lead> --task <packet>` as its open ledger task's owner, a record no open task names failed and an unreadable board `unknown`, neither resumed plain;
+a lead whose worker Rex restored as a husk (a bare shell still labelled with it, which the stub `rex-agents` refuses to resume over) has that pane closed (`rex block close -s <session> <block>`), then resumes in `<ledger>-leads`;
+a lead whose worker runs in another pane is `unknown` with no resume, so is one another resume reopens between deliver's look and its own (`already has a Rex pane`, its pane running), while that refusal over a pane that runs nothing is `failed`;
 a gone lead whose task's PR is merged or closed failed with `cos close <task>` in its reason and one whose PR cannot be read `unknown`, neither resumed, and one whose PR is open resumed;
 a session that exited cleanly (its `.sessions/ended` record) is never resumed, and is once the record goes;
 an unreadable ledger does not hide an open lead found in another;
