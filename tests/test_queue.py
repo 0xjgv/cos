@@ -643,6 +643,15 @@ class Queue(unittest.TestCase):
         h = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h"]
         self.assertEqual([i["after"] for i in h], [None])
 
+    def test_a_pr_after_another_off_the_merge_list_is_told_to_wait_not_to_take_a_standing_approval(self):
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
+        self.assertIn("cos decide: cos-x:ready:h waits for r's PR to merge (after=), so it merges once r's PR has: "
+                      "approve it then; nothing recorded", self.decide("cos-x:ready:h", "approve", code=1))
+        got = self.cos("queue", "--next", input="sssssa")  # p, #13, #15, g and r skipped, then h
+        self.assertIn("after r: #4 merges once r's PR has: approve it then; nothing recorded", got.stdout)
+        self.assertNotIn("--standing", got.stdout)
+        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+
     def merging(self):
         """{id: (rank, what it waits on)} of each item cos merge-verified merges, as cos queue --json lists it."""
         return {i["id"]: (i["rank"], i["merging"]) for i in json.loads(self.cos("queue", "--json").stdout)
@@ -892,6 +901,17 @@ class Queue(unittest.TestCase):
         self.assertEqual((e["item"], e["sha"], e["standing"], e["pr"], e["base"]),
                          ("cos-x:ready:r", "1" * 40, True, "https://github.com/o/r/pull/1", "main"))
         self.assertEqual(self.merges(), [])
+
+    def test_serve_offers_merge_when_verified_only_for_a_ready_pr_on_the_merge_list(self):
+        call, host, _, token, _ = self.serve()
+        verified = lambda: {i["id"]: i["when_verified"] for i in json.loads(
+            call("GET", "/items", {"Host": host, "X-Cos-Token": token})[1])["items"]}
+        self.assertEqual({k for k, v in verified().items() if v}, {"cos-x:ready:g", "cos-x:ready:r", "cos-x:ready:h"})
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
+        self.assertEqual({k for k, v in verified().items() if v}, set())
+        # The page shows the button only for the item its when_verified names.
+        page = call("GET", f"/?t={token}", {"Host": host})[1].decode()
+        self.assertIn('button[data-v=standing]").hidden = !(it && it.when_verified', page)
 
     def chief_env(self):
         """The environment a Claude Code chief's hooks run in, under claude with no terminal, this test's process

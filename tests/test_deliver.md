@@ -80,5 +80,9 @@ bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-canary` with no value or `1`;
 `--auto-merge yes`;
 `--auto-chief-revive` with no value or `yes`) refused with nothing changed;
-and a write while Reason names no machine keeping the recorded identity.
+and a write while Reason names no machine keeping the recorded identity;
+a write that adds a repo to the merge list (in any case, or after `off`) refused inside an agent (`CLAUDECODE`) with one stderr line naming the repo and the reason and nothing written,
+the other keys in the same write included,
+while naming a listed repo again,
+removing one and `off` go through for anyone and the human (no marker, the fixture `ps` showing a terminal) adds one.
 `transcript_home` skips a transcript the glob finds but stat does not (a dangling link) and returns the account whose copy exists.

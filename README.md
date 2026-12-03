@@ -279,7 +279,13 @@ with that PR's URL (`--pr`),
 its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 Only a PR whose repo is on the merge list takes one: `merge_repos` in the `machine.json` beside the ledger, `<owner>/<repo>` names joined by commas, which `cos machine --write --merge-repos <owner>/<repo>,...` writes and `off` empties.
 The list is empty until you write it, and it never admits a Corgea repo (owner `Corgea`, in any case), listed or not.
-Off the list the question offers no Merge when verified, `ledger decide --standing` refuses with `not_listed`, and a live approval whose repo leaves the list stops merging: `cos queue`, `cos board` and `cos merge-verified` pass it by, and the merger reads the list again right before it merges.
+Only you add a repo to it: a write that adds one passes the same human check as a decision and, inside an agent, is refused with one line and writes nothing, while anyone may remove one or write `off`.
+Off the list the question and `cos queue --serve` offer no Merge when verified,
+`cos decide` points an after= PR at no `--standing`,
+`ledger decide --standing` refuses with `not_listed`,
+and a live approval whose repo leaves the list stops merging: `cos queue`,
+`cos board` and `cos merge-verified` pass it by,
+and the merger reads the list again right before it merges.
 `cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
 While it lives `cos queue` lists the PR last, as `merging when verified: waits on <why>`, what `cos merge-verified` last noted it waits on at the PR's head, or `merging when verified: not judged at <sha7> yet`, and `cos board` shows the same as the task's next.
 Nothing asks you about it again: it takes no approve, from `cos decide`, `cos queue --next`, `cos side` or `cos queue --serve`, and the chief never asks it.

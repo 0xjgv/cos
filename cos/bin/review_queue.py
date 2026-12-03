@@ -87,7 +87,8 @@ reason first, s skips it for this run, q quits. It decides through the same code
 then shows the next. It keeps nothing but its skips: rerun, it starts at the first open item.
 
 --serve serves the same queue on 127.0.0.1 (port N, default any free one) with approve, reject
-and note, through the same code as cos decide, and a board of every open task beside it: needs you
+and note, and Merge when verified on a ready PR on the merge list alone (when_verified), through
+the same code as cos decide, and a board of every open task beside it: needs you
 (the queue), lead working (a flag set, or no PR yet), waiting (CI, review, a dependency, a held
 merge) and done (merged or closed in the last 24h). Every request needs the token printed in its
 URL and a Host of 127.0.0.1:<port> or localhost:<port>; a decision also needs a matching Origin
@@ -504,6 +505,18 @@ def covering(ledger, t, events):
     return live_standing(events)
 
 
+def when_verified(item):
+    """Whether queue item is a ledger's ready PR whose repo is on the merge list beside its ledger (human.merge_repos):
+    the only item the human may approve to merge when verified."""
+    return item["kind"] == "ready" and bool(item.get("dir")) and item.get("repo") in human.merge_repos(item["dir"])
+
+
+def after_hint(item):
+    """What ready item, a PR after another's (after=), takes in place of a merge now."""
+    return (f"merges only when verified: cos decide --standing {item['id']}" if when_verified(item)
+            else f"merges once {item['after']}'s PR has: approve it then")
+
+
 def noted(events, prefix):
     """The text of the latest note (ledger say) among a task's events that starts with prefix (a str or a tuple of
     them), else None."""
@@ -610,8 +623,8 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, standing=Fa
     if standing and (verdict, item["kind"], bool(item["dir"])) != ("approve", "ready", True):
         return 2, f"cos decide: --standing approves a ledger's ready PR, not {qid}; nothing recorded"
     if item.get("after") and verdict == "approve" and not standing:
-        return 1, (f"cos decide: {qid} waits for {item['after']}'s PR to merge (after=), so it merges only when "
-                   f"verified: cos decide --standing {qid}; nothing recorded")
+        return 1, (f"cos decide: {qid} waits for {item['after']}'s PR to merge (after=), so it {after_hint(item)}; "
+                   "nothing recorded")
     if shown is not None and not (shown == item["sha"] or len(shown) >= 7 and item["sha"].startswith(shown)):
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
@@ -668,11 +681,9 @@ def questions(items):
             now = [] if i.get("after") else [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
                                                "description": "merge it at this head, then tell its lead"}]
             after = f" It waits for {i['after']}'s PR to merge first." if i.get("after") else ""
-            # Only a ledger's PR whose repo is on the merge list beside the ledger may merge when verified.
             verified = [{"label": f"{VERIFIED} @{i['sha'][:7]}",
                          "description": "cos merges it at this head or one that only merges its base, once checks, "
-                                        "evidence and check pass there"}] \
-                if i.get("dir") and i.get("repo") in human.merge_repos(i["dir"]) else []
+                                        "evidence and check pass there"}] if when_verified(i) else []
             got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {i['pr']} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
@@ -1071,6 +1082,8 @@ function render() {
     items.forEach((it, i) => ol.append(itemEl(it, i)));
   }
   document.querySelector("button[data-v=approve]").textContent = approveLabel();
+  const it = items[sel];
+  document.querySelector("button[data-v=standing]").hidden = !(it && it.when_verified && merges(it));
   $("empty").hidden = onBoard || items.length > 0;
   $("count").textContent = items.length + (items.length === 1 ? " item" : " items") + " · " + cards.length + " on the board";
   const picked = (onBoard ? board.querySelector("li.sel") : ol.children[sel]);
@@ -1165,7 +1178,8 @@ class Page(BaseHTTPRequestHandler):
             items, problems, live, objects = queue(reads=reads)
             cards, more = kanban(items, live, reads, objects)
             problems += [m for m in more if m not in problems]
-            return self.reply(200, {"items": [public(i) for i in items], "board": cards, "problems": problems})
+            return self.reply(200, {"items": [dict(public(i), when_verified=when_verified(i)) for i in items],
+                                    "board": cards, "problems": problems})
         self.reply(404, {"ok": False, "message": "not found"})
 
     def do_POST(self):
@@ -1310,8 +1324,7 @@ def press(item, k, state):
         if item.get("held"):
             return None, f"held: {ref(item)} waits for its lead's next push; nothing recorded"
         if item.get("after"):
-            return None, (f"after {item['after']}: {ref(item)} merges only when verified: "
-                          f"cos decide --standing {item['id']}; nothing recorded")
+            return None, f"after {item['after']}: {ref(item)} {after_hint(item)}; nothing recorded"
         print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
         yes = keystroke()
         print(yes.strip())

@@ -174,7 +174,9 @@ HELP = (
             "`--auto-revive off` stops that too",
             "`--merge-repos <owner>/<repo>,...` (merge_repos) lists the repos whose PRs you may approve to merge "
             "when verified (`cos merge-verified`); `off`, as with none, lists none; a Corgea repo never counts, "
-            "listed or not; a later `--write` keeps it, and each read takes it, with no restart")),
+            "listed or not; a later `--write` keeps it, and each read takes it, with no restart. Only the human "
+            "adds a repo: a write that adds one passes the human check of `ledger decide` and, inside an agent, "
+            "is refused and writes nothing; anyone may remove one or write `off`")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "

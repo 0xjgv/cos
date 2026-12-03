@@ -1,7 +1,10 @@
 You can approve a ready PR once, to merge when verified, and cos merges it later at a newer head that only merges its base, with no further question.
 Only a PR whose repo is on this machine's merge list takes one: new `cos machine --write --merge-repos <owner>/<repo>,...` (machine.json's `merge_repos`; `off` empties it) writes the list, which is empty until you do and never admits a Corgea repo, listed or not.
+Only the human adds a repo to it, through the same human check as a decision; anyone may remove one or write `off`.
 The chief's question on a ready PR on the list offers `Merge when verified @<sha7>` beside `Merge #<n> @<sha7>` and `Hold`;
-`cos decide --standing <id>...` and `cos queue --serve`'s Merge when verified button give the same standing approval, which `ledger decide --standing --sha <40-hex head> --pr <url> --base <branch>` records through the same human check as every decision, refusing a repo off the list (`not_listed`).
+`cos decide --standing <id>...` and `cos queue --serve`'s Merge when verified button (shown only for a PR on the list) give the same standing approval,
+which `ledger decide --standing --sha <40-hex head> --pr <url> --base <branch>` records through the same human check as every decision,
+refusing a repo off the list (`not_listed`).
 While it lives,
 `cos queue` lists the PR last as `merging when verified: waits on <why>` (or `not judged at <sha7> yet`),
 and `cos board` shows the same as its next: what `cos merge-verified` last noted it waits on at that head (`standing-waits:<seq>@<sha7>: <why>` on the task, written only when it changes, never by `--dry-run`).

@@ -823,9 +823,9 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_chief_revive="off")), "a later write keeps it")
         want["auto_chief_revive"] = "off"
-        # The merge list's repos each hold a slash, which no other value may.
-        self.assertEqual((run("--write", "--merge-repos", "0xjgv/cos,o/r").returncode, written()),
-                         (0, dict(want, merge_repos="0xjgv/cos,o/r")))
+        # The merge list's repos each hold a slash, which no other value may; only the human adds one.
+        self.assertEqual((self.machine(self.human(), "--write", "--merge-repos", "0xjgv/cos,o/r").returncode,
+                          written()), (0, dict(want, merge_repos="0xjgv/cos,o/r")))
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, merge_repos="0xjgv/cos,o/r")), "a later write keeps it")
         self.assertEqual((run("--write", "--merge-repos", "off").returncode, written()),
@@ -849,6 +849,36 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
                          (0, dict(want, auto_restart="on")),
                          "with Reason down a write keeps the recorded identity")
+
+    def human(self):
+        """The environment of a write the human runs: no agent marker, and the fixture ps showing a terminal."""
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")}
+        return dict(env, PATH=f"{Path(__file__).resolve().parent / 'fixtures' / 'bin'}:{env['PATH']}")
+
+    def machine(self, env, *args):
+        machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
+        return subprocess.run([sys.executable, str(machine), *args], env=env, capture_output=True, text=True)
+
+    def test_only_the_human_adds_a_repo_to_the_merge_list_and_anyone_removes_one(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        written = lambda: json.loads((self.state / "machine.json").read_text())
+        agent = dict(self.human(), CLAUDECODE="1")
+        self.assertEqual(self.machine(self.human(), "--write", "--merge-repos", "o/r,o/s").returncode, 0)
+        before = written()
+        for listed, added in (("o/r,o/s,o/t", "o/t"), ("o/t", "o/t"), ("o/r,X/Y", "x/y")):
+            got = self.machine(agent, "--write", "--notify", "phone", "--merge-repos", listed)
+            self.assertEqual((got.returncode, got.stderr, written()),
+                             (1, f"cos machine: only the human adds {added} to the merge list, and CLAUDECODE is set "
+                                 "(a Claude Code session); nothing written\n", before), listed)
+        # Naming a listed repo again, in any case, removing one, and off are open to anyone.
+        for listed in ("O/R,o/s", "o/r", "off"):
+            self.assertEqual((self.machine(agent, "--write", "--merge-repos", listed).returncode,
+                              written()["merge_repos"]), (0, listed))
+        self.assertEqual(self.machine(agent, "--write", "--merge-repos", "o/r").returncode, 1)
+        self.assertEqual(written()["merge_repos"], "off")
+        self.assertEqual((self.machine(self.human(), "--write", "--merge-repos", "o/r").returncode,
+                          written()["merge_repos"]), (0, "o/r"))
 
 
 class TranscriptHome(unittest.TestCase):

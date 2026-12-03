@@ -1,5 +1,6 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which only a standing approval approves (`cos decide` and `--next`'s `a` refused before any `y`), and after nothing once that task's PR reads merged;
+off the merge list, that refusal tells the human to approve it once that PR has merged and names no `--standing`;
 an alert an earlier build asked the driver and the chief's items left out;
 a live standing approval (at an older head or the one shown) listing its PR last as its ready item,
 `merging` `not judged at <sha7> yet`,
@@ -61,7 +62,8 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
-its Merge when verified (`standing: true`) recording a standing approval at the head, PR and base shown with no merge, a `standing` that is not a boolean refused.
+its Merge when verified (`standing: true`) recording a standing approval at the head, PR and base shown with no merge, a `standing` that is not a boolean refused;
+its `/items` marking `when_verified` only the ready PRs whose repo is on the merge list, none once the list names another, and its page hiding the Merge when verified button for an item not so marked.
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
