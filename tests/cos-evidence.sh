@@ -21,7 +21,7 @@ cat >"$tmp/bin/gh" <<'SH'
 [ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] && echo "$(cat "$STUB/head") https://github.com/o/r/pull/1"
 SH
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" STUB="$tmp"
+export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/state"
 
 pr=https://github.com/o/r/pull/1
 sha=1111111111111111111111111111111111111111
@@ -60,6 +60,41 @@ unverified: brief check: $sha is not a commit in $wt
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
+# Consults: each printed with its outcome, one whose thread this machine's teammate log has not answered for this task
+# (another lead's thread, say) unverified. A teammate hosted here logs a remote asker as "<task> via <sender>".
+mkdir -p "$COS_STATE/teammates/reviewer"
+printf '%s\n' '{"time": "t", "from": "a", "outcome": "answered", "session": "th-1"}' \
+  '{"time": "t", "from": "a", "outcome": "error", "session": "th-2"}' \
+  '{"time": "t", "from": "b", "outcome": "answered", "session": "th-3"}' \
+  '{"time": "t", "from": "ab via lp/teammate-reply-1", "outcome": "answered", "session": "th-3"}' \
+  '{"time": "t", "from": "a via lp/teammate-reply-2", "outcome": "answered", "session": "th-4"}' \
+  >"$COS_STATE/teammates/reviewer/requests.jsonl"
+evidence '.consults = [
+  {teammate: "reviewer", thread: "th-1", question: "is the retry safe?", outcome: "fixed the\nretry"},
+  {teammate: "reviewer", thread: "th-2", question: "q", outcome: "declined"},
+  {teammate: "reviewer", thread: "th-3", question: "q", outcome: "copied"},
+  {teammate: "reviewer", thread: "th-4", question: "q", outcome: "hosted"},
+  {teammate: "design-advisor", thread: "th-1", question: "q", outcome: "kept"},
+  {teammate: "../teammates/reviewer", thread: "th-1", question: "q", outcome: "x"}]'
+got=$("$root/bin/cos-evidence" a) || fail "consults: exited $?"
+[[ $got == "ok a: 2 criteria pass at $sha
+unverified: brief check: $sha is not a commit in $wt
+consult: reviewer th-1: fixed the retry
+unverified: consult: reviewer th-2: declined (no answer to a on that thread in this machine's teammate log)
+unverified: consult: reviewer th-3: copied (no answer to a on that thread in this machine's teammate log)
+consult: reviewer th-4: hosted
+unverified: consult: design-advisor th-1: kept (no answer to a on that thread in this machine's teammate log)
+unverified: consult: ../teammates/reviewer th-1: x (no answer to a on that thread in this machine's teammate log)
+review: bin/x:12: the retry loop ends on the first error
+unproven: not run on Linux" ]] || fail "consults: got '$got'"
+evidence '.consults = []'
+[[ $("$root/bin/cos-evidence" a) != *consult* ]] || fail "no consults: printed a consult line"
+for bad in '{}' '[1]' '[{teammate: "reviewer", thread: "th-1", question: "q"}]' \
+  '[{teammate: "reviewer", thread: 1, question: "q", outcome: "o"}]' null; do
+  evidence ".consults = $bad"
+  refuses "consults $bad" "cos-evidence: a: consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
+done
+evidence
 task "$ev"
 got=$("$root/bin/cos-evidence" a | sed -n 1p) || fail "absolute path: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha" ]] || fail "absolute path: got '$got'"
