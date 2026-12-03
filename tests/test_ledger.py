@@ -484,7 +484,7 @@ class Ledger(unittest.TestCase):
         ledger = self.repo / ".git/ledger"
         (ledger / "asks").mkdir()
         (ledger / "asks/chief-s.json").write_text(json.dumps(
-            {"typed": None, "cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
+            {"turn": None, "cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
         (ledger / "asks/torn.json").write_text("{")
         argv = ("decide", "x", "approve", "--kind", "ready", "--as", "human", "--json")
         good, chief = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
