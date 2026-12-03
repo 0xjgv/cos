@@ -44,7 +44,7 @@ class DirectoryTests(unittest.TestCase):
     def setUp(self):
         self.admin = ThreadingHTTPServer(("127.0.0.1", 0), Admin)
         self.admin.rows = []
-        threading.Thread(target=self.admin.serve_forever, daemon=True).start()
+        threading.Thread(target=self.admin.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.admin.server_close)
         self.addCleanup(self.admin.shutdown)
         temp = tempfile.TemporaryDirectory(prefix="cos-directory-test.")
@@ -189,7 +189,7 @@ print(dest)
     def new_task(self, task, lead="same", env=None):
         self.run_cos("ledger", "new", task, "Directory fixture", "--lead", lead, env=env)
 
-    def test_launch_records_native_worker_and_replacement_keeps_handoff(self):
+    def test_launch_records_native_worker_and_permission_mode_and_replacement_keeps_handoff(self):
         repo = self.root / "repo"
         subprocess.run(["git", "init", "-qb", "main", str(repo)], env=self.env, check=True)
         subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=f@example.com",
@@ -208,37 +208,8 @@ print(dest)
         # A same-name worker record changes during a relaunch. Reads keep the durable assignment.
         record, = (self.root / "xdg/rex-agents/workers").glob("*/same.json")
         rec = json.loads(record.read_text())
-        env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
-        record.write_text(json.dumps(dict(rec, kind="codex", id="new-lead", env=env)))
-        self.assertEqual(self.entry("same")["owner"], old["owner"])
-        subprocess.run([sys.executable, "-c", "import json, sys; from cos.bin.identities import remember_worker; "
-                        "sys.exit(not remember_worker(sys.argv[1], json.loads(sys.argv[2])))", str(self.ledger),
-                        json.dumps(next(t for t in json.loads(self.run_cos("ledger", "board", "--all", "--json"))["tasks"]
-                                        if t["id"] == "same"))], env=dict(self.env, PYTHONPATH=str(ROOT)), cwd=ROOT, check=True)
-        self.admin.rows = last("OPEN", sha="abcd1111")
-        record.unlink()
-        (self.root / "workers").unlink()
-        current = self.entry("same")
-        self.assertEqual(current["owner"]["conversation"], {"harness": "codex", "id": "new-lead"})
-        self.assertEqual(current["owner"]["profile"], "fast")
-        self.assertEqual(current["owner"]["address"], "me/new-lead")
-        self.assertIn(old["history"][-1], current["history"])
-        self.assertEqual(current["pr"]["state"], "OPEN")
-        self.assertIn("old-lead", self.run_cos("directory", PR))
-
-    def test_launch_records_the_workers_permission_mode_when_not_bypass(self):
-        repo = self.root / "repo"
-        subprocess.run(["git", "init", "-qb", "main", str(repo)], env=self.env, check=True)
-        subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=f@example.com",
-                        "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
-        brief = self.root / "brief.md"
-        brief.write_text("Fixture task\n")
-        self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture", "--title", "Fixture",
-                     "--brief", str(brief), "--done", "Fixture done",
-                     env=dict(self.env, CLAUDE_CODE_SESSION_ID="starter"))
-        record, = (self.root / "xdg/rex-agents/workers").glob("*/same.json")
-        rec = json.loads(record.read_text())
         self.assertEqual(rec["permission_mode"], "bypassPermissions")
+        self.assertIsNone(json.loads(self.run_cos("ledger", "show", "--json", "same"))["fields"].get("permission"))
 
         def remember(**change):
             record.write_text(json.dumps({k: v for k, v in dict(rec, **change).items() if v is not None}))
@@ -250,11 +221,26 @@ print(dest)
             shown = json.loads(self.run_cos("ledger", "show", "--json", "same"))
             return shown["fields"].get("permission")
 
-        self.assertIsNone(json.loads(self.run_cos("ledger", "show", "--json", "same"))["fields"].get("permission"))
+        # The task records the Claude worker's permission mode when it is not bypassPermissions.
         self.assertEqual(remember(permission_mode="auto"), "auto")
         # A record without the key (an older rex-agents) leaves the task's mode alone.
         self.assertEqual(remember(permission_mode=None), "auto")
         self.assertIsNone(remember(permission_mode="bypassPermissions"))
+        env = [item for item in rec["env"] if not item.startswith("COS_PROFILE=")] + ["COS_PROFILE=fast"]
+        rec = dict(rec, kind="codex", id="new-lead", env=env)
+        record.write_text(json.dumps(rec))
+        self.assertEqual(self.entry("same")["owner"], old["owner"])
+        remember()
+        self.admin.rows = last("OPEN", sha="abcd1111")
+        record.unlink()
+        (self.root / "workers").unlink()
+        current = self.entry("same")
+        self.assertEqual(current["owner"]["conversation"], {"harness": "codex", "id": "new-lead"})
+        self.assertEqual(current["owner"]["profile"], "fast")
+        self.assertEqual(current["owner"]["address"], "me/new-lead")
+        self.assertIn(old["history"][-1], current["history"])
+        self.assertEqual(current["pr"]["state"], "OPEN")
+        self.assertIn("old-lead", self.run_cos("directory", PR))
 
     def test_close_preserves_verified_legacy_worker_before_cleanup(self):
         self.new_task("same")

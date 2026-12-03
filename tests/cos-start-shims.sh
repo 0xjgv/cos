@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+. "$(dirname "$0")/cos-start.bash"
+seed_ledgers
+chief_tab
+# Lead a, launched as tests/cos-start-launch.sh launches it: the shims run in its worktree on its PATH.
+start a >/dev/null
+wt="$repo/.worktrees/feat-a"
+
+lead_path=$(sed -n 's/^PATH=//p' "$tmp/env" | tail -n 1)
+[[ -n $lead_path ]] || fail "lead git: no PATH in the launch: $(cat "$tmp/env")"
+sib="$repo/.worktrees/sib"
+git -C "$repo" worktree add -q -b sib "$sib"
+echo work >"$sib/f"
+git -C "$sib" add f
+git -C "$sib" -c user.name=t -c user.email=t@t stash push -q -m sibling
+for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash clear" "--no-pager stash push" "--shallow-file x stash pop"; do
+  read -ra argv_ <<<"$args"
+  status=0
+  err=$(cd "$wt" && PATH=$lead_path git "${argv_[@]}" 2>&1) || status=$?
+  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"* ]] || fail "lead git $args: exited $status: $err"
+done
+[[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f && ! -e $wt/f ]] ||
+  fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
+[[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
+git -C "$repo" worktree remove "$sib"
+mkdir "$tmp/cwd-git"
+printf '#!/bin/sh\necho cwd git\n' >"$tmp/cwd-git/git"
+chmod +x "$tmp/cwd-git/git"
+[[ $(cd "$tmp/cwd-git" && PATH="$root/shims:" git version 2>&1) == "cwd git" ]] || fail "lead git: lost an empty PATH component"
+status=0
+err=$(cd "$tmp/cwd-git" && PATH="$root/shims" git version 2>&1) || status=$?
+[[ $status -eq 127 && $err == "git: no git on PATH after $root/shims" ]] || fail "lead git: shim-only PATH exited $status: $err"
+printf '#!/bin/sh\necho "next git $*"\n' >"$tmp/cwd-git/git"
+[[ $(PATH="$root/shims:$tmp/cwd-git" git --help stash 2>&1) == "next git --help stash" ]] || fail "lead git: --help stash refused"
+
+touch "$tmp/owner-only" "$tmp/owner-login"
+lead_gh() { (cd "$wt" && PATH=$lead_path gh pr view 1 2>&1); }
+status=0; out=$(lead_gh) || status=$?
+[[ $status -ne 0 ]] || fail "lead gh: read the owner's repo with no origin: $out"
+git -C "$wt" remote add origin git@github.com:o/r.git
+[[ $(lead_gh) == OPEN ]] || fail "lead gh: not run as the origin's owner: $(lead_gh)"
+lead_tok() { (cd "$wt" && PATH=$lead_path "$@" tok 2>&1); }
+for args in "-R x/y" "--repo x/y" "--repo=x/y" "-Rx/y" "pr view 1 -R x/y"; do
+  read -ra argv_ <<<"$args"
+  [[ $(lead_tok gh "${argv_[@]}") == tok= ]] || fail "lead gh $args: $(lead_tok gh "${argv_[@]}")"
+done
+[[ $(lead_tok env GH_REPO=x/y gh) == tok= ]] || fail "lead gh: GH_REPO=x/y ran as origin's owner"
+[[ $(lead_tok gh -R o/z) == tok=owner-tok ]] || fail "lead gh -R o/z: $(lead_tok gh -R o/z)"
+[[ $(cd "$wt" && PATH=$lead_path gh 2>&1) == "gh help" ]] || fail "lead gh: bare gh did not reach gh"
+[[ $(lead_tok gh auth status) == tok= ]] || fail "lead gh auth: $(lead_tok gh auth status)"
+[[ $(lead_tok env GH_TOKEN=mine gh) == tok=mine ]] || fail "lead gh: replaced the caller's GH_TOKEN"
+[[ $(lead_tok env GITHUB_TOKEN=mine gh) == tok= ]] || fail "lead gh: overrode the caller's GITHUB_TOKEN"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/x/y) == tok= ]] || fail "lead cos-gh: rerouted to origin's owner"
+[[ $(lead_tok "$root/bin/cos-gh" https://github.com/o/y) == tok=owner-tok ]] || fail "lead cos-gh: lost the owner's token"
+git -C "$wt" remote remove origin
+rm "$tmp/owner-only" "$tmp/owner-login"
+
+echo "cos-start-shims: ok"

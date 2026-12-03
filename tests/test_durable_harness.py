@@ -1,11 +1,15 @@
+import itertools
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 import durable_harness
+from cos.bin import ingress
 
 # A child Python builds a Harness, prints its directory and the pids it spawned, then waits for orders on stdin.
 HOLDER = ("import sys; sys.path.insert(0, 'tests'); import durable_harness as d; h = d.Harness(); "
@@ -52,3 +56,32 @@ class HarnessChildrenTests(unittest.TestCase):
         holder.stdin.flush()
         self.assertEqual(holder.stdout.readline(), "stopped\n")
         durable_harness.wait_until(lambda: not alive(pids), timeout=5)
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class HarnessPortTests(unittest.TestCase):
+    def taken(self, starts):
+        """A port a socket listens on, and a free_port that hands it out as the ingress port of the first starts
+        starts."""
+        held = socket.socket()
+        self.addCleanup(held.close)
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        calls, real = itertools.count(), durable_harness.free_port
+        port = held.getsockname()[1]
+        return port, lambda: port if (n := next(calls)) % 4 == 0 and n < 4 * starts else real()
+
+    def test_a_port_taken_before_restate_server_binds_it_starts_again_on_fresh_ports(self):
+        port, free_port = self.taken(1)
+        with mock.patch.object(durable_harness, "free_port", free_port):
+            h = durable_harness.Harness()
+        self.addCleanup(h.stop)
+        self.assertNotEqual(h.urls["COS_RESTATE_INGRESS"], f"http://127.0.0.1:{port}")
+        self.assertEqual(len(ingress.deployments()), 1)
+
+    def test_three_starts_on_a_taken_port_raise_with_restate_servers_log(self):
+        port, free_port = self.taken(3)
+        with mock.patch.object(durable_harness, "free_port", free_port), self.assertRaises(AssertionError) as raised:
+            durable_harness.Harness()
+        self.assertEqual(str(raised.exception).count("restate-server exited 1"), 3)
+        self.assertIn(f"failed binding to address '127.0.0.1:{port}'", str(raised.exception))

@@ -1382,7 +1382,8 @@ if args[0] == "send":
     sys.exit(int((box / "send-rc").read_text()) if (box / "send-rc").exists() else 0)
 if args[0] == "listen":
     inbox = box / f"inbox-{args[args.index('--as') + 1]}"
-    for _ in range(50):
+    # A reply that will come gets up to 30 s, so a loaded machine does not lose it; none that will, an exit at once.
+    for _ in range(600 if inbox.exists() or (box / "host-reply").exists() else 1):
         if inbox.exists():
             print(inbox.read_text())
             inbox.unlink()
