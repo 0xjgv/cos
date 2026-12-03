@@ -40,15 +40,37 @@ me=$(printf '%s' "${CODEX_THREAD_ID:+codex:$CODEX_THREAD_ID}${CLAUDE_CODE_SESSIO
   shasum -a 256 | cut -c 1-16)
 [ ! -e "$STUB/cleanup-down" ] || exit 1
 [ -e "$STUB/pane-sticks" ] || { grep -v " $me\$" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"; }
+# The pane closes, and the lead in it dies.
+[ ! -e "$STUB/pane-pid" ] || { kill -KILL "$(cat "$STUB/pane-pid")"; rm "$STUB/pane-pid"; }
 exit 0
+SH
+cat >"$tmp/bin/lead-stub" <<'SH'
+#!/bin/sh
+# A lead's tree: a child outside the lead's folder, which waits on a grandchild; each writes its pid.
+sh -c 'cd "$STUB"; echo $$ >"$STUB/child.new"; mv "$STUB/child.new" "$STUB/child"; sleep 300 & echo $! >"$STUB/grandchild.new"
+  mv "$STUB/grandchild.new" "$STUB/grandchild"; wait' &
+wait
 SH
 cat >"$tmp/bin/wt-impl" <<'SH'
 #!/bin/sh
 echo "wt-impl $* in $PWD" >>"$STUB/log"
 [ ! -e "$STUB/wt-down" ]
 SH
+cat >"$tmp/bin/ps" <<'SH'
+#!/bin/sh
+# The real ps, but for a full listing: it fails while $STUB/ps-down exists, and while $STUB/ps-reused names a pid,
+# each after the first shows that pid with another start.
+PATH=${PATH#"$STUB/bin:"}
+case " $* " in *" -A "*lstart=*) ;; *) exec ps "$@" ;; esac
+[ ! -e "$STUB/ps-down" ] || exit 1
+pid=$(cat "$STUB/ps-reused" 2>/dev/null) || exec ps "$@"
+[ -e "$STUB/ps-listed" ] || { touch "$STUB/ps-listed"; exec ps "$@"; }
+ps "$@" | awk -v p="$pid" '$1 != p'
+printf '%s 1 S Thu Jan  1 00:00:00 1970 sleep 300\n' "$pid"
+SH
 chmod +x "$tmp/bin/"*
-export PATH="$tmp/bin:$PATH" STUB="$tmp" XDG_STATE_HOME="$tmp/state"
+export PATH="$tmp/bin:$PATH" STUB="$tmp" XDG_STATE_HOME="$tmp/state" HOME="$tmp/home"
+unset CLAUDE_CONFIG_DIR COS_LEAD_CONFIG  # Claude Code's registries, <config>/sessions/<pid>.json, are the test's own
 hash() { printf '%s' "$1" | shasum -a 256 | cut -c 1-16; }
 echo "lead-a $(hash claude-code:chief-1)" >"$tmp/panes"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -96,14 +118,10 @@ refuses "untracked file" "cos-close: a: worktree $wt has uncommitted changes"
 rm "$wt/notes.txt"
 task review 'del(.fields.worktree)'
 refuses "no worktree field" "cos-close: a: needs fields pr, branch and worktree"
-task done
-refuses "done task" "cos-close: a: no open task"
-task dropped
-refuses "dropped task" "cos-close: a: no open task"
 task review '.id = "7"'
-refuses "another record" "cos-close: a: no open task"
+refuses "another record" "cos-close: a: no such task"
 rm "$tmp/task.json"
-refuses "unknown task" "cos-close: a: no open task"
+refuses "unknown task" "cos-close: a: no such task"
 [[ $("$root/bin/cos-close" 2>&1 || true) == "cos-close: usage: cos close <task>" ]] || fail "usage"
 
 task review
@@ -146,6 +164,37 @@ ledger set a state=done" && echo survived)
 ! alive "$stubborn" || fail "processes: $stubborn ignoring TERM still runs"
 alive "$outside" || fail "processes: $outside outside the worktree was killed"
 kill "$outside"
+sid=s$$  # this run's session ids: cos close matches a scratchpad on every process of the machine
+# Claude Code's registry entry for the process $1: its session $2, cwd $3 and startedAt $4 (ms, now by default).
+registry() {
+  mkdir -p "$HOME/.claude/sessions"
+  jq -n --argjson pid "$1" --arg s "$2" --arg cwd "$3" --argjson at "${4:-$(date +%s)000}" \
+    '{pid: $pid, sessionId: $s, cwd: $cwd, startedAt: $at}' >"$HOME/.claude/sessions/$1.json"
+}
+# A lead running in $3 (default $tmp), with a child and a grandchild outside it, whose registry entry names the
+# session $1 and the cwd $2.
+start_lead() {
+  local n=0
+  rm -f "$tmp/child" "$tmp/grandchild"
+  (cd "${3:-$tmp}" && exec lead-stub) </dev/null >/dev/null 2>&1 & lead=$!
+  pids+=("$lead")
+  until [[ -s $tmp/child && -s $tmp/grandchild ]]; do
+    ((n++ < 100)) || fail "lead-stub $lead started no child and grandchild"
+    sleep 0.05
+  done
+  child=$(cat "$tmp/child") grandchild=$(cat "$tmp/grandchild")
+  pids+=("$child" "$grandchild")
+  disown -a
+  registry "$lead" "$1" "$2"
+}
+task review ".fields.lead_conversation = \"claude-code:$sid-1\""
+start_lead "$sid-1" "$wt" "$wt"
+echo "$lead" >"$tmp/pane-pid"
+closes "lead's tree" "closed a: $pr MERGED, state=done, stopped processes: 2" "rex-agents cleanup --name lead-a
+wt-impl rm feat-a in $repo
+ledger set a state=done"
+! alive "$child" || fail "lead's tree: its child $child, orphaned when its pane closed, still runs"
+! alive "$grandchild" || fail "lead's tree: its grandchild $grandchild still runs"
 touch "$tmp/owner-only"
 task review
 refuses "owner not logged in" "cos-close: a: gh pr view $pr failed"
@@ -187,4 +236,92 @@ err=$("$root/bin/cos-close" a 2>&1 >/dev/null) && fail "pane sticks: exited 0"
 [[ $err == "cos-close: a: worker lead-a is still open after cleanup; its worktree stays" ]] || fail "pane sticks: '$err'"
 [[ $(cat "$tmp/log") == "rex-agents cleanup --name lead-a" ]] || fail "pane sticks: ran '$(cat "$tmp/log")'"
 rm "$tmp/pane-sticks"
+
+# A done or dropped task: what is left of its lead stops, nothing else runs and its state stays.
+ends() {
+  local got status=0
+  rm -f "$tmp/log"
+  got=$("$root/bin/cos-close" a) || status=$?
+  [[ $status -eq 0 ]] || fail "$1: exited $status"
+  [[ $got == "$2" ]] || fail "$1: got '$got', want '$2'"
+  [[ ! -e $tmp/log ]] || fail "$1: ran $(cat "$tmp/log")"
+}
+# A process its parent left (PPID 1) whose command line is $1.
+orphan() {
+  ( (exec -a "$1" sleep 300) </dev/null >/dev/null 2>&1 & echo $! >"$tmp/orphan" )
+  orphan=$(cat "$tmp/orphan")
+  pids+=("$orphan")
+  [[ $(ps -o ppid= -p "$orphan" | tr -d ' ') == 1 ]] || fail "orphan $orphan has a parent"
+}
+task done ".fields.lead_conversation = \"claude-code:$sid-2\" | .fields.worktree += \" gone\""
+start_lead "$sid-2" /elsewhere
+ends "done, its lead runs" "a is already done; stopped processes: 3"
+for p in "$lead" "$child" "$grandchild"; do ! alive "$p" || fail "done, its lead runs: $p still runs"; done
+task dropped '.fields.worktree += " gone"'
+start_lead "$sid-4" "$wt gone2"
+spared=("$lead" "$child" "$grandchild")
+start_lead "$sid-3" "$wt gone/sub"
+ends "dropped, a lead in its removed worktree" "a is already dropped; stopped processes: 3"
+for p in "$lead" "$child" "$grandchild"; do ! alive "$p" || fail "removed worktree: $p still runs"; done
+for p in "${spared[@]}"; do alive "$p" || fail "removed worktree: $p of a lead in another folder was stopped"; done
+kill "${spared[@]}"
+uid=$(id -u)
+task done ".fields.lead_conversation = \"claude-code:$sid-5\" | del(.fields.worktree)"
+orphan "/private/tmp/claude-$uid/proj/$sid-50/scratchpad/api"
+other=$orphan
+registry "$other" "$sid-5" / 1000  # a reused pid: the entry is older than the process
+orphan "/private/tmp/claude-$uid/proj x/$sid-5/scratchpad/thumper-api --port 8080"
+ends "done, a server from its scratchpad runs" "a is already done; stopped processes: 1"
+! alive "$orphan" || fail "scratchpad: $orphan still runs"
+alive "$other" || fail "scratchpad: $other, another session's and a reused pid, was stopped"
+ends "done, nothing left" "a is already done; no process of its lead runs"
+kill "$other"
+task done ".fields.lead_conversation = \"claude-code:$sid-6\""
+caller=$(bash -c 'printf "{\"pid\": %s, \"sessionId\": \"%s\", \"startedAt\": %s000}" $$ "$2" "$(date +%s)" \
+  >"$HOME/.claude/sessions/$$.json" && "$1" a && echo survived' _ "$root/bin/cos-close" "$sid-6")
+[[ $caller == "a is already done; no process of its lead runs
+survived" ]] || fail "the caller: got '$caller'"
+task dropped 'del(.fields.worktree)'
+ends "dropped, nothing recorded" "a is already dropped; no process of its lead runs"
+touch "$tmp/ps-down"
+refuses "ps fails" "cos-close: a: ps or lsof could not list processes"
+rm "$tmp/ps-down"
+(cd "$repo" && exec sleep 300) </dev/null >/dev/null 2>&1 & checkout=$!
+pids+=("$checkout")
+disown -a
+registry "$checkout" "$sid-7" "$repo"
+task done ".fields.worktree = \"$repo\""
+ends "done, its worktree the main checkout" "a is already done; no process of its lead runs"
+alive "$checkout" || fail "main checkout: $checkout working in it was stopped"
+kill "$checkout"
+# A done task's worktree that is still there can hold a later task's lead or a human's editor: neither is its lead's.
+task done ".fields.lead_conversation = \"claude-code:$sid-8\""
+(cd "$wt" && exec sleep 300) </dev/null >/dev/null 2>&1 & editor=$!
+pids+=("$editor")
+disown -a
+start_lead "$sid-9" "$wt" "$wt"
+ends "done, its worktree there" "a is already done; no process of its lead runs"
+for p in "$editor" "$lead" "$child" "$grandchild"; do alive "$p" || fail "worktree there: $p was stopped"; done
+kill "$editor" "$lead" "$child" "$grandchild"
+# A pid in the snapshot cos close read before the pane closed gets a signal only while it is that process: one the
+# system gave to another process since has another start.
+(exec sleep 300) </dev/null >/dev/null 2>&1 & other=$!
+pids+=("$other")
+disown -a
+got=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import restart
+sys.exit(restart.close("stop", "", "", sys.argv[2]))' "$root/bin" "{\"$other\": \"Thu Jan  1 00:00:00 1970\"}") ||
+  fail "reused pid: exited $?"
+[[ $got == 0 ]] || fail "reused pid: printed '$got'"
+alive "$other" || fail "reused pid: $other, not the process the snapshot read, was stopped"
+# Its pid reused between the read that finds it and the signal: ps, read again just before, shows another start.
+echo "$other" >"$tmp/ps-reused"
+got=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import identities, json, restart
+pid = int(sys.argv[2])
+sys.exit(restart.close("stop", "", "", json.dumps({pid: identities.lstart(pid)})))' "$root/bin" "$other") ||
+  fail "pid reused before the signal: exited $?"
+rm "$tmp/ps-reused" "$tmp/ps-listed"
+alive "$other" || fail "pid reused before the signal: $other, now another process, was stopped"
+kill "$other"
 echo "cos-close: ok"

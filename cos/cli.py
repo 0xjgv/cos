@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import platform
@@ -71,7 +72,8 @@ HELP = (
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
             "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main or no "
-            "main fetched for an hour; on "
+            "main fetched for an hour, an open task's PR the Poller has not read for two of its reads, a PR whose "
+            "flags have stood with no push past its bound; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
             "gh: an account whose login gh reports as anything but `success` on a host is a problem naming the host, "
@@ -87,8 +89,15 @@ HELP = (
             "`restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch "
             "wait behind it",
             "<state root>/.distill-failed names a failed distill's day, attempts and log, .distill-ran the last good "
-            "run; the canary's last pass for this version: a failure names main's SHA and the log, a pass is a "
-            "plain line",
+            "run; the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
+            "unit alone found (a unit that fails alone is a defect, shown with the end of its output and the `make "
+            "test UNITS=` line to reproduce it; all passing alone is load or a flake, with the loads) and the log, a "
+            "pass is a plain line",
+            "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
+            "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
+            "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
+            "have stood with no push for 2 × COS_POLL_S plus its task's newest `cos check` wall time is stuck, named "
+            "with its lead's pane and what to do",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
@@ -119,8 +128,13 @@ HELP = (
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
             "machine.json's notify person, else this machine's) "
             "once per problem, again only once it has cleared and come back",
+            "the canary, poller lag and stuck PRs are a chief's to act on, so `--alert` files each once, with `cos "
+            "flag`, in a chief's inbox (the cos ledger's, `cos flag cos`, for the canary and the Poller, the task's "
+            "ledger's for a stuck PR), keyed canary:<sha7>:<verdict> (defect, load or unknown), poller-lag or "
+            "stuck:<hash of the PR and head>, instead of popping you up; a failed Restate admin read keeps the "
+            "poller-lag and stuck keys",
             "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
-            "com.0xjgv.cos-doctor runs it too",
+            "com.0xjgv.cos-doctor runs it too, and those inbox items",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
             "`cos serve` is seen: each `cos serve` loop stamps <state root>/.sweeps/<name> at start and after each "
             "pass, and one older than the deadline it holds is a problem, its age on a clock that stops in sleep and "
@@ -781,6 +795,14 @@ HELP = (
             "the poller runs it on the lead's machine an ack delay after the lead's end notice (README's Auto-close)",
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
             "the owner has more than one live worker named for the lead",
+            "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "
+            "registry entry, <config>/sessions/<pid>.json, that names the task's lead_conversation or a cwd in its "
+            "worktree) with every descendant, read before its pane closes; each process whose cwd is in the "
+            "worktree; and each whose cwd or command line names the lead's scratchpad, "
+            "<tmp>/claude-<uid>/<project>/<sessionId>",
+            "each signal goes only to a pid ps shows, just before, with the start it was found with",
+            "on a done or dropped task it only stops those, by the worktree only once that folder is gone, leaving the "
+            "state, and says when nothing runs",
             "safe to run again after a close that failed halfway: a worktree already gone is skipped")),
         ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]", "revive --auto"), (
@@ -805,16 +827,20 @@ HELP = (
             "<state root>/.sessions/chief-revives.json is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
-            "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "
-            "gets /restart typed into its prompt: same process, pane and conversation, on the installed version "
-            "(README's Stale sessions)",
+            "a rex-agents worker on this machine whose Claude Code is older than the version ~/.local/bin/claude links "
+            "to, and idle 120 s, gets /restart typed into its prompt: same process, pane and conversation, on the "
+            "installed version (README's Stale sessions)",
             "`--dry-run` says what it would do and types nothing; `--name` takes one worker",
-            "Remote Control is disconnected first and reconnects by itself, under a new link",
-            "a busy, shell or waiting session waits; a chief is told once per version, never restarted unasked",
-            "a worker it cannot restart is reported once per installed version to its task's chief, else to you",
+            "leads run without Remote Control, which /restart refuses: a worker with it attached by hand "
+            "(/remote-control in its pane), or whose folder is gone, gets no key",
+            "a stale chief in a Rex pane, idle 120 s, exits and comes back with `cos chief --resume` typed into its "
+            "pane's shell, its Remote Control back by itself on the same link; a failure pops you up with that line",
+            "a busy, shell or waiting session waits",
+            "a worker it cannot restart is reported once per session and installed version to its task's chief, else "
+            "to you; a hung background shell is named, with its age",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-restart off` or COS_AUTO_RESTART=0 in its environment, makes the same pass "
-            "over every worker, at most 3 tries per session and installed version, 10 minutes apart; "
+            "over every worker, at most 3 tries per session and installed version, 10 minutes apart on any version; "
             "<state root>/.sessions/restarts.json is its record",
             "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
         ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
@@ -822,14 +848,15 @@ HELP = (
             "run it as a tool call from a Claude Code session in a Rex pane, then end your turn: once the session "
             "has been idle 5 s, "
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
-            "onto <version>; continue: <note>` over Reason, never into the prompt",
+            "onto <version>; continue: <note>` over Reason, never into the prompt; a chief is exited and resumed with "
+            "that line as its first prompt instead",
             "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
             "and hook code loaded anew; the appended system prompt (the terms) stays as launched, but a session "
             "`cos chief` or `cos start` launched with `cos terms --hook` is pointed at the installed cos's terms when "
             "they changed (README's Terms reload); a chief too, on any version",
             "the request is <state root>/.sessions/restart-me/<sessionId>.json; a second while one is pending keeps "
             "the first; a prompt that reaches the session first drops it",
-            "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
+            "a lead with Remote Control attached by hand, or whose folder is gone, is not restarted: its chief is told",
             "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
             "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
             "nothing its last restart loaded has changed (README's Restart on request)",
@@ -1604,32 +1631,198 @@ def _distill_problems():
 
 
 def _canary():
-    """The canary's state (cos/canary.py) as (text, failed), or None: its last pass for the installed cos failing,
-    else no main fetched for canary.UNFETCHED_S, else that pass passing; none yet, or one for another version, which
-    the next pass replaces, says nothing."""
+    """The canary's state (cos/canary.py) as (key, text, log), or None: its last pass for the installed cos failing
+    (canary:<sha7>:<verdict>, so a new verdict at one SHA is a new problem), else no main fetched for
+    canary.UNFETCHED_S (canary:unfetched, no log), else that pass passing (key None); none yet, or one for another
+    version, which the next pass replaces, says nothing."""
     record = canary.result()
     record = record if record and record.get("version") == __version__ else None
     sha = str((record or {}).get("sha"))[:7]
     if record and record.get("exit") != 0:
-        return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+        verdict, text = _canary_failure(record, sha)
+        return f"canary:{sha}:{verdict}", text, record.get("log")
     if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
         since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
-        return f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", True
-    return (f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False) if record else None
+        return ("canary:unfetched", f"the canary has not fetched main from {canary.src()} since {since}: "
+                                    f"{unfetched[1]}", None)
+    return (None, f"canary: the installed cos check ({__version__}) passes on main @ {sha}", record.get("log")) \
+        if record else None
+
+
+def _canary_failure(record, sha):
+    """A failed pass's verdict and text, by its triage (canary.triage, each failed unit rerun alone): defect, a unit
+    that fails alone, shown with the end of its rerun; load, every one passing alone (a flake too); unknown, no triage
+    (the pass's log), a unit not rerun or the check interrupted."""
+    head, log = f"the installed cos check ({__version__}) fails on main @ {sha}", record.get("log")
+    reruns = [e for e in record.get("triage") or [] if isinstance(e, dict)]
+    alone = [e for e in reruns if e.get("exit") not in (0, None)]
+    passed = [e for e in reruns if e.get("exit") == 0]
+    left = [str(e.get("unit")) for e in reruns if e.get("exit") is None]
+    if alone:
+        first = alone[0]
+        try:
+            tail = Path(first["log"]).read_text(errors="replace").splitlines()[-20:]
+        except (OSError, TypeError):
+            tail = []
+        return "defect", (
+            f"{head}: a defect: {', '.join(str(e.get('unit')) for e in alone)} "
+            f"fail{'s' if len(alone) == 1 else ''} run alone too; reproduce it with "
+            f"`make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
+            f"{first['log']}, the pass's {log}; its rerun ends:" + "".join(f"\n  {line}" for line in tail))
+    if not reruns:
+        return "unknown", f"{head}; log {log}"
+    rerun = f"`rm {canary.home() / 'result.json'}` reruns the pass; log {log}"
+    try:
+        interrupted = bool(canary.INTERRUPTED.search(Path(log).read_text(errors="replace")))
+    except (OSError, TypeError):
+        interrupted = False
+    if left or interrupted:
+        why = f"{', '.join(left)} {'was' if len(left) == 1 else 'were'} not rerun before the pass's limit" if left \
+            else "the check was interrupted before it ran every unit"
+        return "unknown", (
+            f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
+            f"run alone ({', '.join(str(e.get('unit')) for e in passed) or 'none'}), and {why}, so it may still be a "
+            f"defect; load {record.get('load')} on {os.cpu_count()} cores when the check started; {rerun}, and a unit "
+            f"that fails again run alone is the defect")
+    return "load", (
+        f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
+        f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
+        f"{', '.join(str(e.get('load')) for e in passed)} before each rerun; nothing to fix in cos: if it recurs, "
+        f"shed load (fewer leads or checks) on this machine; {rerun}")
 
 
 def _canary_problems():
+    """The canary's problem, filed for the cos ledger's chief: {key: ("cos", text, its log or None)}. `cos flag
+    cos` names the ledger cos or cos-cos; it refuses a repo two ledgers share, as the cos repo may be."""
     found = _canary()
-    return {"canary": found[0]} if found and found[1] else {}
+    if not (found and found[0]):
+        return {}
+    key, text, log = found
+    return {key: ("cos", text, log if log and os.path.isfile(log) else None)}
 
 
-def _alert(problems):
-    """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
-    machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
-    keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
-    so the next run sends it again. cos serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock
-    beside the record holds its read to its write: two runs at once pop a problem up once. A lock it cannot take (an
-    unwritable state root) costs one line, not the problems."""
+def _pr_problems():
+    """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
+    here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos
+    ledger's chief) and each PR whose flags stand with no push past its bound (stuck:<hash of the PR and head>, for its
+    task's chief). None when Restate does not answer, which _restate_problems names: this run read no PR."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import board
+    import effects
+    tasks = []
+    for ledger in effects.ledgers()[1]:
+        found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        for t, *_ in effects.open_rows(found) if found else []:
+            if prstate.pr_key((t.get("fields") or {}).get("pr")):
+                tasks.append((ledger, t))
+    try:
+        objects = board.read() if tasks else {}
+    except board.ingress.Error:
+        return None
+    reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
+    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}
+
+
+def _poller_lag(reads, now):
+    """The Poller behind, as one problem for the cos ledger's chief: each open task's PR read in full but not for two
+    of the Poller's reads (prstate.stale), the stalest named, and why by the load: over the cores, the machine; else
+    the Poller. A PR never read in full is not counted: no one has subscribed it yet."""
+    late = {}
+    for _, t, s in reads:
+        at = prstate.epoch((s or {}).get("read_at") or "")
+        if at is not None and prstate.stale(s, now):
+            late[prstate.pr_key(t["fields"]["pr"])] = at
+    if not late:
+        return {}
+    url, at = min(late.items(), key=lambda read: read[1])
+    load, cores = canary.load(), os.cpu_count() or 1
+    why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
+           "leads or checks) first; reads still behind once load is under the cores are the Poller's: look for a paused "
+           "or backing-off Poller invocation (`cos doctor`)" if load >= cores else "the Poller is not reading: look for a paused or "
+           "backing-off Poller invocation (`cos doctor`) and fix or kill it; with none, `cos install-launchd --refresh` "
+           f"restarts it (load {load} on {cores} cores)")
+    many = len(late) > 1
+    return {"poller-lag": ("cos", (
+        f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
+        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
+        f"read {prstate.ago(now - at)} ago; {why}"), None)}
+
+
+def _check_seconds(worktree):
+    """The wall seconds of the newest `cos check` log in worktree (its `# exit: N wall_seconds: W` line), else 0."""
+    try:
+        logs = sorted(Path(worktree).glob(".cos/check/*.log"), key=lambda p: p.stat().st_mtime) if worktree else []
+        found = re.findall(r"^# exit: \S+ wall_seconds: (\d+)$", logs[-1].read_text(errors="replace"), re.M) \
+            if logs else []
+    except OSError:
+        return 0
+    return int(found[-1]) if found else 0
+
+
+def _stuck(reads, objects, now):
+    """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
+    the Poller's reads plus the task's measured `cos check` time, as a problem for its ledger's chief naming the lead's
+    pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
+    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags."""
+    import board
+    import effects
+    found, workers = {}, False
+    for ledger, t, s in reads:
+        since = prstate.epoch((s or {}).get("flags_since") or "")
+        if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
+            continue
+        url, f = t["fields"]["pr"], t["fields"]
+        pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.pr_key(url))) or {})
+                  if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
+        check = _check_seconds(f.get("worktree"))
+        age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
+        if age <= bound:
+            continue
+        workers = effects.live_workers() if workers is False else workers
+        _, mine = effects.lead_panes(t, workers or [])
+        records = effects.pane_records(mine[0]) if len(mine) == 1 else None
+        pane = "unknown (Rex did not answer)" if workers is None else "gone (no Rex pane)" if not mine else \
+            "up, its state unread" if records is None else board.pane_line(effects.classify(records, now))
+        todo = "; ".join(prstate.todo(s))
+        do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
+            and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
+        measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else \
+            "and no `cos check` log"
+        found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
+            f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
+            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
+            f"{t.get('lead') or t['id']}'s pane: {pane}; do: {do}"), None)
+    return found
+
+
+def _stuck_key(url, sha):
+    """stuck:<hash of the PR and its head>: an item key holds 128 characters, which a long owner and repo outgrow."""
+    return "stuck:" + hashlib.sha256(f"{prstate.pr_key(url)} {sha}".encode()).hexdigest()[:16]
+
+
+def _flag(target, text, key, evidence):
+    """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor, run in / so target names a
+    ledger, never a directory in this cwd (the cos repo holds cos/); LEDGER_DIR stays, so flag finds ledgers under the
+    state root doctor read them from: None once the item is filed or found open, else why not."""
+    argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key, *(("--evidence", evidence) if evidence else ())]
+    try:
+        done = subprocess.run(argv, env=dict(os.environ, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120, cwd="/")
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    return None if done.returncode == 0 else done.stderr.strip() or f"exit {done.returncode}"
+
+
+def _alert(problems, routed, unread=()):
+    """One line per problem. A problem the chief owns (routed: {key: (target, text, evidence path or None)}) is filed
+    once, with `cos flag`, in the inbox of the chief of target's ledger, which rings that chief; each other one pops up
+    the human once, sent to the person machine.json names as notify (its cos-actions session), else to this
+    machine's own. .doctor-alerted.json under the state root keeps the keys filed or popped up: a problem that clears
+    leaves it, so its return files or pops up again, and a failed one is never kept, so the next run tries again; a
+    key that starts with one of unread, a problem this run could not read, stays. cos
+    serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock beside the record holds its read to its
+    write: two runs at once file or pop a problem up once. A lock it cannot take (an unwritable state root) costs one
+    line, not the problems."""
     record = profile_config.state_root() / ".doctor-alerted.json"
     with contextlib.ExitStack() as held:
         try:
@@ -1647,7 +1840,7 @@ def _alert(problems):
                 if set(problems) - alerted else None
         except (TypeError, ValueError, AttributeError):
             person = None
-        kept = alerted & set(problems)
+        kept = {key for key in alerted if key in problems or key in routed or key.startswith(unread)}
         for key, text in problems.items():
             print(f"PROBLEM {text}")
             if key in alerted:
@@ -1657,6 +1850,15 @@ def _alert(problems):
                 kept.add(key)
             else:
                 print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
+        for key, (target, text, evidence) in routed.items():
+            print(f"PROBLEM {text}")
+            if key in alerted:
+                continue
+            why = _flag(target, text, key, evidence)
+            if why is None:
+                kept.add(key)
+            else:
+                print(f"cos doctor --alert: no inbox item for {key} ({why}); the next run tries again", file=sys.stderr)
         if kept != alerted:
             tmp = record.with_name(record.name + ".tmp")
             try:
@@ -1664,7 +1866,7 @@ def _alert(problems):
                 os.replace(tmp, record)
             except OSError as e:
                 print(f"cos doctor --alert: {e}", file=sys.stderr)
-    return 1 if problems else 0
+    return 1 if problems or routed else 0
 
 
 def _launchd_domain(label):
@@ -1799,10 +2001,12 @@ def doctor(args):
         return 2
     orchestrator = _role() == "orchestrator"
     if args:
-        procs = _processes()
+        procs, prs = _processes(), _pr_problems() if orchestrator else {}
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
                        **_machine_problems(procs), **_sweep_problems(),
-                       **(_distill_problems() | _canary_problems() if orchestrator else {})})
+                       **(_distill_problems() if orchestrator else {})},
+                      {**_canary_problems(), **(prs or {})} if orchestrator else {},
+                      ("poller-lag", "stuck:") if prs is None else ())
     problems = []
 
     def line(text, problem=False):
@@ -1882,7 +2086,7 @@ def doctor(args):
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
     if orchestrator and (found := _canary()):
-        line(*found)
+        line(found[1], problem=bool(found[0]))
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"
@@ -1903,6 +2107,8 @@ def doctor(args):
         line(text, problem)
     for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
                  **(_distill_problems() if orchestrator else {})}.values():
+        line(text, problem=True)
+    for _, text, _ in ((_pr_problems() if orchestrator else None) or {}).values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

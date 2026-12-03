@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -228,6 +229,27 @@ class PrState(unittest.TestCase):
         with mock.patch.object(prstate, "gh", gh):
             prstate.states([tree])
         self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
+
+    def test_flags_since_holds_while_one_head_stays_flagged_and_starts_over_at_a_new_head_or_new_flags(self):
+        at = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        conflict, clean = prstate.derive(node(mergeable="CONFLICTING")), prstate.derive(node())
+        first = prstate.flags_since(conflict, {}, 1000)
+        self.assertEqual(first, at(1000), "first read")
+        read = dict(conflict, flags_since=first)
+        self.assertEqual(prstate.flags_since(conflict, read, 2000), first, "the same head, still flagged")
+        red = prstate.derive(node(mergeable="CONFLICTING", reviewDecision="CHANGES_REQUESTED"))
+        self.assertEqual(prstate.flags_since(red, read, 2000), first, "more flags on the same head")
+        pushed = prstate.derive(node(mergeable="CONFLICTING", headRefOid="s2"))
+        self.assertEqual(prstate.flags_since(pushed, read, 2000), at(2000), "a new head starts over")
+        self.assertIsNone(prstate.flags_since(clean, read, 2000), "no flags, none")
+        self.assertEqual(prstate.flags_since(conflict, clean, 3000), at(3000), "flags that appear on a clean head")
+        self.assertEqual(prstate.flags_since(conflict, conflict, 3000), at(3000), "an earlier build's read: none kept")
+
+    def test_the_wake_packet_says_what_to_do_for_each_flag_in_order(self):
+        s = prstate.derive(node(mergeable="CONFLICTING", baseRefName="main", reviewDecision="CHANGES_REQUESTED"))
+        self.assertEqual(prstate.todo(s), ["merge main in and resolve the conflicts", "address the requested changes"])
+        self.assertTrue(prstate.packet(s).endswith("\ndo: merge main in and resolve the conflicts; address the "
+                                                   "requested changes; push once, then end your turn."))
 
     def test_the_base_sha_is_in_a_conflicts_wake_key_alone(self):
         key = lambda **more: prstate.derive(node(**more))["wake_key"]
