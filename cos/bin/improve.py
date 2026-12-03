@@ -854,8 +854,8 @@ def decided():
                     or e.get("verdict") not in ("approve", "reject") or at is None:
                 continue
             m = ASKED.search(str(e.get("item")))
-            ask = asks.get(e["n"] if isinstance(e.get("n"), int) else int(m[1]) if m else None) \
-                if kind == "ask" else None
+            n = e["n"] if isinstance(e.get("n"), int) else int(m[1]) if m else None
+            ask = asks.get(n) if kind == "ask" else None
             reason = str(e.get("reason") or "")
             cls, option = classify(kind, e["verdict"], reason, ask)
             same = ("key", ask["key"]) if ask and ask.get("key") else (e.get("item"), e.get("sha") or "")
@@ -989,7 +989,9 @@ def report(n, out):
         print(f"holdout {name}: test {t['n']} of {len(labeled)}, {summary(t)}, abstained {t['abstained']}, saved "
               f"{t['saved']}")
     path = private(os.path.join(out, "shadow.jsonl"))
-    have, seen, guesses, i = cached(path), {}, {}, 0
+    # a predictor's own rows: a new version (bump PREDICTOR whenever its rule changes) guesses every row afresh
+    mine = [x for x in actions.lines(path) if x.get("predictor") == PREDICTOR]
+    have, seen, guesses, i = {x.get("id") for x in mine}, {}, {}, 0
     # each guess learns only from the rows decided before its ask was asked: a dialog's asks share one state
     for r in sorted(rows, key=lambda r: r["asked"]):
         while i < len(labeled) and labeled[i]["at"] < r["asked"]:
@@ -1001,7 +1003,7 @@ def report(n, out):
            for r in rows if r["id"] not in have]
     if new:
         actions.append(path, new)
-    t = tally((x.get("kind"), x.get("label"), x.get("guess")) for x in cached(path).values())
+    t = tally((x.get("kind"), x.get("label"), x.get("guess")) for x in {x.get("id"): x for x in mine + new}.values())
     print(f"shadow {PREDICTOR}: rows {t['n']} (new {len(new)}), {summary(t)}; nothing acts on a guess")
     print(f"wrote {out}")
     return 0

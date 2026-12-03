@@ -884,6 +884,16 @@ class Decisions(unittest.TestCase):
         self.assertIn("rows 32 (new 1)", self.run_decisions())
         self.assertEqual(json.loads(path.read_text().splitlines()[-1])["id"], "cos-z:6")
 
+    def test_shadow_rows_of_another_predictor_version(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        path = self.out / "shadow.jsonl"
+        self.out.mkdir(parents=True)
+        old = {"id": "cos-x:2", "predictor": "bucket@0", "kind": "ask", "label": "agreed", "guess": "recommended"}
+        path.write_text(json.dumps(old) + "\n")
+        # an older version's row neither stops this version's guess nor counts in its summary
+        self.assertIn("shadow bucket@1: rows 1 (new 1), guessed 0", self.run_decisions())
+        self.assertEqual([json.loads(x)["predictor"] for x in path.read_text().splitlines()], ["bucket@0", "bucket@1"])
+
     def test_shadow_guesses_as_of_the_ask(self):
         t = [monday(3) + timedelta(minutes=m) for m in range(8)]
         events = []
