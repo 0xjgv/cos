@@ -1540,21 +1540,27 @@ Friction an agent hits in another repo's tooling, or a change it would propose t
 It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger, the sender, the idea and its evidence paths>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
 The same idea from another `<ledger>/<task>`, or with an evidence path it did not have, is an item of its own.
 An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
-Its `--problem` takes one line, no line of the idea may start with `problem: ` or `evidence: `, which mark those lines of the item, and no evidence path, a flag's included, may hold a newline.
+Its `--problem` takes one line, and no line of the idea may start with `problem: ` or `evidence: `, which mark those lines of the item.
+An idea takes no `--key`, which would hide a later filing's source and evidence, and one whose item the triage would not read back as written (a newline in its sender's repo path, say) is refused.
+No evidence path, a flag's included, may hold a newline once made absolute.
 Each `cos distill` run triages the box (`cos/bin/ideas.py`), an empty week included and a run that fails once its session would start, on the causes recorded so far; a triage that fails then goes in the day's log, and the run's own failure stands with its one notice.
 The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`; an open idea with no cause filed since the window's start starts the session in a week with no closed task.
 An idea is an item `cos flag --idea` wrote: to `ideas`, from `flag`, on no task, with an `IDEA` header, on a line the ledger committed; a question to a lead named `ideas` is not one.
 Ideas fold into one row per ledger and cause.
-One with no cause joins the row of the last earlier idea with its key (the same idea from the same sender with the same evidence, filed again), else is a row of its own, `#<seq>`, which no cause slug can be.
+One with no cause joins the row of the last earlier idea of its identity (its ledger, its sender and its words, whatever their case and spacing), else is a row of its own, `#<seq>`, which no cause slug can be.
 Rows rank by their distinct sources (the `<ledger>/<task>` that filed each idea) plus the distinct tasks whose lessons carry the cause, then oldest first.
-Which ideas an ask to you covers is recorded, never derived: right after the ledger takes the ask, keyed `idea-ask:<ledger>:<hash of the ideas' numbers>`, the run appends an `idea-ask` row (the ledger, the ask's number and the ideas') to `outcomes.jsonl`;
-a run that stopped between the two asks about the same ideas again on the same key, which finds the open ask, and records it then.
-An open ask with no such row is ignored, and named in the report.
-Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision, or an ask answered with none, reads as later with a note, and an ask whose decision was recorded without its answer is decided.
-A row's status is never stored: asked while an ask covering one of its ideas waits on you, else your latest decision on the asks covering its ideas (building, later or dropped), else proposed, so your answer follows each idea through a change of its cause.
+The ledgers alone hold the box's asks and your answers.
+An ask's key names the ideas it covers: `idea-ask:<ledger>:<the ideas' numbers joined by +>`, `<ledger>` being the ledger's name when it is 1-64 of lowercase letters, digits, `.`, `_` and `-`, else `=` and its hash, as in `idea-outcome:` keys.
+An ask covers every idea of its row whose number fits the key's 128 characters, the open ones first and newest first, and shows you those; the rest wait for a later ask.
+An open ask on that prefix whose key names no ideas is ignored, and named in the report.
+Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision reads as later with a note.
+An ask whose decision was recorded without its answer is decided, and the run writes its answer from the decision, so `cos queue` shows it no more and it takes no second decision.
+An ask answered with no decision of yours reads as later with a note, and only when no decision of yours reaches the row.
+Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause.
+A row's status is never stored: asked while an ask reaching one of its ideas waits on you, else your latest decision on the asks reaching its ideas (building, later or dropped), else proposed.
 A run files at most 3 asks,
 the highest ranked first,
-on proposed rows and on later or dropped rows with new evidence (an idea no ask covered, from a source or with an evidence path none of the row's asked ideas has),
+on proposed rows and on later or dropped rows with new evidence (an open idea no ask covered, from a source or with an evidence path that none of the ideas the deciding ask showed you has),
 and only as many as `cos queue`,
 read under the run's own state root,
 has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no JSON list,
@@ -1562,8 +1568,8 @@ whatever its exit code.
 The queue is counted once a run, so an ask someone else files during it can take the queue past the cap, as one during `cos start` can.
 A row with an open ask gets no other, so two rows that each have an open ask and then merge under one cause wait on both, and your later decision is the row's.
 Each ask holds the row's ideas, one a line, its counts, its evidence paths and the report's path, with the options build, later and drop.
-A row you answer build, or drop with no new evidence, is settled: each open idea of it answered with your decision, then each source ledger on this machine told about each idea answered in that run, by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>`, which rings no one.
-An idea whose answer fails stays open and the row is not counted settled; a later run answers it and tells its source about it then.
+A row you answer build, or drop with no new evidence, is settled: for each open idea of it, its source ledger on this machine told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>`, which rings no one, then the idea answered with your decision.
+An idea whose tell or answer fails stays open and the row is not counted settled; a later run tells and answers it then, its tell finding the first while that is unread.
 A dropped idea filed again folds into its dropped row and is answered there, unless it brings new evidence, which asks you again.
 The run writes the whole backlog to `distill/<date>.suggestions.md`, an empty box's too, the open rows ranked, then the decided ones, the asks it filed and why fewer than 3, and links it from the day's report.
 `cos distill --dry-run` prints that triage first, with the asks it would file and the rows it would settle, and files and writes none of it.
