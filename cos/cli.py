@@ -35,7 +35,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
            "side": "side.py", "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
+           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -126,10 +126,11 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-canary <value>]...]",
+                    "--auto-failover|--auto-canary|--auto-chief-revive <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] "
+          "[--auto-chief-revive on|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -150,7 +151,9 @@ HELP = (
             "overrides its switch",
             "`--auto-canary off` (auto_canary), on the orchestrator, stops `cos serve`'s canary (`make test` on each "
             "new cos main or release) the same way, from its next minute; COS_AUTO_CANARY at 1 or 0 overrides it "
-            "(README's Canary)")),
+            "(README's Canary)",
+            "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
+            "`--auto-revive off` stops that too")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -281,6 +284,11 @@ HELP = (
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
+            "with no conversation named, the ledger's last Claude Code or Codex chief is resumed once it has exited, "
+            "cleanly or not, on the Claude account it ran on, saying so when that is not the caller's; `--fresh` "
+            "starts a new conversation instead; an agy chief starts anew",
+            "the chief's SessionStart hook keeps chief.json's conversation current after a /clear or /resume; a "
+            "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
             "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "
             "this one takes cos-<repo dir>.<harness> (README's Two chiefs for one repo)",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
@@ -668,6 +676,16 @@ HELP = (
             "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
             "exits 1 when the ledger refuses the write")),
+        ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
+         ('tell "<message>"',), (
+            "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "
+            "\"$LEDGER_AS: <message>\" --to driver`, which stays open after the lead's task ends",
+            "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
+            "restarted under a new address still gets it, and Reason names the lead as the sender; with none it "
+            "waits in the inbox, which the chief reads at its next start",
+            "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
+            "included; the lead terms then also send it to the human",
+            "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
             "a Claude Code PostToolUse hook on Bash (Branch.subscribe), not a command to type: the README has the "
@@ -783,7 +801,10 @@ HELP = (
             "`--auto`, which `cos serve` runs each minute on every machine, over every ledger here, unless "
             "`cos machine --write --auto-revive off` or COS_AUTO_REVIVE=0 in its environment, reopens an active "
             "no-PR lead that died uncleanly, with backoff, a cap and one pop-up; <state root>/.sessions/revives.json "
-            "is its record")),
+            "is its record",
+            "`--auto` also reopens a ledger's Claude Code chief that died uncleanly once a lead wrote to it since, in "
+            "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`; "
+            "<state root>/.sessions/chief-revives.json is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "

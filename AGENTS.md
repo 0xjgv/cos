@@ -20,6 +20,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
+`cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
 `distill.py` imports `actions.py`,
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
@@ -67,7 +68,8 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,
-  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand),
+  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly,
+  and a Claude Code chief that died uncleanly once a lead wrote to it since (README's Revive on demand),
   `cos watchdog --auto`,
   which it runs each minute to nudge a no-PR lead gone quiet,
   then tell its chief,

@@ -193,11 +193,18 @@ def where_runs(rec, procs):
     return procs[0] if "pane" in procs[0] else rec
 
 
+def own_config(config):
+    """config, or None for the default account's ~/.claude: claude run with CLAUDE_CONFIG_DIR=~/.claude keeps its
+    state in ~/.claude/.claude.json, not the default's ~/.claude.json, and loses the user's MCP servers."""
+    return config if config and os.path.realpath(config) != os.path.realpath(Path.home() / ".claude") else None
+
+
 def reopening(ledger, rec):
     """(rec's harness; `cos chief --resume <conv>` in its chief's directory on ledger, a function of the conversation;
     the harness's own command that reopens a conversation there, and the one that lists them)."""
     harness = rec.get("harness") if rec.get("harness") in KINDS else "claude"
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(rec['config'])} " if rec.get("config") and harness == "claude" else ""
+    config = own_config(rec.get("config")) if harness == "claude" else None
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config else ""
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: (f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief "
                         f"{'' if harness == 'claude' else f'--harness {harness} '}--resume {shlex.quote(c)}")
@@ -213,6 +220,34 @@ def reopens(ledger, rec, convs):
     convs = [c for c in convs if c]
     return ("; ".join(f"`{reopen(c)}`" for c in convs) + " reopens it" if convs else
             f"its conversation was not recorded, `{plain[1]}` lists it")
+
+
+def resumed(ledger, harness, args):
+    """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief on this harness
+    has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for the
+    default, else None). An agy chief starts anew."""
+    rec = recorded(ledger)
+    opts = args[:args.index("--")] if "--" in args else args
+    named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session") if harness == "claude" else \
+        ("--resume",)
+    if harness == "agy" or not rec or (rec.get("harness") or "claude") != harness or not rec.get("conv") \
+            or any(a.split("=", 1)[0] in named or harness == "claude" and a.startswith("-r") for a in opts) \
+            or alive(rec) != []:
+        return args, None
+    # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
+    config = Path(rec.get("config") or Path.home() / ".claude")
+    if harness == "claude" and not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
+        return args, None
+    account = None
+    if harness == "claude" and os.path.realpath(config) != os.path.realpath(
+            os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"):
+        # It resumes on the account that holds its transcript; the default runs with no CLAUDE_CONFIG_DIR, as a
+        # chief started there did.
+        account = "" if os.path.realpath(config) == os.path.realpath(Path.home() / ".claude") else str(config)
+    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it"
+          f"{'' if account is None else f' on its Claude account {config}'}. "
+          "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
+    return ["--resume", rec["conv"], *args], account
 
 
 def check(ledger, conv):
@@ -231,9 +266,11 @@ def check(ledger, conv):
               file=sys.stderr)
         return "unrecorded"
     if not procs:
-        print(f"cos chief: {ledger.name}'s last chief has exited; "
-              f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
-              file=sys.stderr)
+        # Resuming the recorded chief starts no new one.
+        if not conv or conv != rec.get("conv"):
+            print(f"cos chief: {ledger.name}'s last chief has exited; "
+                  f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
+                  file=sys.stderr)
         return None
     live, native = current(rec, procs)
     if live != rec.get("conv") or procs != rec["procs"]:
@@ -471,9 +508,11 @@ def launch(args):
             print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
     args = list(args)
-    with_side = "--no-side" not in (args[:args.index("--")] if "--" in args else args)
-    if not with_side:
-        args.remove("--no-side")
+    # cos chief's own flags, never passed to the harness.
+    own = {a for a in (args[:args.index("--")] if "--" in args else args) if a in ("--no-side", "--fresh")}
+    for a in own:
+        args.remove(a)
+    with_side = "--no-side" not in own
     root, name, ledger = repo_ledger(harness)
     target, before = ledger / "chief.json", None
     try:
@@ -482,7 +521,11 @@ def launch(args):
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
         env.pop("COS_CHIEF_FORCE", None)
+        env.pop("COS_CHIEF_REVIVE", None)
         env.pop("COS_TERMS", None)
+        # A reopen's first prompt (revive.chief_line), given to claude last and never recorded in args, so the next
+        # reopen does not replay it.
+        first_prompt = env.pop("COS_CHIEF_PROMPT", None)
         # The terms hold on every harness; the harness's preface, first, says how it does what they name.
         prompt = chief_terms(KINDS[harness])
         # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
@@ -500,12 +543,22 @@ def launch(args):
             if BACKGROUND & set(args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
-            conv, args = conversation(list(args), harness)
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
             # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
+            args, account = (args, None) if "--fresh" in own else resumed(ledger, harness, args)
+            if account is not None:
+                env.pop("CLAUDE_CONFIG_DIR", None)
+                if account:
+                    env["CLAUDE_CONFIG_DIR"] = account
+            conv, args = conversation(args, harness)
             verdict = check(ledger, conv)
+            if verdict == "join" and os.environ.get("COS_CHIEF_REVIVE") == "1":
+                # cos revive --auto saw the chief dead; one that came back since is left alone.
+                print(f"cos chief: {ledger.name}'s chief is live again (conversation {conv}); "
+                      "cos serve's reopen starts nothing", file=sys.stderr)
+                return 1
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":
                     print(verdict, file=sys.stderr)
@@ -513,8 +566,7 @@ def launch(args):
                 # Forced past a live chief: its record stays and holds this process too, so the ledger stays
                 # held until both exit.
                 verdict = "join" if recorded(ledger) else None
-            config = None if harness != "claude" else \
-                os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
+            config = None if harness != "claude" else own_config(env.get("CLAUDE_CONFIG_DIR"))
             me = {"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
@@ -577,7 +629,7 @@ def launch(args):
         # = form, since the flag takes a list that would swallow the words after it.
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
-                   "--disallowedTools=AskUserQuestion"]
+                   "--disallowedTools=AskUserQuestion", *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:
