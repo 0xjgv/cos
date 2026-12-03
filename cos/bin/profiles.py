@@ -25,8 +25,9 @@ KINDS = ("claude", "codex")
 AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
-# The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID.
-LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
+# The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID. Astra runs at
+# max for the packaged reviewer teammate (cos/agents/teammates/reviewer.md).
+LIMITS = {"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}
 # shortcut: models their maker no longer serves; add one when it retires.
 RETIRED = ("claude-2*", "claude-instant-*", "claude-3-*")
 # shortcut: hand map, update when a model ships.

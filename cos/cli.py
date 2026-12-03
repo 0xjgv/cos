@@ -435,25 +435,32 @@ HELP = (
             "parent at each gate, and needs those skills and their subskills in the lead's skills/",
             "`--json` prints the same list for scripts")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
-         ("teammate new <name> --description <text> [--harness <spec>] [--global]",
+         ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
           "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
+            "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
+            "reviewer, `--harness` replacing its own",
+            "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
+            "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
             "`new` refuses, writing nothing, a bad or taken name, a description that is empty, multi-line or does not "
-            "read back as given, and a harness that is not claude",
-            "`ask` runs a `claude -p` as the nearest teammates/<name> at or above this repo or dir, else the global "
-            "one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the background; a "
-            "failed run prints one line and exits 1",
+            "read back as given, and a harness it cannot run or that is over your limits",
+            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, "
+            "else the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
+            "background; a failed run prints one line and exits 1 (README's Teammates)",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
             "`tidy`, from any directory, for a teammate that has answered on this machine: one run as the teammate "
             "(as an answer runs, under run.lock) with cos/agents/teammate-tidy.md and the lessons logged since the "
-            "last tidy, to check each and tidy memory/; prints its summary, or `nothing to tidy`, running nothing, "
-            "with no pending lesson and memory/MEMORY.md at 200 lines or fewer; only a good run moves its cursor "
-            "(tidy.json)",
+            "last tidy, to check each (a global teammate reading the worktrees they were asked from) and tidy "
+            "memory/; prints its summary, or `nothing to tidy`, running nothing, with no pending lesson and "
+            "memory/MEMORY.md at 200 lines or fewer",
+            "`tidy` on codex or agy skips a lesson from a repo it may not snapshot, with a stderr line, and the rest "
+            "still go; only a good run, or one left with nothing to run once every lesson was skipped, moves its "
+            "cursor (tidy.json)",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
@@ -722,6 +729,12 @@ HELP = (
             "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head "
             "(.cos/check/<head>.log), and prints `check: <cmd> passed at <sha7> in <s>s` after `ok` (README's Local "
             "check)",
+            "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
+            "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
+            "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
+            "here has no answer on that thread logged from the task (`<task> via <sender>` for a teammate hosted "
+            "here), so a lead cannot cite another lead's thread (a teammate on another machine logs there); a "
+            "malformed list fails",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
@@ -1004,9 +1017,7 @@ def launch_profile(args):
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
-        if "PATH" in env:
-            env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
-                                          if not part.rstrip("/").endswith("/cos/shims"))
+        teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
             raise profile_config.Error(f"{kind} is required on PATH")
@@ -1079,9 +1090,8 @@ def teammate(args):
                 opts[rest[0]], rest = rest[1], rest[2:]
             else:
                 break
-        if not rest and "--description" in opts:
-            return teammate_loop.new(args[1], opts["--description"],
-                                     opts.get("--harness", profile_config.DEFAULT_HARNESS), "--global" in opts)
+        if not rest and ("--description" in opts or args[1] in {p.stem for p in teammate_loop.ROLES.glob("*.md")}):
+            return teammate_loop.new(args[1], opts.get("--description"), opts.get("--harness"), "--global" in opts)
     if args[:1] == ["ask"] and len(args) > 2 and profile_config.NAME.fullmatch(args[1]):
         thread, rest = (args[3], args[4:]) if args[2] == "--thread" and len(args) > 3 else (None, args[2:])
         question = " ".join(rest).strip()
