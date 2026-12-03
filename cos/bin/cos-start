@@ -92,10 +92,14 @@ codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 use_account() {
   if [[ $account == default ]]; then unset COS_LEAD_CONFIG CLAUDE_CONFIG_DIR; else export COS_LEAD_CONFIG=$account; fi
 }
+# unled: lead=<lead> for a task made with no lead (the chief's own): cos watchdog, board and revive follow a task's
+# lead only when its task names it.
+unled=""
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
   [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
     die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
+  [[ $(jq -r '.lead // ""' <<<"$shown") == "$lead" ]] || unled="lead=$lead"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
   (( ! recover )) || die "no task $lead in $LEDGER_DIR"
   state=""
@@ -468,7 +472,7 @@ Every \`say\` line on task \`$lead\`, oldest first, verbatim:
 ${says:-none}"
   eof=COS_RECOVER_BRIEF
   ! grep -qxF "$eof" <<<"$text" || die "the brief holds a line '$eof'"
-  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "profile=$profile" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent")"
+  step fields "ledger set $(q "$lead" "brief=$new" "sha=$sha" "profile=$profile" "model=$model" "effort=$effort" ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})"
   step write "cat > $(q "$new") <<'$eof'
 $text
 
@@ -495,7 +499,7 @@ else
 fi
 # Claude Code skills come from the worktree the lead launches in.
 [[ $kind != claude ]] || set_profile "$wt"
-fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "profile=$profile" "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent")
+fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$brief" "done=$done_text" "sha=$sha" ${mode:+"mode=$mode"} "profile=$profile" "harness=$harness_spec" "model=$model" "effort=$effort" ${why:+"why=$why"} ${requires:+"requires=$requires"} ${check:+"check=$check"} ${owner:+"owner=$owner"} "parent=$parent" ${unled:+"$unled"})
 # A rerun clears the mode an earlier run recorded and this one does not: cos terms --hook renders a lead's terms from
 # these fields, and every run records its profile and harness.
 [[ -z $state || -n $mode ]] || fields+=(mode=)

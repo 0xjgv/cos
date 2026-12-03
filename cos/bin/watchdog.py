@@ -19,7 +19,8 @@ the lead's conversation (its push went unseen, as a backgrounded `git push` does
 after any session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays
 declined.
 When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
-live pane), and no other active subscriber owns the PR, one inbox item per wake key goes to the driver, keyed
+live pane; a task with no lead, the chief's own, has no pane to lose), and no other active subscriber owns the PR,
+one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung.
 """
@@ -217,7 +218,8 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
             waits = bool(s.get("flags")) or s.get("ready") is True
-            gone = not missed and waits and not effects.lead_panes(t, live)[1]
+            led = prstate.has_lead(t)
+            gone = led and not missed and waits and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
             if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
                 continue
@@ -239,8 +241,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                 print(f"{key}: {url} {why}: would file it for its chief and ring it")
                 continue
             hint = effects.resume_hint({"fields": {"owner": conv, "cwd": t["fields"].get("worktree")}}) if conv else ""
-            text = (f"cos watchdog: {url} {why} (task {key}, wake {wake}). Steer or reopen its lead (cos revive"
-                    + (f"; by hand: {hint}" if hint else "") + f"), or take the PR: cos watch {url} --take.")
+            steer = ("Steer or reopen its lead (cos revive" + (f"; by hand: {hint}" if hint else "") + "), or take") \
+                if led else "Take"
+            text = f"cos watchdog: {url} {why} (task {key}, wake {wake}). {steer} the PR: cos watch {url} --take."
             n = effects.ask(t["id"], text, "driver", item, env=env)
             if n is None:
                 print(f"{key}: {url} {why}: ledger ask failed, tried again next pass")
