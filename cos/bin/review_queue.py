@@ -271,7 +271,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                       "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
-    for t, after, _, _ in effects.open_rows(found):
+    for t, after, _, _ in effects.open_rows(found, prs):
         try:
             f = t.get("fields") or {}
             if claimed is not None and prstate.pr_key(f.get("pr")):
@@ -375,7 +375,7 @@ def ledger_cards(ledger, live, reads, needs, objects):
         return None
     name, cards = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
-    rows = effects.open_rows(found)
+    rows = effects.open_rows(found, prs)
     for t, after, wait_for, wait_status in rows:
         if (name, t["id"]) in needs:
             continue

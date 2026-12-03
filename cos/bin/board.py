@@ -119,14 +119,14 @@ def show(ledger, objects, live, one_line):
 
 def show_tasks(board, env, objects, live, one_line):
     """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
-    rows = effects.open_rows(board)
+    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
+    prs = reads(objects or {}, board["tasks"])
+    rows = effects.open_rows(board, prs)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:
         print("no open tasks" + pending + "".join(["\nneeds the human:"] * bool(human) + ["\n  " + h for h in human]))
         return 0
-    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
-    prs = reads(objects or {}, board["tasks"])
     workers = effects.live_workers(env)
     if workers is None:
         print("cos board: Rex read failed", file=sys.stderr)

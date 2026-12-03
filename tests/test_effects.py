@@ -172,6 +172,11 @@ class LeadRules(unittest.TestCase):
                          ("-", "waiting"))
         self.assertEqual(waits(t("a", after="b"), t("b"))["a"], ("b", "none"))
         self.assertEqual(waits(t("a", after="b"), t("b", "done"))["a"], ("-", "none"), "an after on a done task is over")
+        # Over once its task's PR reads merged, before cos closes the task.
+        rows = (t("a", after="b"), t("b"))
+        for state, after in (("MERGED", "-"), ("OPEN", "b"), ("CLOSED", "b")):
+            got = {r[0]["id"]: r[1] for r in effects.open_rows({"tasks": list(rows)}, {"b": {"state": state}})}
+            self.assertEqual(got["a"], after, state)
 
     def test_ci_round_counts_a_shared_failed_check_for_the_same_owner(self):
         def red(sha, *checks, flags=("ci-failed",)):
