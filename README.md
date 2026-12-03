@@ -1007,11 +1007,11 @@ A failed `wt-impl` costs one stderr line, never the resume.
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
 A gone lead stays gone until there is work for it (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.
 
-**Revive on demand.** A dead session comes back only when there is work for it, never just because it died, and never as a lead whose PR is merged or closed.
-A lead with an open PR comes back on its PR's next WAKE (`deliver`'s resume).
+**Revive on demand.** A dead session comes back only when there is work for it, never after a clean exit, and never as a lead whose PR is merged or closed.
+A lead whose task is still active, in review or blocked comes back once it died uncleanly (`cos revive --auto`, below), and a lead with an open PR on its PR's next WAKE too (`deliver`'s resume).
 Every resume path,
 `deliver`,
-`cos revive`,
+`cos revive` (`--auto` too),
 `cos start --recover` and a queue reject,
 asks one guard first (`effects.refusal`),
 and `deliver`'s and a reject's resume ask it again after the worktree refresh: no resume when the task and its rex-agents record name different conversations or the task's is malformed,
@@ -1020,13 +1020,15 @@ it runs elsewhere on Reason,
 or the lead's PR is merged or closed.
 The PR is the task's `pr`, else the one GitHub has from the lead's repository's branch, open or at its pushed head (a lead opens it before recording it), read once per resume; a branch never pushed has none.
 A PR or Reason that cannot be read refuses too, as `unknown`, so a WAKE is offered again rather than handed on.
+`deliver`'s resume of a lead that rex-agents refuses because another resume reopened it meanwhile (`already has a Rex pane`) is `unknown` too, and `cos revive` reports that lead as live.
 `cos serve` runs `cos revive --auto` each minute on every machine;
 `cos machine --write --auto-revive off` stops it there from its next minute with no restart (it can close a pane someone just started using and reads GitHub beside the Poller), and `COS_AUTO_REVIVE` at `1` or `0` in `cos serve`'s environment overrides `machine.json`;
-it runs over the ledgers there: it resumes an `active` lead with no `pr`,
-and no PR from its branch on GitHub either (an open one from its repository, or one at its worktree's head, which it opened before recording it; read when a resume is due),
-that died uncleanly once it has been seen dead for 3 minutes,
+it runs over the ledgers there: it resumes a lead whose task is `active`,
+`review` or `blocked`,
+with a PR or not,
+that died uncleanly once it has been seen dead for 3 minutes (at once when it died with the machine: see Reboot),
 placed as `cos revive` places it,
-once a fresh read of its ledger still shows it active with no `pr`.
+once a fresh read of its ledger still shows its task so and `effects.refusal` has no objection (read when a resume is due, so a merged, closed or unread PR, or an unread Reason, holds it back and spends no try).
 A lead that died uncleanly is one whose pane is gone or a bare shell,
 with no live Reason session elsewhere,
 no process on the machine running its id as a whole argument,
@@ -1039,7 +1041,7 @@ which records a clean end (any `SessionEnd`, which Codex sends only on `/quit` a
 stays down until `cos revive`.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that lead and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
 Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
-`--auto` reopens a dead chief only when its leads wrote to it since it died, the incident it exists for: a chief gone for hours while its leads' `DONE:` and `QUESTION:` waited.
+`--auto` reopens a dead chief only when its leads wrote to it since it died, the incident it exists for: a chief gone for hours while its leads' `DONE:` and `QUESTION:` waited, or when it died with the machine (see Reboot).
 Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
 it left no clean-exit mark,
 Reason lists no live session for its conversation and no process here runs it,
@@ -1052,11 +1054,25 @@ under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
 `cos chief` gives claude `COS_CHIEF_PROMPT` as its last argument and keeps it out of the flags `chief.json` records, so no later reopen replays it.
 It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
 `cos chief` checks `chief.json` under its lock, so the reopened chief never runs beside another: with `COS_CHIEF_REVIVE=1` it is refused even by a live process of its own conversation, which a `cos chief --resume` by hand would join.
-A chief with no lead mail since it died stays down, however long ago that was.
+A chief with no lead mail since it died stays down, however long ago that was, unless it died with the machine.
 A Codex chief is left to `cos chief`, which resumes the last chief after any exit; `--auto` does not read its transcript.
 So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
 `cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
 A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
+
+**Reboot.** A restart is one more unclean death: it kills every session with no clean-exit mark.
+On a machine where `cos serve`, restate-server, Rex and Reason run as LaunchDaemons (`cos install-launchd` installs the first two), they come back with the machine before anyone logs in.
+Rex restores each pane as an empty shell, a husk, and reruns no command; only a pane with its own Rex resume record, such as a chief launched from a shell, gets `claude --resume` from Rex.
+A tracked session (above) that last wrote its transcript before the machine booted (`kern.boottime` on macOS, `btime` in `/proc/stat` on Linux) died with it: `cos revive --auto` resumes it at its first pass that reads Rex,
+Reason,
+the process table and its ledger,
+with no 3-minute wait,
+and tells it that the machine restarted and that any command it had running died with it.
+A chief that died with the machine comes back without lead mail while its ledger has a task active, in review or blocked, unless it already runs (Rex resumed it).
+An `--auto` record from before the boot is dropped, so its tries and any stop count from the boot.
+A pass that cannot read Rex, Reason, the process table or a ledger, as just after a boot, decides nothing and spends no try.
+A WAKE delivered to a session that died before it answered comes back when the session resumes: its `SessionStart` hook prints the packet again and the ack timer starts over, unless the session started with that WAKE (`deliver`'s resume, or the hook already printed it).
+With FileVault on, the machine waits at its unlock screen until someone types the password, unless it restarted with `sudo fdesetup authrestart`.
 
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.

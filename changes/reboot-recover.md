@@ -1,0 +1,8 @@
+After a reboot or any unclean kill, `cos revive --auto` brings back each Claude Code chief and lead it tracks by itself, PR leads included.
+It resumes a lead whose task is active, in review or blocked, with a PR or not, once it died uncleanly, unless `effects.refusal` objects (a merged, closed or unread PR, a clean exit, Reason elsewhere or unread), which it now asks like every other resume path.
+A chief or lead that last wrote its transcript before the machine booted died with it: it comes back at the first pass that can read Rex, Reason, the process table and its ledger, with no 3-minute wait and a note that the machine restarted and that what it had running died;
+a chief comes back so without lead mail while its ledger has a task active, in review or blocked.
+An `--auto` record from before the boot is dropped, so its tries count from the boot, and a pass that cannot read Rex decides nothing for the chief either.
+A WAKE delivered to a session that died before it answered is printed again by its resume's `SessionStart` hook, with a new ack timer, unless the session started with that WAKE.
+`rex-agents status --all` gets 60 s instead of 10, and its failure says why (timed out, its exit status and stderr, or no worker list) above each caller's own line.
+`cos revive` reports a lead that rex-agents refuses because another reviver reopened it meanwhile (`already has a Rex pane`) as live, not failed, and `deliver`'s resume of such a lead answers `unknown`, so its WAKE is offered again rather than handed on.
