@@ -125,11 +125,8 @@ if (( ! recover )); then
   if [[ -n $account_flag && $account_flag != default ]]; then
     account=$HOME/.claude-$account_flag
     if [[ ! -f $account/.claude.json ]]; then
-      known=default
-      for f in "$HOME"/.claude-*/.claude.json; do
-        n=${f%/.claude.json} && n=${n##*/.claude-}
-        [[ -f $f && $n =~ $account_re ]] && known+=", $n"
-      done
+      known=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from actions import accounts; print(", ".join(["default", *(d.rsplit("/.claude-", 1)[1] for d in accounts())]))' "$pkg/bin")
       die "no account '$account_flag': no $account/.claude.json; accounts: $known"
     fi
   fi
