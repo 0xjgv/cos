@@ -752,7 +752,7 @@ or null).
 `cos distill`,
 on each run under its lease,
 writes `$LEDGER_DIR/actions.jsonl` (`cos/bin/actions.py`): one row per wake whose window has closed,
-joined with the lead's Claude Code transcript (`<home>/projects/*/<conv>.jsonl` under `$CLAUDE_CONFIG_DIR` (else `~/.claude`), `$COS_LEAD_CONFIG`, `~/.claude` and each `~/.claude-*`; the newest when several match; a missing one is looked for again each run).
+joined with the lead's Claude Code transcript (`<home>/projects/*/<conv>.jsonl` under `$CLAUDE_CONFIG_DIR` (else `~/.claude`), `$COS_LEAD_CONFIG`, `~/.claude` and each `~/.claude-<account>` holding `.claude.json`; the newest when several match; a missing one is looked for again each run).
 The window opens at the first transcript record, in file order, holding the wake's `WAKE … · PR #<n> @ <sha7>` line, and ends at the lead's next prompt that is not a task or cos notification, the next wake for the PR, or the task's close (`end`: `prompt`, `next-wake`, `close`).
 Each tool call becomes labels from a fixed table (`git:merge`, `make:test`, `edit:python-heredoc`, `edit:tool`, `bookkeeping`, `other`, …; reads none);
 a row keeps labels, counts and `status` (`labelled`, `empty`, `unreceived`, `no-transcript`, `unsupported` for Codex, and, not counted, `no-conv`, `excluded-via` for a wake not sent to the lead or resumed, `two-prs` for each of two PRs' wakes sharing a window), never command text, paths or output.
