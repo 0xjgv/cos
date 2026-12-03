@@ -54,6 +54,8 @@ no question handed while open inbox items from others (a lead's `DONE:`, heartbe
 the note naming them,
 a question asked on that turn denied,
 and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
+each offered question naming, just before its tag, when cos closes it (`COS_ASK_MIN` after the note, at most 14 minutes, local time), and cleared when asked as given;
+a question asked, or closed unanswered, not offered again on a later turn whose note names another close time;
 a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, uncleared and recording nothing, refused if asked again on that turn and handed again on the next prompt;
 an answer whose PostToolUse comes after the close recorded once, as the human's;
 the hook's wait ending, with no output, once the human's answer is recorded;

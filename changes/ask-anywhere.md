@@ -17,3 +17,4 @@ which has no `PermissionRequest` hook to close an unanswered dialog,
 is offered them on the human's prompt alone,
 and gets the doorbell and the new terms at its next `cos chief`.
 `cos side` lists every ledger's waiting decisions, each with its age and ledger, oldest first, and marks one past `COS_ASK_AFTER_MIN`, as a second view on any chief's pane.
+Each cos question a Claude Code chief asks says, before its `[cos <id>]` tag, when cos closes it unanswered (`closes HH:MM`, `COS_ASK_MIN` after the note, local time), so an answer given later on another copy of the dialog is no surprise.

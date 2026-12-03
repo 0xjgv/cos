@@ -2,6 +2,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,14 @@ import reaper
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
 LEAD = '<reason-message from="me/r@m">done</reason-message>'  # a lead's message, a prompt no human typed
+# What a chief's question says, before its tag, of when cos closes it.
+CLOSES = " (closes {} if unanswered; after that, it comes back with your next message)"
+
+
+def bare(questions):
+    """questions without the time each says cos closes it, which differs from turn to turn."""
+    at = re.escape(CLOSES).replace(re.escape("{}"), r"\d\d:\d\d")
+    return [dict(q, question=re.sub(at, "", q["question"])) for q in questions]
 
 
 def iso(ago_s):
@@ -893,11 +902,12 @@ class Queue(unittest.TestCase):
 
     def test_a_question_from_an_earlier_turn_is_denied(self):
         qs = self.asked("p1", prompt=LEAD)
-        self.assertEqual(self.asked("p2", prompt=LEAD), qs)
+        later = self.asked("p2", prompt=LEAD)
+        self.assertEqual(bare(later), bare(qs))
         said = self.ask("PreToolUse", qs, "t1", prompt_id="p1")["hookSpecificOutput"]
         self.assertEqual(said["permissionDecision"], "deny")
         self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
-        self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
+        self.assertIsNone(self.ask("PreToolUse", later, "t2", prompt_id="p2"))
 
     def test_a_call_with_no_turn_id_is_denied(self):
         qs = self.asked("p1")
@@ -936,7 +946,35 @@ class Queue(unittest.TestCase):
                          ["cos-x:ask:#15]"])
         # The human's own prompt hands every one, and after it a lead's message asks the overdue ones by themselves.
         self.assertEqual(len(self.asked("p4")), 4)
-        self.assertEqual(self.asked("p5", env, prompt=LEAD), qs)
+        self.assertEqual(bare(self.asked("p5", env, prompt=LEAD)), bare(qs))
+
+    def test_the_chiefs_question_names_when_cos_closes_it(self):
+        # COS_ASK_MIN after the note, capped at 14 minutes, in the human's local time.
+        for minutes, waits in (("7", 7), ("60", 14)):
+            before = time.time()
+            qs = self.asked(f"p{minutes}", dict(self.chief_env(), COS_ASK_MIN=minutes))
+            after = time.time()
+            at = {time.strftime("%H:%M", time.localtime(t + waits * 60)) for t in (before, after)}
+            for q in qs:
+                text, tag = q["question"].rsplit(" [cos ", 1)
+                self.assertIn(text[-len(CLOSES.format("00:00")):], {CLOSES.format(a) for a in at})
+            # The chief asks the questions as the note gave them, close time and all.
+            self.assertIsNone(self.ask("PreToolUse", qs, f"t{minutes}", prompt_id=f"p{minutes}"))
+
+    def test_a_question_answered_or_closed_is_known_on_a_turn_with_another_close_time(self):
+        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
+        qs = self.asked("p1", env, prompt=LEAD)
+        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        self.hook("PermissionRequest", dict(env, COS_ASK_MIN="0.02"), tool_name="AskUserQuestion",
+                  tool_input={"questions": qs}, prompt_id="p1")
+        # Closed unanswered: a lead's message whose note would say another close time asks none of it again.
+        self.assertIsNone(self.hook("UserPromptSubmit", dict(env, COS_ASK_MIN="3"), prompt=LEAD, prompt_id="p2"))
+        qs = self.asked("p3")
+        self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p3"))
+        self.ask("PostToolUse", qs, "t3", prompt_id="p3")
+        # Asked: the human's next prompt, its close time another, asks none of it again.
+        said = self.hook("UserPromptSubmit", dict(self.chief_env(), COS_ASK_MIN="3"), prompt="and now?", prompt_id="p4")
+        self.assertNotIn("AskUserQuestion", json.dumps(said))
 
     def test_the_chiefs_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
         qs = self.asked("p1")

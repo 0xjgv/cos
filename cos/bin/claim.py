@@ -70,6 +70,10 @@ GATED_REASON = "the human merges: cos queue"
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
+# What a chief's question says, before its tag, of when the PermissionRequest hook closes it (unanswered): an answer
+# the human gives after that, on a copy of the dialog elsewhere, records nothing.
+CLOSES = "(closes {} if unanswered; after that, it comes back with your next message)"
+STAMPED = re.compile(" " + re.escape(CLOSES).replace(re.escape("{}"), r"\d\d:\d\d") + r"(?= \[cos [^\s\]]+\]\s*$)")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos's note gave it: ask it again with those questions"
 UNANSWERED = ("cos closed this question: no answer in {} minutes, so nothing was recorded and its decisions stay "
@@ -86,6 +90,11 @@ def env_minutes(name, default):
         return max(float(os.environ.get(name) or default), 0)
     except ValueError:
         return default
+
+
+def ask_minutes():
+    """How long a chief's question waits on the human before the hook closes it: COS_ASK_MIN, at most ASK_MAX_MIN."""
+    return min(env_minutes("COS_ASK_MIN", ASK_MIN), ASK_MAX_MIN)
 
 
 def overdue(item):
@@ -482,6 +491,12 @@ def tagged(questions):
             and TAG.search(q["question"])] if isinstance(questions, list) else []
 
 
+def unstamped(questions):
+    """questions as review_queue.questions gives them, without the close time asking stamps in, which differs from
+    turn to turn: asked and away hold them so, for fresh to compare whole."""
+    return [dict(q, question=STAMPED.sub("", q["question"])) for q in questions]
+
+
 def tags(given):
     """[(question, queue id)] for each question of an AskUserQuestion input tagged [cos <id>]."""
     found = given.get("questions") if isinstance(given, dict) else None
@@ -546,8 +561,10 @@ def asking(kind, conv, hook):
             holding = found and not state["held"] and owed(ledger, conv)
             state["held"] = bool(holding)
         state["turn"] = hook.get("prompt_id")
+        at = CLOSES.format(time.strftime("%H:%M", time.localtime(time.time() + ask_minutes() * 60)))
         # Held, nothing is offered, so PreToolUse refuses a cos question on this turn.
-        state["offered"] = [] if holding else found[:BATCH]
+        state["offered"] = [] if holding else [dict(q, question=TAG.sub(lambda m: f"{at} {m[0]}", q["question"]))
+                                               for q in found[:BATCH]]
     if not found:
         return None
     many = len(found) > 1
@@ -556,7 +573,7 @@ def asking(kind, conv, hook):
         return (f"{waiting}, held while these wait on you: {holding}. "
                 "Handle them first; the decisions come with the human's next prompt.")
     return (f"{waiting}: end this reply with one AskUserQuestion call passing exactly "
-            f"questions={json.dumps(found[:BATCH])}")
+            f"questions={json.dumps(state['offered'])}")
 
 
 def cleared(kind, conv, hook):
@@ -599,7 +616,7 @@ def unanswered(kind, conv, hook):
     ledger = chief(kind, conv)
     if not ledger:
         return None
-    minutes = min(env_minutes("COS_ASK_MIN", ASK_MIN), ASK_MAX_MIN)
+    minutes = ask_minutes()
     # The hook's payload has no tool_use_id: the cleared call is the one asking these ids.
     ids = [qid for _, qid in tags(hook.get("tool_input"))]
 
@@ -639,7 +656,7 @@ def unanswered(kind, conv, hook):
             state["cleared"].remove(tid)
             state["closed"] = dict(list(state["closed"].items())[-19:], **{tid: state["ids"].pop(tid, ids)})
         # The human is away: on a turn they do not type, these open no dialog (fresh).
-        state["away"] = (state["away"] + tagged(hook["tool_input"]["questions"]))[-100:]
+        state["away"] = (state["away"] + unstamped(tagged(hook["tool_input"]["questions"])))[-100:]
         if state["turn"] == hook.get("prompt_id"):
             state["offered"] = []  # asked again on this turn, it is refused
     return UNANSWERED.format(f"{minutes:g}")
@@ -660,7 +677,7 @@ def answered(kind, conv, hook):
             return None
         given = hook["tool_input"]["questions"]
         state["answering"].append(tid)
-        state["asked"] = (state["asked"] + tagged(given))[-100:]
+        state["asked"] = (state["asked"] + unstamped(tagged(given)))[-100:]
     import review_queue
     answers = (hook.get("tool_response") or {}).get("answers") or {}
     # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.

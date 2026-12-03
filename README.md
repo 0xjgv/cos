@@ -292,6 +292,11 @@ which Claude Code runs while it shows the dialog,
 waits that long and then denies the call,
 which closes the dialog with no `PostToolUse`,
 so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
+Each cos question says when it closes,
+just before its tag: `(closes HH:MM if unanswered; after that, it comes back with your next message)`,
+the note's time plus `COS_ASK_MIN` in the chief's local time,
+at or before the real close since the wait starts once the dialog shows,
+so an answer you give later on another copy of the dialog (your phone) records nothing and is no surprise.
 Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish;
 the call is uncleared before the deny, so no `ledger decide --dialog` records it meanwhile, but an answer you give in the moment the deny goes out still records: Claude Code then ignores the deny and runs `PostToolUse`, which only your answer brings.
 The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
