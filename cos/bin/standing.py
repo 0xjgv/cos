@@ -86,6 +86,7 @@ from effects import run
 
 HERE = Path(__file__).resolve().parent
 ACTOR = "merge-verified"
+ASKED = "standing-asked:"  # its note on a task that it asked the human, task-less, about it: standing-asked:<ask key>
 PASSED = re.compile(r"# exit: 0 wall_seconds: [0-9]+")
 # cos evidence's lines for a read that failed, not for evidence that fails: the next run reads again. It judges only a
 # task the merger's own ledger read found open, so its "no open task" is a ledger read that failed too.
@@ -392,22 +393,28 @@ def lines_of(resolved):
 
 
 def asked(events, key):
-    """Whether a task's events hold an ask keyed key, answered or not."""
-    return any(e.get("kind") == "ask" and e.get("key") == key for e in events)
+    """Whether a task's events hold an ask keyed key, or the note of a task-less one (ASKED), answered or not."""
+    return any(e.get("kind") == "ask" and e.get("key") == key or
+               e.get("kind") == "say" and e.get("text") == f"{ASKED}{key}" for e in events)
 
 
 def note(env, t, d, sha, why, events, ask=None):
     """Note on task t what approval d waits on at head sha (standing-waits:<approval_key>@<sha7>: why), what cos queue
-    shows, unless its latest such note among events says so already; with ask, ask the human that first, on t and
-    keyed by the note's head, once per head (asked), and note nothing unless the ask is in, so the next run asks
-    again. An error line, else None."""
+    shows, unless its latest such note among events says so already; with ask, ask the human that first, once per
+    head: task-less, so the human's answer reaches the chief as every merge-verified ask's does, keyed by the note's
+    head and marked on t (ASKED) for asked; note nothing unless the ask is in, so the next run asks again. An error
+    line, else None."""
     head = f"{review_queue.WAITS}{review_queue.approval_key(t, d)}@"
     text = f"{head}{sha[:7]}: {why}"
     if review_queue.noted(events, head) == text:
         return None
     key = f"{head}{sha[:7]}"
-    if ask and not asked(events, key) and effects.ask(t["id"], ask, "human", key, env) is None:
-        return None  # effects.ask printed why
+    if ask and not asked(events, key):
+        if effects.ask("-", ask, "human", key, env) is None:
+            return None  # effects.ask printed why
+        ok, _, err = run("ledger", "say", t["id"], f"{ASKED}{key}", "--as", ACTOR, env=env)
+        if not ok:
+            return f"ledger say failed: {err.strip()}"
     ok, _, err = run("ledger", "say", t["id"], text, "--as", ACTOR, env=env)
     return None if ok else f"ledger say failed: {err.strip()}"
 

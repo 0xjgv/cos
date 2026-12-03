@@ -61,7 +61,7 @@ and telling it again at the next head when no comment of Codex's holds a review 
 and again for the task's next PR at the same head;
 waiting, never lapsing, on open threads, changes requested, CONFLICTING, unresolved findings, a review in progress, a failed check log, failing evidence, held= at H', not ready, an after= PR not merged, and GitHub's last read showing open threads;
 what would lapse a standing approval asking the human once (`standing-waits:<seq>:#<PR number>@<sha7>`), then noted, a plain wait noted alone, a second run writing nothing, and the same objection read again right before the merge noted again with its ask still open, so not repeated;
-at one head, open threads alternating with Codex's review in progress over three cycles, the human answering each ask, each change noted and the human asked once;
+at one head, open threads alternating with Codex's review in progress over three cycles, the human answering each ask, each change noted and the human asked once, task-less so the answer reaches the chief, the ask marked on the task;
 a live standing approval of its own winning over the grant (a lead commit lapses it),
 the human's withdrawal written while `cos evidence` reads holding the merge back,
 `cos decide --standing-repo` granting and `--off` withdrawing,

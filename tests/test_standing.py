@@ -1061,6 +1061,7 @@ class MergeVerified(unittest.TestCase):
             ("ask", "human", f"standing-waits:{seq}:#1@{h}",
              f"{url}: your standing approval for o/r waits at {h}: {threads}; cos queue lists it as merging when "
              "verified until that changes"),
+            ("say", None, None, f"standing-asked:standing-waits:{seq}:#1@{h}"),
             ("say", None, None, f"standing-waits:{seq}:#1@{h}: {threads}"),
             ("say", None, None, f"standing-waits:{seq}:#2@{second[:7]}: after a, whose PR has not merged")])
         # Codex's review runs: a plain wait. Then GitHub, read again right before the merge, reads open threads: the
@@ -1099,6 +1100,8 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.waits(), [f"standing-waits:{seq}:#1@{h}: {why}"
                                         for why in [threads, "Codex's review is in_progress"] * 3])
         self.assertEqual([e["key"] for e in self.log() if e["kind"] == "ask"], [f"standing-waits:{seq}:#1@{h}"])
+        # Task-less, so cos decide tells the chief the human's answer, not a lead that asked nothing.
+        self.assertEqual([e.get("task") for e in self.log() if e["kind"] == "ask"], [None])
 
     def test_a_grant_withdrawn_changed_or_for_another_repo_covers_nothing_and_a_standing_approval_wins(self):
         url = "https://github.com/o/r/pull/1"
