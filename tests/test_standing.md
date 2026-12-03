@@ -35,7 +35,7 @@ an after= PR waiting until its first PR reads merged, then merging;
 `--auto` printing only what it did, a failed merge waiting with nothing recorded;
 a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
-and a refusal with no terminal, bare or `--dry-run`, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs.
+and a refusal with no terminal, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs, and `--dry-run` runs for anyone: no terminal, `claude` above it, or `LEDGER_AS` set.
 A repo's grant (`ledger decide --standing-repo`) covering a PR whose own standing approval lapsed: merging at H' when the newest Codex review state comment of Codex's names H' clean (an older one with findings ignored),
 its note `standing-merged:<seq>:#<PR number>:`,
 the lead's item keyed `standing-merged:<seq>:#<PR number>:lead` and the human's `standing-merged:<seq>:#<PR number>` saying "on your standing approval for o/r",

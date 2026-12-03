@@ -55,8 +55,10 @@ is judged afresh.
 exit 0, printing nothing, when commit C covers H' with <base> (a ref or oid) as the base; else exit 1, or 2 on bad
 usage or a git failure, with one line on stderr. Bare, it acts and prints each verdict; --auto (cos serve on the
 orchestrator, each minute, unless machine.json's auto_merge is off) prints only what it did; --dry-run prints each
-verdict and writes and merges nothing. It refuses unless the human runs it (human.py's check: no agent marker, no
-agent CLI above it, a terminal); --auto, which cos serve runs with no terminal, skips the terminal alone.
+verdict and writes and merges nothing, so anyone may run it (it still fetches each PR into refs/cos/verify/ of its
+task's worktree, and runs cos evidence). Bare or --auto, it refuses unless the human runs it (human.py's check: no
+agent marker, no agent CLI above it, a terminal); --auto, which cos serve runs with no terminal, skips the terminal
+alone.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -442,7 +444,7 @@ def main(argv):
     p = argparse.ArgumentParser(prog="cos merge-verified", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--auto", action="store_true", help="print only what it did (cos serve)")
-    p.add_argument("--dry-run", action="store_true", help="print each verdict; write and merge nothing")
+    p.add_argument("--dry-run", action="store_true", help="print each verdict; write and merge nothing; anyone may run it")
     p.add_argument("--covers", nargs=4, metavar=("WORKTREE", "BASE", "C", "HEAD"),
                    help="exit 0 when commit C covers HEAD in WORKTREE's repo (HEAD is C, or adds to it along its "
                         "first-parent line only clean merges of BASE), 1 when not, 2 when git fails; git alone")
@@ -452,7 +454,7 @@ def main(argv):
             p.error("--covers takes neither --auto nor --dry-run")
         return covers(*a.covers)
     # cos serve's --auto run has no terminal; every other check holds for it too.
-    why = human.not_human(terminal=not a.auto)
+    why = None if a.dry_run else human.not_human(terminal=not a.auto)
     if why:
         print(f"cos merge-verified: only cos serve or the human runs it, and {why}; nothing merged", file=sys.stderr)
         return 3

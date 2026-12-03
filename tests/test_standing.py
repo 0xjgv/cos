@@ -599,14 +599,14 @@ class MergeVerified(unittest.TestCase):
         self.read(1, self.head, review="REVIEW_REQUIRED", ready=False)
         waits = "cos-x a https://github.com/o/r/pull/1: wait: not ready: checks SUCCESS, review REVIEW_REQUIRED\n"
         no_tty, agent = dict(self.env, FAKE_PS_TTY="??"), dict(self.env, FAKE_PS_AGENT="claude")
-        for args, env, want in ((("--dry-run",), no_tty, "it has no terminal"), ((), no_tty, "it has no terminal"),
-                                (("--auto",), agent, "claude (pid 4194305) runs it"),
-                                (("--auto", "--dry-run"), agent, "claude (pid 4194305) runs it")):
+        for args, env, want in (((), no_tty, "it has no terminal"), (("--auto",), agent, "claude (pid 4194305) runs it")):
             with self.subTest(args=args, env=want):
                 r = self.cos("merge-verified", *args, env=env)
                 self.assertEqual((r.returncode, r.stdout), (3, ""))
                 self.assertIn(f"only cos serve or the human runs it, and {want}; nothing merged", r.stderr)
-        # cos serve's run has no terminal.
+        # A dry run writes nothing, so an agent may run it; cos serve's run has no terminal.
+        for env in (no_tty, agent, dict(self.env, LEDGER_AS="lead")):
+            self.assertEqual(self.cos("merge-verified", "--dry-run", env=env).stdout, waits)
         self.assertEqual(self.cos("merge-verified", "--auto", "--dry-run", env=no_tty).stdout, waits)
         r = self.cos("merge-verified", "--auto", env=no_tty)
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
@@ -709,7 +709,7 @@ class MergeVerified(unittest.TestCase):
 
     def test_it_refuses_inside_an_agent_and_without_restate(self):
         for key in ("LEDGER_AS", "CLAUDECODE", "COS_ROLE"):
-            r = self.cos("merge-verified", "--dry-run", env=dict(self.env, **{key: "x"}))
+            r = self.cos("merge-verified", env=dict(self.env, **{key: "x"}))
             self.assertEqual((r.returncode, r.stdout), (3, ""), key)
             self.assertIn(f"{key} is set", r.stderr)
         r = self.cos("merge-verified", env=dict(self.env, COS_RESTATE_ADMIN="http://127.0.0.1:9"))
