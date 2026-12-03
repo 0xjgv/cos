@@ -27,3 +27,4 @@ A `poteto` task last launched on `gpt-6.2-sol`, or a `poteto-sol` task that reco
 A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's and a deleted profile's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.
 Once the task records another model (the human's pick), a resumable conversation whose rex-agents record runs another model or effort is relaunched on the task's, saying why, with no `rex-agents resume`;
 one whose record matches the task resumes, and an unknown permission mode refuses before the refresh when the record runs another model, since a relaunch needs the profile.
+A record whose Claude Code conversation has no transcript in any config home (its lead killed before its first turn) is relaunched, saying why, with no `rex-agents resume`, and one whose transcript is only under the task's `account` resumes.

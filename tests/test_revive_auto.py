@@ -21,7 +21,7 @@ import leadpane  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
 
-LIVE_WORKERS = effects.live_workers  # the real one, which World patches
+LIVE_WORKERS, TRACKED = effects.live_workers, revive.tracked  # the real ones, which World patches
 
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
@@ -387,6 +387,146 @@ class Auto(World):
         self.assertEqual(self.reopened, ["a"])
         self.tick(1)
         self.assertEqual(self.reopened, ["a", "a"])
+
+
+class Lost(World):
+    """A lead killed before Claude Code wrote its transcript: its rex-agents record names its conversation and when it
+    launched, after this --auto first ran, and no config home holds a transcript of it. tracked() runs for real, on a
+    home with the SessionEnd hook; cos start --recover (recover) is patched."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+            os.environ.pop(name, None)
+        self.claude = self.tmp / "home" / ".claude"
+        self.claude.mkdir(parents=True)
+        (self.claude / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+            {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
+        os.utime(revive.since(), (1000, 1000))
+        self.launch(LEAD)
+        self.recovered = []
+        for p in (mock.patch.object(revive, "tracked", TRACKED),
+                  mock.patch.object(revive, "recover", lambda ledger, t, pane, say: self.recovered.append(t["id"]))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def launch(self, conv, **record):
+        """rex-agents' record of the lead's worker running conv, launched long after this --auto first ran unless
+        record says otherwise, and the task naming conv."""
+        path = self.tmp / "xdg" / "rex-agents" / "workers" / effects.owner_hash(CHIEF) / "a.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"kind": "claude", "id": conv.split(":")[1],
+                                    "launched_at": "2026-12-03T12:53:36Z", **record}))
+        self.board["tasks"][0]["fields"]["lead_conversation"] = conv
+
+    def transcript(self, home, mtime=None):
+        path = home / "projects" / "-wt" / f"{LEAD.split(':')[1]}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n")
+        if mtime:
+            os.utime(path, (mtime, mtime))
+        return path
+
+    def test_a_lead_killed_before_it_wrote_a_transcript_is_relaunched_after_the_grace_period_not_resumed(self):
+        self.tick()
+        self.tick(2)
+        self.assertEqual(self.recovered, [])
+        self.tick(1)
+        self.assertEqual((self.recovered, self.reopened), (["a"], []))
+
+    def test_one_with_a_transcript_an_unknown_or_older_launch_a_refusal_or_a_life_elsewhere_is_not_relaunched(self):
+        work = self.tmp / "work"
+        cases = [
+            ("its transcript is under the task's account, a config cos does not search",
+             lambda: (self.board["tasks"][0]["fields"].update(account=str(work)), self.transcript(work)),
+             lambda: shutil.rmtree(work)),
+            ("launched before this --auto first ran", lambda: self.launch(LEAD, launched_at="1970-01-01T00:10:00Z"),
+             lambda: self.launch(LEAD)),
+            ("a rex-agents record with no launch time", lambda: self.launch(LEAD, launched_at=None),
+             lambda: self.launch(LEAD)),
+            ("its PR merged", lambda: self.prs.update(a=(PR, "MERGED")), self.prs.clear),
+            ("it exited cleanly", lambda: self.end(LEAD), claim.end_mark(LEAD).unlink),
+            ("it runs elsewhere on Reason", lambda: setattr(self, "address", "lp/s-1"),
+             lambda: setattr(self, "address", None)),
+            ("its process runs", lambda: self.running.add(LEAD), self.running.clear),
+            ("a transcript from before this --auto first ran", lambda: self.transcript(self.claude, mtime=500),
+             lambda: None),
+        ]
+        for why, make, undo in cases:
+            make()
+            self.tick()
+            self.tick(5)
+            self.assertEqual((self.recovered, self.reopened), ([], []), why)
+            undo()
+        self.transcript(self.claude)
+        self.tick()
+        self.tick(3)
+        self.assertEqual((self.recovered, self.reopened), ([], ["a"]), "a transcript since then: the resume path")
+
+    def test_a_lead_that_dies_on_every_relaunch_gets_3_in_an_hour_then_one_pop_up_naming_cos_start_recover(self):
+        def relaunch(ledger, t, pane, say):
+            # Each relaunch is a new conversation, killed before its transcript too.
+            self.recovered.append(t["id"])
+            self.launch(f"claude-code:{len(self.recovered):08d}-2222-4333-8444-555555555555")
+        with mock.patch.object(revive, "recover", relaunch):
+            self.tick()
+            for _ in range(60):
+                self.tick(1)
+            self.assertEqual((len(self.recovered), len(self.popups)), (3, 1))
+            self.assertIn("cos-x/a, a lead killed before it wrote a transcript, is still down after 3 relaunch",
+                          self.popups[0])
+            self.assertIn(f"LEDGER_DIR={shlex.quote(str(self.ledger))} cos start --recover a", self.popups[0])
+            # Seen live, then killed again before its transcript: it starts over, after the grace period.
+            with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
+                self.tick(1)
+            self.tick(1)
+            self.tick(2)
+            self.assertEqual(len(self.recovered), 3)
+            self.tick(1)
+            self.assertEqual(len(self.recovered), 4)
+
+
+class Recover(unittest.TestCase):
+    """recover() against a stub cos-start and a patched husk close: what it runs, as whom, and what it says."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        start = self.tmp / "cos-start"
+        start.write_text('#!/bin/sh\nprintf "%s\\n" "$*" "$LEDGER_DIR" "${CLAUDE_CODE_SESSION_ID-}" '
+                         '"${LEDGER_AS-unset}" "$COS_INVOKED_AS" >"$BOX/ran"\n[ -e "$BOX/fails" ] || exit 0\n'
+                         'echo "cos-start: this session has no Reason address" >&2\n'
+                         'echo "cos-start: launch failed: rex-agents: error: Rex is down" >&2\n'
+                         'echo "cos-start: command: python3 leadpane.py rex-agents launch --name a" >&2\n'
+                         'echo "cos-start: rerun: cos start --recover a" >&2\nexit 1\n')
+        start.chmod(0o755)
+        self.closed, self.husk_err = [], ""
+        for p in (mock.patch.dict(os.environ, {"BOX": str(self.tmp), "LEDGER_AS": "chief",
+                                               "CLAUDE_CODE_SESSION_ID": "caller", "COS_INVOKED_AS": "cos revive"}),
+                  mock.patch.object(revive, "START", start),
+                  mock.patch.object(effects, "close_husk", lambda pane, env=None: (
+                      self.closed.append((pane, (self.tmp / "ran").exists())), self.husk_err)[1])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_it_closes_the_husk_then_runs_cos_start_recover_as_the_tasks_owner_and_says_why_it_failed(self):
+        pane, said = {"session": "s", "block": "b"}, []
+        revive.recover("/l/cos-x", lead_task(), pane, said.append)
+        self.assertEqual(self.closed, [(pane, False)])
+        self.assertEqual((self.tmp / "ran").read_text().splitlines(),
+                         ["--recover a", "/l/cos-x", CHIEF.split(":")[1], "unset", "cos start"])
+        self.assertEqual(said, ["relaunched: cos start --recover a"])
+        (self.tmp / "fails").touch()
+        revive.recover("/l/cos-x", lead_task(), None, said.append)
+        self.assertEqual(said[-1], "failed: cos-start: launch failed: rex-agents: error: Rex is down")
+        (self.tmp / "ran").unlink()
+        self.husk_err = "closing its husk: Error: rex is down"
+        revive.recover("/l/cos-x", lead_task(), pane, said.append)
+        self.assertEqual(said[-1], "failed: closing its husk: Error: rex is down")
+        self.assertFalse((self.tmp / "ran").exists(), "cos start --recover refuses a lead whose husk rex-agents lists")
 
 
 NATIVE = CHIEF.split(":")[1]

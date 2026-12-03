@@ -22,6 +22,23 @@ back since the boot, its next death waits the grace period with the usual text;
 a hand-run `cos revive` gives a lead that last wrote before the boot that text, and one that wrote since the usual one;
 a `revives.json` record from before the boot, stopped and popped after three tries, holds back nothing, and the boot's resume is its only try;
 a record seen dead before the boot does not skip the grace period of a death after it;
+`Lost`, with `tracked()` run for real: a lead killed before Claude Code wrote its transcript, whose rex-agents record names its conversation and launched (`launched_at`) after this `--auto` first ran, is relaunched (`recover`, patched), not resumed, once seen dead 3 minutes, not before;
+it stays down when its transcript is under its task's `account`,
+a config cos does not search,
+when it launched before the marker or its record has no launch time,
+when its PR merged,
+it exited cleanly,
+it runs elsewhere on Reason or its process runs,
+or when its transcript predates the marker,
+and a transcript written since sends it down the resume path;
+a lead that dies on every relaunch, each a new conversation, gets 3 relaunches in an hour, then one pop-up naming `cos start --recover`, until it is seen live and dies again, when it starts over after the grace period;
+`recover` against a stub `cos-start` closes the lead's husk first,
+then runs `cos-start --recover <lead>` with `LEDGER_DIR`,
+as the task's owner,
+without `LEDGER_AS` and with `COS_INVOKED_AS=cos start`,
+and says `relaunched`,
+or on a failure the failed step's line (not its command or rerun line),
+and with a husk it cannot close says why and runs nothing;
 `running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;
 `tracked()` on its own: when a Claude transcript written since `revive-all-leads-since`, which a first pass with nothing dead makes (an older `--auto`'s `revive-since`, from before the transcript, counts for nothing), under a config with the SessionEnd hook, was last written, else none, never Codex;
 `effects.live_workers` against a stub `rex-agents` says why it read nothing: its exit status and one-line stderr, no worker list (what it printed), or the time it waited, and reads a list with nothing on stderr;
