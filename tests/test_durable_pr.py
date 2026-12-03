@@ -228,6 +228,16 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.call(123, "subscribe", {"sub": sub(123, 1, push={"sha": "c1", "at": 1})})
         self.assertIn("pending", self.state(123))
 
+    def test_a_ledger_subscribe_adds_a_missing_entry_and_changes_no_existing_one(self):
+        self.subscribe(126, 1)
+        before = self.state(126)["subscribers"]
+        late = sub(126, 1, via="ledger", person="other", pane="block:old", cwd="/old", address="")
+        self.assertEqual(self.call(126, "subscribe", {"sub": late}), {"changed": False})
+        self.assertEqual(self.state(126)["subscribers"], before, "the watchdog's late read never moves a live session")
+        self.assertEqual(self.call(126, "subscribe", {"sub": sub(126, 2, via="ledger")}), {"changed": True})
+        self.assertEqual([(s["conv"], s["via"]) for s in self.state(126)["subscribers"]],
+                         [(conv(126, 1), "watch"), (conv(126, 2), "ledger")])
+
     def test_a_malformed_wake_key_fails_terminally(self):
         s = pr_state(124)
         s["wake_key"] = "nope"
@@ -613,11 +623,13 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(len(pops), 1)
         self.assertIn("cd /w/109/1 && claude --resume c109-1", pops[0])
         self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
+        self.settled(109, 2)
+        wait_until(lambda: self.state(109).get("missed", {}).get("key", s["wake_key"]) != s["wake_key"])
         self.assertEqual(len([e for e in self.sends(109) if e.startswith("send --notify")]), 1)
-        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send a109")]), 1)
-        self.assertNotEqual(self.state(109)["missed"]["key"], s["wake_key"])
+        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send a109")]), 2, "a new key reaches it")
         self.observe(109, "c3", sha="ccccccc3")
-        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send --notify")]), 2)
+        self.settled(109, 3)
+        wait_until(lambda: len([e for e in self.sends(109) if e.startswith("send --notify")]) == 2)
         self.assertEqual(set(self.state(109)["notified"]), {"aaaaaaa1", "ccccccc3"})
 
     def test_a_pr_that_turns_healthy_before_the_timeout_does_not_fail_over(self):
@@ -687,6 +699,16 @@ class AckTests(Wakes, unittest.TestCase):
         new = self.observe(170, "c3", sha="bbbbbbb2")
         wait_until(lambda: len(self.woken(170)) == 2)
         self.assertEqual(self.state(170)["delivered"].get(new["wake_key"]), conv(170, 1))
+
+    def test_a_no_ack_subscriber_is_offered_the_next_wake_key(self):
+        self.missed(175, 1)
+        self.assertEqual(self.statuses(175), [("1", "offline", "no ack")])
+        self.observe(175, "c2")
+        self.assertEqual(len(self.woken(175)), 1, "the wake it did not ack is not offered again")
+        new = self.observe(175, "c3", sha="bbbbbbb2")
+        wait_until(lambda: len(self.woken(175)) == 2)
+        self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
+        self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
 
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)
