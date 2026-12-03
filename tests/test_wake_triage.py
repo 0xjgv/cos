@@ -14,7 +14,7 @@ TAIL = f"do: reply; push once, then end your turn.\ncos unwatch {URL} stops thes
 
 
 def at(minute):
-    return f"2026-11-30T10:{minute:02d}:00.000Z"
+    return f"2026-11-30T{10 + minute // 60}:{minute % 60:02d}:00.000Z"
 
 
 def wake(mid, minute, body, sha="abc1234", flags="review-threads"):
@@ -81,18 +81,32 @@ RECORDS = [
 ]
 
 
+def rebuild(tmp, sessions):
+    """Each session's records as one transcript in a temp config home, rebuilt: the rows by id, and the out file."""
+    home = Path(tmp) / "claude"
+    (home / "projects" / "-w-r").mkdir(parents=True)
+    for name, records in sessions.items():
+        with open(home / "projects" / "-w-r" / f"{name}.jsonl", "w") as fh:
+            fh.writelines(json.dumps(r) + "\n" for r in records)
+    out = Path(tmp) / "wakes.jsonl"
+    subprocess.run([sys.executable, "scripts/wake_triage.py", "rebuild", "--home", str(home), "--out", str(out)],
+                   cwd=ROOT, check=True, stdout=subprocess.PIPE)
+    return {r["id"]: r for r in map(json.loads, out.read_text().splitlines())}, out
+
+
+def score(out):
+    """`score --set all` on the out file: its text, and each rule's cells by rule name."""
+    text = subprocess.run([sys.executable, "scripts/wake_triage.py", "score", "--in", str(out), "--set", "all"],
+                          cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+    table = text.partition("\nRules on ")[2].splitlines()[3:]
+    return text, {c[0]: c[1:] for c in ([x.strip() for x in line.strip("|").split("|")] for line in table)}
+
+
 class WakeTriageTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        home = Path(cls.tmp.name) / "claude"
-        (home / "projects" / "-w-r").mkdir(parents=True)
-        with open(home / "projects" / "-w-r" / "s1.jsonl", "w") as fh:
-            fh.writelines(json.dumps(r) + "\n" for r in RECORDS)
-        cls.out = Path(cls.tmp.name) / "wakes.jsonl"
-        subprocess.run([sys.executable, "scripts/wake_triage.py", "rebuild", "--home", str(home), "--out",
-                        str(cls.out)], cwd=ROOT, check=True, stdout=subprocess.PIPE)
-        cls.rows = {r["id"]: r for r in map(json.loads, cls.out.read_text().splitlines())}
+        cls.rows, cls.out = rebuild(cls.tmp.name, {"s1": RECORDS})
 
     @classmethod
     def tearDownClass(cls):
@@ -134,10 +148,144 @@ class WakeTriageTests(unittest.TestCase):
         self.assertEqual(self.rows["W4"]["did"]["pushed_later_at"], at(35))
 
     def test_score_prints_rules(self):
-        out = subprocess.run([sys.executable, "scripts/wake_triage.py", "score", "--in", str(self.out), "--set", "all"],
-                             cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
-        line = next(x for x in out.splitlines() if x.startswith("| low-risk-bot-summary |"))
-        self.assertEqual(line.split(" | ")[1:4], ["1", "0", "0"])
+        _, rules = score(self.out)
+        self.assertEqual(rules["low-risk-bot-summary"][:3], ["1", "0", "0"])
+
+
+RESOLVE = """mutation{resolveReviewThread(input:{threadId:"PRRT_1"}){thread{isResolved}}}"""
+REPLY = ("mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b})"
+         "{comment{id}}}")
+MENTIONS = [
+    wake("M1", 0, CODEX),
+    *bash("r1", 1, "rg -n 'resolveReviewThread|addPullRequestReviewThreadReply' scripts/", "scripts/r.sh:3"),
+    *bash("r2", 2, "gh api repos/o/r/pulls/7/comments/11/replies --jq '.[].body' | grep -c 'Fixed in abc1234'", "0"),
+    *bash("r3", 3, "gh api -X GET repos/o/r/pulls/7/comments/11/replies -f per_page=100", "[]"),
+    *bash("r4", 4, "mkdir -p .cos/replies && cd .cos/replies && cat r1.md", "Declined"),
+    *bash("r5", 5, "gh api graphql -f query='mutation{unresolveReviewThread(input:{threadId:\"PRRT_1\"})"
+          "{thread{id}}}'", "{}"),
+    *tool("r6", 6, "Write", {"file_path": "/tmp/notes.py",
+                             "content": 'print("next: gh pr comment, then a mutation that runs resolveReviewThread")'},
+          "ok"),
+    *bash("r7", 7, "python3 /tmp/notes.py", "next"),
+    *bash("r8", 8, "ledger say x 'replied with addPullRequestReviewThreadReply, then resolveReviewThread'", ""),
+]
+BOTH = REPLY[:-1] + " resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}"
+RESOLVE_T = "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}"
+
+
+def script(name, text, run):
+    """A Write of a script at minute m, then the command that runs it a minute later."""
+    return lambda m: [*tool(f"w{m}", m, "Write", {"file_path": name, "content": text}, "ok"),
+                      *bash(f"x{m}", m + 1, run, "")]
+
+
+# Each way a session sends a reply or a resolve, one wake apiece: (name, its window's tool uses at minute m, replied,
+# resolved).
+WRITES = [
+    ("a shell GraphQL reply and resolve",
+     lambda m: bash(f"w{m}", m, f"gh api graphql -f query='{BOTH}' -f t=PRRT_1 -f b='Declined: x'", "{}"), True, True),
+    ("gh pr comment", lambda m: bash(f"w{m}", m, "gh pr comment 7 --body 'Declined: x'", ""), True, False),
+    ("a REST reply on the review comments endpoint",
+     lambda m: bash(f"w{m}", m, "gh api repos/o/r/pulls/7/comments -X POST -F in_reply_to=11 "
+                    "-f body='Declined: x'", "{}"), True, False),
+    ("a shell function's GraphQL reply past a line continuation",
+     lambda m: bash(f"w{m}", m, f"reply(){{ \\\ngh api graphql -f query='{REPLY}' -f t=\"$1\" -f b=\"$2\"; }}; "
+                    "reply PRRT_1 'Declined: x'", "{}"), True, False),
+    ("a bash -c GraphQL resolve",
+     lambda m: bash(f"w{m}", m, f"bash -c 'gh api graphql -f query=\"{RESOLVE_T}\" -f t=PRRT_1'", "{}"), False, True),
+    ("an inline Python heredoc's GraphQL resolve",
+     lambda m: bash(f"w{m}", m, "python3 - <<'EOF'\nimport subprocess\n"
+                    f"subprocess.run([\"gh\", \"api\", \"graphql\", \"-f\", 'query={RESOLVE}'])\nEOF", ""),
+     False, True),
+    ("a Python script's GraphQL resolve", script("/tmp/resolve.py", 'import subprocess\nsubprocess.run(["gh", "api", '
+                                                 f'"graphql", "-f", \'query={RESOLVE}\'], check=True)',
+                                                 "python3 /tmp/resolve.py"), False, True),
+    ("a Python script's REST reply", script("/tmp/reply.py", 'import subprocess\nfor c in (11,):\n    subprocess.run(['
+                                            '"gh", "api", "-X", "POST", f"repos/o/r/pulls/7/comments/{c}/replies", '
+                                            '"-f", "body=Declined: x"])', "python3 /tmp/reply.py"), True, False),
+    ("a Python script's gh pr comment", script("/tmp/comment.py", 'import subprocess\nsubprocess.run(["gh", "pr", '
+                                               '"comment", "7", "--body", "Declined: x"])', "python3 /tmp/comment.py"),
+     True, False),
+    ("a script a heredoc makes and runs in one call, after a record stamped a millisecond later",
+     lambda m: [{"type": "attachment", "timestamp": at(m).replace(".000Z", ".001Z"), "attachment": {"type": "todo"}},
+                *bash(f"w{m}", m, "cat > r.sh <<'EOF'\ngh api repos/o/r/pulls/7/comments/11/replies -f body=\"$1\"\n"
+                      "EOF\nbash r.sh 'Declined: x'", "{}")], True, False),
+    ("a sed copy of that script", lambda m: bash(f"w{m}", m, "sed 's/x/y/' r.sh > r2.sh && bash r2.sh x", "{}"), True,
+     False),
+]
+SENT = [r for n, (_, uses, _, _) in enumerate(WRITES) for r in [wake(f"S{n}", 5 * n, CODEX), *uses(5 * n + 1)]]
+
+
+class ReviewWriteTests(unittest.TestCase):
+    """A reply or a resolve counts only when a command or the script it runs writes it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.rows, _ = rebuild(cls.tmp.name, {"s1": MENTIONS, "s2": SENT})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def did(self, mid):
+        d = self.rows[mid]["did"]
+        return self.rows[mid]["label"], d["replied"], d["resolved"], d["fixed_ids"]
+
+    def test_reads_and_mentions_write_nothing(self):
+        self.assertEqual(self.did("M1"), ("nothing", False, False, []))
+
+    def test_each_way_to_send_counts(self):
+        for n, (name, _, replied, resolved) in enumerate(WRITES):
+            with self.subTest(name):
+                self.assertEqual(self.did(f"S{n}"), ("answer", replied, resolved, []))
+
+
+PUSH_LATER = [
+    wake("H1", 0, CODEX),
+    *tool("h1", 1, "Edit", {"file_path": f"{CWD}/src/a.py", "old_string": "a", "new_string": "b"}, "ok"),
+    *bash("h2", 2, "git commit -qam 'Guard the empty list'", ""),
+    prompt(3, "hold the push until I say", "human"),
+    wake("H2", 30, CODEX),
+    *bash("h3", 40, "git push", PUSH),
+    wake("H3", 45, CODEX),
+]
+ANSWERED = [
+    wake("K1", 0, CODEX),
+    *bash("k1", 1, "gh api repos/o/r/pulls/7/comments/11/replies -f body='Declined: the list is never empty'", "{}"),
+]
+FIRST_TO_ANOTHER = [wake("K2", 10, CODEX)]
+
+
+class HistoryTests(unittest.TestCase):
+    """An earlier wake counts for a later one only once its outcome happened, and a redelivery is to one session."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.held, cls.shared = tempfile.TemporaryDirectory(), tempfile.TemporaryDirectory()
+        cls.held_rows, cls.held_out = rebuild(cls.held.name, {"s1": PUSH_LATER})
+        cls.shared_rows, cls.shared_out = rebuild(cls.shared.name, {"s1": ANSWERED, "s2": FIRST_TO_ANOTHER})
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.held.cleanup()
+        cls.shared.cleanup()
+
+    def test_done_at_is_when_the_outcome_happened(self):
+        self.assertEqual((self.held_rows["H1"]["label"], self.held_rows["H1"]["did"]["done_at"]), ("change", at(40)))
+        self.assertEqual((self.shared_rows["K1"]["label"], self.shared_rows["K1"]["did"]["done_at"]), ("answer", at(1)))
+        self.assertEqual((self.shared_rows["K2"]["label"], self.shared_rows["K2"]["did"]["done_at"]), ("nothing", None))
+
+    def test_an_answer_after_a_wake_arrived_does_not_skip_it(self):
+        _, rules = score(self.held_out)
+        self.assertEqual(rules["redelivered-key-answered"][0], "1")
+        self.assertEqual(rules["items-seen-answered"][0], "1")
+
+    def test_a_first_delivery_to_another_session_is_not_a_redelivery(self):
+        text, rules = score(self.shared_out)
+        self.assertIn("keys delivered more than once: 0, extra deliveries 0", text)
+        self.assertEqual(rules["redelivered-key-answered"][0], "0")
+        self.assertEqual(rules["items-seen-answered"][0], "1")
 
 
 if __name__ == "__main__":

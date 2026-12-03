@@ -16,7 +16,7 @@ Row:
             priority, path, line, body, url, latest}],
    window: {end_at, end: next-wake|other-wake|prompt|peer|cap|eof, cos_end_at, units, calls},
    did: {pushed, pushed_at, pushed_later_at, edited, edited_paths[], committed, replied, resolved, acked, ack_text,
-         fixed_ids[]},
+         fixed_ids[], done_at},
    label: change|answer|nothing, item_labels: [changed|answered|nothing|shared, one per item]}
 
 `at` is the earliest record holding the message id (its enqueue), `start_at` when the session read it. `units` and
@@ -25,10 +25,12 @@ uses), each message id once and a subagent's by time, in units (input 1, cache w
 The label window runs on to the next WAKE or human prompt, or a peer prompt once the wake is settled (answered, with
 no unpushed edit or commit), at most a day. `label` is change for a push after an edit or a commit in it, or for an
 edit or commit there whose push to the wake's branch came within a day of its start; answer for a reply, a resolved
-thread or a `cos ack`; nothing for neither. A thread item is changed when its wake is and the window edited its path
-or a reply to it says fixed in a sha, else answered unless its wake is nothing; another item takes the wake's label
-when the wake holds no thread, else shared. `mixed` marks a wake whose flags hold ci-failed or conflict too: no
-triage may skip it.
+thread or a `cos ack`; nothing for neither. A reply or a resolve counts only when a command, or a script it runs,
+sends it to GitHub (wrote), never for a read or a mention. `done_at` is when the label's outcome
+happened: the push that made it a change, in the window or held, else the first reply, resolve or ack; null for
+nothing. A thread item is changed when its wake is and the window edited its path or a reply to it says fixed in a
+sha, else answered unless its wake is nothing; another item takes the wake's label when the wake holds no thread,
+else shared. `mixed` marks a wake whose flags hold ci-failed or conflict too: no triage may skip it.
 
 `score` prints the counts, the base rates per item class and each rule in RULES on the chosen set (wakes before
 --split are train, the rest held-out); --github adds, per rule, the skipped wakes not labelled change whose PR got
@@ -71,13 +73,25 @@ PRIORITY = (re.compile(r"!\[(P\d) Badge"), re.compile(r"\*\*(Critical|High|Mediu
 PUSHED = re.compile(r"^\s*[+*]?\s*(?:[0-9a-f]{7,}\.\.\.?[0-9a-f]{7,}|\[new branch\])\s+\S+ -> (\S+)", re.M)
 CD = re.compile(r"(?:^|[;&|(]\s*)cd\s+['\"]?([^\s'\";&|)]+)")
 COMMITTED = re.compile(r"^\[[^\]\s]+(?: \(root-commit\))? [0-9a-f]{7,}\] ", re.M)
-REPLIES = ("gh pr comment", "/replies", "addPullRequestReviewThreadReply", "addPullRequestReviewComment",
-           "gh pr review")
+# What each GitHub review mutation does; \b keeps unresolveReviewThread out.
+CALLS = {"resolveReviewThread": "resolved", "addPullRequestReviewThreadReply": "replied",
+         "addPullRequestReviewComment": "replied"}
+CALL = re.compile(r"\b(" + "|".join(CALLS) + r")\s*\(\s*input\b")
+MUTATION = re.compile(r"\bmutation\b")
+# The REST endpoints that post to a PR's review: a thread reply, a conversation or review comment, a review.
+POSTS = re.compile(r"(?:/replies|/(?:issues|pulls)/[^/\s\"']*/(?:comments|reviews))(?=$|[\"'?\s])")
+FIELDS = ("-f", "-F", "--field", "--raw-field", "--input")
+# A Python script's gh call that posts: an argv list ["gh", "pr", "comment"|"review", ...], or ["gh", "api", ...]
+# (not graphql) that holds a quoted field or POST flag.
+ARGV_COMMENT = re.compile(r"""\[\s*["']gh["']\s*,\s*["']pr["']\s*,\s*["'](?:comment|review)["']""")
+ARGV_POST = re.compile(r"""\[\s*["']gh["']\s*,\s*["']api["']\s*,\s*(?!["']graphql)[^\]]*?"""
+                       r"""["'](?:-[fF]|--field|--raw-field|--input|POST)["']""")
 REPLY_ID = re.compile(r"comments/(\d+)/replies")
 FIXED = re.compile(r"\b(?:fixed|addressed|done|applied|changed|updated)\b[^.\n]{0,20}?\b(?:in|at|by|as)\s+`?"
                    r"[0-9a-f]{7,40}\b", re.I)
-HEREDOC_TO = re.compile(r">>?\s*['\"]?([^\s'\";|&<>]+)['\"]?\s*<<"
-                        r"|<<-?\s*['\"]?\w+['\"]?\s*>>?\s*['\"]?([^\s'\";|&<>]+)")
+# The file a heredoc writes: `> f <<'EOF'` before it, or `<<'EOF' > f` after it.
+TO_BEFORE = re.compile(r">>?\s*['\"]?([^\s'\";|&<>]+)['\"]?\s*$")
+TO_AFTER = re.compile(r"\s*>>?\s*['\"]?([^\s'\";|&<>]+)")
 SHELLS = {"bash", "sh", "zsh", "source", ".", "python", "python3", "python3.9", "python3.11", "python3.12",
           "python3.13", "uv", "bun", "node"}
 RANK = {"changed": 2, "answered": 1, "nothing": 0, "shared": -1}
@@ -175,27 +189,117 @@ def pushed(result):
     return m[1] if m else None
 
 
+def heredocs(cmd):
+    """The (file it writes, or "" for none, body) of each heredoc in a command, in order."""
+    out, lines, i = [], cmd.split("\n"), 0
+    while i < len(lines):
+        line, i = lines[i], i + 1
+        for m in actions.HEREDOC.finditer(line):
+            if not actions.unquoted(line, m.start()):
+                continue
+            body = []
+            while i < len(lines) and (lines[i].lstrip("\t") if m[1] else lines[i]) != m[4]:
+                body.append(lines[i])
+                i += 1
+            i += 1
+            to = TO_BEFORE.search(line, 0, m.start()) or TO_AFTER.match(line, m.end())
+            out.append((to[1] if to else "", "\n".join(body)))
+    return out
+
+
+def copies(cmd, scripts):
+    """The (file, text) of each known script a command copies: `cp a b`, or `sed ... a > b`.
+    shortcut: a sed copy gets its source's text with the edits unapplied, since the sessions' seds swap ids and file
+    names, not commands; apply them if a copy ever changes which commands run."""
+    out = []
+    for seg in actions.segments(cmd):
+        w = program(seg)
+        args, to = [x for x in w[1:] if not x.startswith("-")], TO_BEFORE.search(seg)
+        if w[:1] == ["cp"] and len(args) == 2 and scripts.get(args[0]):
+            out.append((args[1], scripts[args[0]][-1][1]))
+        elif w[:1] == ["sed"] and to and args and scripts.get(args[-1]):
+            out.append((to[1], scripts[args[-1]][-1][1]))
+    return out
+
+
+def program(seg):
+    """One segment's words from its program on, past line continuations, assignments, keywords and a function's
+    header (`f() {`)."""
+    w, _ = actions.words(seg.replace("\\\n", ""))
+    while w and (actions.ASSIGN.match(w[0]) or w[0] in actions.KEYWORDS or w[0].endswith("{") or w[1:2] == ["{"]):
+        w = w[1:]
+    return w
+
+
 def runs(cmd):
     """The files a command runs as a script: `bash f`, `python3 f`, `source f` or `f` itself, per segment."""
     out = []
     for seg in actions.segments(cmd):
-        w, _ = actions.words(seg)
-        while w and (actions.ASSIGN.match(w[0]) or w[0] in actions.KEYWORDS):
-            w = w[1:]
+        w = program(seg)
         if w and os.path.basename(w[0]) in SHELLS:
             w = [x for x in w[1:] if not x.startswith("-")]
         out += w[:1]
     return out
 
 
+def mutations(text):
+    """What the GitHub review mutations in a GraphQL text do: a `mutation` and then each call with its input."""
+    m = MUTATION.search(text)
+    return {CALLS[c] for c in CALL.findall(text, m.end())} if m else set()
+
+
+def writes(seg):
+    """What one shell segment writes to a PR's review: replied for `gh pr comment`, `gh pr review`, a GraphQL reply,
+    or a `gh api` to one of POSTS that sends fields or POSTs; resolved for a GraphQL resolveReviewThread. A function's
+    body counts as run where it is defined."""
+    w = program(seg)
+    args = w[1:] if w and os.path.basename(w[0]) == "gh" else []
+    if args[:2] in (["pr", "comment"], ["pr", "review"]):
+        return {"replied"}
+    if args[:1] != ["api"]:
+        return set()
+    if "graphql" in args:
+        return mutations(" ".join(args))
+    method = None
+    for a, b in zip(args, args[1:] + [""]):
+        if a in ("-X", "--method"):
+            method = b
+        elif a.startswith(("-X", "--method=")):
+            method = a.partition("=")[2] if a.startswith("--") else a[2:]
+    sends = method.upper() == "POST" if method else any(a.startswith(FIELDS) for a in args)
+    return {"replied"} if sends and any(POSTS.search(a) for a in args) else set()
+
+
+def wrote(cmd, run):
+    """What a command and the scripts it runs write to a PR's review (see writes). A `bash -c` or `python3 -c` string
+    is a script, and so is a heredoc a shell or interpreter reads with no file (`python3 - <<'EOF'`). In a script's
+    text a GraphQL mutation counts anywhere, and so does a Python gh call that posts (ARGV_COMMENT, or ARGV_POST with
+    one of POSTS in the text)."""
+    found, run = [], list(run)
+    for s in actions.segments(cmd):
+        w = program(s)
+        if w and os.path.basename(w[0]) in SHELLS and "-c" in w[1:-1]:
+            run.append(w[w.index("-c") + 1])
+        elif w and os.path.basename(w[0]) in SHELLS and actions.words(s)[1] and all(a.startswith("-") for a in w[1:]):
+            run += [body for to, body in heredocs(cmd) if not to]
+        found.append(writes(s))
+    for text in run:
+        found += [mutations(text)] + [writes(s) for s in actions.segments(text)]
+        if ARGV_COMMENT.search(text) or ARGV_POST.search(text) and POSTS.search(text):
+            found.append({"replied"})
+    return set().union(*found)
+
+
 def did(tools, scripts, home=None):
-    """What the tool uses did, a failed one counting nothing, and whether a push followed an edit or a commit. A
-    script a command runs (a file a Write or a heredoc made) counts as the text it held when the command ran. With
-    home, the (cwd, branch) of the wake's receipt, a push counts only if it names that branch, or names none and ran
-    in that cwd."""
+    """What the tool uses did, a failed one counting nothing, whether a push followed an edit or a commit, and when
+    that push or else the first reply, resolve or ack happened (done_at). A script a command runs (a file a Write, a
+    heredoc or a copy made) counts as the text it held when the command ran. With home, the (cwd, branch) of the
+    wake's receipt, a push counts only if it names that branch, or names none and ran in that cwd."""
     out = {"pushed": False, "pushed_at": None, "pushed_later_at": None, "edited": False, "edited_paths": [],
-           "committed": False, "replied": False, "resolved": False, "acked": False, "ack_text": "", "fixed_ids": []}
+           "committed": False, "replied": False, "resolved": False, "acked": False, "ack_text": "", "fixed_ids": [],
+           "done_at": None}
     changed = change = False
+    change_at = answered_at = None
     for at, b, (err, result, bash_edits), cwd in tools:
         if err:
             continue
@@ -206,7 +310,8 @@ def did(tools, scripts, home=None):
                  if isinstance(p, str) and not p.startswith(SCRATCH) and "/.cos/" not in p]
         t = epoch(at) or 0
         texts = [[text for written, text in scripts.get(f, ()) if written <= t] for f in runs(cmd)]
-        ran = "\n".join([cmd] + [x[-1] for x in texts if x])
+        run = [x[-1] for x in texts if x]
+        ran = "\n".join([cmd] + run)
         labels = actions.tool_labels({"name": "Bash", "input": {"command": ran}}) if cmd else []
         committed = "git:commit" in labels or bool(COMMITTED.search(result))
         ref = pushed(result)
@@ -220,18 +325,25 @@ def did(tools, scripts, home=None):
         changed |= out["edited"] or committed
         if push:
             out["pushed_at"] = out["pushed_at"] or at
+            if changed and not change:
+                change_at = at
             out["pushed"], change = True, change or changed
-        out["replied"] |= "gh:pr-comment" in labels or any(x in ran for x in REPLIES)
-        out["resolved"] |= "resolveReviewThread" in ran
-        parts = REPLY_ID.split(ran)
-        out["fixed_ids"] += [c for c, said in zip(parts[1::2], parts[2::2]) if FIXED.search(said[:600])
-                             and c not in out["fixed_ids"]]
+        acts = wrote(cmd, run)
+        out["replied"] |= "replied" in acts
+        out["resolved"] |= "resolved" in acts
+        if "replied" in acts:
+            parts = REPLY_ID.split(ran)
+            out["fixed_ids"] += [c for c, said in zip(parts[1::2], parts[2::2]) if FIXED.search(said[:600])
+                                 and c not in out["fixed_ids"]]
         for seg in actions.segments(cmd):
             w, _ = actions.words(seg)
             if w[:2] == ["cos", "ack"]:
                 out["acked"] = True
+                acts.add("acked")
                 text = [x for x in w[2:] if not x.startswith(("--", "https://"))]
                 out["ack_text"] = text[0] if text else out["ack_text"]
+        answered_at = answered_at or (at if acts else None)
+    out["done_at"] = change_at if change else answered_at
     return out, change
 
 
@@ -279,11 +391,14 @@ def wakes_in(path):
         m = r.get("message") if r.get("type") == "assistant" and isinstance(r.get("message"), dict) else {}
         for b in m.get("content") or []:
             inp = b.get("input") if isinstance(b, dict) and isinstance(b.get("input"), dict) else {}
+            # The record's own time, the clock did() reads tool uses on: a script made and run in one call counts.
+            made = epoch(r.get("timestamp")) or now[i]
             if b.get("name") == "Write" and isinstance(inp.get("file_path"), str):
-                scripts[inp["file_path"]].append((now[i], str(inp.get("content") or "")))
-            elif b.get("name") == "Bash" and "<<" in str(inp.get("command")):
-                for to, to_after in HEREDOC_TO.findall(inp["command"]):
-                    scripts[to or to_after].append((now[i], inp["command"]))
+                scripts[inp["file_path"]].append((made, str(inp.get("content") or "")))
+            elif b.get("name") == "Bash" and isinstance(inp.get("command"), str):
+                for to, body in heredocs(inp["command"]) + copies(inp["command"], scripts):
+                    if to:
+                        scripts[to].append((made, body))
 
     def tools_between(lo, hi, start, finish):
         calls, tools = calls_and_tools(recs[lo:hi])
@@ -328,6 +443,7 @@ def wakes_in(path):
                     late, _ = did(tools_between(stop, later[-1] + 1, now[stop], start + HORIZON)[1], scripts,
                                   (r.get("cwd") or "", r.get("gitBranch") or ""))
                     d["pushed_later_at"], change = late["pushed_at"], late["pushed"]
+                    d["done_at"] = late["pushed_at"] or d["done_at"]
                     d["fixed_ids"] += [x for x in late["fixed_ids"] if x not in d["fixed_ids"]]
             wake = "change" if change else "answer" if d["replied"] or d["resolved"] or d["acked"] else "nothing"
             units = round(sum(w * u[k] for u in calls.values() for k, w in cost.WEIGHTS.items()), 2)
@@ -362,23 +478,27 @@ def rebuild(homes, since, out):
 
 
 def key(w):
-    return (w["repo"], w["pr"], w["sha7"], "+".join(w["flags"]),
+    """A delivery's key: the session it reached and what it said. The same key again is a redelivery."""
+    return (w["conv"], w["repo"], w["pr"], w["sha7"], "+".join(w["flags"]),
             tuple(sorted((i["kind"], i["url"], i["latest"]) for i in w["items"])))
 
 
 def history(rows):
     """Per wake id: its delivery count for its key so far, and whether an earlier delivery of the key, or of each
-    of its items on the same PR, was answered or changed."""
+    of its items on the same PR to any session, was answered or changed by the time it arrived (done_at at or before
+    its at). An item stays PR-wide: a reply, a resolve or a push lands on the PR, where every session sees it."""
     keys, items, out = defaultdict(list), defaultdict(list), {}
     for w in rows:
         prior = keys[key(w)]
         mine = [(w["repo"], w["pr"], i["kind"], i["url"], i["latest"]) for i in w["items"]]
         seen = [items[k] for k in mine]
-        out[w["id"]] = {"nth": len(prior) + 1, "key_answered": any(p != "nothing" for p in prior),
-                        "items_answered": bool(seen) and all(any(x != "nothing" for x in s) for s in seen)}
-        prior.append(w["label"])
+        t = epoch(w["at"])
+        out[w["id"]] = {"nth": len(prior) + 1, "key_answered": any(d <= t for d in prior if d),
+                        "items_answered": bool(seen) and all(any(d <= t for d in s if d) for s in seen)}
+        done = epoch(w["did"]["done_at"])
+        prior.append(done)
         for k in mine:
-            items[k].append(w["label"])
+            items[k].append(done)
     return out
 
 
@@ -416,11 +536,12 @@ RULES = [
      lambda w, h: only(w, lambda i: i["author"] == "corgea" and i["kind"] == "thread" and i["priority"] == "medium")),
     ("nitpick-only", "every thread is a nitpick and every other item a bot review body",
      lambda w, h: only(w, lambda i: i["priority"] == "nitpick" or bot_body(i))),
-    ("redelivered-key-answered", "an earlier delivery of the same key (repo, PR, sha7, flags, each item's kind, url "
-     "and latest reply) was labelled change or answer",
+    ("redelivered-key-answered", "an earlier delivery of the same key (session, repo, PR, sha7, flags, each item's "
+     "kind, url and latest reply) was labelled change or answer, its outcome done before this wake arrived",
      lambda w, h: only(w, lambda i: True) and h["key_answered"]),
     ("items-seen-answered", "every item (kind, url, latest reply) was in an earlier wake on the same PR labelled change "
-     "or answer", lambda w, h: only(w, lambda i: True) and h["items_answered"]),
+     "or answer, its outcome done before this wake arrived",
+     lambda w, h: only(w, lambda i: True) and h["items_answered"]),
     ("low-risk-or-redelivered", "low-risk-bot-summary or redelivered-key-answered",
      lambda w, h: only(w, low_risk) or only(w, lambda i: True) and h["key_answered"]),
 ]
