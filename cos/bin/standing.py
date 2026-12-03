@@ -41,8 +41,9 @@ latest such event being an approve, until a reject (--off) withdraws it; one who
 It covers each open task of its ledger whose PR is in the repo and that has no live standing approval, which wins;
 cos queue lists the PR as merging when verified. A covered PR has no approved head, base or PR: it is judged as above
 but for the rules about H, at the base Restate read, and nothing lapses: every lapse is a wait, whose note, when new,
-follows an ask of the human on the task once per PR and head (key the note's standing-waits:<seq>:#<PR number>@<H'
-sha7>: an ask with it among the task's events, answered or not, is not repeated); the human's reject of its ready
+follows a task-less ask of the human once per PR and head, whose answer reaches the chief (key the note's
+standing-waits:<seq>:#<PR number>@<H' sha7>, marked asked, answered or not, by a standing-asked:<key> note on the
+task); the human's reject of its ready
 item at H' waits too. Last, once all else passes, gh reads every page of
 the PR's comments, 100 a page; of the Codex bot's (chatgpt-codex-connector) with <!-- codex-review-state:v1 {json}
 --> in it, which Codex makes early and edits in place, the one GitHub updated last must have a code_review at a
