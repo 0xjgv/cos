@@ -288,8 +288,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 continue
             # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos evidence
             # alone checks that the chief did.
-            waived = prstate.one_line(str(f.get("review_waived") or "")).strip()
-            title = f"[review waived: {waived}] {s['title']}" if waived else s["title"]
+            waived = f.get("review_waived")
+            title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
             line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
             if verdicts(t["id"], s["sha"], env) & {"approve", "reject"}:
                 continue
