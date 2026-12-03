@@ -399,7 +399,7 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
-kill_reason="a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own command with your harness's stop for it, or kill -- -<pgid> of the group it started"
+kill_reason="a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid lookup and a kill as separate commands"
 killed=$(python3 -c 'import json, sys; print(json.dumps({"decision": "deny", "reason": sys.argv[1]}))' "$kill_reason")
 for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
            "kill -9 \$(pgrep -f 'cos check')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
@@ -409,10 +409,18 @@ for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $
            "true && killall x" 'kill $(pidof python3)' "bash -c 'pkill -f x'" "sh -c \"pgrep -f x | xargs kill\"" \
            "cd /w  # it's the check
 pkill -f x" "git commit -m 'a
-b' && pkill x"; do
+b' && pkill x" "echo \$'don\\'t'; pkill -f x" "echo \"a <<END\"
+pkill -f x" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
+           "nice -n 5 pkill x" "setsid pkill x" "stdbuf -o L pkill x" "stdbuf -oL pkill x" "doas -u root pkill x" \
+           "caffeinate -t 5 pkill x" "eval 'pkill -f x'" "env -S 'pkill -f x'" "kill -1" "kill -9 -1" "kill -- -1" \
+           "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \
+           "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
 done
 for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos check'" \
+           "kill -0 1234" "kill -1 1234" "ps -o pgid= -p 1" "command -v pkill" "command -V pkill" \
+           "echo hi > /tmp/pkill" "bash script.sh -c 'pkill -f x'" "echo \$'don\\'t'
+git commit -m 'never; pkill -f x'" \
            "git commit -m 'never pkill -f x'" "echo pkill" "grep -n pkill file" "rg killall" "cat >/dev/null <<'EOF'
 pkill -f x
 EOF" "git commit -m \"fix: guard

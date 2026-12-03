@@ -227,7 +227,7 @@ Claude Code and agy run a hook with `sh -c`, which reads no startup file (measur
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
 
 The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue", in that harness's reply shape.
-It denies a pattern kill too (`pkill`, `killall`, or a `kill` fed by `pgrep` or `pidof`), with the stop to use instead, since every agent session's command line carries cos's terms and so matches one.
+It denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or `ps`, or a `kill` of pid `-1` or `0`), with the stop to use instead, since every agent session's command line carries cos's terms and so matches one.
 A Claude Code chief therefore no longer holds a merge for your approval in its pane: approve it in `cos queue` or merge on GitHub.
 Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
 `cos start` gives a Claude Code lead the guard in its `rex-agents launch --settings` (and warns that the lead runs unguarded when rex-agents has no `--settings`),
