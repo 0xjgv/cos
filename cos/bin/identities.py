@@ -152,6 +152,19 @@ def remember_worker(ledger, task):
     return done.returncode == 0
 
 
+def lstart(pid, timeout=None):
+    """The start time ps prints for pid ('' when no such process), or None when ps cannot be read or takes over
+    timeout seconds. exec keeps a process's pid and start time, so the pair names one process and a reused pid does
+    not match: chief.json records it. TZ and the locale are fixed so every caller prints the same time."""
+    try:
+        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=timeout,
+                              env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    # ps exits 1 with no output for a pid it does not find.
+    return done.stdout.strip() if done.returncode == 0 else "" if done.returncode == 1 and not done.stdout else None
+
+
 def current_ledger():
     if ledger := os.environ.get("LEDGER_DIR"):
         return ledger

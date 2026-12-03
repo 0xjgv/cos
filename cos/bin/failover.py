@@ -2,7 +2,7 @@
 """cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
 the same conversation.
 
-An account is "default" (no CLAUDE_CONFIG_DIR) or an actions.accounts() directory holding .claude.json (accounts()),
+An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()),
 and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
 here) or a chief (a ledger's chief.json). The last assistant record of its transcript says whether its account is
 capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
@@ -29,17 +29,13 @@ import effects
 import identities
 import restart
 import revive
-from revive import popup
+from revive import now, popup
 
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 EXIT_S = 30  # how long a session has to exit after /exit, and its pane to close or show its shell
 START_S = 30  # how long a chief's reopen line has to run Claude Code again
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
-
-
-def now():
-    return time.time()
 
 
 def classify(record):
@@ -111,8 +107,8 @@ def sessions():
 
 
 def accounts():
-    """"default", then each actions.accounts() directory holding a .claude.json: the logins a session can run on."""
-    return ["default", *(d for d in actions.accounts() if os.path.isfile(os.path.join(d, ".claude.json")))]
+    """"default", then each of actions.accounts(): the logins a session can run on."""
+    return ["default", *actions.accounts()]
 
 
 def target(account, caps):
@@ -187,7 +183,7 @@ def move(s, at, uuid, to, moved, save, dry):
             rec = {}
         by_hand = revive.chief_line(ledger, rec if isinstance(rec, dict) else {}, s["sid"], text, config)
     remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
-    start = restart.lstart(s["pid"])  # read before /exit, so a pid reused after it reads as exited
+    start = identities.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
     if start is None:
         say("waits: ps cannot read its process")
         return True

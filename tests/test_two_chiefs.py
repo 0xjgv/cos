@@ -16,6 +16,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 import deliver  # noqa: E402
+import identities  # noqa: E402
 import review_queue  # noqa: E402
 
 from cos import chief  # noqa: E402
@@ -59,7 +60,7 @@ class TwoChiefsTests(unittest.TestCase):
     def test_the_humans_answer_to_a_chiefs_own_ask_goes_to_that_chief_only(self):
         # cos decide hands it to the live chief chief.json names (review_queue.send_chief): each ledger names its own.
         os.environ["COS_STATE"] = str(self.root / "state")
-        me = {"pid": os.getpid(), "start": chief.started(os.getpid())}
+        me = {"pid": os.getpid(), "start": identities.lstart(os.getpid())}
         for harness, conv in (("agy", "a"), ("codex", "c")):
             with contextlib.redirect_stderr(io.StringIO()):
                 where = chief.home("cos-repo", harness)
@@ -73,7 +74,7 @@ class TwoChiefsTests(unittest.TestCase):
         # A Codex or agy chief's SessionStart fires at the human's first prompt, so until then chief.json names no
         # conversation: the answer waits in the inbox, and never goes to the conversation before it.
         os.environ["COS_STATE"] = str(self.root / "state")
-        me = {"pid": os.getpid(), "start": chief.started(os.getpid())}
+        me = {"pid": os.getpid(), "start": identities.lstart(os.getpid())}
         for harness in ("agy", "codex"):
             with self.subTest(harness), contextlib.redirect_stderr(io.StringIO()):
                 where = chief.home("cos-repo", harness)

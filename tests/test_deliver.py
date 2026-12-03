@@ -270,6 +270,7 @@ class Deliver(unittest.TestCase):
     def test_a_transcript_in_a_claude_dash_dir_in_home_resumes_with_that_dir(self):
         work = self.home / ".claude-work"
         self.transcript(work)
+        (work / ".claude.json").write_text("{}")
         reply, calls, _ = self.deliver(pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
@@ -278,6 +279,7 @@ class Deliver(unittest.TestCase):
         work = self.home / ".claude-work"
         self.transcript()
         self.transcript(work)
+        (work / ".claude.json").write_text("{}")
         left = self.home / ".claude" / "projects" / "-tmp-wt" / f"{NATIVE}.jsonl"
         os.utime(left, (1, 1))
         reply, calls, _ = self.deliver(pane=None)
@@ -286,15 +288,19 @@ class Deliver(unittest.TestCase):
         reply, calls, _ = self.deliver(id="d-2", pane=None)
         self.assertEqual(self.acts(calls)[0]["argv"][7:9], ["--", str(self.box / "claude")], "moved back to default")
 
-    def test_a_copy_of_a_claude_dash_dir_is_no_config_home(self):
-        # cp -r ~/.claude-work ~/.claude-work.bak: a name cos start --account refuses is a copy, not an account.
+    def test_a_copy_of_a_claude_dash_dir_or_one_without_a_login_is_no_config_home(self):
+        # cp -r ~/.claude-work ~/.claude-work.bak: a name cos start --account refuses is a copy, not an account, though
+        # its .claude.json came along; and a ~/.claude-<name> holding no .claude.json is no account either.
         for name in (".claude-work.bak", ".claude-work.old", ".claude-work~", ".claude-work.2026-12-02"):
             self.transcript(self.home / name)
+            (self.home / name / ".claude.json").write_text("{}")
+        self.transcript(self.home / ".claude-spare")
         reply, calls, _ = self.deliver(pane=None)
         self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
         self.assertIn("no transcript", reply["why"])
         # A capital letter is no copy: APFS folds case, so cos start --account lead runs ~/.claude-Lead.
         self.transcript(self.home / ".claude-Lead")
+        (self.home / ".claude-Lead" / ".claude.json").write_text("{}")
         reply, calls, _ = self.deliver(id="d-2", pane=None)
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10],
@@ -793,6 +799,7 @@ class TranscriptHome(unittest.TestCase):
                                                                                                     ".claude-work"))
         for path in (gone, kept):
             path.parent.mkdir(parents=True)
+        (home / ".claude-work" / ".claude.json").write_text("{}")
         gone.symlink_to(home / "nowhere")  # a dangling link: the glob finds it, stat does not
         kept.write_text("{}\n")
         with mock.patch.dict(os.environ, {"HOME": str(home)}):
