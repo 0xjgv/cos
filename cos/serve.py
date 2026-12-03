@@ -137,8 +137,10 @@ def distill_record():
 
 
 def distill():
-    """Run `cos distill` when `distill_due`: a good run stamps its day in .distill-ran and clears .distill-failed, a
-    failed one counts its attempts that day there, which `cos doctor` reports."""
+    """Run `cos improve decisions` (the weekly agreement report and its shadow guesses), then `cos distill`, when
+    `distill_due`: a good distill stamps its day in .distill-ran and clears .distill-failed, a failed one counts its
+    attempts that day there, which `cos doctor` reports. The report reruns with each attempt, which changes no guess it
+    recorded."""
     root = profiles.state_root()
     while True:
         last, failed = distill_record()
@@ -146,6 +148,7 @@ def distill():
         if distill_due(now, last, failed):
             today = now.date().isoformat()
             root.mkdir(parents=True, exist_ok=True)
+            cos("improve", "decisions")
             if cos("distill") == 0:
                 (root / ".distill-ran").write_text(today + "\n")
                 (root / ".distill-failed").unlink(missing_ok=True)

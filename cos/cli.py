@@ -713,6 +713,9 @@ HELP = (
             "`--harness` names the harness whose payload it reads, as the hooks `cos chief` and `cos start` pass do",
             "as a PreToolUse hook it denies `gh pr merge`, a merge API call and production deploys in an agent "
             "session: the human merges (cos queue; README's Harnesses)",
+            "it denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or "
+            "`ps`, a `kill` of pid -1 or 0): every agent session's command line carries cos's terms, so one matches "
+            "them all",
             "the branch's PR then wakes this session first (README's Who gets a WAKE); not for a non-GitHub remote "
             "or the default branch",
             "as a SessionEnd hook it takes the session off its PRs (PR.session) and hands a waiting wake on; "
@@ -977,10 +980,10 @@ HELP = (
             "a failed read (the Restate admin API, gh) is one stderr line and exit 1, with the rest still printed "
             "and the text report ending in an `incomplete:` line; a repository or PR GitHub says does not exist is "
             "an answer with no PR, not a failed read")),
-        ("improve", "metrics|mine|sample|score", "Phase 0's turn metrics and correction miner, from this machine's "
-         "transcripts", "w", ("improve metrics [--weeks <n>]",
-                              "improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]",
-                              "improve sample [--seed <n>]", "improve score <sample file>"), (
+        ("improve", "metrics|mine|sample|score|decisions", "Phase 0's turn metrics and correction miner, from this "
+         "machine's transcripts, and how often the human takes the chief's recommendation", "w",
+         ("improve metrics [--weeks <n>]", "improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]",
+          "improve sample [--seed <n>]", "improve score <sample file>", "improve decisions [--weeks <n>]"), (
             "Phase 0's instruments from docs/recursive-self-improvement.md (README's Self-improvement), by hand; it "
             "reads this machine's Claude Code transcripts only, as `cos cost` does, so run it where they are",
             "it writes under $COS_STATE/improve/ only (default ~/.local/state/cos/improve/, never beside a "
@@ -991,6 +994,9 @@ HELP = (
             "(default 5); a rerun labels only turns it has not",
             "sample writes 100 turns to label (50 the miner flagged as corrections, 50 not); score prints precision "
             "and recall on corrections",
+            "decisions reads the ledgers under the state root and writes <state root>/improve/decisions/: per ISO "
+            "week, kind and ledger, how often the human took the chief's recommendation (Wilson 95%), a holdout of a "
+            "baseline and a bucket predictor, and the bucket's shadow guesses, which nothing acts on; `cos serve` runs it before each weekend distill",
             "product repos: ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {\"product\": [\"<owner>/<repo>\", ...]}")),
     )),
     ("RECORDS", (
