@@ -618,8 +618,8 @@ class Queue(unittest.TestCase):
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
             "approve, to merge when verified: cos merges it at this head or one that only merges its base, once its "
             "checks, cos evidence and cos check pass there; a commit of your own ends the approval"])
-        ids = {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}
-        self.assertFalse({"cos-x:ready:h", "cos-x:ready:r"} & ids)
+        merging = {i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i.get("merging")}
+        self.assertEqual(merging, {"cos-x:ready:h", "cos-x:ready:r"})
         # Lapsed, h is back; once r's PR reads merged, it is after nothing.
         seq = next(e["seq"] for e in self.log() if e["kind"] == "decision")
         self.append(kind="say", task="h", text=f"standing-lapsed:{seq}: its lead committed 9999999")
@@ -628,27 +628,55 @@ class Queue(unittest.TestCase):
         h = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h"]
         self.assertEqual([i["after"] for i in h], [None])
 
-    def test_a_live_standing_approval_hides_its_pr_until_cos_merge_verified_lapses_it(self):
+    def merging(self):
+        """{id: (rank, what it waits on)} of each item cos merge-verified merges, as cos queue --json lists it."""
+        return {i["id"]: (i["rank"], i["merging"]) for i in json.loads(self.cos("queue", "--json").stdout)
+                if i.get("merging")}
+
+    def test_a_live_standing_approval_lists_its_pr_last_as_merging_when_verified_until_it_lapses(self):
         for sha in ("0" * 40, "1" * 40):  # an older head, as before its lead merged its base, or the head shown
             with self.subTest(sha=sha):
                 seq = self.append(kind="decision", actor="human", by="human", via="terminal", task="r",
                                   item="cos-x:ready:r", item_kind="ready", verdict="approve", reason="", sha=sha,
                                   standing=True)
-                self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
+                self.assertEqual(self.merging(), {"cos-x:ready:r": (7, "not judged at 1111111 yet")})
                 self.append(kind="say", task="r", text=f"standing-lapsed:{seq}: its lead committed 9999999")
+                self.assertEqual(self.merging(), {})
                 self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
-        # The human's later reject, at the older head, ends one too: the PR at its new head is back.
-        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
-                    item_kind="ready", verdict="approve", reason="", sha="0" * 40, standing=True)
+        # What cos merge-verified last noted it waits on at this head; a note of another head is no word on this one.
+        seq = self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                          item_kind="ready", verdict="approve", reason="", sha="0" * 40, standing=True)
+        self.append(kind="say", task="r", text=f"standing-waits:{seq}@1111111: GitHub reads it CONFLICTING")
+        line, = [x for x in self.cos("queue").stdout.splitlines() if "cos-x:ready:r" in x]
+        self.assertEqual(line, " 7. cos-x:ready:r  4h  r  https://github.com/o/r/pull/1  merging when verified: "
+                               "waits on GitHub reads it CONFLICTING")
+        self.append(kind="say", task="r", text=f"standing-waits:{seq}@0000000: no evidence at 0000000 yet")
+        self.assertEqual(self.merging(), {"cos-x:ready:r": (7, "not judged at 1111111 yet")})
+        # It takes no approve, nor a second standing one, from cos decide or --next, and the chief never asks it.
+        before = len(self.log())
+        refused = ("cos decide: cos-x:ready:r is merging when verified (not judged at 1111111 yet), so it takes no "
+                   "approve; a reject sends it back; nothing recorded")
+        self.assertIn(refused, self.decide("cos-x:ready:r", "approve", code=1))
+        self.assertIn(refused, self.decide("--standing", "cos-x:ready:r", code=1))
+        got = self.cos("queue", "--next", input="ssssssaq")  # p, #13, #15, g, h and s skipped, then r
+        self.assertIn("7 of 7  cos-x:ready:r", got.stdout)
+        self.assertIn("merging when verified: #1 takes no approve; r sends it back; nothing recorded", got.stdout)
+        self.assertNotIn("[y/N]", got.stdout)
+        self.assertEqual((len(self.log()), self.merges()), (before, []))
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1")],
+                         ["cos-x:ask:#13]", "cos-x:ask:#15]", "cos-x:ready:g]", "cos-x:ready:h]"])
+        # The human's reject sends it back, and ends the approval: at its next head it is a ready PR to decide.
+        self.decide("cos-x:ready:r", "reject", "--reason", "not this")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
-        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
-                    item_kind="ready", verdict="reject", reason="not this", sha="0" * 40)
+        self.prs["r"]["sha"] = "9" * 40
+        self.sync()
+        self.assertEqual(self.merging(), {})
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
         # Only a decision of the human's makes one: no `ledger set` field does.
         self.append(kind="set", task="g", fields={"standing": "true"})
         self.assertIn("cos-x:ready:g", self.cos("queue").stdout)
 
-    def test_a_live_grant_for_its_repo_hides_each_of_its_prs_until_withdrawn(self):
+    def test_a_live_grant_for_its_repo_lists_each_of_its_prs_as_merging_when_verified_until_withdrawn(self):
         prs = {"cos-x:ready:g", "cos-x:ready:r", "cos-x:ready:h", "cos-x:stalled:s"}
         self.assertEqual(prs - {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}, set())
         # The ledger defaults to the one whose open tasks have PRs in the repo: none, or several, is refused.
@@ -667,9 +695,17 @@ class Queue(unittest.TestCase):
         e = self.log()[-1]
         self.assertEqual((e["kind"], e["task"], e["item"], e["item_kind"], e["verdict"], e["standing_repo"], e["by"]),
                          ("decision", None, "cos-x:repo:o/r", "repo", "approve", "o/r", "human"))
-        ids = {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}
-        self.assertEqual(prs & ids, set())
-        self.assertIn("cos-x:ask:#15", ids, "asks stay")
+        # Each covered PR, ready or not, is cos merge-verified's to merge: listed last, as its ready item, with what
+        # that waits on; its next note, keyed by the grant and the PR, says what.
+        self.assertEqual(self.merging(), {"cos-x:ready:g": (4, "not judged at 2222222 yet"),
+                                          "cos-x:ready:r": (5, "not judged at 1111111 yet"),
+                                          "cos-x:ready:s": (6, "not judged at 3333333 yet"),
+                                          "cos-x:ready:h": (7, "not judged at 4444444 yet")})
+        self.append(kind="say", task="s", text=f"standing-waits:{e['seq']}:#3@3333333: not ready: checks SUCCESS, "
+                                               "review REVIEW_REQUIRED")
+        self.assertEqual(self.merging()["cos-x:ready:s"],
+                         (6, "waits on not ready: checks SUCCESS, review REVIEW_REQUIRED"))
+        self.assertIn("cos-x:ask:#15", {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}, "asks stay")
         # A grant for another repo covers nothing, and --off withdraws it, with a reason as every reject.
         self.decide("--standing-repo", "a/b", "--ledger", "cos-x")
         self.assertIn("needs --reason", self.decide("--standing-repo", "o/r", "--ledger", "cos-x", "--off", code=2))
@@ -688,16 +724,18 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.log()[-1]["standing_repo"], "o/r")
 
     def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_undecided(self):
-        # r's live standing approval is in its history: unread, r is listed for the human, as every other PR is.
+        # r's live standing approval is in its history: unread, r is listed for the human to decide, as every other PR
+        # is, not as merging when verified.
         self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
                     item_kind="ready", verdict="approve", reason="", sha="1" * 40, standing=True)
-        read = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] in ("ready", "stalled")]
-        self.assertNotIn("cos-x:ready:r", read)
+        read = {i["id"]: i.get("merging") for i in json.loads(self.cos("queue", "--json").stdout)
+                if i["kind"] in ("ready", "stalled")}
+        self.assertEqual(read["cos-x:ready:r"], "not judged at 1111111 yet")
         (self.tmp / "show-fails").touch()
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
-        unread = [i["id"] for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")]
-        self.assertEqual(sorted(unread), sorted(read + ["cos-x:ready:r"]))
+        unread = {i["id"]: i.get("merging") for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")}
+        self.assertEqual(unread, dict(read, **{"cos-x:ready:r": None}))
         self.assertIn("cos queue: cos-x r: its history could not be read; listed as undecided", r.stderr)
 
     def test_decide_standing_repo_refuses_inside_an_agent(self):
@@ -1181,8 +1219,11 @@ class Queue(unittest.TestCase):
         self.assertEqual(got, [("cos-x:ready:g", "approve", "2" * 40, True, None, "dialog"),
                                ("cos-x:repo:o/r", "approve", "", None, "o/r", "dialog")])
         self.assertEqual(self.merges(), [])
-        # With the grant live, no PR of o/r is in the queue, so none is asked again.
-        self.assertFalse([i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"])
+        # With the grant live, every PR of o/r is in the queue as merging when verified, and none is asked again.
+        ready = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"]
+        self.assertEqual({i["id"]: i["merging"] for i in ready},
+                         {f"cos-x:ready:{t}": f"not judged at {n * 7} yet" for t, n in (("g", "2"), ("r", "1"),
+                                                                                       ("h", "4"), ("s", "3"))})
         self.assertNotIn("cos-x:ready:", json.dumps(self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p2")))
 
     def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):

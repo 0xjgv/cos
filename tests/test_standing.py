@@ -295,6 +295,10 @@ class MergeVerified(unittest.TestCase):
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
 
+    def waits(self):
+        """The texts of cos merge-verified's notes of what it waits on, oldest first."""
+        return [e["text"] for e in self.log() if e["kind"] == "say" and e["text"].startswith("standing-waits:")]
+
     def merges(self):
         path = self.tmp / "gh.log"
         return [c for c in path.read_text().splitlines() if c.startswith("pr merge")] if path.exists() else []
@@ -371,16 +375,20 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual([(e["to"], e["key"], e["text"]) for e in human], [
             ("human", "standing-lapsed:3", f"{url}: your merge-when-verified approval at {self.head[:7]} lapsed at "
                                            f"{h2[:7]}: its lead committed {h2[:7]}; it is back in cos queue")])
-        # The note first: it ends the approval whether or not the ask after it is written.
-        self.assertEqual([e["kind"] for e in self.log()[-2:]], ["say", "ask"])
-        self.assertEqual(self.log()[-2]["text"], f"standing-lapsed:3: its lead committed {h2[:7]}")
+        # The ask first, then the note that ends the approval: it never ends untold.
+        self.assertEqual([e["kind"] for e in self.log()[-2:]], ["ask", "say"])
+        self.assertEqual(self.log()[-1]["text"], f"standing-lapsed:3: its lead committed {h2[:7]}")
+        # Told once: the next run finds no live approval and writes nothing.
+        before = len(self.log())
+        again = self.cos("merge-verified")
+        self.assertEqual((again.returncode, again.stdout, again.stderr, len(self.log())), (0, "", "", before))
         self.assertEqual(self.verdicts(), {}, "no live approval is left")
         self.assertEqual(self.merges(), [])
         # A new standing approval, at the new head, is live again.
         self.standing("a", h2, 1)
         self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h2[:7]}"})
 
-    def test_a_lapse_whose_ask_fails_still_ends_the_approval(self):
+    def test_a_lapse_whose_ask_fails_ends_nothing_and_the_next_run_asks_then_ends_it(self):
         wt = self.tmp / "a"
         self.edit(wt, "a.txt", 5, "a later change")
         h2 = self.push(wt, 1)
@@ -388,13 +396,21 @@ class MergeVerified(unittest.TestCase):
         self.read(1, h2)
         (self.tmp / "ask-fails").touch()
         r = self.cos("merge-verified")
-        url = "https://github.com/o/r/pull/1"
-        self.assertEqual((r.returncode, r.stdout), (0, f"cos-x a {url}: lapsed {url} at {h2[:7]}: its lead committed "
-                                                       f"{h2[:7]}\n"))
-        self.assertEqual(len(r.stderr.splitlines()), 1, r.stderr)
-        self.assertIn("ledger ask - --to human failed: ask refused", r.stderr)
-        self.assertEqual(self.log()[-1]["text"], f"standing-lapsed:3: its lead committed {h2[:7]}")
-        self.assertEqual(self.verdicts(), {}, "the note alone ends it: the PR is back in cos queue")
+        url, why = "https://github.com/o/r/pull/1", f"its lead committed {h2[:7]}"
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertEqual(r.stderr.splitlines(), [
+            "cos: ledger ask - --to human failed: ask refused",
+            f"cos merge-verified: cos-x a {url}: wait: ledger ask failed, so nothing lapsed: the next run asks again"])
+        self.assertFalse([e for e in self.log()
+                          if e["kind"] == "ask" or e.get("text", "").startswith("standing-lapsed:")])
+        self.assertEqual(self.verdicts(), {"a": f"lapse: {why}"}, "untold, the approval stays live")
+        (self.tmp / "ask-fails").unlink()
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h2[:7]}: {why}\n",
+                                                              ""))
+        self.assertEqual([e["key"] for e in self.log() if e["kind"] == "ask"], ["standing-lapsed:3"])
+        self.assertEqual(self.log()[-1]["text"], f"standing-lapsed:3: {why}")
+        self.assertEqual(self.verdicts(), {}, "the PR is back in cos queue")
 
     def test_a_later_reject_of_the_approved_item_alone_ends_the_approval(self):
         # The human's reject of another of the task's items, an ask, leaves it live.
@@ -628,7 +644,9 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr),
                          (0, "", f"cos merge-verified: cos-x a {url}: wait: cos evidence could not read the PR or the "
                                  "task: cos-evidence: a: no open task\n"))
-        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask")], "nothing lapses")
+        # Nothing lapses: what it waits on is noted, without cos evidence's own words.
+        self.assertEqual([e["text"] for e in self.log() if e["kind"] in ("say", "ask")],
+                         [f"standing-waits:3@{self.head[:7]}: cos evidence could not read the PR or the task"])
         self.assertEqual(self.merges(), [])
 
     def test_the_check_log_not_yet_written_waits_and_a_failed_one_lapses(self):
@@ -659,10 +677,35 @@ class MergeVerified(unittest.TestCase):
                           ({"mergeable": "UNKNOWN", "ready": False}, "GitHub reads it UNKNOWN"),
                           ({"checks": {"rollup": "PENDING", "pass": 0, "failed": [], "pending": ["ci"]}, "ready": False},
                            "not ready: checks PENDING, review APPROVED"),
-                          ({"read_at": iso(3600)}, "its PR read is stale (not read 1h)")):
+                          ({"read_at": "2026-01-02T03:04:05Z"}, "its PR read is stale (read at 2026-01-02T03:04:05Z)")):
             with self.subTest(why):
                 self.read(1, self.head, **over)
                 self.assertEqual(self.verdicts(), {"a": f"wait: {why}"})
+
+    def test_what_it_waits_on_is_noted_once_until_it_changes_and_never_by_a_dry_run(self):
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        self.read(1, self.head, checks={"rollup": "PENDING", "pass": 0, "failed": [], "pending": ["ci"]}, ready=False)
+        self.assertEqual(self.verdicts(), {"a": "wait: not ready: checks PENDING, review APPROVED"})
+        self.assertEqual(self.waits(), [], "a dry run notes nothing")
+        for _ in range(2):
+            r = self.cos("merge-verified", "--auto")
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.waits(), [f"standing-waits:3@{h}: not ready: checks PENDING, review APPROVED"])
+        # A failed fetch: printed whole each run, noted once by what failed, since git's own words change from run
+        # to run.
+        self.git(self.tmp / "a", "remote", "set-url", "origin", str(self.tmp / "gone.git"))
+        for _ in range(2):
+            r = self.cos("merge-verified", "--auto")
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+            self.assertRegex(r.stderr, rf"^cos merge-verified: cos-x a {url}: wait: git fetch failed: .+\n$")
+        self.assertEqual(self.waits()[1:], [f"standing-waits:3@{h}: git fetch failed"])
+        # A stale read: noted by when it was read, which holds while it stays stale.
+        self.read(1, self.head, read_at="2026-01-02T03:04:05Z")
+        for _ in range(2):
+            self.assertEqual(self.cos("merge-verified", "--auto").returncode, 0)
+        self.assertEqual(self.waits()[2:],
+                         [f"standing-waits:3@{h}: its PR read is stale (read at 2026-01-02T03:04:05Z)"])
+        self.assertEqual([e for e in self.log() if e["kind"] == "ask"], [], "a wait asks no one")
 
     def test_a_head_past_the_last_read_waits_and_a_failed_fetch_waits_saying_so(self):
         wt = self.tmp / "a"
@@ -698,7 +741,11 @@ class MergeVerified(unittest.TestCase):
         r = self.cos("merge-verified", "--auto")
         self.assertEqual((r.returncode, r.stdout), (0, ""))
         self.assertIn("wait: https://github.com/o/r/pull/1 was not merged at", r.stderr)
-        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask")], "a failed merge records nothing")
+        # A failed merge records no merge: only what each run waited on.
+        h = self.head[:7]
+        self.assertEqual([e["text"] for e in self.log() if e["kind"] in ("say", "ask")], [
+            f"standing-waits:3@{h}: not ready: checks SUCCESS, review REVIEW_REQUIRED",
+            f"standing-waits:3@{h}: https://github.com/o/r/pull/1 was not merged at {h}: head commit does not match"])
 
     def test_only_a_standing_decision_is_an_approval(self):
         self.task("b", 2, approve=False)
@@ -853,7 +900,8 @@ class MergeVerified(unittest.TestCase):
                          (0, "", f"cos merge-verified: cos-x a {url}: wait: not merged: its task's history could not "
                                  "be read\n"))
         self.assertEqual(self.merges(), [])
-        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5])
+        self.assertEqual([e["text"] for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5],
+                         [f"standing-waits:4:#1@{h2[:7]}: not merged: its task's history could not be read"])
 
     def test_a_covered_pr_merges_clean_merges_of_the_base_into_what_codex_reviewed_but_no_conflict_resolution(self):
         self.covered()
@@ -955,8 +1003,8 @@ class MergeVerified(unittest.TestCase):
                          [f"codex-unreviewed:a:#1:{h}", f"codex-unreviewed:a:#2:{h}"])
         self.assertEqual(self.merges(), [])
 
-    def test_a_covered_pr_waits_where_a_standing_approval_would_lapse_and_tells_no_one(self):
-        self.covered()
+    def test_a_covered_pr_waits_where_a_standing_approval_would_lapse_and_tells_the_human_once(self):
+        seq = self.covered()
         self.codex(1, self.head)
         h = self.head[:7]
         for over, why in (({"flags": ["review-threads"], "ready": False}, "a review opened threads or requested changes"),
@@ -992,23 +1040,39 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.verdicts(), {"a": "wait: not ready: checks SUCCESS, review REVIEW_REQUIRED",
                                            "b": "wait: after a, whose PR has not merged"})
         self.read(1, self.head, flags=["review-threads"], ready=False)
-        r = self.cos("merge-verified")
-        self.assertEqual((r.returncode, r.stderr), (0, ""))
-        self.assertEqual(r.stdout.splitlines(), [
-            "cos-x a https://github.com/o/r/pull/1: wait: a review opened threads or requested changes",
-            "cos-x b https://github.com/o/r/pull/2: wait: after a, whose PR has not merged"])
-        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5],
-                         "nothing lapses and no one is asked")
-        # GitHub, read again right before the merge, reads open threads: it waits too.
+        url, threads = "https://github.com/o/r/pull/1", "a review opened threads or requested changes"
+        before = len(self.log())
+        for _ in range(2):
+            r = self.cos("merge-verified")
+            self.assertEqual((r.returncode, r.stderr), (0, ""))
+            self.assertEqual(r.stdout.splitlines(), [
+                f"cos-x a {url}: wait: {threads}",
+                "cos-x b https://github.com/o/r/pull/2: wait: after a, whose PR has not merged"])
+        # Nothing lapses. What would lapse a standing approval asks the human, once, then is noted; a plain wait is
+        # noted alone.
+        told = [(e["kind"], e.get("to"), e.get("key"), e["text"]) for e in self.log()[before:]]
+        self.assertEqual(told, [
+            ("ask", "human", f"standing-waits:{seq}:#1@{h}",
+             f"{url}: your standing approval for o/r waits at {h}: {threads}; cos queue lists it as merging when "
+             "verified until that changes"),
+            ("say", None, None, f"standing-waits:{seq}:#1@{h}: {threads}"),
+            ("say", None, None, f"standing-waits:{seq}:#2@{second[:7]}: after a, whose PR has not merged")])
+        # Codex's review runs: a plain wait. Then GitHub, read again right before the merge, reads open threads: the
+        # same would-be lapse, noted again, its ask still open, so the human is asked no more.
         self.read(1, self.head)
+        self.codex(1, self.head, status="in_progress")
+        self.assertEqual(self.cos("merge-verified", "--auto").returncode, 0)
+        self.codex(1, self.head)
         thread = {"nodes": [{"id": "t1", "isResolved": False, "path": "a.txt", "line": 1,
                              "comments": {"nodes": [{"author": {"login": "rev"}, "body": "why?", "url": "u"}]}}]}
         self.live(1, self.head, reviewThreads=thread)
         r = self.cos("merge-verified", "--auto")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("cos-x a https://github.com/o/r/pull/1: wait: not merged: a review opened threads or requested "
-                      "changes", r.stderr)
-        self.assertFalse([e for e in self.log() if e["kind"] in ("say", "ask") and e["seq"] > 5])
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.waits()[-2:], [f"standing-waits:{seq}:#1@{h}: Codex's review is in_progress",
+                                             f"standing-waits:{seq}:#1@{h}: {threads}"])
+        self.assertEqual([e["key"] for e in self.log() if e["kind"] == "ask"], [f"standing-waits:{seq}:#1@{h}"])
+        self.assertFalse([e for e in self.log() if e["kind"] == "say" and e["text"].startswith(
+            ("standing-lapsed:", "standing-merged:")) and e["seq"] > before])
         self.assertEqual(self.merges(), [])
 
     def test_a_grant_withdrawn_changed_or_for_another_repo_covers_nothing_and_a_standing_approval_wins(self):

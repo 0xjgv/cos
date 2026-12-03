@@ -1,15 +1,26 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which only a standing approval approves (`cos decide` and `--next`'s `a` refused before any `y`), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
-a live standing approval (at an older head or the one shown) hiding its PR until a `standing-lapsed:<seq>:` note or the human's later reject of that ready item ends it, and a `standing` field set by `ledger set` hiding nothing;
-a task whose history `ledger show` cannot read listed as undecided, with one stderr line, its standing approval unread;
+a live standing approval (at an older head or the one shown) listing its PR last as its ready item,
+`merging` `not judged at <sha7> yet`,
+until a `standing-lapsed:<seq>:` note ends it,
+then `merging when verified: waits on <why>` from a `standing-waits:<seq>@<sha7>:` note at its head (the rendered line exact) and not judged again from a note of another head,
+an approve and a second standing approve refused by `cos decide` and `--next`'s `a` with nothing recorded,
+the chief never asking it,
+the human's reject sending it back and ending the approval,
+its next head a plain ready PR,
+and a `standing` field set by `ledger set` making nothing merging;
+a task whose history `ledger show` cannot read listed as undecided, with one stderr line, its standing approval unread, so not merging;
 `cos decide --standing-repo` refused when no ledger,
 or several (another ledger's task on the repo, its URL in upper case),
 has open tasks with PRs in the repo,
 or a ledger's board cannot be read (a corrupt log),
 or `--ledger` names none,
-recording the grant as the human in the ledger `--ledger` names (the repo lowercased) and hiding every ready and stalled PR of the repo while its asks stay,
-a grant for another repo hiding nothing,
+recording the grant as the human in the ledger `--ledger` names (the repo lowercased) and listing every ready and stalled PR of the repo last as merging,
+ready or not,
+`waits on <why>` from its `standing-waits:<seq>:#<n>@<sha7>:` note,
+while its asks stay,
+a grant for another repo making nothing merging,
 `--off` refused without `--reason` and withdrawing it with one,
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
@@ -93,7 +104,7 @@ its PR and its base (`via: dialog`) with no merge,
 Merge every o/r PR when verified,
 the fourth option,
 recording that standing approval and then the ledger's grant for o/r (`via: dialog`) with no merge,
-after which no PR of o/r is in the queue or asked,
+after which every PR of o/r is in the queue as merging and none is asked,
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.

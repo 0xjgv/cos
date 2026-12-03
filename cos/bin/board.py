@@ -150,8 +150,23 @@ def show_tasks(board, env, objects, live, one_line):
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
-    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))
+    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human, merging(board, rows, prs, env)))
     return 0
+
+
+def merging(found, rows, prs, env):
+    """{task: what cos merge-verified waits on to merge its open PR, as cos queue says it (review_queue.waits)} for
+    each open task whose PR a live approval covers: a ledger show of each task with an open PR read, one unread
+    left out."""
+    import review_queue  # here, since it imports this module
+    name, got = Path(env["LEDGER_DIR"]).name, {}
+    for t, *_ in rows:
+        s = review_queue.matched(prs.get(t["id"]), (t.get("fields") or {}).get("pr"))
+        events = review_queue.history(t["id"], env) if s.get("state") == "OPEN" else None
+        d = events and review_queue.covering(found, t, events, name)
+        if d and (why := review_queue.waits(t, d, s["sha"], events)):
+            got[t["id"]] = why
+    return got
 
 
 def waiting(env):

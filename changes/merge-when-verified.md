@@ -1,7 +1,10 @@
 You can approve a ready PR once, to merge when verified, and cos merges it later at a newer head with no further question.
 The chief's question on a ready PR offers `Merge when verified @<sha7>` beside `Merge #<n> @<sha7>` and `Hold`;
 `cos decide --standing <id>...` and `cos queue --serve`'s Merge when verified button give the same standing approval, which `ledger decide --standing --sha <40-hex head> --pr <url> --base <branch>` records through the same human check as every decision.
-While it lives, the PR is not in `cos queue`; a reject of yours of that same item or its merge ends it, and the chief's held= at its head withdraws it.
+While it lives,
+`cos queue` lists the PR last as `merging when verified: waits on <why>` (or `not judged at <sha7> yet`),
+and `cos board` shows the same as its next: what `cos merge-verified` last noted it waits on at that head (`standing-waits:<seq>@<sha7>: <why>` on the task, written only when it changes, never by `--dry-run`).
+It takes no approve there and the chief never asks it; a reject of yours of that same item or its merge ends it, and the chief's held= at its head withdraws it.
 New `cos merge-verified [--auto] [--dry-run]`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off` (machine.json's `auto_merge`, `COS_AUTO_MERGE`),
 merges such a PR at its head H' once it is ready and MERGEABLE,
@@ -26,12 +29,16 @@ no check field,
 failing evidence or check,
 held=,
 open review threads,
-changes requested or a closed PR ends the approval: it asks you why and the PR is back in `cos queue`.
+changes requested or a closed PR ends the approval: it asks you why,
+then ends it (a failed ask ends nothing, so the next run asks again),
+and the PR is back in `cos queue`.
 A PR held by its after= field is now in `cos queue`, offering Merge when verified, Hold and the repo grant but no merge now, and an after= ends once that task's PR reads merged rather than once cos closes the task.
 You can also grant once,
 with `cos decide --standing-repo <owner>/<repo>` (`--off --reason <why>` withdraws it) or the chief's new `Merge every <owner>/<repo> PR when verified`,
 that `cos merge-verified` merges every PR of that repo in the ledger once it is verified and the review state comment of Codex's that GitHub updated last reads it clean at its head or at one it adds only clean merges of the base to,
 read again right before the merge,
-waiting with no lapse and no question otherwise (a reject of yours at its head, or any read that fails, included),
-but for asking its lead once per PR and head to comment `@codex review` when Codex has not reviewed it;
+waiting with no lapse otherwise (a reject of yours at its head, or any read that fails, included),
+each PR listed as merging when verified with what it waits on;
+what would lapse a standing approval asks you, at most one open ask per PR and head;
+it asks its lead once per PR and head to comment `@codex review` when Codex has not reviewed it;
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that coverage rule from git alone.

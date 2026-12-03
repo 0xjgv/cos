@@ -543,7 +543,10 @@ HELP = (
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
-            "for `human` oldest first, then PRs ready to merge, then stalled PRs",
+            "for `human` oldest first, then PRs ready to merge, then stalled PRs, then PRs `cos merge-verified` "
+            "merges (a live standing approval or repo grant), ready or not, as `merging when verified: waits on "
+            "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
+            "no approve, a reject sends it back, and the chief never asks it",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
@@ -614,13 +617,14 @@ HELP = (
          "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>...",
                "decide --standing-repo <owner>/<repo> [--ledger <name>] [--off --reason <text>]"), (
             "`--standing` approves each ready PR named to merge when verified, at the head `cos queue` shows: it "
-            "merges nothing now, hides the PR from `cos queue`, and `cos merge-verified` merges it at that head or a "
+            "merges nothing now, lists the PR as merging when verified in `cos queue`, where it takes no approve, "
+            "and `cos merge-verified` merges it at that head or a "
             "later one once it is verified, else lapses it and asks you again; an after= PR (its question names the "
             "task it waits for) takes no other approve",
             "`--standing-repo <owner>/<repo>` approves, once, every PR of that repo in one ledger (`--ledger`, else "
             "the one whose open tasks have PRs there; none or several is refused) to merge when verified and clear "
-            "of Codex review: it records `ledger decide - approve --kind repo --standing-repo <owner>/<repo>`, hides "
-            "each such PR from `cos queue`, and `cos merge-verified` merges each one, asking nothing (see "
+            "of Codex review: it records `ledger decide - approve --kind repo --standing-repo <owner>/<repo>`, lists "
+            "each such PR as merging when verified in `cos queue`, and `cos merge-verified` merges each one (see "
             "`cos merge-verified`); `--off --reason <why>` withdraws it; the chief's question on a ready PR offers it "
             "as `Merge every <owner>/<repo> PR when verified`, which also approves that PR standing",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
@@ -855,8 +859,9 @@ HELP = (
          "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <worktree> <base> <C> <H'>"), (
             "a standing approval is yours alone, given at the PR, its base and the head shown: `cos decide --standing "
             "<id>...`, `cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
-            "`ledger decide --standing --sha <head> --pr <url> --base <branch>` and hides the PR from `cos queue`, "
-            "where `cos decide` cannot reach it, until it lapses or you reject that same item; to withdraw it "
+            "`ledger decide --standing --sha <head> --pr <url> --base <branch>`, and `cos queue` lists the PR as "
+            "merging when verified, where it takes no approve, until it lapses or you reject that same item; to "
+            "withdraw it "
             "meanwhile, have the chief send the PR back (`ledger set <lead> held=<its head sha>`), which lapses it",
             "for each open task with one, at its PR's head H' as Restate last read it, after fetching the PR's head "
             "and base into the task's worktree as refs/cos/verify/<n>/ (its FETCH_HEAD and origin/* untouched), it "
@@ -866,12 +871,15 @@ HELP = (
             "approval and the PR on GitHub again right before it merges (a PR with no checks ready there as Restate "
             "reads it), and waits on any change but another base, open review threads or changes requested, which "
             "lapse it",
-            "it lapses, asks you why (key standing-lapsed:<seq>) and returns the PR to `cos queue` when the task "
+            "it asks you why (key standing-lapsed:<seq>), then lapses, and returns the PR to `cos queue` when the task "
             "names another PR, the PR another base, on a commit of the lead's own, a merge of anything but the base "
             "or one that changes "
             "a path with no conflict, no check field, the check or `cos evidence` failing at H', held= at H', open "
-            "review threads or changes requested, or a closed PR; anything else waits, a git or gh failure with one "
-            "stderr line",
+            "review threads or changes requested, or a closed PR; a failed ask lapses nothing, so the next run asks "
+            "again; anything else waits, a git or gh failure with one stderr line",
+            "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
+            "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
+            "it; `--dry-run` notes nothing",
             "a merge tells the lead and you, naming both heads, the merge method and each conflicted path resolved "
             "with its lines changed; it reads the evidence and the check log, never reruns them",
             "a repo's grant is yours alone too, given once for every PR of the repo in one ledger: `cos decide "
@@ -886,9 +894,10 @@ HELP = (
             "covers H': H' is C, or adds to it along its first-parent line only clean merges of the base (each one's "
             "tree exactly `git merge-tree`'s of its parents, with no conflict: a resolution is code Codex did not "
             "review); it reads your decisions and Codex's review again right before the merge; anything else, an "
-            "unreadable read included, waits, telling no one and lapsing nothing, but for Codex not having reviewed "
-            "H' or such a commit, whatever that review's state, which asks its lead once per head to comment "
-            "\"@codex review\"",
+            "unreadable read included, waits and lapses nothing, noted as standing-waits:<seq>:#<PR number>@<sha7>; "
+            "what would lapse a standing approval asks you too when its note is new (that key, which an ask still "
+            "open reuses); Codex not having reviewed H' or such a commit, whatever that review's state, asks its "
+            "lead once per head to comment \"@codex review\"",
             "`--covers <worktree> <base> <C> <H'>` runs that rule alone, from git alone (no restate-server, ledger or "
             "human check): exit 0 and nothing printed when C covers H' with <base> (a ref or oid) as the base, else "
             "1, or 2 on bad usage or a git failure, with one stderr line",

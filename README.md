@@ -277,7 +277,9 @@ as it records every decision ([Only the human decides](#only-the-human-decides))
 with that PR's URL (`--pr`),
 its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 `cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
-While it lives the PR is not in `cos queue`, so nothing asks you about it again and `cos decide` cannot reach it; a later reject of yours of that same queue item ends it, and one of another of the task's items does not.
+While it lives `cos queue` lists the PR last, as `merging when verified: waits on <why>`, what `cos merge-verified` last noted it waits on at the PR's head, or `merging when verified: not judged at <sha7> yet`, and `cos board` shows the same as the task's next.
+Nothing asks you about it again: it takes no approve, from `cos decide`, `cos queue --next`, `cos side` or `cos queue --serve`, and the chief never asks it.
+A reject of it, or any later reject of yours of that same queue item, ends it, and one of another of the task's items does not.
 Its merge ends it too, so the task's next PR is yours to decide, or its repo's grant's.
 To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
 A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>`, `Hold` and, while no grant covers its repo, `Merge every <owner>/<repo> PR when verified`, but no merge now; `cos decide` takes no other approve of it.
@@ -295,6 +297,7 @@ That GitHub read is whole or it waits: a failed `gh` call, or an answer with err
 A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
 It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed from the PR's side.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git, gh or ledger call fails, `cos evidence`'s included.
+Each wait notes on the task what it waits on, `standing-waits:<seq>@<sha7>: <why>`, when that changed since its latest such note: a failed call's note names what failed without the call's own words, which change from run to run and go to stderr alone.
 The approval lapses when the task names another PR,
 the PR another base,
 on a commit of the lead's own,
@@ -303,10 +306,11 @@ a task with no check field (nothing verifies it),
 failing evidence or check at H',
 the chief's held= at H',
 open review threads or changes requested,
-or a closed PR: `cos merge-verified` notes `standing-lapsed:<seq>` on the task,
+or a closed PR: `cos merge-verified` asks you why (key `standing-lapsed:<seq>`),
+then notes `standing-lapsed:<seq>` on the task,
 which ends the approval,
-then asks you why (key `standing-lapsed:<seq>`; a failed ask prints one line to stderr),
 and the PR is back in `cos queue` as a ready PR.
+A failed ask prints one line to stderr and ends nothing, so the next run asks again.
 `cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing, so an agent may run it too.
 It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
 No agent records a standing approval.
@@ -316,7 +320,7 @@ You can also grant once that cos merges every PR of one repo in one ledger as so
 `Merge every <owner>/<repo> PR when verified`, on a ready PR's question, grants it for that PR's repo and also approves that PR as Merge when verified does.
 `ledger decide - approve --kind repo --id <ledger>:repo:<owner>/<repo> --standing-repo <owner>/<repo>` records it as yours alone, by the same human check as every decision, and a reject withdraws it: the repo's latest such decision decides.
 The id must be exactly that, `<ledger>` the name of the ledger's own directory, so a grant meant for another ledger is refused, and one an older build recorded under another ledger's id covers nothing.
-It covers each open task of the ledger whose PR is in that repo and has no live standing approval of its own, whose rules win when both exist; `cos queue` lists no covered PR.
+It covers each open task of the ledger whose PR is in that repo and has no live standing approval of its own, whose rules win when both exist; `cos queue` and `cos board` show each covered PR as merging when verified, as above.
 `cos merge-verified` merges a covered PR at its head H' as Restate last read it,
 then reads the task,
 the grant and the PR on GitHub again as above,
@@ -339,7 +343,8 @@ since a conflict's resolution is code Codex did not review.
 Codex makes that comment early and edits it in place, so cos reads every page of the PR's comments, 100 a page, and a page it cannot read waits.
 Right before the merge it reads your decisions on the task and Codex's comment again, and waits unless they still pass.
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that rule alone, reading git and nothing else: it exits 0, printing nothing, when C covers H', else 1, or 2 on bad usage or a git failure, with one line on stderr.
-Nothing lapses in repo mode and nothing asks you: anything else waits, and the PR stays out of `cos queue`.
+Nothing lapses in repo mode: anything else waits, noted as above (`standing-waits:<seq>:#<PR number>@<sha7>: <why>`).
+What would lapse a standing approval asks you too when its note is new, naming the PR, its head and why (key `standing-waits:<seq>:#<PR number>@<sha7>`, which an ask still open reuses).
 A read that fails waits too: a failed `gh` call, a GitHub answer with errors, or a task history `ledger show` cannot read.
 The one exception is Codex not having reviewed H' or any such C,
 whatever the state of the review it did: it asks the PR's lead once per PR and head (key `codex-unreviewed:<task>:#<PR number>:<sha7>`) to comment `@codex review` on its PR,
