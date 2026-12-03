@@ -239,7 +239,6 @@ class Verdict(Base):
             self.assertTrue(restart.verdict(chief, NEW, self.t).startswith(want), idle_s)
 
     def test_only_a_newer_installed_version_restarts(self):
-        # ~/.local/bin/claude flipped 2.1.334 <-> 2.1.335 sixteen times in one night (2026-12-03).
         for version, installed, want in (("2.1.335", "2.1.334", "current"), ("2.1.99", "2.1.100", "restart"),
                                          ("2.1.334", "2.1.335", "restart"), ("2.1.334", "2.1.334", "current"),
                                          ("2.1.x", "2.1.334", "restart"), ("2.1.x", "2.1.x", "current")):

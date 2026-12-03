@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """cos restart-stale: move each agent session that runs a stale Claude Code onto the installed one, at a safe point.
 
-A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief in a
-Rex pane. Claude Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A session is
-stale only when the installed version is newer than its own; an older one, a flip back, leaves it as it is. A stale
-worker that has been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same process, pane and
-conversation, on the installed binary, with no SessionEnd. cos starts leads without Remote
-Control, which /restart refuses, so a worker a human attached it to gets no key, nor does one whose folder is gone. A
-stale chief idle IDLE_S exits and comes back by `cos chief --resume` typed into its pane's shell (reopen_chief, which
-cos failover shares), so its Remote Control, the human's, comes back by itself on the same link; each failure that
-leaves it down pops up the human with the line to run by hand. A worker cos cannot restart (Remote Control, its folder
-gone, a shell held SHELL_S, CAP failed tries, no /restart) is reported once per session, installed version and kind:
-to the chief of the task it leads, else to the human by pop-up. A session's record keeps its tries and what was
-reported per installed version, so a flip back and forth repeats neither, and its tries RETRY_S apart on any version;
-it outlives a pass that misses its session (a failed pane read) until the session is unseen FORGET_S.
+A session is a rex-agents worker pane on this machine (leads, role workers, poteto runners) or a ledger's chief in a Rex
+pane. Claude Code's own registry, <config>/sessions/<pid>.json, gives its version and its state. A session is stale only
+when the installed version is newer than its own; an older one, a flip back, leaves it as it is. A stale worker that has
+been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the
+installed binary, with no SessionEnd. cos starts leads without Remote Control, which /restart refuses, so a worker a
+human attached it to gets no key, nor does one whose folder is gone. A stale chief idle IDLE_S exits and comes back by
+`cos chief --resume` typed into its pane's shell (reopen_chief, which cos failover shares), so its Remote Control, the
+human's, comes back by itself on the same link; each failure that leaves it down pops up the human with the line to run
+by hand. A worker cos cannot restart (Remote Control, its folder gone, a shell held SHELL_S, CAP failed tries, no
+/restart) is reported once per session, installed version and kind: to the chief of the task it leads, else to the human
+by pop-up. A session's record keeps its tries and what was reported per installed version, so a flip back and forth
+repeats neither, and its tries RETRY_S apart on any version; it outlives a pass that misses its session (a failed pane
+read) until the session is unseen FORGET_S.
 
 cos restart-me, run by a Claude Code session in a Rex pane, asks for its own restart: it writes REQUEST to
 <state root>/.sessions/restart-me/<sessionId>.json, unless one is pending, this machine's pass is off, or (without
@@ -22,13 +22,13 @@ requester on any version once idle REQUEST_IDLE_S. A worker's /restart counts on
 (/restart rewrites it on the same pid, on the same version too), and the pass after sends `cos: restarted onto
 <version>; continue: <note>` over Reason, never into the prompt. A chief (by its COS_ROLE or a ledger's chief.json) is
 reopened as the stale pass reopens it, with that line as its first prompt, and its request is then done; one no
-chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the
-request. A worker with Remote
-Control or no folder has its request given up at once; any request gets CAP tries within REQUEST_TTL_S, and none
-after a FINAL refusal; then the chief of the task it leads or the human is told. The stale pass leaves a session with
-a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and hook code; /restart
-keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos terms --hook` is
-pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its terms anew."""
+chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the request. A
+worker with Remote Control or no folder has its request given up at once; any request gets CAP tries within
+REQUEST_TTL_S, and none after a FINAL refusal; then the chief of the task it leads or the human is told. The stale pass
+leaves a session with a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and
+hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
+terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
+terms anew."""
 import fcntl
 import json
 import os
@@ -117,12 +117,14 @@ def processes():
     None when ps cannot be read."""
     ok, out, _ = effects.run("ps", "-A", "-o", "pid=,ppid=,stat=,lstart=,command=", timeout=60,
                              env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    if not ok:
+        return None
     found = {}
-    for line in out.splitlines() if ok else []:
+    for line in out.splitlines():
         m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w+ \w+ +\d+ [\d:]+ \d+)\s*(.*)", line)
         if m and not m[3].startswith("Z"):
             found[int(m[1])] = int(m[2]), m[4], m[5]
-    return found if ok else None
+    return found
 
 
 def leftovers(conv, worktree, kept=None):
@@ -594,8 +596,9 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
             return False, "another pass is reopening it", False
 
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
-            return ready(pane, pid, s["config"]) if foreground(pane) == pid else \
-                f"its pane's foreground is not its Claude Code (pid {pid})"
+            if foreground(pane) != pid:
+                return f"its pane's foreground is not its Claude Code (pid {pid})"
+            return ready(pane, pid, s["config"])
         ok, why, _ = type_command(pane, pid, "/exit", check)
         if not ok:
             return False, why, False
@@ -891,16 +894,18 @@ def answer(name, dry, heads):
             if not put(path, req):  # the try is on disk before any key is typed
                 continue
             if head:
-                version = installed() or s["version"]
+                to = installed()
+                version = to or s["version"]
                 ok, why, keyed = reopen_chief(
                     head, f"cos: restarted onto {version}" + (f"; continue: {req['note']}" if req["note"] else "."),
                     f"cos restart-me: {s['name']} ({s['conv']}) asked to restart; cos typed /exit to restart it onto "
-                    f"{version}", installed())
+                    f"{version}", to)
+                done = "restarted on request"
             else:
                 ok, why, keyed = restart(s, lambda: started(registry(s["pid"], s["config"])) > req["started"],
                                          "restarted")
-            print(label + ("restarted on request" + ("" if head else "; its note goes over Reason on the next pass")
-                           if ok else "not restarted on request") + (f": {why}" if why else ""))
+                done = "restarted on request; its note goes over Reason on the next pass"
+            print(label + (done if ok else "not restarted on request") + (f": {why}" if why else ""))
             failed += not ok
             if ok and head:  # its note was its first prompt: done
                 receipt(dict(head, pid=foreground(head["pane"])))
