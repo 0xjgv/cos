@@ -408,6 +408,22 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1", "a119/s1"])
         self.assertTrue(self.sends(119)[2].split(" ", 2)[2].startswith("WAKE ci-failed"))
 
+    def test_a_read_mergeable_unknown_after_a_closed_conflicting_read_reopens_the_pr(self):
+        url, conflict = URL.format(193), {"flags": ("conflict",), "mergeable": "CONFLICTING", **GREEN}
+        self.subscribe(193, 1)
+        self.flag("slow-a193_s1")
+        closed = pr_state(193, state="CLOSED", **conflict)
+        self.h.send("PR", url, "observe", {"s": closed, "cycle": "c1"}, f"observe:{url}:c1")
+        wait_until(lambda: "telling" in self.state(193) and self.sends(193))
+        self.observe(193, "c2", flags=(), mergeable="UNKNOWN", **GREEN)
+        st = self.state(193)
+        self.assertEqual(([k for k in ("ended", "told", "telling") if k in st], st["last"]["state"]), ([], "OPEN"),
+                         "the end notice's report, after the read, ends nothing")
+        self.assertIn(url, self.h.state("Poller", "o")["keys"])
+        self.flag("slow-a193_s1", False)
+        self.observe(193, "c3", **conflict)
+        self.assertEqual([e.split(" · ")[0] for e in self.sends(193) if " WAKE " in e], ["send a193/s1 WAKE conflict"])
+
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -1131,6 +1147,41 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"]), (conv(292, 2),) * 3,
                          "the first offer's late delivered report changes nothing")
         self.assertEqual([e.split()[1] for e in self.sends(292)], ["a292/s1", "a292/s2"])
+
+    def test_a_push_leaves_another_subscribers_retry_of_a_wake_it_never_got(self):
+        # S1 misses A. B's offer to S1 waits on a reply that never comes when S1's session ends, so B fails over to
+        # S2, whose unread reply leaves B to its retry timer. S1's push answers A and makes it the owner again.
+        url = URL.format(294)
+        self.subscribe(294, 1)
+        self.observe(294)
+        self.call(294, "timeout", self.state(294)["pending"])
+        wait_until(lambda: "missed" in self.state(294))
+        for k, result in ((1, "none"), (2, "unknown")):
+            path = self.h.stubs / f"reply-c294-{k}"
+            path.write_text(result)
+            self.addCleanup(path.unlink, missing_ok=True)
+        b = pr_state(294, sha="ccccccc3")
+        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": b, "cycle": "c2"}, f"observe:{url}:c2"))
+        self.live(294, 2)
+        self.h.call("PR", url, "subscribe", {"sub": sub(294, 2)})
+        self.h.call("PR", url, "session", {"conv": conv(294, 1), "live": False})
+        wait_until(lambda: (self.state(294).get("pending") or {}).get("phase") == "retry")
+        retry = self.state(294)["pending"]
+        self.assertEqual((retry["key"], retry["to"]), (b["wake_key"], conv(294, 2)))
+        at = int(time.time())
+        for sha, t in (("bbbbbbb2", at), ("ccccccc3", at + 1)):
+            self.h.call("PR", url, "subscribe", {"sub": sub(294, 1, push={"sha": sha, "at": t}), "take": False,
+                                                 "branch": True})
+        st = self.state(294)
+        self.assertEqual((st.get("owner"), "missed" in st, st.get("pending")), (conv(294, 1), False, retry),
+                         "S1's push answers A alone")
+        (self.h.stubs / "reply-c294-2").unlink()
+        self.h.wait_completed(self.h.send("PR", url, "timeout", retry))
+        wait_until(lambda: (self.state(294).get("pending") or {}).get("phase") == "delivered")
+        st = self.state(294)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["delivered"].get(b["wake_key"])), (conv(294, 2),) * 3)
+        self.assertEqual([e.split(" · ")[0] for e in self.sends(294) if e.startswith("send a294/")],
+                         ["send a294/s1 WAKE ci-failed", "send a294/s2 WAKE ci-failed"])
 
     def test_a_late_report_for_an_older_offer_changes_nothing(self):
         self.subscribe(210, 1, 2)

@@ -273,7 +273,8 @@ class PrState(unittest.TestCase):
                              ("no conflict on the last read", unknown, prstate.derive(node())),
                              ("no last read", unknown, {}),
                              ("GitHub answered", prstate.derive(node(mergeable="MERGEABLE", **moved)), last),
-                             ("closed", prstate.derive(node(mergeable="UNKNOWN", state="CLOSED")), last)):
+                             ("closed", prstate.derive(node(mergeable="UNKNOWN", state="CLOSED")), last),
+                             ("reopened", unknown, prstate.derive(node(mergeable="CONFLICTING", state="CLOSED")))):
             self.assertFalse(prstate.unsure(s, prev), why)
 
 

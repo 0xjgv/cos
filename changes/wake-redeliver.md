@@ -8,7 +8,7 @@ the owner.
 A push `Branch.promote` carries does not answer a missed wake: it may predate the wake.
 A delivered wake's ack timer waits while the PR's last read has another wake key, firing again an ack delay later, so a read back at an earlier, delivered key no longer marks the session `no ack` and hands the later wake to the next subscriber;
 its holder can still ack it, and once the reads come back to its key the timer hands it on as before.
-A read of a conflicting PR's `mergeable` as `UNKNOWN` on the same head and base branch,
+A read of an open conflicting PR's `mergeable` as `UNKNOWN` on the same head and base branch,
 as GitHub answers while it recomputes after the base moves,
 now changes nothing but when the PR was last read,
 so the PR keeps its conflict,

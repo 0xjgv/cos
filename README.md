@@ -837,7 +837,7 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `cleared`, `still` | The wake's flags no longer set (not flagged, not proven fixed) and still set |
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
-**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING: a read of mergeable UNKNOWN on a head and base branch the last read found conflicting,
+**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING: a read of mergeable UNKNOWN on a head and base branch the last read found open and conflicting,
 as GitHub answers while it recomputes after the base moves,
 changes nothing but `last`'s `read_at`,
 so the next read is weighed against the one before it),

@@ -318,9 +318,11 @@ def no_checks(s, prev, now):
 
 def unsure(s, prev):
     """Whether s reads an open PR's mergeable as UNKNOWN on the head and base branch prev (its PR object's last read)
-    found conflicting: GitHub answers UNKNOWN while it recomputes after the base moves, so s tells nothing yet."""
-    return s.get("state") == "OPEN" and s.get("mergeable") == "UNKNOWN" and s.get("sha") == prev.get("sha") \
-        and s.get("base") == prev.get("base") and "conflict" in (prev.get("flags") or [])
+    found open and conflicting: GitHub answers UNKNOWN while it recomputes after the base moves, so s tells nothing
+    yet. A read after a closed one is a reopen, never unsure."""
+    return s.get("state") == prev.get("state") == "OPEN" and s.get("mergeable") == "UNKNOWN" \
+        and s.get("sha") == prev.get("sha") and s.get("base") == prev.get("base") \
+        and "conflict" in (prev.get("flags") or [])
 
 
 def flags_since(s, prev, now):
