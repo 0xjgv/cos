@@ -819,7 +819,8 @@ def classify(kind, verdict, reason, ask):
     offers plain Approve and Reject), so it is unclear, as is one not found."""
     if kind == "ready":
         return ("agreed" if verdict == "approve" else "rejected"), None
-    options = [o for o in (ask or {}).get("options") or [] if isinstance(o, str)]
+    # the options as cos queue shows them (review_queue.ledger_items): one line each, empty ones dropped
+    options = [o for o in (prstate.one_line(x) for x in (ask or {}).get("options") or [] if isinstance(x, str)) if o]
     if not options:
         return "unclear", None
     if verdict == "reject":

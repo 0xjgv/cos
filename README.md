@@ -1345,7 +1345,7 @@ and the `PROFILE.md` change for a cause in three lessons of one teammate.
 A failed tidy or report is a line in the report, never a failed run.
 `cos distill --dry-run` prints how many closed tasks retro read and one line per task (`<ledger> <task> <outcome> <title>`), then the prompt for the current window.
 
-`cos improve` measures the attention agents cost you, by hand for now.
+`cos improve` measures the attention agents cost you, by hand for now but for `decisions`, which `cos serve` also runs each weekend.
 A typed turn is a human prompt as `cos cost` counts it, with `<system-reminder>` and `<reason-message>` blocks cut and an empty one dropped; peer prompts, WAKE packets, cos notices, task notifications and tool results are not turns.
 A suggestion you accepted is a turn, also counted apart.
 A lead's brief (any brief file a ledger task named, matched by text) and `cos revive`'s notice arrive as human prompts and are not turns.

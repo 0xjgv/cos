@@ -752,6 +752,17 @@ class Decisions(unittest.TestCase):
         # a note, a stalled PR and a decision not the human's are no rows
         self.assertEqual(sorted(rows), sorted(f"cos-x:{n}" for n in (*range(11, 23), 27, 29, 31)))
 
+    def test_options_as_the_queue_shows_them(self):
+        # cos queue shows each option on one line, empty ones dropped, and the human's pick sends that text
+        self.ledger("cos-x", [asked(1, options=("Ship the\nchange", "  ", "hold   it")),
+                              decision(2, "ask", "approve", "Ship the change", ask=1),
+                              asked(3, options=("\n", "Ship the\nchange", "hold   it")),
+                              decision(4, "ask", "approve", "hold it", ask=3)])
+        self.run_decisions()
+        rows = self.rows()
+        self.assertEqual([(rows[k]["class"], rows[k]["option"]) for k in ("cos-x:2", "cos-x:4")],
+                         [("agreed", "Ship the change"), ("other", "hold it")])
+
     def test_one_row_per_item_and_key(self):
         abc = ("a: x", "b: y", "c: z")
         self.ledger("cos-x", [

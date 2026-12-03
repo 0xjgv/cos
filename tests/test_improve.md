@@ -51,6 +51,7 @@ an option ask approved with no reason,
 a reason no option names,
 an ask not in the ledger,
 an older decision with no `n` found by its item id);
+options matched as cos queue shows them, one line each with empty ones dropped;
 a note, a stalled PR and a decision not the human's no rows;
 one row per item and head, a new head its own row, one per key for a keyed ask with a later answer of another class or another option of the same class marking it reversed and an alike one not, the same key in another ledger its own row;
 `later_lesson` only for a `lesson:` said on the same task after the decision;
