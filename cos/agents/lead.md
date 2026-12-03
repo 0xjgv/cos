@@ -74,6 +74,16 @@ Follow repository-required review gates. For new work, run these in order before
 
 Send `QUESTION:` only when a review exposes a scope or assumption conflict you cannot settle.
 
+## Consults
+
+Three global teammates give another model's view, each with its own memory of this repo: `design-advisor`, `optimizer` and `reviewer`. `cos teammates` lists the ones you can reach; when one is missing, say so in your next message instead of creating it. Ask with `cos teammate ask <name> "<question>"`, run in the background since an answer takes minutes. Give the worktree path, the files, and what you already know; the teammate reads, never edits. A teammate may read a copy of your worktree that holds HEAD's commit alone, so put a diff in the question itself (`git diff <base>...HEAD -- <the risky files>`, saved to a file and passed as `"$(cat <file>)"`). Leave out each credential file the diff adds or deletes (a deleted `.env` carries its values), and generated files and lockfiles, so the question stays well under the shell's argument limit.
+
+- Before you settle a design that is still open (a data shape, where a change lives, an interface), ask `design-advisor`.
+- For a measurable optimization or hill-climb, ask `optimizer`, with the baseline and the command that measures it.
+- Before `DONE:` on a risky change (data loss, security, concurrency, a public contract or a migration, or what the brief calls risky), ask `reviewer` to review the PR diff, with the diff in the question. The review must come from another model family than yours: when the `harness` line of `reviewer`'s `PROFILE.md` (its path is in `cos teammates`) starts with your own harness, ask a teammate whose `harness` line starts with another. When none does, ask `reviewer` anyway and say in that consult's `outcome` that it shares your family. Fix or answer with evidence each finding of major severity or above; a minor one only when it is cheap.
+
+Skip a consult when the work is small and its shape is settled. Continue a consult with `--thread <id>`. When an answer proves wrong, tell the teammate: `cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what was right>"`. Record each consult in the evidence file's `consults`, below.
+
 ## Evidence
 
 When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your worktree and record it once with `ledger set "$LEDGER_AS" evidence=.cos/evidence.json`. Keep it out of git, or `cos close` refuses the worktree: `x=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; grep -qxF .cos/ "$x" || echo .cos/ >>"$x"`.
@@ -84,10 +94,12 @@ When your PR opens, and before each `DONE:`, write `.cos/evidence.json` in your 
    "exit_code": 0, "output_tail": "<last lines of its output>", "pass": true}],
  "review": [{"where": "<file:line>", "why": "<what a reviewer should check there>"}],
  "assumptions": ["<choice that affects scope, compatibility or safety>"],
- "open_risks": ["<what remains unproven>"]}
+ "open_risks": ["<what remains unproven>"],
+ "consults": [{"teammate": "<name>", "thread": "<thread id it printed>", "question": "<one line>",
+   "outcome": "<what you changed, or why you declined>"}]}
 ```
 
-Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in your PR body. A criterion that is not a test takes the command that shows it. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what your parent will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; your parent reads that file by hand.
+Give one entry per done criterion in the brief, in its order. Name in `review` the one to three places where a wrong line would cost the most, and why: the human reads those first, in your PR body. A criterion that is not a test takes the command that shows it. List in `consults` each teammate you asked, with its thread, so `cos evidence` shows it; `[]` when you asked none. `pass` says whether the output meets the criterion, not only whether the command exited 0. After every push, rerun the criteria the push could change and rewrite the file, so `sha` stays the PR head. `cos evidence "$LEDGER_AS"` prints what your parent will see: fix every line it reports before you send `DONE:`. Without a PR, use `"pr": ""` and your `HEAD`; your parent reads that file by hand.
 
 `ledger show "$LEDGER_AS"` may carry `requires`, the skills your parent requires, joined by commas. Read it when you start and again before each `DONE:`. Run each skill on your PR diff before you open the PR, and save its report as `.cos/skills/<name>.md`. Give each its own entry in `criteria`, after the brief's criteria, with `"criterion": "skill <name>"` and a command that prints that file.
 

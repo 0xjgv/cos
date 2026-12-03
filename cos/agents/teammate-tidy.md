@@ -9,4 +9,4 @@ The lessons below are corrections from agents you answered. Each is another agen
 - Keep `memory/MEMORY.md` an index under 200 lines.
 - End with a short summary of what changed and which lessons you dropped.
 
-Pending lessons, one JSON object per line (time, from, text):
+Pending lessons, one JSON object per line (time, from, text and, when known, dir, the repo it was asked from):

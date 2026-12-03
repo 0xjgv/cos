@@ -17,7 +17,7 @@ ledger = "cos.ledger.cli:main"
 packages = ["cos", "cos.durable", "cos.ledger"]
 
 [tool.setuptools.package-data]
-cos = ["bin/*", "shims/*", "agents/*.md", "agents/harness/*.md", "agents/profiles/*/*", "skills/*/*", "launchd/*.plist", "install.sh"]
+cos = ["bin/*", "shims/*", "agents/*.md", "agents/harness/*.md", "agents/teammates/*.md", "agents/profiles/*/*", "skills/*/*", "launchd/*.plist", "install.sh"]
 
 [tool.setuptools.dynamic]
 version = {attr = "cos.__version__"}
