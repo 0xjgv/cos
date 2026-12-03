@@ -11,17 +11,7 @@ the human's reject sending it back and ending the approval,
 its next head a plain ready PR,
 and a `standing` field set by `ledger set` making nothing merging;
 a task whose history `ledger show` cannot read listed as undecided, with one stderr line, its standing approval unread, so not merging;
-`cos decide --standing-repo` refused when no ledger,
-or several (another ledger's task on the repo, its URL in upper case),
-has open tasks with PRs in the repo,
-or a ledger's board cannot be read (a corrupt log),
-or `--ledger` names none,
-recording the grant as the human in the ledger `--ledger` names (the repo lowercased) and listing every ready and stalled PR of the repo last as merging,
-ready or not,
-`waits on <why>` from its `standing-waits:<seq>:#<n>@<sha7>:` note,
-while its asks stay,
-a grant for another repo making nothing merging,
-`--off` refused without `--reason` and withdrawing it with one,
+a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers, which names o/r in every case but this) offered Merge and Hold alone, `cos decide --standing` refused with `not_listed` and nothing written, and a standing approval recorded while it was listed making nothing merging;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
@@ -102,10 +92,6 @@ refused with nothing recorded and no `gh pr merge` once the head moved,
 Hold recording nothing,
 Merge when verified recording a standing approval at the head its label names,
 its PR and its base (`via: dialog`) with no merge,
-Merge every o/r PR when verified,
-the fourth option,
-recording that standing approval and then the ledger's grant for o/r (`via: dialog`) with no merge,
-after which every PR of o/r is in the queue as merging and none is asked,
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
@@ -120,11 +106,9 @@ not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
 an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
-and a ledger's ready PR,
-which names its repo,
-offering Merge every <repo> PR when verified last (4 options, 3 after another's),
+and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names (an after= one off it left Hold alone),
 a label the merge pattern does not match.
-`covering()` taking a ledger's grant only under its own id: none for one the board hands over whose id names another ledger, or read for another ledger.
+`covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma), never for no list, another repo or an entry that is no <owner>/<repo>, and never for a Corgea repo, listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

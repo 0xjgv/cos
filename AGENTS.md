@@ -11,7 +11,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `review_queue.py` inside its call, for what a PR merging when verified waits on),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, and `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`),
-`cos merge-verified` runs `standing.py` (which imports `review_queue.py`, `board.py`, `effects.py`, `human.py`, `ingress.py` and `prstate.py`),
+`cos merge-verified` runs `standing.py` (which imports `review_queue.py`, `board.py`, `effects.py`, `human.py`, `ingress.py` and `prstate.py`; `cos evidence` runs its `--covers`, the one rule for a later head keeping an earlier one's approval or review),
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py` and `ingress.py`),
 `cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py` and `identities.py`),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),

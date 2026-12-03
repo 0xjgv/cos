@@ -112,8 +112,8 @@ done
 none() {  # none <family> <head7>: the refusal with neither
   echo "cos-evidence: a: independent review: none at $2: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
     "another model family than $1 answered a consult in this machine's teammate log, at that head or at an earlier" \
-    "one with only clean merges of the base since; ask one here (cos teammate ask reviewer, or reviewer-<x>) with" \
-    "the diff, or the chief sets review_waived=<reason>"
+    "one whose change it keeps through merges of the base alone; ask one here (cos teammate ask reviewer, or" \
+    "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
 }
 reviewed() {  # reviewed <fields> [<teammate>]: its log (reviewer's) holds one answer to a on thread th-9 with those fields
   local log="$COS_STATE/teammates/${2:-reviewer}/requests.jsonl"
@@ -361,11 +361,11 @@ got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
 [[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
 
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
-# commit (baseRefOid), or an ancestor of it, whose tree is git's clean merge of its parents: not a merge with an edit
-# of its own (a space dropped too), one that commits its conflict, a merge of another branch (whatever the local
-# origin/main holds), a commit of the lead's own under a base merge, a head that dropped the reviewed commit, an answer at
-# the head's second parent, nor a base
-# commit the worktree lacks.
+# commit (baseRefOid), or an ancestor of it, and the PR's own change is as it was (cos merge-verified --covers): a
+# conflict beside the change, resolved keeping both, too; not a merge with an edit of its own (a space dropped too),
+# one that commits its conflict, a merge of another branch (whatever the local origin/main holds), a commit of the
+# lead's own under a base merge, a head that dropped the reviewed commit, an answer at the head's second parent, nor
+# a base commit the worktree lacks.
 retask 'del(.fields.check, .fields.review_waived) | .history = []'
 g() { git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 tree() {  # tree <f> <g>: a tree of the files f and g, holding those texts
@@ -403,6 +403,10 @@ reviewed "{model: \"gpt-6.2-astra\", head: \"$change\"}"
 passes "a base merge since the answer" "$merged" "$base"
 passes "two base merges since, one of a base edit two lines below the change" "$merged2" "$next"
 passes "a merge of an older base commit" "$merged" "$next"
+below=$(g commit-tree -p "$fork" -m "main edits the line below the change" "$(tree $'1\n2\nTHREE\n4\n5\n' $'x\n')")
+g merge-tree --write-tree "$change" "$below" >/dev/null && fail "main's edit below the change merges with no conflict"
+resolved=$(g commit-tree -p "$change" -p "$below" -m "merge main" "$(tree $'1\nA B\nTHREE\n4\n5\n' $'x\n')")
+passes "a base merge that resolves a conflict beside the change, keeping both" "$resolved" "$below"
 at "$evil" "$base"
 refuses "an edit inside the base merge since the answer" "$(none claude "${evil:0:7}")"
 at "$spaced" "$base"

@@ -776,7 +776,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_failover": None, "auto_canary": None, "auto_merge": None, "auto_chief_revive": None}
+                "auto_failover": None, "auto_canary": None, "auto_merge": None, "auto_chief_revive": None,
+                "merge_repos": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -822,6 +823,14 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_chief_revive="off")), "a later write keeps it")
         want["auto_chief_revive"] = "off"
+        # The merge list's repos each hold a slash, which no other value may.
+        self.assertEqual((run("--write", "--merge-repos", "0xjgv/cos,o/r").returncode, written()),
+                         (0, dict(want, merge_repos="0xjgv/cos,o/r")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, merge_repos="0xjgv/cos,o/r")), "a later write keeps it")
+        self.assertEqual((run("--write", "--merge-repos", "off").returncode, written()),
+                         (0, dict(want, merge_repos="off")))
+        want["merge_repos"] = "off"
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
@@ -831,7 +840,8 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
                      ["--write", "--auto-failover", "no"],
                      ["--write", "--auto-canary"], ["--write", "--auto-canary", "1"],
-                     ["--write", "--auto-merge", "yes"],
+                     ["--write", "--auto-merge", "yes"], ["--write", "--merge-repos"],
+                     ["--write", "--merge-repos", "-o/r"],
                      ["--write", "--auto-chief-revive"], ["--write", "--auto-chief-revive", "yes"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), want, "a refused write changes nothing")

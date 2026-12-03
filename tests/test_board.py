@@ -198,7 +198,9 @@ class Board(unittest.TestCase):
 
     def test_a_pr_merging_when_verified_is_quiet_and_says_what_it_waits_on(self):
         self.restate()
-        # The human approved b's PR to merge when verified; cos merge-verified noted what it waits on at its head.
+        # The human approved b's PR, its repo on the merge list, to merge when verified; cos merge-verified noted
+        # what it waits on at its head.
+        (self.ledger.parent / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
         path = self.ledger / "events.jsonl"
         seq = len(path.read_text().splitlines()) + 1
         with path.open("a") as f:
@@ -206,7 +208,7 @@ class Board(unittest.TestCase):
                        "item": "cos-x:ready:b", "item_kind": "ready", "verdict": "approve", "reason": "",
                        "sha": "2" * 40, "standing": True, "pr": URL.format(2), "base": "main"},
                       {"kind": "say", "actor": "merge-verified", "task": "b",
-                       "text": f"standing-waits:{seq}@2222222: Codex's review is in_progress"}):
+                       "text": f"standing-waits:{seq}@2222222: GitHub reads it CONFLICTING"}):
                 f.write(json.dumps({"seq": seq, "v": 3, "at": iso(60), **e}) + "\n")
                 seq += 1
         before = self.files()
@@ -215,7 +217,7 @@ class Board(unittest.TestCase):
         lines = got.stdout.splitlines()
         self.assertEqual(lines[lines.index("quiet:") + 1],
                          f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=idle "
-                         "next: merging when verified: waits on Codex's review is in_progress")
+                         "next: merging when verified: waits on GitHub reads it CONFLICTING")
         self.assertNotIn("next: human merges", got.stdout)
         self.assertEqual((len(self.admin.seen), self.gh_calls(), self.files()), (1, [], before))
 

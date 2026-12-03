@@ -1,11 +1,15 @@
 """Whether the human runs this process: the check every cos decision passes (ledger decide, and through it cos decide,
-cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the chief.
+cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the chief; and
+the repos the human lets cos merge a PR of when verified (merge_repos), which ledger decide checks too.
 
 Runs under the system python3 (3.9); stdlib only.
 """
 
+import json
 import os
+import re
 import subprocess
+from pathlib import Path
 
 MARKERS = (("LEDGER_AS", "a lead"), ("CLAUDECODE", "a Claude Code session"),
            ("CODEX_THREAD_ID", "a Codex session"), ("ANTIGRAVITY_CONVERSATION_ID", "an Antigravity session"),
@@ -73,3 +77,15 @@ def not_human(terminal=True):
     if broken:
         return f"pid {broken}'s parents cannot be traced"
     return None
+
+
+def merge_repos(ledger):
+    """The repos whose PRs cos may merge when verified, each <owner>/<repo> in lowercase: merge_repos, comma-separated,
+    in the machine.json beside the ledger directory ledger (the state root, for each of cos's ledgers), but never a
+    Corgea repo, listed or not; none when it is unset or cannot be read."""
+    try:
+        listed = json.loads((Path(os.path.realpath(ledger)).parent / "machine.json").read_text()).get("merge_repos")
+    except (OSError, ValueError, AttributeError):
+        return set()
+    repos = {r.strip().lower() for r in listed.split(",")} if isinstance(listed, str) else set()
+    return {r for r in repos if re.fullmatch(r"[^/\s]+/[^/\s]+", r) and not r.startswith("corgea/")}

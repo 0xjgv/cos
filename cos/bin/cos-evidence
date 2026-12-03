@@ -75,27 +75,19 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
   fi
 fi
 # The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
-# by another model family than the task's, at the PR head or at an earlier one with only clean merges of the PR's base
-# since; else review_waived with a reason, set last by driver, the ledger actor of the chief and the human.
+# by another model family than the task's, at the PR head or at an earlier one whose change the head keeps through
+# merges of the PR's base alone; else review_waived with a reason, set last by driver, the ledger actor of the chief and
+# the human.
 fam() { case ${1%%-*} in claude | gpt | gemini) echo "${1%%-*}" ;; esac; }  # fam <model ID>: its family, else nothing
 family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
-export GIT_NO_REPLACE_OBJECTS=1  # covers reads the objects GitHub holds, not a local refs/replace view
-covers() {  # covers <commit>: the PR head is that commit, or the head's first-parent line reaches it through only merges
-  # of the PR's base commit (or an ancestor) whose tree is git's clean merge of their two parents: no edit, no conflict
-  local c p1 p2 more clean line to=$head
+covers() {  # covers <commit>: the PR head keeps the review at that commit, by the rule cos merge-verified keeps the
+  # human's approval by (its --covers: merges of the PR's base commit alone since, the PR's change as it was)
   [[ $1 == "$head" ]] && return
-  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && git -C "$wt" merge-base --is-ancestor "$1" "$head" 2>/dev/null || return
-  line=$(git -C "$wt" rev-list --first-parent --parents "$1..$head" 2>/dev/null) && [[ -n $line ]] || return
-  while read -r c p1 p2 more; do
-    [[ $c == "$to" && -n $p2 && -z $more ]] && git -C "$wt" merge-base --is-ancestor "$p2" "$base" 2>/dev/null &&
-      clean=$(git -C "$wt" merge-tree --write-tree "$p1" "$p2" 2>/dev/null) &&
-      [[ $clean == "$(git -C "$wt" rev-parse "$c^{tree}")" ]] || return
-    to=$p1
-  done <<<"$line"
-  [[ $to == "$1" ]]  # the reviewed commit is on the head's first-parent line, not a merged-in parent
+  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && (cd "$wt" &&
+    python3 "$(dirname "$(realpath "$0")")/standing.py" --covers "$1" "$head" --base "$base") >/dev/null 2>&1
 }
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
 if jq -e '.fields | has("review_waived")' <<<"$t" >/dev/null 2>&1; then
@@ -138,8 +130,8 @@ if [[ -z $independent && -z $waiver && -z $family ]]; then
 elif [[ -z $independent && -z $waiver ]]; then
   problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
     "another model family than $family answered a consult in this machine's teammate log, at that head or at an" \
-    "earlier one with only clean merges of the base since; ask one here (cos teammate ask reviewer, or" \
-    "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+    "earlier one whose change it keeps through merges of the base alone; ask one here (cos teammate ask" \
+    "reviewer, or reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
 fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"

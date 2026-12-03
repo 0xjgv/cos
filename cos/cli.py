@@ -141,11 +141,11 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-canary|--auto-merge|--auto-chief-revive <value>]...]",
+                    "--auto-failover|--auto-canary|--auto-merge|--auto-chief-revive|--merge-repos <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] "
-          "[--auto-merge on|off] [--auto-chief-revive on|off]]",), (
+          "[--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -171,7 +171,10 @@ HELP = (
             "--auto` the same way, so a standing approval waits until it is on again or you run it; COS_AUTO_MERGE "
             "at 1 or 0 overrides it",
             "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
-            "`--auto-revive off` stops that too")),
+            "`--auto-revive off` stops that too",
+            "`--merge-repos <owner>/<repo>,...` (merge_repos) lists the repos whose PRs you may approve to merge "
+            "when verified (`cos merge-verified`); `off`, as with none, lists none; a Corgea repo never counts, "
+            "listed or not; a later `--write` keeps it, and each read takes it, with no restart")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -559,7 +562,8 @@ HELP = (
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
             "for `human` oldest first, then PRs ready to merge, then stalled PRs, then PRs `cos merge-verified` "
-            "merges (a live standing approval or repo grant), ready or not, as `merging when verified: waits on "
+            "merges (a live standing approval, its repo on the merge list), ready or not, as `merging when "
+            "verified: waits on "
             "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
             "no approve, a reject sends it back, and the chief never asks it",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
@@ -627,21 +631,15 @@ HELP = (
             "status alone")),
     )),
     ("STEER", (
-        ("decide", "<id> approve|reject|note | --standing <id>... | --standing-repo <owner>/<repo>",
+        ("decide", "<id> approve|reject|note | --standing <id>...",
          "record your decision on a queue item, then act",
-         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>...",
-               "decide --standing-repo <owner>/<repo> [--ledger <name>] [--off --reason <text>]"), (
+         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>..."), (
             "`--standing` approves each ready PR named to merge when verified, at the head `cos queue` shows: it "
             "merges nothing now, lists the PR as merging when verified in `cos queue`, where it takes no approve, "
             "and `cos merge-verified` merges it at that head or a "
-            "later one once it is verified, else lapses it and asks you again; an after= PR (its question names the "
-            "task it waits for) takes no other approve",
-            "`--standing-repo <owner>/<repo>` approves, once, every PR of that repo in one ledger (`--ledger`, else "
-            "the one whose open tasks have PRs there; none or several is refused) to merge when verified and clear "
-            "of Codex review: it records `ledger decide - approve --kind repo --standing-repo <owner>/<repo>`, lists "
-            "each such PR as merging when verified in `cos queue`, and `cos merge-verified` merges each one (see "
-            "`cos merge-verified`); `--off --reason <why>` withdraws it; the chief's question on a ready PR offers it "
-            "as `Merge every <owner>/<repo> PR when verified`, which also approves that PR standing",
+            "later one that only merges its base, once it is verified, else lapses it and asks you again; the "
+            "ledger refuses one whose repo is off the merge list (`cos machine --write --merge-repos`); an after= PR "
+            "(its question names the task it waits for) takes no other approve",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -894,53 +892,41 @@ HELP = (
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
         ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
-         "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <worktree> <base> <C> <H'>"), (
-            "a standing approval is yours alone, given at the PR, its base and the head shown: `cos decide --standing "
+         "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <H> <H'> [--base <ref>]"), (
+            "a standing approval is yours alone, given at the PR, its base and the head shown, for a PR whose repo "
+            "is on the merge list (`cos machine --write --merge-repos`, never a Corgea repo): `cos decide --standing "
             "<id>...`, `cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
             "`ledger decide --standing --sha <head> --pr <url> --base <branch>`, and `cos queue` lists the PR as "
-            "merging when verified, where it takes no approve, until it lapses or you reject that same item; to "
+            "merging when verified, where it takes no approve, until it lapses, you reject that same item or its "
+            "repo leaves the list; to "
             "withdraw it "
             "meanwhile, have the chief send the PR back (`ledger set <lead> held=<its head sha>`), which lapses it",
             "for each open task with one, at its PR's head H' as Restate last read it, after fetching the PR's head "
             "and base into the task's worktree as refs/cos/verify/<n>/ (its FETCH_HEAD and origin/* untouched), it "
             "merges at H' (`--match-head-commit`) once the PR is ready and MERGEABLE, its after= PR merged, its check "
-            "log and `cos evidence` pass at H', and H..H' holds only merges of the base, first parent the PR's, "
-            "whose changes past `git merge-tree`'s stay in the paths that conflicted; it reads the task, the "
+            "log and `cos evidence` pass at H', and H' keeps the approval at H: each commit on H''s first-parent "
+            "line back to H a merge whose second parent is in the base commit Restate read with H', and the PR's own "
+            "change as it was (`--covers`); it reads the task, the "
             "approval and the PR on GitHub again right before it merges (a PR with no checks ready there as Restate "
             "reads it), and waits on any change but another base, open review threads or changes requested, which "
             "lapse it",
             "it asks you why (key standing-lapsed:<seq>), then lapses, and returns the PR to `cos queue` when the task "
             "names another PR, the PR another base, on a commit of the lead's own, a merge of anything but the base "
-            "or one that changes "
-            "a path with no conflict, no check field, the check or `cos evidence` failing at H', held= at H', open "
+            "or one that changes the PR's own change or anything the base did not, no check field, the check or "
+            "`cos evidence` failing at H', held= at H', open "
             "review threads or changes requested, or a closed PR; a failed ask lapses nothing, so the next run asks "
             "again; anything else waits, a git or gh failure with one stderr line",
             "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
             "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
             "it; `--dry-run` notes nothing",
-            "a merge tells the lead and you, naming both heads, the merge method and each conflicted path resolved "
-            "with its lines changed; it reads the evidence and the check log, never reruns them",
-            "a repo's grant is yours alone too, given once for every PR of the repo in one ledger: `cos decide "
-            "--standing-repo <owner>/<repo>` or the chief's `Merge every <owner>/<repo> PR when verified`; "
-            "`cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it; it covers each open task "
-            "there with a PR in the repo and no standing approval of its own, which wins",
-            "a covered PR merges at H' once it is open and ready and MERGEABLE, its base unchanged since Restate read "
-            "it, its after= PR merged, not held at H' or sent back by you there, with no open review threads or "
-            "changes requested (Codex's included), a check field and its check log and `cos evidence` passing at H', "
-            "and Codex clean: the review state comment of the Codex bot (chatgpt-codex-connector) on the PR that "
-            "GitHub updated last reads its code review completed with no unresolved findings at a commit C that "
-            "covers H': H' is C, or adds to it along its first-parent line only clean merges of the base (each one's "
-            "tree exactly `git merge-tree`'s of its parents, with no conflict: a resolution is code Codex did not "
-            "review); it reads your decisions and Codex's review again right before the merge; anything else, an "
-            "unreadable read included, waits and lapses nothing, noted as standing-waits:<seq>:#<PR number>@<sha7>; "
-            "what would lapse a standing approval asks you too when its note is new, once per PR and head (that key, "
-            "marked on the task, your answer to the chief); Codex not having reviewed H' or such a commit, whatever that review's state, asks its "
-            "lead once per head to comment \"@codex review\"",
-            "`--covers <worktree> <base> <C> <H'>` runs that rule alone, from git alone (no restate-server, ledger or "
-            "human check): exit 0 and nothing printed when C covers H' with <base> (a ref or oid) as the base, else "
-            "1, or 2 on bad usage or a git failure, with one stderr line",
-            "repo mode shows you no head: it trusts the task's check field, `cos evidence`, Codex's review state "
-            "comment and GitHub's mergeability, and it reads no review thread past the first 100",
+            "a merge tells the lead and you, naming both heads and the merge method; it reads the evidence and the "
+            "check log, never reruns them",
+            "`--covers <H> <H'>` runs that rule alone in this directory's repo, from git alone (no restate-server, "
+            "ledger or human check), its base `--base` (a ref or oid), else origin/HEAD: H' keeps the approval at H "
+            "when, with M the base H' merged last and F the merge-base of H and M, F..H equals M..H' and F..M equals "
+            "H..H', each file's hunks compared with no context and no line numbers; it prints `keep: ...` and exits "
+            "0, or `void: <why>` and exits 1, or 2 on bad usage or a git failure, and writes nothing; `cos evidence` "
+            "takes a review at an earlier head by it",
             "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
             "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
             "environment, prints only what it did; it refuses unless you run it, as `ledger decide` checks (no "

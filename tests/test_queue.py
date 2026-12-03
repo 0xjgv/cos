@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -124,6 +125,8 @@ class Queue(unittest.TestCase):
 
         self.ledger = t / "state/cos-x"
         self.ledger.mkdir(parents=True)
+        # The merge list beside the ledgers (cos machine --write --merge-repos): o/r PRs may merge when verified.
+        (t / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
         events = []
 
         def ev(kind, at=0, actor="driver", **f):
@@ -688,53 +691,6 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="g", fields={"standing": "true"})
         self.assertIn("cos-x:ready:g", self.cos("queue").stdout)
 
-    def test_a_live_grant_for_its_repo_lists_each_of_its_prs_as_merging_when_verified_until_withdrawn(self):
-        prs = {"cos-x:ready:g", "cos-x:ready:r", "cos-x:ready:h", "cos-x:stalled:s"}
-        self.assertEqual(prs - {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}, set())
-        # The ledger defaults to the one whose open tasks have PRs in the repo: none, or several, is refused.
-        out = self.decide("--standing-repo", "a/b", code=1)
-        self.assertIn("no ledger here has an open task with a PR in a/b; name one with --ledger", out)
-        (self.tmp / "state/cos-y/events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in (
-            {"seq": 1, "v": 3, "at": iso(60), "actor": "driver", "kind": "new", "task": "y", "title": "Y", "lead": "y"},
-            {"seq": 2, "v": 3, "at": iso(60), "actor": "driver", "kind": "set", "task": "y",
-             "fields": {"state": "active", "pr": "https://github.com/O/R/pull/9"}})))
-        out = self.decide("--standing-repo", "o/r", code=1)
-        self.assertIn("cos-x and cos-y have open tasks with PRs in o/r; name one with --ledger", out)
-        self.decide("--standing-repo", "o/r", "--ledger", "nope", code=1)
-        out = self.decide("--standing-repo", "O/R", "--ledger", "cos-x")
-        self.assertIn("in cos-x: cos merge-verified merges each o/r PR here once verified and clear of Codex review",
-                      out)
-        e = self.log()[-1]
-        self.assertEqual((e["kind"], e["task"], e["item"], e["item_kind"], e["verdict"], e["standing_repo"], e["by"]),
-                         ("decision", None, "cos-x:repo:o/r", "repo", "approve", "o/r", "human"))
-        # Each covered PR, ready or not, is cos merge-verified's to merge: listed last, as its ready item, with what
-        # that waits on; its next note, keyed by the grant and the PR, says what.
-        self.assertEqual(self.merging(), {"cos-x:ready:g": (4, "not judged at 2222222 yet"),
-                                          "cos-x:ready:r": (5, "not judged at 1111111 yet"),
-                                          "cos-x:ready:s": (6, "not judged at 3333333 yet"),
-                                          "cos-x:ready:h": (7, "not judged at 4444444 yet")})
-        self.append(kind="say", task="s", text=f"standing-waits:{e['seq']}:#3@3333333: not ready: checks SUCCESS, "
-                                               "review REVIEW_REQUIRED")
-        self.assertEqual(self.merging()["cos-x:ready:s"],
-                         (6, "waits on not ready: checks SUCCESS, review REVIEW_REQUIRED"))
-        self.assertIn("cos-x:ask:#15", {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}, "asks stay")
-        # A grant for another repo covers nothing, and --off withdraws it, with a reason as every reject.
-        self.decide("--standing-repo", "a/b", "--ledger", "cos-x")
-        self.assertIn("needs --reason", self.decide("--standing-repo", "o/r", "--ledger", "cos-x", "--off", code=2))
-        out = self.decide("--standing-repo", "o/r", "--ledger", "cos-x", "--off", "--reason", "enough")
-        self.assertIn("in cos-x: withdrew the standing approval for o/r", out)
-        self.assertEqual(prs - {i["id"] for i in json.loads(self.cos("queue", "--json").stdout)}, set())
-
-    def test_decide_standing_repo_names_no_ledger_unless_it_read_every_ledger(self):
-        # cos-y's board cannot be read, so cos-x is not known to be the one ledger with a PR in o/r.
-        (self.tmp / "state/cos-y/events.jsonl").write_text("not json\n")
-        before = len(self.log())
-        out = self.decide("--standing-repo", "o/r", code=1)
-        self.assertIn("cos decide: cos-y: ledger read failed; name one with --ledger; nothing recorded", out)
-        self.assertEqual(len(self.log()), before)
-        self.decide("--standing-repo", "o/r", "--ledger", "cos-x")
-        self.assertEqual(self.log()[-1]["standing_repo"], "o/r")
-
     def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_undecided(self):
         # r's live standing approval is in its history: unread, r is listed for the human to decide, as every other PR
         # is, not as merging when verified.
@@ -749,13 +705,6 @@ class Queue(unittest.TestCase):
         unread = {i["id"]: i.get("merging") for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")}
         self.assertEqual(unread, dict(read, **{"cos-x:ready:r": None}))
         self.assertIn("cos queue: cos-x r: its history could not be read; listed as undecided", r.stderr)
-
-    def test_decide_standing_repo_refuses_inside_an_agent(self):
-        before = len(self.log())
-        self.env = dict(self.env, CLAUDECODE="1")
-        out = self.decide("--standing-repo", "o/r", "--ledger", "cos-x", code=3)
-        self.assertIn("only the human decides, and CLAUDECODE is set", out)
-        self.assertEqual(len(self.log()), before)
 
     def test_decide_standing_refuses_inside_an_agent(self):
         before = len(self.log())
@@ -1178,8 +1127,7 @@ class Queue(unittest.TestCase):
         qs = self.asked("p2")
         r = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:r]"))
         self.assertEqual([o["label"] for o in r["options"]],
-                         ["Merge #1 @9999999", "Merge when verified @9999999", "Hold",
-                          "Merge every o/r PR when verified"])
+                         ["Merge #1 @9999999", "Merge when verified @9999999", "Hold"])
         self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
         said = self.ask("PostToolUse", qs, "t2", {r["question"]: "Hold"}, prompt_id="p2")
         self.assertIn("cos-x:ready:r: held; nothing recorded", said["hookSpecificOutput"]["additionalContext"])
@@ -1203,8 +1151,7 @@ class Queue(unittest.TestCase):
         qs = self.asked("p1")
         g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
         self.assertEqual([o["label"] for o in g["options"]],
-                         ["Merge #2 @2222222", "Merge when verified @2222222", "Hold",
-                          "Merge every o/r PR when verified"])
+                         ["Merge #2 @2222222", "Merge when verified @2222222", "Hold"])
         self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
         said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge when verified @2222222"})
         self.assertIn("cos merge-verified merges https://github.com/o/r/pull/2 once verified",
@@ -1215,28 +1162,19 @@ class Queue(unittest.TestCase):
                           "dialog"))
         self.assertEqual(self.merges(), [])
 
-    def test_the_chiefs_merge_every_records_the_repos_grant_and_the_prs_standing_approval(self):
+    def test_a_pr_off_the_merge_list_is_offered_no_merge_when_verified_and_the_ledger_refuses_one(self):
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other, corgea/r"}))
         qs = self.asked("p1")
         g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
-        every = "Merge every o/r PR when verified"
-        self.assertEqual([o["label"] for o in g["options"]],
-                         ["Merge #2 @2222222", "Merge when verified @2222222", "Hold", every])
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        said = self.ask("PostToolUse", qs, "t1", {g["question"]: every})["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("cos merge-verified merges https://github.com/o/r/pull/2 once verified", said)
-        self.assertIn("in cos-x: cos merge-verified merges each o/r PR here once verified and clear of Codex review",
-                      said)
-        got = [(e["item"], e["verdict"], e["sha"], e.get("standing"), e.get("standing_repo"), e["via"])
-               for e in self.log() if e["kind"] == "decision"]
-        self.assertEqual(got, [("cos-x:ready:g", "approve", "2" * 40, True, None, "dialog"),
-                               ("cos-x:repo:o/r", "approve", "", None, "o/r", "dialog")])
-        self.assertEqual(self.merges(), [])
-        # With the grant live, every PR of o/r is in the queue as merging when verified, and none is asked again.
-        ready = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"]
-        self.assertEqual({i["id"]: i["merging"] for i in ready},
-                         {f"cos-x:ready:{t}": f"not judged at {n * 7} yet" for t, n in (("g", "2"), ("r", "1"),
-                                                                                       ("h", "4"), ("s", "3"))})
-        self.assertNotIn("cos-x:ready:", json.dumps(self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p2")))
+        self.assertEqual([o["label"] for o in g["options"]], ["Merge #2 @2222222", "Hold"])
+        before = len(self.log())
+        out = self.decide("--standing", "cos-x:ready:g", code=1)
+        self.assertIn("o/r is not on this machine's merge list", out)
+        self.assertEqual((len(self.log()), self.merges()), (before, []))
+        # A standing approval recorded while o/r was listed makes nothing merging once it is not.
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                    item_kind="ready", verdict="approve", reason="", sha="1" * 40, standing=True)
+        self.assertEqual(self.merging(), {})
 
     def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):
         qs = self.asked("p1")
@@ -1427,20 +1365,25 @@ class Questions(unittest.TestCase):
         got = review_queue.questions([ask(1), ask(2, "deploy: run it now"),
                                       ask(3, "a: one", "b", "c: three", "d: four", "e: five", "f"), ready, ask(5)])
         # A PR after another's offers no merge now: only a standing approval, which merges it once that one has.
-        after, = review_queue.questions([dict(ready, after="g")])
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
+        after, = review_queue.questions([dict(ready, after="g", repo="o/r", dir=str(tmp / "cos-x"))])
         self.assertEqual(after["question"], "Merge #1 Add x? It waits for g's PR to merge first. "
                                             "https://github.com/o/r/pull/1 Type something to send it back to its lead "
                                             "with your words as the reason. [cos cos-x:ready:r]")
         self.assertEqual([o["label"] for o in after["options"]], ["Merge when verified @1111111", "Hold"])
         self.assertEqual(review_queue.MERGE.fullmatch("Merge when verified @1111111")[1], "1111111")
-        # A ledger's ready PR, its repo read from its URL, also offers a grant for every PR of that repo: 4 options,
-        # 3 after another's.
-        every = "Merge every o/r PR when verified"
-        for item, labels in ((ready, ["Merge #1 @1111111", "Merge when verified @1111111", "Hold", every]),
-                             (dict(ready, after="g"), ["Merge when verified @1111111", "Hold", every])):
-            q, = review_queue.questions([dict(item, repo="o/r")])
+        # Merge when verified only for a ledger's PR whose repo the list beside the ledger names: off it, an after=
+        # PR offers no merge at all.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        (tmp / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
+        for item, labels in ((dict(ready, repo="o/r"), ["Merge #1 @1111111", "Merge when verified @1111111", "Hold"]),
+                             (dict(ready, repo="o/x"), ["Merge #1 @1111111", "Hold"]),
+                             (dict(ready, repo="o/x", after="g"), ["Hold"])):
+            q, = review_queue.questions([dict(item, dir=str(tmp / "cos-x"))])
             self.assertEqual([o["label"] for o in q["options"]], labels)
-            self.assertIsNone(review_queue.MERGE.fullmatch(q["options"][-1]["label"]))
         self.assertEqual([q["question"] for q in got], [
             "Which?\nPick. [cos cos-x:ask:#1]", "Which?\nPick. [cos cos-x:ask:#2]",
             "Which?\nPick.\nOther options: e: five; f [cos cos-x:ask:#3]",
@@ -1449,7 +1392,7 @@ class Questions(unittest.TestCase):
         self.assertEqual([[o["label"] for o in q["options"]] for q in got],
                          [["Approve", "Reject"], ["deploy (Recommended)", "Reject"],
                           ["a (Recommended)", "b", "c", "d"],
-                          ["Merge #1 @1111111", "Merge when verified @1111111", "Hold"]])
+                          ["Merge #1 @1111111", "Hold"]])  # no ledger beside it, so on no merge list
         self.assertEqual(got[1]["options"][0]["description"], "run it now")
         self.assertEqual([o["description"] for o in got[2]["options"]], ["one", "", "three", "four"])
         self.assertEqual([(q["header"], q["multiSelect"]) for q in got], [("Decision", False)] * 3 + [("Merge", False)])
@@ -1521,16 +1464,21 @@ class Status(unittest.TestCase):
 
 
 class Covering(unittest.TestCase):
-    def test_a_grant_covers_its_ledgers_prs_only_under_that_ledgers_id(self):
+    def test_a_standing_approval_covers_a_pr_only_in_a_repo_the_list_beside_its_ledger_names_never_corgeas(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
         import review_queue
-        t = {"id": "a", "fields": {"pr": "https://github.com/O/R/pull/1"}}
-        grant = {"seq": 4, "kind": "decision", "verdict": "approve", "item": "cos-x:repo:o/r", "standing_repo": "o/r"}
-        self.assertEqual(review_queue.covering({"standing_repos": {"o/r": grant}}, t, [], "cos-x"), grant)
-        # A board that hands over a grant whose id names another ledger, or the grant read for another ledger.
-        self.assertIsNone(review_queue.covering({"standing_repos": {"o/r": dict(grant, item="staging:repo:o/r")}}, t,
-                                                [], "cos-x"))
-        self.assertIsNone(review_queue.covering({"standing_repos": {"o/r": grant}}, t, [], "staging"))
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        d = {"seq": 4, "kind": "decision", "verdict": "approve", "item": "cos-x:ready:a", "sha": "1" * 40,
+             "standing": True}
+        for owner, listed, covered in (("O", None, False), ("O", "o/rr", False), ("O", "o/r/x", False),
+                                       ("O", "o/r", True), ("O", " x/y, O/R ", True), ("Corgea", "corgea/r", False),
+                                       ("corgea", "o/r,CORGEA/R", False), ("CoRgEa", "Corgea/R", False)):
+            with self.subTest(owner=owner, listed=listed):
+                (tmp / "machine.json").write_text(json.dumps({"reason": "m", **({"merge_repos": listed}
+                                                                                 if listed else {})}))
+                t = {"id": "a", "fields": {"pr": f"https://github.com/{owner}/R/pull/1"}}
+                self.assertEqual(review_queue.covering(tmp / "cos-x", t, [d]), d if covered else None)
 
 
 class Diff(unittest.TestCase):

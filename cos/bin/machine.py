@@ -6,9 +6,11 @@ machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a 
 else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "auto_canary" and "auto_merge": <off:
 `cos serve` stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`,
 the canary or `cos merge-verified --auto`; else on>, "auto_chief_revive": <off: `cos revive --auto` reopens no dead
-chief; else on>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
+chief; else on>, "merge_repos": <the repos, <owner>/<repo> comma-separated, whose PRs the human may approve to merge
+when verified and `cos merge-verified` merges (human.merge_repos), never a Corgea one; off or null: none>}, kept in
+<state root>/machine.json so the hooks and the host name their machine with no network call.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
 """
 import json
 import os
@@ -21,9 +23,10 @@ from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
          "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] "
-         "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off]]")
+         "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
+         "[--merge-repos <owner>/<repo>,...|off]]")
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_failover",
-         "auto_canary", "auto_merge", "auto_chief_revive")
+         "auto_canary", "auto_merge", "auto_chief_revive", "merge_repos")
 CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
            "auto_watchdog": ("on", "off"), "auto_failover": ("on", "off"), "auto_canary": ("on", "off"),
            "auto_merge": ("on", "off"), "auto_chief_revive": ("on", "off")}
@@ -44,7 +47,8 @@ def valid(m):
 
 def read():
     """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
-    auto_watchdog, auto_failover, auto_canary, auto_merge, auto_chief_revive}, or None when it is missing or malformed."""
+    auto_watchdog, auto_failover, auto_canary, auto_merge, auto_chief_revive, merge_repos}, or None when it is missing
+    or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
@@ -88,7 +92,9 @@ def main(args):
     named = dict(zip(args[1::2], args[2::2]))
     if args and not (args[0] == "--write" and len(args) % 2 and len(named) == len(args) // 2
                      and set(named) <= {flag(k) for k in NAMED}
-                     and all(v and not v.startswith("-") and "/" not in v for v in named.values())
+                     # A person or a switch holds no slash; the merge list's repos each hold one.
+                     and all(v and not v.startswith("-") and ("/" not in v or k == flag("merge_repos"))
+                             for k, v in named.items())
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
