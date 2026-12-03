@@ -39,6 +39,6 @@ that `cos merge-verified` merges every PR of that repo in the ledger once it is 
 read again right before the merge,
 waiting with no lapse otherwise (a reject of yours at its head, or any read that fails, included),
 each PR listed as merging when verified with what it waits on;
-what would lapse a standing approval asks you, at most one open ask per PR and head;
+what would lapse a standing approval asks you, once per PR and head;
 it asks its lead once per PR and head to comment `@codex review` when Codex has not reviewed it;
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that coverage rule from git alone.

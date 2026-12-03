@@ -345,7 +345,7 @@ Codex makes that comment early and edits it in place, so cos reads every page of
 Right before the merge it reads your decisions on the task and Codex's comment again, and waits unless they still pass.
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that rule alone, reading git and nothing else: it exits 0, printing nothing, when C covers H', else 1, or 2 on bad usage or a git failure, with one line on stderr.
 Nothing lapses in repo mode: anything else waits, noted as above (`standing-waits:<seq>:#<PR number>@<sha7>: <why>`).
-What would lapse a standing approval asks you too when its note is new, naming the PR, its head and why (key `standing-waits:<seq>:#<PR number>@<sha7>`, which an ask still open reuses).
+What would lapse a standing approval asks you too when its note is new, naming the PR, its head and why, once per PR and head: its key, `standing-waits:<seq>:#<PR number>@<sha7>`, is on the task, and an ask there with that key, answered or not, is not repeated.
 A read that fails waits too: a failed `gh` call, a GitHub answer with errors, or a task history `ledger show` cannot read.
 The one exception is Codex not having reviewed H' or any such C,
 whatever the state of the review it did: it asks the PR's lead once per PR and head (key `codex-unreviewed:<task>:#<PR number>:<sha7>`) to comment `@codex review` on its PR,

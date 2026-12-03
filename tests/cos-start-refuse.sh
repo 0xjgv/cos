@@ -30,11 +30,15 @@ LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_arg
 
 seed_ledgers
 
-jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
-  fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
-# Two stalled PRs, as their PR objects last read them.
-jq -n '{rows: [range(1; 3) as $n | {service_name: "PR", service_key: "https://github.com/o/r/pull/\($n)", key: "last",
-  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)",
+# Two stalled PRs, as their PR objects last read them, and a third the ledger's grant for o/g covers: merging when
+# verified, it waits on cos merge-verified, not on the human.
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {tasks: [range(1; 4) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}],
+   standing_repos: {"o/g": {seq: 9, kind: "decision", verdict: "approve", item: "cos-chief:repo:o/g", standing_repo: "o/g"}}}' \
+  >"$tmp/board"
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {rows: [range(1; 4) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
+  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
   checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
   >"$tmp/query.json"

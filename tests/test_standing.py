@@ -71,6 +71,7 @@ class MergeVerified(unittest.TestCase):
         # while live-fails exists). gh pr view: cos evidence's head (the PR's
         # live head, heads/<n>), which first appends the event in pending to the ledger, if any (one written while
         # cos evidence reads), and makes ledger show fail from then on if fail-show-next exists, else the PR's state.
+        # gh pr merge: fails, printing merge-fails, while it exists.
         no_comments = ('{"data":{"repository":{"pullRequest":{"comments":{"pageInfo":{"hasNextPage":false},'
                        '"nodes":[]}}}}}')
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
@@ -86,7 +87,7 @@ class MergeVerified(unittest.TestCase):
                          f'[ ! -e {t}/fail-show-next ] || mv {t}/fail-show-next {t}/show-fails; '
                          f'echo "$(cat {t}/heads/$n) $3" ;; '
                          f'*) [ -e {t}/merged-$n ] && echo MERGED || echo OPEN ;; esac ;; '
-                         f'"pr merge") [ -e {t}/merge-fails ] && {{ echo "head commit does not match" >&2; exit 1; }}; '
+                         f'"pr merge") [ -e {t}/merge-fails ] && {{ cat {t}/merge-fails >&2; exit 1; }}; '
                          f'touch {t}/merged-${{3##*/}} ;; esac')
         stub(bin_, "rex-agents", "echo '{\"workers\": []}'")
         stub(bin_, "reason-network", 'case $1 in who) echo \'{"person":"me","sessions":[]}\' ;; esac')
@@ -737,15 +738,20 @@ class MergeVerified(unittest.TestCase):
         r = self.cos("merge-verified", "--auto")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.read(1, self.head)
-        (self.tmp / "merge-fails").touch()
-        r = self.cos("merge-verified", "--auto")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertIn("wait: https://github.com/o/r/pull/1 was not merged at", r.stderr)
-        # A failed merge records no merge: only what each run waited on.
+        errors, printed = ("head commit does not match", "GraphQL: Base branch was modified (mergePullRequest)"), []
+        for error in errors:
+            (self.tmp / "merge-fails").write_text(f"{error}\n")
+            r = self.cos("merge-verified", "--auto")
+            self.assertEqual((r.returncode, r.stdout), (0, ""))
+            printed.append(r.stderr)
+        # A failed merge records no merge: only what each run waited on, noted once without gh's own words, which
+        # each run prints.
         h = self.head[:7]
         self.assertEqual([e["text"] for e in self.log() if e["kind"] in ("say", "ask")], [
             f"standing-waits:3@{h}: not ready: checks SUCCESS, review REVIEW_REQUIRED",
-            f"standing-waits:3@{h}: https://github.com/o/r/pull/1 was not merged at {h}: head commit does not match"])
+            f"standing-waits:3@{h}: not merged: the merge failed"])
+        for error, stderr in zip(errors, printed):
+            self.assertIn(f"wait: not merged: the merge failed: {error}", stderr)
 
     def test_only_a_standing_decision_is_an_approval(self):
         self.task("b", 2, approve=False)
@@ -1074,6 +1080,25 @@ class MergeVerified(unittest.TestCase):
         self.assertFalse([e for e in self.log() if e["kind"] == "say" and e["text"].startswith(
             ("standing-lapsed:", "standing-merged:")) and e["seq"] > before])
         self.assertEqual(self.merges(), [])
+
+    def test_a_covered_pr_asks_the_human_once_per_head_though_its_wait_flaps_and_each_ask_is_answered(self):
+        seq, h = self.covered(), self.head[:7]
+        threads = "a review opened threads or requested changes"
+        for _ in range(3):
+            self.read(1, self.head, flags=["review-threads"], ready=False)
+            self.codex(1, self.head)
+            self.assertEqual(self.cos("merge-verified", "--auto").returncode, 0)
+            answered = {e["item"] for e in self.log() if e["kind"] == "answer"}
+            for e in self.log():
+                if e["kind"] == "ask" and e["seq"] not in answered:
+                    self.append(kind="answer", item=e["seq"], task=e["task"], text="seen", actor="human")
+            self.read(1, self.head)
+            self.codex(1, self.head, status="in_progress")
+            self.assertEqual(self.cos("merge-verified", "--auto").returncode, 0)
+        # Each change of what it waits on is noted, but the human is asked once at this head.
+        self.assertEqual(self.waits(), [f"standing-waits:{seq}:#1@{h}: {why}"
+                                        for why in [threads, "Codex's review is in_progress"] * 3])
+        self.assertEqual([e["key"] for e in self.log() if e["kind"] == "ask"], [f"standing-waits:{seq}:#1@{h}"])
 
     def test_a_grant_withdrawn_changed_or_for_another_repo_covers_nothing_and_a_standing_approval_wins(self):
         url = "https://github.com/o/r/pull/1"

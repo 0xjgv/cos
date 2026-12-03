@@ -1,7 +1,7 @@
 `tests/test_standing.py`: `cos merge-verified` (`cos/bin/standing.py`) on real git repos (a bare origin whose PR heads live at `refs/pull/<n>/head` as on GitHub, a clone that moves main, and each task's worktree),
 a real ledger,
 a stub admin `/query` holding each PR's `last`,
-stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, failing on a marker file, and of a page of a PR's comments from `codex/<n>`, the page after cursor c from `codex/<n>.<c>`, else none),
+stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, failing on a marker file, and of a page of a PR's comments from `codex/<n>`, the page after cursor c from `codex/<n>.<c>`, else none; its merge failing while `merge-fails` exists, printing it),
 a stub `ledger` that fails `ask`,
 the history read `show <task> --json`,
 or `cos evidence`'s `show --json <task>`,
@@ -33,7 +33,7 @@ that GitHub read lapsing the approval on another base, an open thread or changes
 that GitHub read waiting, with one stderr line and nothing merged, when its answer holds `errors` (the review threads unread, the rest ready) or `gh` fails, then merging once it reads whole;
 a PR with no checks that Restate reads ready (its `no_checks_since` past the grace) merging, GitHub read with none too;
 an after= PR waiting until its first PR reads merged, then merging;
-`--auto` printing only what it did, a failed merge waiting with no merge recorded, only each run's note of what it waited on;
+`--auto` printing only what it did, two failed merges with different `gh` errors waiting with no merge recorded, noted once (`not merged: the merge failed`) while each run prints `gh`'s own words;
 a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs, and `--dry-run` runs for anyone: no terminal, `claude` above it, or `LEDGER_AS` set.
@@ -61,6 +61,7 @@ and telling it again at the next head when no comment of Codex's holds a review 
 and again for the task's next PR at the same head;
 waiting, never lapsing, on open threads, changes requested, CONFLICTING, unresolved findings, a review in progress, a failed check log, failing evidence, held= at H', not ready, an after= PR not merged, and GitHub's last read showing open threads;
 what would lapse a standing approval asking the human once (`standing-waits:<seq>:#<PR number>@<sha7>`), then noted, a plain wait noted alone, a second run writing nothing, and the same objection read again right before the merge noted again with its ask still open, so not repeated;
+at one head, open threads alternating with Codex's review in progress over three cycles, the human answering each ask, each change noted and the human asked once;
 a live standing approval of its own winning over the grant (a lead commit lapses it),
 the human's withdrawal written while `cos evidence` reads holding the merge back,
 `cos decide --standing-repo` granting and `--off` withdrawing,

@@ -898,8 +898,8 @@ HELP = (
             "tree exactly `git merge-tree`'s of its parents, with no conflict: a resolution is code Codex did not "
             "review); it reads your decisions and Codex's review again right before the merge; anything else, an "
             "unreadable read included, waits and lapses nothing, noted as standing-waits:<seq>:#<PR number>@<sha7>; "
-            "what would lapse a standing approval asks you too when its note is new (that key, which an ask still "
-            "open reuses); Codex not having reviewed H' or such a commit, whatever that review's state, asks its "
+            "what would lapse a standing approval asks you too when its note is new, once per PR and head (that key, "
+            "on the task); Codex not having reviewed H' or such a commit, whatever that review's state, asks its "
             "lead once per head to comment \"@codex review\"",
             "`--covers <worktree> <base> <C> <H'>` runs that rule alone, from git alone (no restate-server, ledger or "
             "human check): exit 0 and nothing printed when C covers H' with <base> (a ref or oid) as the base, else "

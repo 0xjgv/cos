@@ -41,8 +41,9 @@ latest such event being an approve, until a reject (--off) withdraws it; one who
 It covers each open task of its ledger whose PR is in the repo and that has no live standing approval, which wins;
 cos queue lists the PR as merging when verified. A covered PR has no approved head, base or PR: it is judged as above
 but for the rules about H, at the base Restate read, and nothing lapses: every lapse is a wait, whose note, when new,
-follows an ask of the human (key the note's standing-waits:<seq>:#<PR number>@<H' sha7>, so an ask still open is not
-repeated); the human's reject of its ready item at H' waits too. Last, once all else passes, gh reads every page of
+follows an ask of the human on the task once per PR and head (key the note's standing-waits:<seq>:#<PR number>@<H'
+sha7>: an ask with it among the task's events, answered or not, is not repeated); the human's reject of its ready
+item at H' waits too. Last, once all else passes, gh reads every page of
 the PR's comments, 100 a page; of the Codex bot's (chatgpt-codex-connector) with <!-- codex-review-state:v1 {json}
 --> in it, which Codex makes early and edits in place, the one GitHub updated last must have a code_review at a
 commit C covering H': H' is C, or adds to it along its first-parent line only clean merges of the base (as from H
@@ -390,15 +391,22 @@ def lines_of(resolved):
     return ", ".join(f"{path} (+{added} -{deleted})" for path, added, deleted in resolved)
 
 
+def asked(events, key):
+    """Whether a task's events hold an ask keyed key, answered or not."""
+    return any(e.get("kind") == "ask" and e.get("key") == key for e in events)
+
+
 def note(env, t, d, sha, why, events, ask=None):
     """Note on task t what approval d waits on at head sha (standing-waits:<approval_key>@<sha7>: why), what cos queue
-    shows, unless its latest such note among events says so already; with ask, ask the human that first (keyed by the
-    note's head), and note nothing unless the ask is in, so the next run asks again. An error line, else None."""
+    shows, unless its latest such note among events says so already; with ask, ask the human that first, on t and
+    keyed by the note's head, once per head (asked), and note nothing unless the ask is in, so the next run asks
+    again. An error line, else None."""
     head = f"{review_queue.WAITS}{review_queue.approval_key(t, d)}@"
     text = f"{head}{sha[:7]}: {why}"
     if review_queue.noted(events, head) == text:
         return None
-    if ask and effects.ask("-", ask, "human", f"{head}{sha[:7]}", env) is None:
+    key = f"{head}{sha[:7]}"
+    if ask and not asked(events, key) and effects.ask(t["id"], ask, "human", key, env) is None:
         return None  # effects.ask printed why
     ok, _, err = run("ledger", "say", t["id"], text, "--as", ACTOR, env=env)
     return None if ok else f"ledger say failed: {err.strip()}"
@@ -429,7 +437,7 @@ def act(ledger, env, t, d, s, verdict, why, resolved):
         return f"lapsed {url} at {sha}: {why}"
     merged, method = review_queue.merge({"pr": url, "sha": s["sha"]})
     if not merged:
-        raise Wait(f"{url} was not merged at {sha}: {method}")
+        raise Wait("not merged: the merge failed", method)
     key = f"{review_queue.MERGED}{review_queue.approval_key(t, d)}"
     done = f"cos merge-verified merged {url} at {sha} ({method}) on"
     basis = (f"standing approval for {repo}" if repo else f"approval at {head}") \
@@ -515,7 +523,7 @@ def main(argv):
                 verdict, why, resolved = judge(ledger, t, after, d, s, objects, events)
                 if verdict == "unreviewed":
                     verdict, key = "wait", f"codex-unreviewed:{t['id']}:#{s['number']}:{s['sha'][:7]}"
-                    if not a.dry_run and not any(e.get("kind") == "ask" and e.get("key") == key for e in events):
+                    if not a.dry_run and not asked(events, key):
                         tell(ledger, env, t, f"cos merge-verified merges {url} on the human's standing approval for "
                                              f"{repo} once Codex's review of its head is clean, but {why}: comment "
                                              '"@codex review" on your PR, then end your turn', key)
