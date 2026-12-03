@@ -291,13 +291,15 @@ HELP = (
             "ledger stays held until both exit",
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
-            "cos-<repo dir>), shared by every chief of the repo on any Claude Code account or harness: a Claude "
-            "chief gets it as its autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and "
-            "MEMORY.md as it stands")),
+            "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
+            "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
+            "autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and MEMORY.md as it stands",
+            "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
+            "which its chief promotes into it")),
         ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
          "shared folder", "w", ("memory migrate [--config <dir>]...",), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
-            "cos-<repo dir>); run this once in the repo, by hand: nothing migrates on its own",
+            "cos-<main checkout dir>); run this once in the repo, by hand: nothing migrates on its own",
             "it copies each config dir's projects/<main checkout's path, each character but a letter or digit a "
             "dash>/memory there ($CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each ~/.claude-<account> "
             "with projects/, not a backup such as ~/.claude-work.bak, or each `--config <dir>`), renames it "
@@ -324,7 +326,7 @@ HELP = (
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
             "`--profile <name>` (see `cos profiles`) gives the lead its terms after the lead terms, its harness, and "
-            "its skills, plugins and memory as Claude Code settings through `rex-agents launch --settings`: "
+            "its skills and plugins as Claude Code settings through `rex-agents launch --settings`: "
             "profile=<name> and harness=<spec> on the task, kept by `--recover`, split out by `cos retro`; the "
             "profile and its required plugins must be available, and a Codex profile with inline files needs Rex's "
             "--append-system-prompt-file",
@@ -361,8 +363,16 @@ HELP = (
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
-            "with an older rex-agents that lacks --settings the lead keeps its own memory, skills and plugins, and "
-            "`cos start` says so",
+            "with an older rex-agents that lacks --settings the lead keeps its own skills and plugins and writes "
+            "Claude Code's own memory, and `cos start` says so",
+            "a lead reads its repo's memory, the chiefs' folder (`cos chief`), at the end of its terms: the folder "
+            "and MEMORY.md's first 200 lines as they stood at launch (`cos terms --hook` hands a Claude lead a newer "
+            "index at its next restart or compaction)",
+            "it writes no shared memory: its terms forbid it, a Claude lead's settings (a `cos profile` session's "
+            "too) turn Claude Code's own memory off (autoMemoryEnabled: false) and deny its file-editing tools any "
+            "path under the state root's memory/ and profiles/*/memory/ (a shell command is not stopped), and a "
+            "Codex lead runs with memories.generate_memories=false, so it adds nothing to the memories every Codex "
+            "session of the user shares; the lead gets the caller's state root (COS_STATE)",
             "the lead's PATH starts with cos/shims: its git refuses a direct `git stash`, since the stash is shared "
             "by every worktree of a repo, but does not see git by absolute path, git aliases, hooks, --autostash, "
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
@@ -397,15 +407,17 @@ HELP = (
             "skills list; a name with no skill does nothing",
             "plugins, comma-separated: every other installed plugin is turned off, and PLUGIN is the first one's "
             "install path; absent keeps the user's",
-            "memory: an absolute path, or ./ relative to a user profile's directory, such as ./memory; default "
-            "${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory; both launch commands use the same directory",
+            "a memory field is ignored, as is any field cos does not know: a profile keeps no memory, its leads "
+            "read their repo's (`cos start`), and on Claude Code its leads and `cos profile` sessions alike run "
+            "with Claude Code's own memory off and edits denied under the state root's memory/ and "
+            "profiles/*/memory/, since only chiefs write memory",
             "permission_mode: a `claude --permission-mode` value (acceptEdits, auto, bypassPermissions, dontAsk, "
             "manual or plan; any other refuses the launch); `cos profile` passes it, absent keeps Claude Code's "
             "default; a lead runs it, absent runs bypassPermissions",
             "inline: comma-separated files, absolute or under PLUGIN/, whose text both launch commands append after "
             "the terms, so it rides the system prompt and outlasts a context summary; a missing file refuses the "
             "launch",
-            "a Codex harness uses native settings for skills, plugins, memory and permissions; its optional "
+            "a Codex harness uses native settings for skills, plugins and permissions; its optional "
             "codex_plugin: <plugin>@<marketplace> requires that plugin installed and enabled and supplies the PLUGIN "
             "path for the terms and inline",
             "`lead`, every lead's profile unless `cos start` names another, works in poteto-mode from the pstack "
@@ -905,7 +917,7 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, profile memory,
+                          `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
@@ -988,7 +1000,7 @@ def memory(args):
     if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
         print(usage("memory"), file=sys.stderr)
         return 2
-    return chief_memory.migrate(*repo(), given or chief_memory.configs())
+    return chief_memory.migrate(repo()[0], given or chief_memory.configs())
 
 
 def launch_profile(args):
@@ -1019,12 +1031,10 @@ def launch_profile(args):
         if kind == "claude":
             if env.get("COS_LEAD_CONFIG"):
                 env["CLAUDE_CONFIG_DIR"] = env["COS_LEAD_CONFIG"]
-            settings = spec["settings"]
-            Path(settings["autoMemoryDirectory"]).mkdir(parents=True, exist_ok=True)
             command.extend(["--effort", spec["effort"]])
             if spec["permission_mode"]:
                 command.extend(["--permission-mode", spec["permission_mode"]])
-            command.extend(["--settings", json.dumps(settings), f"--append-system-prompt={terms}"])
+            command.extend(["--settings", json.dumps(spec["settings"]), f"--append-system-prompt={terms}"])
         else:
             # TOML basic strings follow JSON escaping and also forbid raw DEL.
             instructions = json.dumps(terms, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -1698,7 +1708,8 @@ def _launch_lines():
         out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
     else:
         launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a lead keeps its own memory, skills and plugins, not its profile's",
+        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not its profile's, and writes its own "
+                               "memory",
                  "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
                                                 "with inline files refuses to start"}
         gaps = [flag for flag in lacks if flag not in launch]
