@@ -586,8 +586,9 @@ def flags(args):
     out, takes = [], None  # takes: the option the next word is the value of
     for a in args[:args.index("--")] if "--" in args else args:
         if a.startswith("-"):
-            keep, takes = a.split("=", 1)[0] not in CONVERSATION, None if "=" in a or a in NO_VALUE else a
-        else:
+            keep = a.split("=", 1)[0] not in CONVERSATION
+            takes = None if "=" in a or a in NO_VALUE else a
+        else:  # the value of the option before it, or a prompt
             keep, takes = bool(takes) and takes not in CONVERSATION, None
         if keep:
             out.append(a)
