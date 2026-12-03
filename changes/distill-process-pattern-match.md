@@ -1,1 +1,1 @@
-The lead terms tell a lead to find, wait on or stop its own processes by the pid or task id it started them with, never by a name pattern such as `pkill -f`, since other leads run the same commands on the machine.
+The lead terms tell a lead to find or wait on its own processes by the pid or task id it started them with, never by a name pattern such as `pgrep -f`, since other leads run the same commands on the machine.
