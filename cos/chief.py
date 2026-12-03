@@ -401,12 +401,13 @@ def open_side(ledger, block):
     return side.open_pane(str(ledger), block)
 
 
-def open_asker(ledger, block):
-    """`cos asker` below the chief's Rex pane block, unless the ledger's asker runs (README's The asker):
-    asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
+def open_asker(ledger, block, config):
+    """`cos asker` below the chief's Rex pane block on the chief's Claude Code config (None: the default account),
+    unless the ledger's asker runs (README's The asker): asker.open_pane's (its block, how). Raises leadpane.Error
+    when Rex cannot do it."""
     sys.path.insert(0, str(PKG / "bin"))
     import asker
-    return asker.open_pane(str(ledger), block, os.getcwd())
+    return asker.open_pane(str(ledger), block, os.getcwd(), config)
 
 
 def side_open(args):
@@ -591,7 +592,7 @@ def launch(args):
                     print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
             if os.environ.get("REX_BLOCK"):
                 try:
-                    open_asker(ledger, os.environ["REX_BLOCK"])
+                    open_asker(ledger, os.environ["REX_BLOCK"], env.get("CLAUDE_CONFIG_DIR"))
                 except Exception as exc:  # nothing about it may stop a chief either: `cos asker` starts it by hand
                     print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
                           "cos asker` starts it", file=sys.stderr)

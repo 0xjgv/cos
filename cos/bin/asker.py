@@ -69,14 +69,13 @@ def live(ledger):
     return [p for p, n in now if n and n == p["start"]]
 
 
-def open_pane(ledger, block, cwd):
+def open_pane(ledger, block, cwd, config):
     """(the asker's block, opened | reused | replaced) below block, the chief's pane, running `cos asker` in cwd,
-    where Claude Code already trusts the folder (leadpane.beside), on the opener's Claude Code config, which the pane's
-    login shell would not set; (None, "running") while the recorded asker runs. Raises leadpane.Error when Rex cannot
-    do it."""
+    where Claude Code already trusts the folder (leadpane.beside), on config, the chief's Claude Code config (None:
+    the default account), which the pane's login shell would not set; (None, "running") while the recorded asker
+    runs. Raises leadpane.Error when Rex cannot do it."""
     if live(ledger):
         return None, "running"
-    config = os.environ.get("CLAUDE_CONFIG_DIR")
     command = ["env", f"LEDGER_DIR={ledger}", *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "cos", "asker"]
     return leadpane.beside(block, label(ledger), command,
                            "--split=below", "--ratio", RATIO, "--cwd", cwd)

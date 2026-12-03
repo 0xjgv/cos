@@ -781,6 +781,8 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertIn("--resume", self.launched(result))
         self.assertIn(f"resuming it on its Claude account {work}.", result.stderr)
         self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (str(work), str(work)))
+        # Its asker runs on that account too, not on the caller's.
+        self.assertIn(f"CLAUDE_CONFIG_DIR={work}", self.splits()[-1])
         # The default account runs with no CLAUDE_CONFIG_DIR, as a chief started there did.
         default = self.root / "home" / ".claude"
         self.record(live=False, config=str(default))
