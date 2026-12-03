@@ -648,9 +648,12 @@ def merge(item):
 def picked(item, verdict, reason):
     """(the option an approve picks, the rest of its reason): the page and --next send "<option id>[: <reason>]"."""
     options = (item.get("options") or []) if verdict == "approve" and reason else []
-    for i, o in enumerate(options):  # a whole option, sent for one whose id repeats, with or without a note
-        if option_reason(options, i) == o and (reason == o or reason.startswith(o + ":")):
-            return o, reason[len(o):].removeprefix(":").strip()
+    if reason in options:  # a whole option: sent for one whose id repeats
+        return reason, ""
+    whole = [o for i, o in enumerate(options) if option_reason(options, i) == o]
+    for o in sorted(whole, key=len, reverse=True):  # the same with a typed reason after it, the longest first
+        if reason.startswith(o + ":"):
+            return o, reason[len(o) + 1:].strip()
     head, _, rest = reason.partition(":")
     for o in options:
         if (o.split(":")[0].strip() or o) == head.strip():
