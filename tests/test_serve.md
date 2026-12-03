@@ -1,8 +1,7 @@
 `tests/test_serve.py`: `cos serve` (`cos/serve.py`) against a stub `reason-network` and a temp state root: `--host-only` listening as `teammates` and `cos-actions` and running `cos doctor --alert` after its first wait (its pop-up sent) and none while the listeners start while it keeps running and runs no distill and no canary,
 and removes a canary stamp left from an orchestrator past,
-`cos revive --auto` running by default and `cos restart-stale --auto` alone with `COS_AUTO_REVIVE=0`,
-each reading a stub `rex-agents`;
-both running each tick by default, and `off` for either in `machine.json` stopping it at its next tick while the other runs and the process stays up;
+its supervised loops reading a stub `rex-agents`;
+`cos revive --auto` and `cos restart-stale --auto` running each tick by default, and `off` for either in `machine.json` stopping it at its next tick while the other runs and the process stays up;
 `cos watchdog --auto` running each tick and stopped by `machine.json`'s `auto_watchdog` `off` at its next tick while revive runs on;
 `cos failover --auto` the same with `auto_failover`;
 `supervised`'s answer and source: on by default, `machine.json`'s `on` or `off`, `COS_AUTO_REVIVE` at `1` or `0` over it both ways, any other value ignored, and the same for `auto_watchdog` and `COS_AUTO_WATCHDOG`;

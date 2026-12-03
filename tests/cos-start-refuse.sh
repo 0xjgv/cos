@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+. "$(dirname "$0")/cos-start.bash"
+
+for bad in bad_name Upper -dash; do
+  refuses "bad name $bad" "cos-start: lead name must be 1-64 lowercase letters, digits and hyphens: '$bad'" "$bad" "${ok_args[@]}"
+done
+printf '%s\n' '{"id":"req-7","state":"todo","lead":null,"fields":{"kind":"request","from":"human","text":"T"}}' >"$tmp/tasks/req-7.json"
+refuses "a request" "cos-start: req-7 is a request: start a task for it, then ledger set <task> request=req-7" req-7 "${ok_args[@]}"
+rm "$tmp/tasks/req-7.json"
+touch "$tmp/ledger-down"
+refuses "ledger down" "cos-start: ledger show a failed" a "${ok_args[@]}"
+rm "$tmp/ledger-down"
+refuses "no brief" "cos-start: no brief file: $tmp/nope.md" a --repo "$repo" --branch feat-a --title T --brief "$tmp/nope.md" --done D
+for bad in list rm done prune; do
+  refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D
+done
+printf 'my notes\n' >"$tmp/brief a.terms.md"
+refuses "foreign terms file" "cos-start: $tmp/brief a.terms.md exists without the lead terms: move it" a "${ok_args[@]}"
+rm "$tmp/brief a.terms.md"
+refuses "not a repo" "cos-start: not a git repo: $tmp/home" a --repo "$tmp/home" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
+usage=$("$root/bin/cos-start" --help) || fail "--help: exited $?"
+[[ $usage == "usage: cos start <lead> --repo "* ]] || fail "--help: got '$usage'"
+[[ $("$root/bin/cos-start" -h) == "$usage" ]] || fail "-h: not the usage"
+status=0
+got=$("$root/bin/cos-start" 2>&1) || status=$?
+[[ $status -eq 2 && $got == "$usage" ]] || fail "no args: exited $status with '$got'"
+refuses "missing done" "cos-start: $usage" a --repo "$repo" --branch feat-a --title T --brief "$tmp/brief a.md"
+LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_args[@]}"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "refusals changed state"
+
+seed_ledgers
+
+jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
+  fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
+# Two stalled PRs, as their PR objects last read them.
+jq -n '{rows: [range(1; 3) as $n | {service_name: "PR", service_key: "https://github.com/o/r/pull/\($n)", key: "last",
+  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)",
+  sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
+  checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
+  >"$tmp/query.json"
+held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
+  printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
+    "cos-start: hold a until one merges or closes, then rerun: ${s% }"; }
+COS_QUEUE_MAX=2 refuses "queue full" "$(held a "${ok_args[@]}")" a "${ok_args[@]}"
+COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-run)" a "${ok_args[@]}" --dry-run
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
+COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
+COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
+rm "$tmp/query.json"
+rm "$tmp/board"
+
+# A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
+# the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.
+holds() { jq -n --arg id "$1" --arg s "$2" --arg r "$3" --arg b "$4" '{tasks: [{id: $id, lead: $id, state: $s, fields: {repo: $r, branch: $b}}]}'; }
+holds b active "$repo" feat-a >"$tmp/board.cos-sibling"
+refuses "branch held in another ledger" \
+  "cos-start: branch feat-a of $repo is held by open task b in ledger $tmp/state/cos-sibling: two leads would share one worktree; pick another branch, or end b first" \
+  a "${ok_args[@]}"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "branch held: changed state"
+touch "$tmp/board-down.cos-sibling"
+rm "$tmp/board.cos-sibling"
+refuses "a ledger unread" \
+  "cos-start: a ledger's board cannot be read, so whether another task holds branch feat-a of $repo is unknown: $tmp/state/cos-sibling" \
+  a "${ok_args[@]}"
+rm "$tmp/board-down.cos-sibling"
+for free in "b done $repo feat-a" "b active $tmp/elsewhere feat-a" "b active $repo feat-b"; do
+  read -r id s r b <<<"$free"
+  holds "$id" "$s" "$r" "$b" >"$tmp/board.cos-sibling"
+  "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "free branch ($free): $(cat "$tmp/err")"
+done
+# One repo by any path: a task that named the checkout holds the branch for a start from a folder in it.
+mkdir "$repo/sub"
+holds b active "$repo" feat-a >"$tmp/board.cos-sibling"
+refuses "branch held, repo named by a folder in it" \
+  "cos-start: branch feat-a of $repo/sub is held by open task b in ledger $tmp/state/cos-sibling: two leads would share one worktree; pick another branch, or end b first" \
+  a --repo "$repo/sub" --branch feat-a --title T --brief "$tmp/brief a.md" --done D
+rmdir "$repo/sub"
+# A crash in the check is no holder.
+echo '{"tasks": [1]}' >"$tmp/board.cos-sibling"
+got=$("$root/bin/cos-start" a "${ok_args[@]}" --dry-run 2>&1 >/dev/null) && fail "a crashed check: started"
+[[ $(tail -n 1 <<<"$got") == "cos-start: cannot check whether another task holds branch feat-a of $repo: effects.py holder failed" ]] ||
+  fail "a crashed check: '$got'"
+# The branch wt-impl resolves the name to must be free too.
+holds b active "$repo" lin-1-thing >"$tmp/board.cos-sibling"
+echo lin-1-thing >"$tmp/wt-branch"
+printf 'Resolve the name.\n' >"$tmp/brief c.md"
+got=$(start c 2>&1 >/dev/null) && fail "resolved branch held: started"
+[[ $got == *"cos-start: branch lin-1-thing of $repo is held by open task b in ledger $tmp/state/cos-sibling"* ]] ||
+  fail "resolved branch held: '$got'"
+! grep -q '^ledger set c ' "$tmp/log" || fail "resolved branch held: recorded $(cat "$tmp/log")"
+git -C "$repo" worktree remove "$repo/.worktrees/lin-1-thing"
+git -C "$repo" branch -qD lin-1-thing
+rm -f "$tmp/wt-branch" "$tmp/tasks/c" "$tmp/tasks/c.json" "$tmp/log" "$tmp/brief c.md"
+rm "$tmp/board.cos-sibling"
+holds a active "$repo" feat-a >"$tmp/board.cos-chief"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "its own task holds the branch: $(cat "$tmp/err")"
+rm "$tmp/board.cos-chief"
+
+echo "cos-start-refuse: ok"

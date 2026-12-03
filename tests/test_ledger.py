@@ -163,13 +163,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("inbox", "--all"), [])
         self.assertIn("is dropped", self.run_l("ask", "x", "late?", ok=False).stderr)
 
-    def test_remind_is_an_unknown_verb(self):
-        self.run_l("new", "x", "X")
-        r = self.run_l("remind", "x", "--in", "5m", "t", ok=False)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn("invalid choice: 'remind'", r.stderr)
-        self.assertEqual([e["kind"] for e in self.log()], ["new"])
-
     def test_an_old_remind_event_still_loads(self):
         self.run_l("new", "x", "X")
         with open(self.repo / ".git/ledger/events.jsonl", "a") as fh:
@@ -179,13 +172,16 @@ class Ledger(unittest.TestCase):
         self.assertIn("ana: remind check the deploy", self.run_l("show", "x").stdout)
         self.run_l("set", "x", "state=dropped")
 
-    def test_wait_flags_are_gone(self):
+    def test_the_remind_verb_and_wait_flags_are_gone(self):
         self.run_l("new", "x", "X")
-        for argv in (("ask", "x", "go?", "--wait"), ("inbox", "--wait"), ("inbox", "--after", "1"),
-                     ("ask", "x", "go?", "--timeout", "1")):
+        for argv, why in ((("remind", "x", "--in", "5m", "t"), "invalid choice: 'remind'"),
+                          (("ask", "x", "go?", "--wait"), "unrecognized arguments"),
+                          (("inbox", "--wait"), "unrecognized arguments"),
+                          (("inbox", "--after", "1"), "unrecognized arguments"),
+                          (("ask", "x", "go?", "--timeout", "1"), "unrecognized arguments")):
             r = self.run_l(*argv, ok=False)
             self.assertEqual(r.returncode, 2, argv)
-            self.assertIn("unrecognized arguments", r.stderr)
+            self.assertIn(why, r.stderr)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
     def test_head(self):
