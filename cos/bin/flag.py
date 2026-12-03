@@ -155,7 +155,8 @@ def main(argv):
         return 1
     item = json.loads(out)
     if item.get("existing"):
-        print(f"#{item['seq']} already open in {name} (key {key}); not rung again")
+        print(f"#{item['seq']} already in {name}'s suggestion box (key {key})" if a.idea
+              else f"#{item['seq']} already open in {name} (key {key}); not rung again")
         return 0
     if a.idea:
         print(f"filed idea #{item['seq']} in {name}; no ring: the weekly triage (cos distill) reads it")

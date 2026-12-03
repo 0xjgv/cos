@@ -228,7 +228,7 @@ class FlagTests(unittest.TestCase):
                                        f"evidence: {shlex.quote(str(self.src / 'ev.log'))}")
         self.assertTrue(item["key"].startswith("idea:"), item)
         again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow")
-        self.assertEqual(again.stdout, f"#1 already open in cos-x (key {item['key']}); not rung again\n")
+        self.assertEqual(again.stdout, f"#1 already in cos-x's suggestion box (key {item['key']})\n")
         self.assertEqual(self.sends(), [])
         # Nothing nags the chief about it: claim.owed reads only its own items, which a flag is.
         self.assertEqual(self.owed(self.cos_x), "None")
