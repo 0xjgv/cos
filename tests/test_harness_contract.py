@@ -503,8 +503,8 @@ class Contract(unittest.TestCase):
         commands = re.findall(r"`(ledger [^`]+)`", section)
         self.assertIn('ledger request --promise --when "<terms>" -- "<what you will do>"', commands)
         self.assertIn('ledger set <req> when="<terms>"', commands)
-        held = 'ledger request --promise --when "queue<5" -- "held: <the rerun line>"'
-        self.assertIn(f"`{held}`", text, "a held start is a promise that fires when a slot frees")
+        held = "ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'"
+        self.assertIn(f"`{held}`", text, "a held start is the promise cos start prints, which fires when a slot frees")
         for command in commands + [held]:
             with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
                 try:

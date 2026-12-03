@@ -94,15 +94,20 @@ def value_of(t, key):
     return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
 
 
-def checked_when(s, text):
-    """text's terms written as the ledger keeps them, once each parses and each local task term names a task here."""
+def checked_when(store, s, text):
+    """text's terms written as the ledger keeps them, once each parses, each local task term names a task here and
+    each <ledger>/<task> term a ledger beside store's (a sibling directory holding events.jsonl, as cos promises reads
+    it)."""
     try:
         terms = when.parse(text)
     except ValueError as exc:
         raise Refuse("bad_when", str(exc)) from None
     for t in terms:
-        if t.kind == "task" and t.value[0] is None:
-            tid = t.value[1]
+        ledger, tid = t.value if t.kind == "task" else (None, None)
+        if ledger:
+            need((store.root.resolve().parent / ledger / "events.jsonl").is_file(), "bad_when",
+                 f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
+        elif tid:
             need(tid in s.tasks and not model.is_request(s.tasks[tid]), "bad_when",
                  f"Unknown task: {tid}. A term names a task here, or <ledger>/<task> for another ledger's.")
     return " ".join(t.text for t in terms)
@@ -144,7 +149,7 @@ def cmd_request(store, a):
         return {"kind": "new", "task": tid, "title": title, "lead": None,
                 "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
                            **({"key": a.key} if a.key else {}),
-                           **({"when": checked_when(s, a.when)} if a.when is not None else {})}}
+                           **({"when": checked_when(store, s, a.when)} if a.when is not None else {})}}
     e = write(store, a.actor, build)
     if found:
         e = {**found[0], "existing": True}
@@ -177,7 +182,7 @@ def cmd_set(store, a):
             if item := model.fired(a.task, [i for i in s.items.values() if i["task"] == a.task]):
                 raise Refuse("bad_when", f"{a.task} fired already (#{item['n']}) and never fires again; file the new "
                                          "trigger with ledger request --promise --when.")
-            fields["when"] = checked_when(s, fields["when"])
+            fields["when"] = checked_when(store, s, fields["when"])
         req = fields.get("request")
         if req:
             need(req in s.tasks, "bad_request", f"Unknown request: {req}.")

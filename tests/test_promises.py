@@ -3,6 +3,7 @@ one inbox item for the driver and a ring to the ledger's live chief; a blocked t
 ledger is the real one on temp ledgers; Reason, the chief's session registry and Restate's ingress are faked, and the
 clock, the load average and the queue are patched."""
 import calendar
+import hashlib
 import io
 import json
 import os
@@ -238,6 +239,16 @@ class Promises(unittest.TestCase):
         self.assertIn(f"cos-x/{merged}: {PR} holds (merged); fired: ", out)
         self.assertEqual((len(self.fired(merged)), len(self.fired(closed))), (1, 1))
 
+    def test_a_pr_with_no_pr_object_is_unread_and_says_to_watch_it(self):
+        # No lead pushed it and no one ran cos watch, or its object was pruned: PR.get reads no state.
+        self.chief()
+        rid = self.promise("Release once it merges", PR)
+        self.assertEqual(self.sweep("--auto"),
+                         f"cos-x/{rid}: {PR} unread (no PR object: run cos watch {PR} so cos reads it); waits\n")
+        self.restate.prs[PR] = {"subscribers": []}
+        self.assertIn("unread (no PR object: run cos watch", self.sweep("--auto"))
+        self.assertEqual(self.fired(rid), [])
+
     def test_queue_leads_and_load_terms_fire_on_their_condition(self):
         self.chief()
         q = self.promise("Start the guard lead", "queue<3")
@@ -281,7 +292,10 @@ class Promises(unittest.TestCase):
         y = self.ledger("cos-y")
         self.l("new", "qa", "QA teammate", ledger=y)
         rid = self.promise("Check the tested revision", "cos-y/qa")
+        # Filing needs the ledger here; one removed since reads unread.
+        self.ledger("cos-z")
         gone = self.promise("Never here", "cos-z/qa")
+        shutil.rmtree(self.state / "cos-z")
         out = self.sweep("--auto")
         self.assertEqual(out, f"cos-x/{gone}: cos-z/qa unread (no ledger cos-z here); waits\n")
         self.l("set", "qa", "state=active", ledger=y)
@@ -303,12 +317,44 @@ class Promises(unittest.TestCase):
         first = self.sweep("--auto")
         self.sweep("--auto")
         [(n, to, actor, key, text)] = self.fired("next")
-        self.assertEqual((to, actor, key, text), ("driver", "cos", "fired:next:dep",
+        digest = hashlib.sha256(b"dep").hexdigest()[:12]
+        self.assertEqual((to, actor, key, text), ("driver", "cos", f"fired:next:{digest}",
                                                   "FIRED next: dep is done; set next active, clear wait_for and tell "
                                                   "its lead."))
         self.assertEqual(first, f"cos-x/next: wait_for=dep holds (done); fired: filed #{n} in cos-x; rang its chief\n")
         self.assertEqual(self.sends(), [f"me/cos-x-2@m {text} (inbox #{n})"])
-        self.assertEqual(self.sweep(), "", "a fired wait_for is the chief's now")
+        self.assertEqual(self.sweep(), "cos-x/next: wait_for=dep holds (done); fired already\n",
+                         "a fired wait_for is the chief's now")
+
+    def test_a_wait_for_on_a_task_not_blocked_never_fires(self):
+        self.chief()
+        self.l("new", "dep", "Dep", "--lead", "ana")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=dep")
+        blocked = effects.read_board(dict(os.environ, LEDGER_DIR=str(self.x)))
+        # Unblocked by hand with wait_for left behind: stale, as cos board reads it.
+        self.l("set", "next", "state=active")
+        self.l("set", "dep", "state=dropped")
+        self.assertEqual((self.sweep(), self.sweep("--auto")), ("", ""))
+        # A pass that read the board while it was blocked files nothing once it is not.
+        with mock.patch.object(effects, "read_board", lambda env=None: blocked):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired("next"), self.sends()), ([], []))
+
+    def test_a_wait_for_between_two_long_task_names_fires_under_a_key_the_ledger_takes(self):
+        self.chief()
+        dep, task = "d" * 63, "t" * 63
+        self.l("new", dep, "Dep")
+        self.l("new", task, "Task", "--lead", "bo")
+        self.l("set", task, "state=active")
+        self.l("set", task, "state=blocked", f"wait_for={dep}")
+        self.l("set", dep, "state=dropped")
+        self.assertIn("; fired: filed #", self.sweep("--auto"))
+        [(_, _, _, key, _)] = self.fired(task)
+        self.assertEqual(key, f"fired:{task}:{hashlib.sha256(dep.encode()).hexdigest()[:12]}")
+        self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual(len(self.fired(task)), 1)
 
     def test_the_read_only_pass_prints_what_it_would_fire_and_writes_and_sends_nothing(self):
         self.chief()

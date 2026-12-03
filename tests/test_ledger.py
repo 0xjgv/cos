@@ -654,6 +654,10 @@ class Ledger(unittest.TestCase):
 
     def test_request_when_holds_its_terms_and_refuses_a_bad_one(self):
         self.run_l("new", "build", "Build it")
+        # Another ledger is a directory beside this one (<repo>/.git/ledger) holding events.jsonl.
+        (self.repo / ".git/cos-y").mkdir()
+        (self.repo / ".git/cos-y/events.jsonl").write_text("")
+        (self.repo / ".git/cos-w").mkdir()
         terms = "build https://github.com/o/r/pull/7 2026-12-03T15:00Z queue<5 leads<10 load<8 cos-y/qa"
         rid = self.request("Write the docs", "--promise", "--when", terms.replace(" ", "  "))["task"]
         self.assertEqual(self.json("show", rid)["fields"], {"kind": "request", "from": "chief", "text": "Write the docs",
@@ -663,7 +667,8 @@ class Ledger(unittest.TestCase):
         self.assertEqual(self.json("show", mine)["fields"]["from"], "human")
         written = len(self.log())
         for bad, why in (("soon", "soon"), ("nope", "Unknown task: nope"), (rid, f"{rid} is a request"),
-                         ("", "no term"), ("build 2026-13-03T15:00Z", "2026-13-03T15:00Z")):
+                         ("", "no term"), ("build 2026-13-03T15:00Z", "2026-13-03T15:00Z"),
+                         ("cos-z/qa", "Unknown ledger: cos-z"), ("build cos-w/qa", "Unknown ledger: cos-w")):
             r = self.run_l("request", "--promise", "--when", bad, "--json", "--", "x", ok=False)
             got = json.loads(r.stderr)
             self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), bad)
@@ -681,7 +686,8 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("when", self.json("show", rid)["fields"])
         written = len(self.log())
         for task, pair, why in (("build", "when=load<4", "when is a request's field"),
-                                (rid, "when=nope", "Unknown task: nope"), (rid, "when=load>4", "load>4")):
+                                (rid, "when=nope", "Unknown task: nope"), (rid, "when=load>4", "load>4"),
+                                (rid, "when=cos-z/qa", "Unknown ledger: cos-z")):
             r = self.run_l("set", task, pair, "--json", ok=False)
             got = json.loads(r.stderr)
             self.assertEqual((r.returncode, got["error"]), (1, "bad_when"), pair)

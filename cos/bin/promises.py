@@ -14,12 +14,13 @@ and its line says why; one ledger's failure never stops the others.
 Firing files one inbox item on the request for the driver, from cos and keyed fired:<req>, under the ledger's
 deliver.lock and only while no item in the request's history has that key, so it fires once whatever runs; then it
 rings the ledger's live chief at its address now (flag.ring, as cos tell does). With no live chief the item waits in
-the inbox, which the chief reads at its next start. A task, not ended, whose wait_for task is done or dropped fires
-the same way, keyed fired:<task>:<wait_for>. Nothing of a promise lives outside its ledger, so a chief restart loses
-none.
+the inbox, which the chief reads at its next start. A blocked task whose wait_for task is done or dropped fires the
+same way, keyed fired:<task>:<the first 12 hex digits of wait_for's SHA-256> (two task names can outrun the 128
+characters a key holds). Nothing of a promise lives outside its ledger, so a chief restart loses none.
 
 Runs under the system python3 (3.9); stdlib only."""
 import fcntl
+import hashlib
 import json
 import os
 import sys
@@ -60,12 +61,16 @@ def other_board(name):
 
 
 def pr_state(url):
+    """The PR's state as its PR object last read it. The poller reads only a PR some session subscribed to, and its
+    object is pruned days after the PR ends, so with no read state the term is unread until someone runs cos watch."""
     try:
         state = ingress.call("PR", prstate.pr_key(url), "get", timeout=5)
     except ingress.Error as exc:
         raise Unread(f"restate: {exc}") from None
     last = state.get("last") if isinstance(state, dict) else None
-    return (last.get("state") if isinstance(last, dict) else None) or "not read yet"
+    if not (isinstance(last, dict) and last.get("state")):
+        raise Unread(f"no PR object: run cos watch {url} so cos reads it")
+    return last["state"]
 
 
 def queue_size(_):
@@ -121,14 +126,20 @@ def judge(term, here, read):
     return t.get("state") in ENDED, t.get("state")
 
 
+def armed(field, state):
+    """Whether a task in state still waits on its field: a request's when until it ends, a task's wait_for only while
+    it is blocked (a wait_for on a task in any other state is stale)."""
+    return state == "blocked" if field == "wait_for" else state not in ENDED
+
+
 def due(env, tid, field, value, key):
-    """tid's `ledger show` while it waits to fire: not ended, its field still value, and no item keyed key in its
-    history (it fired before); else None."""
+    """tid's `ledger show` while it waits to fire: armed, its field still value, and no item keyed key in its history
+    (it fired before); else None."""
     shown = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list),
                               "ledger", "show", tid, "--json", env=env)
     if shown is None:
         raise Unread(f"ledger show {tid} failed")
-    still = shown.get("state") not in ENDED and (shown.get("fields") or {}).get(field) == value
+    still = armed(field, shown.get("state")) and (shown.get("fields") or {}).get(field) == value
     return shown if still and all(e.get("key") != key for e in shown["history"]) else None
 
 
@@ -156,10 +167,11 @@ def request_text(tid, shown):
 
 
 def waits(here):
-    """Each held promise and each wait_for on here, the ledger's board, as (its task, when or wait_for, its value)."""
+    """Each held promise and each blocked task's wait_for on here, the ledger's board, as (its task, when or wait_for,
+    its value)."""
     return [(r["id"], "when", r["when"]) for r in here.get("requests") or [] if r.get("status") == "held"] \
         + [(t["id"], "wait_for", t["fields"]["wait_for"]) for t in here["tasks"]
-           if (t.get("fields") or {}).get("wait_for") and t.get("state") not in ENDED]
+           if (t.get("fields") or {}).get("wait_for") and armed("wait_for", t.get("state"))]
 
 
 def plan(tid, field, value, here):
@@ -168,7 +180,8 @@ def plan(tid, field, value, here):
         return f"fired:{tid}", when.parse(value), \
             lambda shown: f"FIRED {tid}: {request_text(tid, shown)} (when {value})"
     state = next((t.get("state") for t in here["tasks"] if t.get("id") == value), None)
-    return f"fired:{tid}:{value}", [when.Term("task", f"wait_for={value}", (None, value))], \
+    digest = hashlib.sha256(value.encode()).hexdigest()[:12]
+    return f"fired:{tid}:{digest}", [when.Term("task", f"wait_for={value}", (None, value))], \
         lambda shown: f"FIRED {tid}: {value} is {state}; set {tid} active, clear wait_for and tell its lead."
 
 
@@ -190,8 +203,7 @@ def sweep(ledger, read, auto):
                 if not auto or any(holds is None for _, holds, _ in checks):
                     print(f"{head}; waits")
             elif not auto:
-                if due(env, tid, field, value, key):
-                    print(f"{head}; would fire")
+                print(f"{head}; {'would fire' if due(env, tid, field, value, key) else 'fired already'}")
             elif got := fire(ledger, tid, field, value, key, text):
                 print(f"{head}; {got}")
         except Exception as exc:  # the ledger's other waits run
