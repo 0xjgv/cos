@@ -739,7 +739,7 @@ class Alert(Base):
             self.t += restart.RETRY_S
         self.assertEqual((self.c.keys, self.popped), ([], []))
         (ledger, text), = self.chief
-        for want in ("lead-a", self.CONV, str(self.tmp / "deleted-worktree"), "orphaned", "close it"):
+        for want in ("lead-a", self.CONV, str(self.tmp / "deleted-worktree"), "orphaned", "close it with cos close"):
             self.assertIn(want, text)
         (self.tmp / "deleted-worktree").mkdir()  # a folder that is there restarts
         self.run_main("--auto")
