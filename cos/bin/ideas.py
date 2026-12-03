@@ -51,8 +51,8 @@ CHOICES = {"build": ("start a lead for it", "building"), "later": ("keep it in t
            "drop": ("close it; to record why, reject with your reason instead", "dropped")}
 # A settled row: what its ideas' answers say, and what that means for the agent that filed one.
 SETTLED = {"building": ("approved to build", "{ledger}'s chief starts a lead for it."),
-           "dropped": ("dropped", "Filed again, it folds into the dropped row and asks no one unless it brings a new "
-                                  "source or evidence path.")}
+           "dropped": ("dropped", "Filed again, it is dropped too and asks no one unless it brings a new source or "
+                                  "evidence path.")}
 SESSION_FIELDS = ("ledger", "seq", "at", "source", "text", "evidence", "status", "answer", "cause")
 OPEN = ("proposed", "asked")  # a row's statuses that wait on the human; the rest are decided
 
