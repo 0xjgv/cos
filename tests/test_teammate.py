@@ -1151,6 +1151,19 @@ class AskTest(RepoTest):
         self.assertEqual(self.ask("q?", result=None)[0], 0)
         self.assertEqual((self.entries()[-1]["model"], self.entries()[-1]["head"]), ("gpt-6.2-astra", head))
 
+    def test_an_answer_after_a_torn_record_starts_its_own_line(self):
+        # A record cut short (a killed ask) ends with no newline: the next answer must not join its line, where
+        # cos evidence, reading one record per line, would lose it.
+        log = self.tmp / "state/teammates/echo/requests.jsonl"
+        self.assertEqual(self.ask("q?")[0], 0)
+        with log.open("a") as f:
+            f.write('{"time": "t", "from": "b", "outco')
+        self.assertEqual(self.ask("q?")[0], 0)
+        last = json.loads(log.read_text().splitlines()[-1])
+        self.assertEqual((last["from"], last["outcome"]), ("lead-x", "answered"))
+        self.assertEqual([e["outcome"] for e in teammate.entries(log)], ["answered", "answered"])
+        self.assertEqual(log.read_text().count("\n"), 3)  # the two answers and the torn record: no blank line
+
     def test_a_thread_within_a_day_resumes_and_an_unknown_or_old_one_answers_fresh_with_a_note(self):
         self.answered("s-0", 2)
         self.answered("s-old", 30)

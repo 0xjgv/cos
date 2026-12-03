@@ -294,12 +294,26 @@ def new(name, description, harness, globally=False):
 
 
 def entries(log):
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+    """Each record in log; a line that is no JSON object (one cut short by a killed ask) is skipped."""
+    found = []
+    for line in log.read_text().splitlines() if log.exists() else []:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            found.append(entry)
+    return found
 
 
 def record(log, entry):
-    with log.open("a") as f:
-        f.write(json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n")
+    """Append entry as one line; after a record cut short with no newline, start a new line, so readers keep both."""
+    with log.open("a+b") as f:
+        torn = False
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            torn = f.read(1) != b"\n"
+        f.write((torn * "\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
 
 
 def thread(log, thread_id):

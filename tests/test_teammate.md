@@ -5,6 +5,7 @@ On its own machine it answers here, and a teammate with no machine never asks Re
 `cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address, its `model`, and no `head`.
 It replies rc 1 with nothing run for a teammate that lives elsewhere or is unknown, and answers a stray message with a note.
 `cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session, `thread`, the teammate's `model` and the asker's worktree `head` (null before its first commit), and writes `profile.json`.
+An answer logged after a record cut short (no final newline) starts its own line, and the log's readers skip the cut record.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
