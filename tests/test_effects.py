@@ -225,6 +225,7 @@ class PrState(unittest.TestCase):
         branch, one = sent[0].split("p0:")[1].split("p1:")
         self.assertNotIn("...pr", branch, "ten PRs of a branch at the full fragment cost 21 points a read")
         self.assertIn("...pr", one)
+        self.assertIn("baseRef{target{oid}}", sent[0], "GitHub holds a conflicting PR's baseRefOid; the base's head moves")
         with mock.patch.object(prstate, "gh", gh):
             prstate.states([tree])
         self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
