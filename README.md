@@ -1544,6 +1544,7 @@ The session gives each idea with no cause a slug, reusing a lesson's or another 
 Ideas fold into one row per ledger and cause, an idea with none a row of its own, ranked by their distinct sources (the `<ledger>/<task>` that filed each) plus the distinct tasks whose lessons carry the cause, then oldest first.
 A row's status is never stored: it comes from your latest ask on it, keyed `idea-ask:<ledger>:<cause>`: proposed (none), asked (open), or as you answered it in `cos queue`, building, later or dropped (a reject drops it, its reason kept);
 an answer that is not yours, or no option of the three, reads as later with a note.
+Your answer holds through a change of cause: an ask keyed for a row one of its ideas was in before, `idea-<seq>` or a cause it had earlier, counts as an ask on the row it is in now.
 A run files at most 3 asks,
 the highest ranked first,
 on proposed rows and on later or dropped rows with new evidence (an idea filed after your answer from a new source or with a new evidence path),

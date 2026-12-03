@@ -6,9 +6,10 @@ in cos queue.
 An idea's cause is the slug distill's session gave it (an `idea` row in outcomes.jsonl); one with none is a row of its
 own, idea-<seq>. A row ranks by its distinct sources (the <ledger>/<task> that filed each idea) plus the distinct tasks
 whose lessons carry its cause, then oldest first. Its status is never stored: it comes from the human's latest ask on
-the row, keyed idea-ask:<ledger>:<cause> in the row's ledger. proposed: no ask; asked: the ask is open; building, later
-or dropped: the human answered it build, later or drop with cos decide (a reject drops it); closed: no ask, and every
-idea answered without one.
+the row, keyed idea-ask:<ledger>:<cause> in the row's ledger, or keyed for a row one of its ideas was in before its cause
+changed (idea-<seq>, or a cause it was given earlier). proposed: no ask; asked: the ask is open; building, later or
+dropped: the human answered it build, later or drop with cos decide (a reject drops it); closed: no ask, and every idea
+answered without one.
 
 A run asks about at most 3 rows, the highest ranked first: proposed ones, and later or dropped ones with new evidence
 (an idea filed after the answer from a new source or with a new evidence path); fewer as cos queue nears COS_QUEUE_MAX
@@ -61,10 +62,13 @@ def causes(rows):
 
 
 def read(state, idea_rows):
-    """(every idea item on the machine with the cause idea_rows give it, each ledger's latest ask on a row by (ledger,
-    key)), read straight from each ledger's events.jsonl, as distill.closed_tasks does; a line that is no JSON object is
-    skipped."""
-    found, ideas, asks = causes(idea_rows), [], {}
+    """(every idea item on the machine with the cause idea_rows give it last and every one they gave it (given), each
+    ledger's latest ask on a row by (ledger, key)), read straight from each ledger's events.jsonl, as
+    distill.closed_tasks does; a line that is no JSON object is skipped."""
+    given, ideas, asks = {}, [], {}
+    for r in idea_rows:
+        if isinstance(r.get("ledger"), str) and isinstance(r.get("seq"), int) and isinstance(r.get("cause"), str):
+            given.setdefault((r["ledger"], r["seq"]), []).append(r["cause"])
     for name in sorted(os.listdir(state)):
         if not ledger_dir(state, name):
             continue
@@ -88,10 +92,10 @@ def read(state, idea_rows):
                                             answered=e["seq"])
         for i in items.values():
             if i["to"] == IDEAS:
-                said = flag.parse(i["text"]) or {}
+                said, was = flag.parse(i["text"]) or {}, given.get((name, i["seq"]), [])
                 ideas.append(dict(i, source=said.get("who", "-"), idea=said.get("issue", i["text"]),
                                   problem=said.get("problem", ""), evidence=said.get("evidence", []),
-                                  cause=(found.get((name, i["seq"])) or {}).get("cause")))
+                                  cause=was[-1] if was else None, given=was))
             elif i["to"] == "human" and i["key"].startswith("idea-ask:"):
                 asks[(name, i["key"])] = i
     return ideas, asks
@@ -150,9 +154,17 @@ def rows(ideas, asks, lesson_rows):
             tasks.setdefault(r["cause"], set()).add((r["ledger"], str(r.get("task"))))
     for i in ideas:
         groups.setdefault((i["ledger"], i["cause"] or f"idea-{i['seq']}"), []).append(i)
-    return sorted((row(ledger, cause, mine, asks.get((ledger, ask_key(ledger, cause))), len(tasks.get(cause, ())))
+    return sorted((row(ledger, cause, mine, latest_ask(ledger, cause, mine, asks), len(tasks.get(cause, ())))
                    for (ledger, cause), mine in groups.items()),
                   key=lambda r: (-r["score"], r["first"], r["ledger"], r["ideas"][0]["seq"]))
+
+
+def latest_ask(ledger, cause, ideas, asks):
+    """The human's latest ask on the row, so that one survives a cause change: the latest keyed for its cause, for
+    idea-<seq> of one of its ideas (its row before it had a cause), or for any cause it was given before."""
+    named = (cause, *(f"idea-{i['seq']}" for i in ideas), *(c for i in ideas for c in i["given"]))
+    keys = {ask_key(ledger, c) for c in named}
+    return max((asks[ledger, k] for k in keys if (ledger, k) in asks), key=lambda a: a["seq"], default=None)
 
 
 def slots():

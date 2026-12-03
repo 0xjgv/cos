@@ -235,6 +235,25 @@ class IdeasTests(unittest.TestCase):
                       now["text"])
         self.assertEqual(self.item(fresh), ("open", None))
 
+    def test_a_rows_ask_holds_through_a_change_of_its_ideas_cause(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        # The session names no cause: the idea is asked about as a row of its own.
+        self.distill()
+        [ask] = self.asks().values()
+        self.assertEqual(ask["key"], f"idea-ask:cos-x:idea-{n}")
+        # Given a cause, the row keeps that open ask: no second one.
+        self.cause(n, "slow-board")
+        self.distill()
+        self.assertEqual(list(self.asks()), [f"idea-ask:cos-x:idea-{n}"])
+        self.assertIn(f"1. cos-x slow-board: asked (ask #{ask['n']})", self.report())
+        # Dropped, it stays dropped through another change of cause.
+        self.decide(ask["n"], "approve: drop: not worth a lead")
+        self.cause(n, "board-cache")
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(), self.item(n)), ({}, ("answered", said)))
+        self.assertIn(f"- cos-x board-cache: dropped (ask #{ask['n']}): not worth a lead", self.report())
+
     def test_a_row_approved_to_build_is_settled_and_never_asked_again(self):
         first = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         self.cause(first, "slow-board")
