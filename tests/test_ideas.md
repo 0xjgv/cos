@@ -38,6 +38,7 @@ A row approved to build answers its ideas, a later one from another source inclu
 Only a flag's taskless idea is in the box: a question with an IDEA header on the task of a lead named `ideas`, one from the driver and one with no header are not, and start no session.
 A last line with no newline, which the ledger never committed, is no idea: no ask and no session.
 An ask holds its ideas in its key, so a run that stopped right after the ledger took it loses nothing: `outcomes.jsonl` left holding only the causes, a retry files no second ask, and the human's drop settles the idea.
+A row of 22 ideas in a ledger with a 64-character name, whose seqs overflow the ask's 128-character key, gets one ask covering the 21 newest, its key 128 long; dropped, the idea it left out, from a source it covered and with no evidence, is answered with the drop.
 An open ask on the box's key prefix whose key names no ideas is ignored and named in the report.
 A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1;
 a triage that fails too goes in the log before the run's own error, which stands;

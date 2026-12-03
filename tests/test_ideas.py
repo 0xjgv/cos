@@ -660,6 +660,24 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual((self.asks(), self.item(n)), ([], ("answered", said)))
         self.assertEqual(ask["key"], f"idea-ask:cos-x:{n}")
 
+    def test_a_row_of_more_ideas_than_an_asks_key_holds_is_asked_about_the_newest(self):
+        name = "l" * 64  # the longest ledger name a key holds as it is
+        (self.state / name).mkdir()
+        (self.state / name / "events.jsonl").write_text("")
+        header = "IDEA from cos-a/lead-1 (-) in /r @ - -: "
+        filed = [json.loads(self.ledger(name, "ask", "-", f"{header}idea {k}\nproblem: slow", "--to", "ideas",
+                                        "--as", "flag", "--json"))["seq"] for k in range(22)]
+        self.outcomes(*({"kind": "idea", "ledger": name, "seq": n, "cause": "board"} for n in filed))
+        self.distill()
+        # All 22 seqs overflow the key's 128 characters: the ask covers the 21 newest, its key 128 long.
+        [ask] = self.asks(name)
+        self.assertEqual((list(self.asked(name)), len(ask["key"])), ([tuple(filed[1:])], 128))
+        # The idea it left out, from a source the drop covered, with no evidence, is dropped with the rest.
+        self.decide(ask["n"], "approve", "drop: not worth a lead", ledger=name)
+        self.distill()
+        said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
+        self.assertEqual((self.asks(name), self.item(filed[0], name)), ([], ("answered", said)))
+
     def test_an_open_ask_on_the_box_key_that_names_no_ideas_is_ignored(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         self.cause(n, "slow-board")
