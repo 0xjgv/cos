@@ -1,0 +1,138 @@
+"""`cos tell` (cos/bin/tell.py): a lead's message to its parent, as an open inbox item in its ledger and a ring to the
+ledger's live chief at its address now. The ledger is the real one on a temp ledger; Reason and the chief's session
+registry are faked."""
+import json
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def stub(folder, name, body):
+    path = Path(folder) / name
+    path.write_text("#!/bin/sh\n" + body + "\n")
+    path.chmod(0o755)
+
+
+class TellTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="cos tell ")
+        self.addCleanup(folder.cleanup)
+        t = self.tmp = Path(folder.name).resolve()
+        bin_ = t / "bin"
+        bin_.mkdir()
+        stub(bin_, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
+                             f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
+        # A send records the session it ran in: Reason names that session as its sender. With a file queued, Reason
+        # only queues it, as for a session gone offline since `who`.
+        stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
+                                     f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
+                                     f'send) shift; echo "$CLAUDE_CODE_SESSION_ID $*" >>{shlex.quote(str(t))}/sent; '
+                                     f'[ ! -e {shlex.quote(str(t))}/queued ] || echo "→ $1: queued: last seen 5s ago" '
+                                     f';; esac')
+        self.ledger = t / "state" / "cos-x"
+        self.ledger.mkdir(parents=True)
+        (self.ledger / "events.jsonl").write_text("")
+        (self.ledger / "chief.json").write_text(json.dumps({"cwd": str(t), "procs": []}))
+        self.env = {k: v for k, v in os.environ.items() if k not in (
+            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
+            "ANTIGRAVITY_CONVERSATION_ID")}
+        # The sender: lead-a of cos-x, in its own session, launched by a chief at me/cos-x@m.
+        self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
+                        REASON_NETWORK=str(bin_ / "reason-network"), LEDGER_DIR=str(self.ledger), LEDGER_AS="lead-a",
+                        CLAUDE_CODE_SESSION_ID="conv-lead")
+        self.ledger_cmd("new", "lead-a", "A")
+        self.ledger_cmd("set", "lead-a", "parent=me/cos-x@m")
+
+    def ledger_cmd(self, *args):
+        return subprocess.run(["ledger", *args], check=True, capture_output=True, text=True,
+                              env=dict(self.env, LEDGER_AS="driver")).stdout
+
+    def chief(self, conv="conv-chief", address="me/cos-x-2@m"):
+        """A live chief on the ledger: this test's own process, whose session registry names conv, at a Reason address
+        that is not the one the lead was launched with (a chief that restarted)."""
+        pid, config = os.getpid(), self.tmp / "claude"
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        (config / "sessions").mkdir(parents=True, exist_ok=True)
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        (self.ledger / "chief.json").write_text(json.dumps(
+            dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv=conv)))
+        (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
+            {"is_me": True, "status": "online", "address": address, "since": 1}]}))
+
+    def tell(self, *args, env=None):
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['tell', *args]!r}))"
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=self.tmp,
+                              env=env or self.env)
+
+    def items(self):
+        return json.loads(self.ledger_cmd("inbox", "--all", "--json"))
+
+    def sends(self):
+        sent = self.tmp / "sent"
+        return sent.read_text().splitlines() if sent.exists() else []
+
+    def test_a_message_files_an_open_item_from_the_lead_and_rings_the_live_chief_at_its_address_now(self):
+        self.chief()
+        got = self.tell("DONE: PR https://github.com/o/x/pull/7 @ abc1234, evidence .cos/evidence.json")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #3 in cos-x; rang its chief\n")
+        [item] = self.items()
+        self.assertEqual((item["n"], item["task"], item["to"], item["from"], item["status"], item["text"]),
+                         (3, None, "driver", "lead-a", "open",
+                          "lead-a: DONE: PR https://github.com/o/x/pull/7 @ abc1234, evidence .cos/evidence.json"))
+        # From the lead's own session, to the address Reason lists for the chief now, not the one the lead started with.
+        self.assertEqual(self.sends(), ["conv-lead me/cos-x-2@m lead-a: DONE: PR https://github.com/o/x/pull/7 @ "
+                                        "abc1234, evidence .cos/evidence.json (inbox #3)"])
+        # The item holds no task, so it stays open once the lead's task ends.
+        self.ledger_cmd("set", "lead-a", "state=dropped")
+        self.assertEqual([i["status"] for i in self.items()], ["open"])
+
+    def test_with_no_live_chief_the_item_waits_in_the_inbox_and_the_output_says_so(self):
+        got = self.tell("QUESTION: merge or hold?")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
+                                     "its chief reads at its next start\n")
+        self.assertEqual([(i["text"], i["status"]) for i in self.items()], [("lead-a: QUESTION: merge or hold?", "open")])
+        self.assertEqual(self.sends(), [])
+
+    def test_a_send_reason_only_queues_for_a_chief_gone_offline_reaches_no_one(self):
+        self.chief()
+        (self.tmp / "queued").touch()
+        got = self.tell("QUESTION: merge or hold?")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed #3 in cos-x; no live chief reached, so it waits in cos-x's inbox, which "
+                                     "its chief reads at its next start\n")
+        self.assertEqual(len(self.sends()), 1)
+
+    def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
+        self.chief()
+        before = (self.ledger / "events.jsonl").read_text()
+        bare = {k: v for k, v in self.env.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        for args, env in (((), None), (("  ",), None), (("a", "b"), None), (("DONE: x",), bare),
+                          (("DONE: x",), dict(self.env, LEDGER_AS="")), (("DONE: x",), dict(self.env, LEDGER_DIR=""))):
+            with self.subTest(args=args, env=env and {k: env.get(k) for k in ("LEDGER_DIR", "LEDGER_AS")}):
+                got = self.tell(*args, env=env)
+                self.assertEqual((got.returncode, got.stdout), (2, ""))
+                self.assertIn('usage: cos tell "<message>"', got.stderr)
+        self.assertEqual((self.ledger / "events.jsonl").read_text(), before)
+        self.assertEqual(self.sends(), [])
+
+    def test_a_ledger_refusal_exits_1_with_its_reason_and_rings_no_one(self):
+        self.chief()
+        got = self.tell("DONE: x", env=dict(self.env, LEDGER_AS="bad name"))
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn("cos tell: ledger ask failed", got.stderr)
+        self.assertIn("Bad name: bad name", got.stderr)
+        self.assertEqual(self.sends(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
