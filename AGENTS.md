@@ -13,10 +13,11 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, and `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`),
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py` and `ingress.py`),
 `cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py` and `identities.py`),
+`cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos side` runs `side.py` (which imports `review_queue.py`, `claim.py` and `leadpane.py`; `cos chief` and `cos side --open` import it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
-`cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),
+`cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py`, `review_queue.py` and `revive.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
 `cos doorbell` runs `doorbell.py` (which imports `claim.py`, `effects.py`, `ingress.py` and `restart.py`, and `review_queue.py` through `claim.py` for a Claude Code chief's decisions),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
@@ -28,7 +29,8 @@ A script finds its siblings and prompts relative to its own path (`$(dirname "$(
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
 `cos doctor --alert`,
 `cos revive --auto`,
-the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
+the weekend `cos improve decisions` and `cos distill`,
+and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
@@ -50,7 +52,7 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
-  `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the units whose name holds one of its arguments (unit names look like `claim.sh` and `test_durable_pr.AckTests`).
+  `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the unit an argument names, else the units whose name holds it (unit names look like `claim.sh` and `test_durable_pr.AckTests`); `make test UNITS="<unit>..."` does the same.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
   since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
@@ -65,7 +67,7 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
   and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): the `PR` and `Owner` objects there wake real sessions,
   leads included,
   and re-request reviewers on real PRs.
-  `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either).
+  `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the canary, the Poller's lag, a stuck PR) as inbox items with `cos flag`.
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,

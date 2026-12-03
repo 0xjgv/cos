@@ -8,7 +8,8 @@ an approval's body none,
 an unanswered comment and a conflict not ready) `wake_key` (the base's head,
 else `baseRefOid`,
 in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone,
-the PR fragment sent only with a PR and asking for the base branch's head).
+the PR fragment sent only with a PR and asking for the base branch's head);
+`prstate.flags_since` (kept while one head stays flagged, more flags included; now at a new head, at flags new on a head, or for an earlier build's read with none; none with no flags) and `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,
 a real repo and temp rex-agents records and state: `lead_pr` reads the recorded PR,

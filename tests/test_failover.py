@@ -2,6 +2,7 @@
 2.1.334 records, and how a capped lead or chief moves to the next account in the same conversation. HOME is a temp
 dir holding the accounts; Rex panes, the ledger boards, Reason and the clock are faked, and rex-agents, ledger, rex
 and claude are stubs on PATH; nothing real runs."""
+import fcntl
 import hashlib
 import io
 import json
@@ -162,9 +163,12 @@ class Claude:
             if self.on_exit != "claude":
                 (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
             self.state, self.composer = self.on_exit, ""
-        elif self.state == "shell":
+        elif self.state == "shell":  # cos chief runs claude again in the pane, on the account its line names
             self.w.typed.append(self.shell)
-            self.shell, self.state = "", "claude"  # cos chief runs claude again in the pane
+            argv = shlex.split(self.shell.split(" && ", 1)[1])
+            self.account = next((a.split("=", 1)[1] for a in argv if a.startswith("CLAUDE_CONFIG_DIR=")), "default")
+            self.shell, self.state = "", "claude"
+            self.set("idle")
 
 
 class World(unittest.TestCase):
@@ -221,6 +225,7 @@ class World(unittest.TestCase):
             mock.patch.object(leadpane, "run", lambda ledger, command, execute, owner=None, ignore=None:
                               execute(command)),
             mock.patch.object(failover, "popup", lambda text: (self.popups.append(text), True)[1]),
+            mock.patch.object(restart, "popup", lambda text: (self.popups.append(text), True)[1]),
         ]
         for p in patches:
             p.start()
@@ -575,17 +580,53 @@ class Chiefs(World):
         self.assertEqual((c.keys, self.typed, self.popups), ([], [], []))
         self.assertIn("cos-x chief: waits: its prompt holds other text", out)
 
-    def test_a_chief_on_remote_control_still_moves_and_the_human_is_told_once_to_reconnect_it(self):
+    def test_a_chief_on_remote_control_moves_and_nothing_pops_up(self):
         c = self.chief()
-        c.rc = True
+        c.rc = True  # it comes back by itself after --resume, on the same link
         c.set("idle")
         self.run_main("--auto")
-        self.assertEqual(len(self.typed), 1)
-        (text,) = self.popups
-        self.assertIn("Remote Control", text)
-        self.assertIn("to ~/.claude-work", text)
         self.run_main("--auto")
-        self.assertEqual(len(self.popups), 1)
+        self.assertEqual((len(self.typed), self.popups), (1, []))
+
+    def test_a_chief_that_does_not_come_back_pops_up_the_line_to_resume_it(self):
+        c = self.chief()
+        real = c.key
+
+        def key(name):  # its reopen line runs nothing
+            if c.state == "shell" and name == "enter":
+                c.keys.append(("key", name))
+                self.typed.append(c.shell)
+                return
+            real(name)
+        c.key = key
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        (text,) = self.popups
+        self.assertIn(f"cos chief did not bring it back in {restart.START_S} s. By hand: cd ", text)
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+        self.assertIn("cos-x chief: failed: cos chief did not bring it back", out)
+
+    def test_a_chief_whose_transcript_copy_fails_pops_up_the_line_to_reopen_it_and_nothing_is_typed(self):
+        c = self.chief()
+        with mock.patch.object(failover.shutil, "copy", mock.Mock(side_effect=OSError(28, "No space left on device"))):
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.typed, c.state), ([], "shell"))
+        (text,) = self.popups
+        self.assertIn("No space left on device", text)
+        self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'repo'))} && ", text)
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+        self.assertIn("cos-x chief: failed: copying its transcript there failed", out)
+
+    def test_a_chief_another_pass_is_reopening_waits_with_no_key_and_moves_on_the_next_pass(self):
+        c = self.chief()
+        with open(self.ledger / "chief.reopen.lock", "a") as held:  # cos restart-stale reopening it
+            fcntl.flock(held, fcntl.LOCK_EX)
+            _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits: another pass is reopening it", out)
+        self.assertEqual((c.keys, self.popups, self.state_file()["moved"]), ([], [], {}))
+        self.run_main("--auto")
+        self.assertEqual(len(self.typed), 1)
 
     def test_a_chief_moving_to_the_default_account_drops_claude_config_dir(self):
         c = self.chief(account=self.work)

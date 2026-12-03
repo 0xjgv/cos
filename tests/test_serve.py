@@ -64,7 +64,7 @@ class DistillLoopTests(unittest.TestCase):
         def due(now, last, failed):
             seen.append((last, failed and failed[:2]))
             return True
-        with mock.patch.object(serve, "cos", side_effect=lambda *args: codes.pop(0)), \
+        with mock.patch.object(serve, "cos", side_effect=lambda *args: codes.pop(0) if args == ("distill",) else 0), \
                 mock.patch.object(serve, "distill_due", due), \
                 mock.patch.object(serve.time, "sleep", side_effect=[None, None, Stop]), \
                 mock.patch.dict(os.environ, {"COS_STATE": str(state)}), self.assertRaises(Stop):
@@ -74,6 +74,24 @@ class DistillLoopTests(unittest.TestCase):
                          "a new day counts from 1")
         self.assertEqual((state / ".distill-ran").read_text(), today + "\n")
         self.assertFalse((state / ".distill-failed").exists(), "a good run clears the failed day")
+
+    def test_the_weekly_decisions_report_runs_before_distill_on_its_schedule(self):
+        state = Path(tempfile.mkdtemp(prefix="cos distill "))
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(state)])
+        fri, sat = datetime.datetime(2026, 11, 27, 18), datetime.datetime(2026, 11, 28, 10)
+        clock, ran = [fri, sat, sat], []
+
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return clock.pop(0)
+        with mock.patch.object(serve, "cos", side_effect=lambda *args: ran.append(args) or 0), \
+                mock.patch.object(serve.datetime, "datetime", Clock), \
+                mock.patch.object(serve.time, "sleep", side_effect=[None, None, Stop]), \
+                mock.patch.dict(os.environ, {"COS_STATE": str(state)}), self.assertRaises(Stop):
+            serve.distill()
+        # nothing on Friday; Saturday 10:00 runs the report, then distill; the stamped day runs neither again
+        self.assertEqual(ran, [("improve", "decisions"), ("distill",)])
 
 
 class SupervisedTests(unittest.TestCase):
@@ -268,7 +286,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 6 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < 7 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -284,8 +302,8 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "revive --auto",
-                          "watchdog --auto"])
+                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "improve decisions",
+                          "revive --auto", "watchdog --auto"])
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
