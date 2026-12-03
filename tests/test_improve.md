@@ -64,5 +64,6 @@ the holdout's one chronological split across ledgers (30 rows, 24 train, 6 test,
 the bucket deferring on a ledger it saw disagree 5 times though every ask together passes and backing off to every ask for a ledger with 1 row;
 the shadow file holding every row once, its first guesses learned only from the rows before them, a rerun appending nothing and a new decision appending one;
 two asks of one dialog both guessed from the rows decided before they were asked, the second not learning from the first's answer;
+a recorded guess kept byte for byte by later runs though this version would now guess otherwise;
 another predictor version's row neither stopping this version's guess nor counting in its summary;
 a second run waiting while another holds the lock, writing nothing until it is released.

@@ -1312,7 +1312,7 @@ blocked transitions,
 asks,
 lessons (each `{seq, at, text, outcome}`: `fixed-by` a merged PR that holds code, or `watching`, with `failed_fix` and its `merged_at` when the cause came back on a task created after that merge; the cause distill gave it, the count of distinct tasks with that cause and the newest lesson time),
 the wakes cos delivered (each with the lessons written after it and before the next wake) and PR counts (`pr_commits_after_open`, `pr_reviews`, `pr_review_comments`, null when `gh` fails).
-`cos distill` runs on Saturday and Sunday from 10:00 on the orchestrator, through `cos serve`, which runs a failed day again an hour later, 3 runs a day at most.
+`cos distill` runs on Saturday and Sunday from 10:00 on the orchestrator, through `cos serve`, which runs a failed day again an hour later, 3 runs a day at most, and runs `cos improve decisions` before each.
 It feeds the retros since its last good run (seven days back on the first run) to a headless Claude session on `cos prompt distill`,
 which acts only on causes seen in several tasks and commits one `distill-*` branch per cause on this repo (`$COS_SRC`, default `~/Code/cos`) or `~/.claude`,
 listed in `<date>.prs.jsonl`.
@@ -1413,7 +1413,7 @@ Each prints its guesses, the correct ones, false approves by consequence (merge 
 Then it runs the bucket predictor in shadow mode: it appends to `decisions/shadow.jsonl` a guess for each row not yet in it, learned only from the rows decided before its ask was asked, so the asks of one dialog share one guess state.
 One run at a time: a second waits for the first.
 Nothing reads that file to act, nothing is approved for you, and no permission changes.
-`cos serve` does not run it yet.
+`cos serve` runs it on the orchestrator before each weekend `cos distill` run, so the weekly report and the guesses need no one; a guess, once recorded for a predictor version, is never rewritten.
 
 ## Canary
 

@@ -884,6 +884,20 @@ class Decisions(unittest.TestCase):
         self.assertIn("rows 32 (new 1)", self.run_decisions())
         self.assertEqual(json.loads(path.read_text().splitlines()[-1])["id"], "cos-z:6")
 
+    def test_a_recorded_guess_is_frozen(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        path = self.out / "shadow.jsonl"
+        self.out.mkdir(parents=True)
+        # a guess this version would not make now (it has no history to guess from): a later run keeps it as recorded
+        kept = json.dumps({"id": "cos-x:2", "predictor": "bucket@1", "kind": "ask", "label": "agreed",
+                           "guess": "recommended", "recorded_at": "2026-01-01T00:00:00Z"}) + "\n"
+        path.write_text(kept)
+        self.assertIn("shadow bucket@1: rows 1 (new 0), guessed 1, correct 1", self.run_decisions())
+        self.ledger("cos-x", [asked(3), decision(4, "ask", "approve", "b", ask=3)])
+        self.run_decisions()
+        lines = path.read_text().splitlines(keepends=True)
+        self.assertEqual((lines[0], [json.loads(x)["id"] for x in lines]), (kept, ["cos-x:2", "cos-x:4"]))
+
     def test_shadow_rows_of_another_predictor_version(self):
         self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
         path = self.out / "shadow.jsonl"

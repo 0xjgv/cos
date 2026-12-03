@@ -915,7 +915,7 @@ HELP = (
             "and recall on corrections",
             "decisions reads the ledgers under the state root and writes <state root>/improve/decisions/: per ISO "
             "week, kind and ledger, how often the human took the chief's recommendation (Wilson 95%), a holdout of a "
-            "baseline and a bucket predictor, and the bucket's shadow guesses, which nothing acts on",
+            "baseline and a bucket predictor, and the bucket's shadow guesses, which nothing acts on; `cos serve` runs it before each weekend distill",
             "product repos: ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {\"product\": [\"<owner>/<repo>\", ...]}")),
     )),
     ("RECORDS", (
