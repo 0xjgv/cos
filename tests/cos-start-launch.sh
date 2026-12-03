@@ -68,7 +68,7 @@ $out"
 # The dry run digests the terms it would write: the start's file.
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env COS_TERMS=$(digest "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file or its digest in $dry"
-[[ $(grep -c "^" <<<"$dry") == 6 ]] || fail "dry run: want 6 commands (task, worktree, fields, terms, memory, launch), got $dry"
+[[ $(grep -c "^" <<<"$dry") == 5 ]] || fail "dry run: want 5 commands (task, worktree, fields, terms, launch), got $dry"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
   fail "second parent: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
@@ -252,15 +252,15 @@ grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md"
   fail "profile: inlined files out of order"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
-[[ -d $memory ]] || fail "profile: no memory dir $memory"
+[[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "profile: a start made a memory folder"
 [[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
-  fail "profile: launch without the profile's memory: $(cat "$tmp/log")"
+  fail "profile: launch without the lead's settings: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, profile.\n' >"$tmp/brief q.md"
 rm -f "$tmp/log"
 err=$(start q 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
-[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own memory, skills and plugins, not profile lead's
-cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard" ]] ||
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not profile lead's
+cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard and writes its own memory" ]] ||
   fail "profile, no --settings: stderr $err"
 grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"
