@@ -36,6 +36,9 @@ done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit
 jq -e '.review | type == "array" and length >= 1 and length <= 3
   and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
+jq -e '(has("consults") | not) or (.consults | type == "array"
+  and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' "$ev" >/dev/null 2>&1 ||
+  problem "consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
 # The local check: the log `cos check` writes for the task's check field at the PR head.
 cmd=$(field .fields.check) ran=
 if [[ -n $cmd ]]; then
@@ -74,5 +77,19 @@ fi
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
 [[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
+# Each consult the lead recorded, checked against this machine's teammate log: an answer on that thread to this task, as
+# `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there.
+teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
+while IFS=$'\x1f' read -r name thread outcome; do
+  log="$teammates/$name/requests.jsonl"
+  if [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
+    jq -ne --arg s "$thread" --arg t "$id" 'any(inputs; .session == $s and .outcome == "answered"
+      and (.from == $t or (.from | tostring | startswith($t + " via "))))' "$log" >/dev/null 2>&1; then
+    echo "consult: $name $thread: $outcome"
+  else
+    echo "unverified: consult: $name $thread: $outcome (no answer to $id on that thread in this machine's teammate log)"
+  fi
+done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
+  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev")
 jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"

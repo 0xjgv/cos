@@ -2,4 +2,7 @@
 For the brief check it refuses a lead transcript with no fresh-context `Agent` call after the evidence SHA's commit time: none at all, one only before it, one within the commit's second, a `fork` after it, or one only in a subagent's transcript (a review skill's reviewer);
 it passes one after it in the lead's transcript and names it;
 and it passes with an `unverified: brief check` line when the SHA is not a commit in the worktree, the lead's transcript is not on this machine (another conversation, or a Codex lead), the lead runs Code Mode, or `cos audit` fails.
+Each entry of a `consults` list prints a `consult: <teammate> <thread>: <outcome>` line when the teammate's log under `COS_STATE` answered that thread `from` the task (or `<task> via <sender>`, as a host logs it),
+else an `unverified: consult: <teammate> <thread>: <outcome>` line (an errored thread, another lead's thread, another teammate's thread, a name that climbs out of `teammates/`);
+an empty list prints none, and a list that is not of objects with four strings (or `null`) is refused.
 With a `check` field it refuses a PR head with no `cos check` log, a red log and a log for another command, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line; a log `cos check` itself wrote passes, end to end.

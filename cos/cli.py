@@ -291,13 +291,15 @@ HELP = (
             "ledger stays held until both exit",
             "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
-            "cos-<repo dir>), shared by every chief of the repo on any Claude Code account or harness: a Claude "
-            "chief gets it as its autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and "
-            "MEMORY.md as it stands")),
+            "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
+            "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
+            "autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and MEMORY.md as it stands",
+            "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
+            "which its chief promotes into it")),
         ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
          "shared folder", "w", ("memory migrate [--config <dir>]...",), (
             "every chief of a repo shares ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
-            "cos-<repo dir>); run this once in the repo, by hand: nothing migrates on its own",
+            "cos-<main checkout dir>); run this once in the repo, by hand: nothing migrates on its own",
             "it copies each config dir's projects/<main checkout's path, each character but a letter or digit a "
             "dash>/memory there ($CLAUDE_CONFIG_DIR, COS_LEAD_CONFIG, ~/.claude and each ~/.claude-<account> "
             "with projects/, not a backup such as ~/.claude-work.bak, or each `--config <dir>`), renames it "
@@ -324,7 +326,7 @@ HELP = (
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
             "`--profile <name>` (see `cos profiles`) gives the lead its terms after the lead terms, its harness, and "
-            "its skills, plugins and memory as Claude Code settings through `rex-agents launch --settings`: "
+            "its skills and plugins as Claude Code settings through `rex-agents launch --settings`: "
             "profile=<name> and harness=<spec> on the task, kept by `--recover`, split out by `cos retro`; the "
             "profile and its required plugins must be available, and a Codex profile with inline files needs Rex's "
             "--append-system-prompt-file",
@@ -361,8 +363,16 @@ HELP = (
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
-            "with an older rex-agents that lacks --settings the lead keeps its own memory, skills and plugins, and "
-            "`cos start` says so",
+            "with an older rex-agents that lacks --settings the lead keeps its own skills and plugins and writes "
+            "Claude Code's own memory, and `cos start` says so",
+            "a lead reads its repo's memory, the chiefs' folder (`cos chief`), at the end of its terms: the folder "
+            "and MEMORY.md's first 200 lines as they stood at launch (`cos terms --hook` hands a Claude lead a newer "
+            "index at its next restart or compaction)",
+            "it writes no shared memory: its terms forbid it, a Claude lead's settings (a `cos profile` session's "
+            "too) turn Claude Code's own memory off (autoMemoryEnabled: false) and deny its file-editing tools any "
+            "path under the state root's memory/ and profiles/*/memory/ (a shell command is not stopped), and a "
+            "Codex lead runs with memories.generate_memories=false, so it adds nothing to the memories every Codex "
+            "session of the user shares; the lead gets the caller's state root (COS_STATE)",
             "the lead's PATH starts with cos/shims: its git refuses a direct `git stash`, since the stash is shared "
             "by every worktree of a repo, but does not see git by absolute path, git aliases, hooks, --autostash, "
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
@@ -397,15 +407,17 @@ HELP = (
             "skills list; a name with no skill does nothing",
             "plugins, comma-separated: every other installed plugin is turned off, and PLUGIN is the first one's "
             "install path; absent keeps the user's",
-            "memory: an absolute path, or ./ relative to a user profile's directory, such as ./memory; default "
-            "${COS_STATE:-~/.local/state/cos}/profiles/<name>/memory; both launch commands use the same directory",
+            "a memory field is ignored, as is any field cos does not know: a profile keeps no memory, its leads "
+            "read their repo's (`cos start`), and on Claude Code its leads and `cos profile` sessions alike run "
+            "with Claude Code's own memory off and edits denied under the state root's memory/ and "
+            "profiles/*/memory/, since only chiefs write memory",
             "permission_mode: a `claude --permission-mode` value (acceptEdits, auto, bypassPermissions, dontAsk, "
             "manual or plan; any other refuses the launch); `cos profile` passes it, absent keeps Claude Code's "
             "default; a lead runs it, absent runs bypassPermissions",
             "inline: comma-separated files, absolute or under PLUGIN/, whose text both launch commands append after "
             "the terms, so it rides the system prompt and outlasts a context summary; a missing file refuses the "
             "launch",
-            "a Codex harness uses native settings for skills, plugins, memory and permissions; its optional "
+            "a Codex harness uses native settings for skills, plugins and permissions; its optional "
             "codex_plugin: <plugin>@<marketplace> requires that plugin installed and enabled and supplies the PLUGIN "
             "path for the terms and inline",
             "`lead`, every lead's profile unless `cos start` names another, works in poteto-mode from the pstack "
@@ -423,25 +435,32 @@ HELP = (
             "parent at each gate, and needs those skills and their subskills in the lead's skills/",
             "`--json` prints the same list for scripts")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
-         ("teammate new <name> --description <text> [--harness <spec>] [--global]",
+         ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
           "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
             "`new`, in the repo: writes teammates/<name>/PROFILE.md in the main checkout, from a worktree too "
             "(outside a repo, in this dir), from the packaged template (cos/agents/teammate-profile.md) and nothing "
             "else; a commit keeps it",
+            "with no `--description`, `new` writes the packaged role of that name: design-advisor, optimizer or "
+            "reviewer, `--harness` replacing its own",
+            "`--harness` is claude:<model>[:<effort>], codex:<model>[:<effort>] or agy:<model>[:<effort>], within "
+            "your limits; a codex or agy teammate cannot keep a .mcp.json or .claude/settings.json",
             "`--global` puts it in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>, for every dir",
             "`new` refuses, writing nothing, a bad or taken name, a description that is empty, multi-line or does not "
-            "read back as given, and a harness that is not claude",
-            "`ask` runs a `claude -p` as the nearest teammates/<name> at or above this repo or dir, else the global "
-            "one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the background; a "
-            "failed run prints one line and exits 1",
+            "read back as given, and a harness it cannot run or that is over your limits",
+            "`ask` runs the teammate's harness once as the nearest teammates/<name> at or above this repo or dir, "
+            "else the global one, and prints its answer, then `thread: <id>`; it takes minutes, so run it in the "
+            "background; a failed run prints one line and exits 1 (README's Teammates)",
             "`--thread <id>` continues that conversation within a day of its last answer; an unknown or older id "
             "answers fresh with a note on stderr; without it the question "
             "starts clean. A question that starts `lesson:` corrects the thread's answer: logged, never run",
             "`tidy`, from any directory, for a teammate that has answered on this machine: one run as the teammate "
             "(as an answer runs, under run.lock) with cos/agents/teammate-tidy.md and the lessons logged since the "
-            "last tidy, to check each and tidy memory/; prints its summary, or `nothing to tidy`, running nothing, "
-            "with no pending lesson and memory/MEMORY.md at 200 lines or fewer; only a good run moves its cursor "
-            "(tidy.json)",
+            "last tidy, to check each (a global teammate reading the worktrees they were asked from) and tidy "
+            "memory/; prints its summary, or `nothing to tidy`, running nothing, with no pending lesson and "
+            "memory/MEMORY.md at 200 lines or fewer",
+            "`tidy` on codex or agy skips a lesson from a repo it may not snapshot, with a stderr line, and the rest "
+            "still go; only a good run, or one left with nothing to run once every lesson was skipped, moves its "
+            "cursor (tidy.json)",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
@@ -710,6 +729,12 @@ HELP = (
             "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head "
             "(.cos/check/<head>.log), and prints `check: <cmd> passed at <sha7> in <s>s` after `ok` (README's Local "
             "check)",
+            "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
+            "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
+            "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
+            "here has no answer on that thread logged from the task (`<task> via <sender>` for a teammate hosted "
+            "here), so a lead cannot cite another lead's thread (a teammate on another machine logs there); a "
+            "malformed list fails",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
@@ -891,7 +916,7 @@ ENV = """the environment cos reads
                           COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
                           for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
-                          `cos queue` and `cos board --all` walk, profile memory,
+                          `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
   XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
                           in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
@@ -974,7 +999,7 @@ def memory(args):
     if args[:1] != ["migrate"] or args[1::2] != ["--config"] * len(given):
         print(usage("memory"), file=sys.stderr)
         return 2
-    return chief_memory.migrate(*repo(), given or chief_memory.configs())
+    return chief_memory.migrate(repo()[0], given or chief_memory.configs())
 
 
 def launch_profile(args):
@@ -997,9 +1022,7 @@ def launch_profile(args):
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
         env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
-        if "PATH" in env:
-            env["PATH"] = os.pathsep.join(part for part in env["PATH"].split(os.pathsep)
-                                          if not part.rstrip("/").endswith("/cos/shims"))
+        teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
             raise profile_config.Error(f"{kind} is required on PATH")
@@ -1007,12 +1030,10 @@ def launch_profile(args):
         if kind == "claude":
             if env.get("COS_LEAD_CONFIG"):
                 env["CLAUDE_CONFIG_DIR"] = env["COS_LEAD_CONFIG"]
-            settings = spec["settings"]
-            Path(settings["autoMemoryDirectory"]).mkdir(parents=True, exist_ok=True)
             command.extend(["--effort", spec["effort"]])
             if spec["permission_mode"]:
                 command.extend(["--permission-mode", spec["permission_mode"]])
-            command.extend(["--settings", json.dumps(settings), f"--append-system-prompt={terms}"])
+            command.extend(["--settings", json.dumps(spec["settings"]), f"--append-system-prompt={terms}"])
         else:
             # TOML basic strings follow JSON escaping and also forbid raw DEL.
             instructions = json.dumps(terms, ensure_ascii=False).replace("\x7f", "\\u007f")
@@ -1074,9 +1095,8 @@ def teammate(args):
                 opts[rest[0]], rest = rest[1], rest[2:]
             else:
                 break
-        if not rest and "--description" in opts:
-            return teammate_loop.new(args[1], opts["--description"],
-                                     opts.get("--harness", profile_config.DEFAULT_HARNESS), "--global" in opts)
+        if not rest and ("--description" in opts or args[1] in {p.stem for p in teammate_loop.ROLES.glob("*.md")}):
+            return teammate_loop.new(args[1], opts.get("--description"), opts.get("--harness"), "--global" in opts)
     if args[:1] == ["ask"] and len(args) > 2 and profile_config.NAME.fullmatch(args[1]):
         thread, rest = (args[3], args[4:]) if args[2] == "--thread" and len(args) > 3 else (None, args[2:])
         question = " ".join(rest).strip()
@@ -1687,7 +1707,8 @@ def _launch_lines():
         out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
     else:
         launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a lead keeps its own memory, skills and plugins, not its profile's",
+        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not its profile's, and writes its own "
+                               "memory",
                  "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
                                                 "with inline files refuses to start"}
         gaps = [flag for flag in lacks if flag not in launch]
