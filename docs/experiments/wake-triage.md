@@ -37,6 +37,9 @@ Share of items whose wake changed code, all 322 wakes:
 | Corgea bot thread, high | 162 | 39–45% |
 | Corgea bot thread, nitpick | 155 | 39% |
 | Corgea bot thread, medium | 144 | 26% |
+| Codex thread, P1 | 6 | 83% |
+| Corgea bot review body | 133 | 2%, and 84% came with threads, so its own effect is unknown |
+| Codex review body | 39 | none alone: each is only the review receipt and came with threads |
 
 No class has a change rate near zero, so no split by author, kind or priority skips safely.
 
@@ -52,6 +55,8 @@ No class has a change rate near zero, so no split by author, kind or priority sk
 | only Corgea medium threads | 32 | 5 | 33.2M |
 | only nitpick threads | 26 | 10 | 26.8M |
 | only bot items | 134 | 58 | 210.8M |
+| every item already in an answered or changed wake | 23 | 5 | 29.5M |
+| low-risk bot review bodies or a redelivered key | 23 | 4 | 26.9M |
 
 Delaying a skipped wake to the next wake on its PR saves almost nothing: most later wakes come from the session's own push, so a skipped wake has no later one to ride.
 
@@ -66,7 +71,8 @@ True `nothing` wakes are 18 of 322, and 11 of them are redeliveries.
 
 17 wakes were a key already delivered to the same session 1 to 100 minutes earlier (median 32).
 Every first delivery was labelled `change`, so each redelivery named a head the session had already pushed past.
-They cost 7.7M units, about 13.7M per week.
+They cost 7.7M units, about 13.7M per week over the 3.94 days of data.
+The held-out rule row saves more per week (21.7M) because held-out days carried more than twice the review wakes per day of train days.
 
 ## Limits
 
