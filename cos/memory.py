@@ -1,35 +1,20 @@
 """A repo's chief memory: one folder under the state root that every chief of the repo shares, on any Claude Code
 account (its autoMemoryDirectory) and any harness (Codex and agy through their prompt, as neither keeps memory per
-repo)."""
+repo). Chiefs alone write it; a lead reads it in its terms."""
 import filecmp
 import itertools
 import os
 import re
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
-from .bin.profiles import state_root
+from .bin.profiles import main_checkout, memory_index, repo_memory
 
 
-def key(url):
-    """<owner>-<repo> from a remote URL (git@host:o/r.git, https://host/o/r, ssh://git@host:22/o/r.git), or None."""
-    path = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://[^/]*/|^[^/:]+:", "", url.strip()).rstrip("/").removesuffix(".git")
-    parts = [re.sub(r"[^A-Za-z0-9_.-]", "", p) for p in path.split("/")[-2:]]
-    return "-".join(parts) if len(parts) == 2 and all(parts) else None
-
-
-def folder(root, name):
-    """The repo's memory folder, made: <state root>/memory/<owner>-<repo> by root's origin remote, so each clone and
-    worktree of the repo shares it; with no remote that parses, <state root>/memory/<name>, the repo's ledger name
-    (cos-<repo dir>), never a harness's own (cos-<repo dir>.<harness>)."""
-    try:
-        url = subprocess.run(["git", "-C", root, "remote", "get-url", "origin"], capture_output=True, text=True,
-                             timeout=10).stdout
-    except (OSError, subprocess.SubprocessError):
-        url = ""
-    path = (state_root() / "memory" / (key(url) or name)).resolve()
+def folder(root):
+    """The repo's memory folder (profiles.repo_memory), made."""
+    path = repo_memory(root)
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -37,11 +22,7 @@ def folder(root, name):
 def context(folder):
     """The memory section of a Codex or agy chief's prompt, as Claude Code's own memory gives a Claude chief: the
     folder, how a memory is kept there, and MEMORY.md as it is now."""
-    try:
-        # Its first 200 lines, as Claude Code loads: the prompt rides Codex's argv.
-        index = "\n".join((folder / "MEMORY.md").read_text(errors="replace").splitlines()[:200]).strip()
-    except OSError:
-        index = ""
+    index = memory_index(folder)  # its first 200 lines: the prompt rides Codex's argv
     return "\n".join((
         "## Memory",
         "",
@@ -97,26 +78,15 @@ def place(src, to, label):
             return to / name, True
 
 
-def main(root):
-    """The main checkout of root's repo, whose path Claude Code keys the memory of each of its worktrees by; root
-    itself when git does not say."""
-    try:
-        common = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                capture_output=True, text=True, timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        common = ""
-    return str(Path(common).parent) if common.endswith("/.git") else root
-
-
-def migrate(root, name, dirs):
+def migrate(root, dirs):
     """Fold each config dir's own memory folder for root (Claude Code's projects/<root, each character but a letter or
     digit a dash>/memory) into the repo's folder, keep it as memory.pre-cos and link its path to the folder. Prints a
     line per action and returns the exit code: 1 when a copy fails, that old folder left as it was. Nothing is deleted,
     and a second run changes nothing."""
-    to = folder(root, name)
+    to = folder(root)
     # shortcut: Claude Code cuts a slug past 200 characters and adds a hash of the path, so such a repo's old folder is
     # not found; match its hash when a repo path that long turns up.
-    slug = re.sub(r"[^A-Za-z0-9]", "-", main(root))
+    slug = re.sub(r"[^A-Za-z0-9]", "-", main_checkout(root))
     changed = False
     for config in map(Path, dirs):
         old = config / "projects" / slug / "memory"

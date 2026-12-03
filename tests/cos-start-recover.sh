@@ -17,6 +17,9 @@ git init -q --bare "$tmp/origin.git"
 git -C "$repo" worktree add -q -b feat-r "$rwt"
 gitc commit -q --allow-empty -m pushed
 gitc remote add origin "$tmp/origin.git"
+# The repo's memory folder is now its origin's <owner>-<repo>: the origin path's last two parts.
+mem_key="${tmp##*/}-origin"
+memory_terms >"$tmp/memory.md"
 gitc push -q -u origin feat-r 2>/dev/null
 gitc commit -q --allow-empty -m 'unpushed work'
 echo wip >"$rwt/wip.txt"
@@ -182,7 +185,7 @@ recover >/dev/null 2>&1 || fail "old rex recover: exited $?"
 new4="$rbrief.recover-4.md"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
 [[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
-ends_with_addendum "$new4" || fail "old rex recover: brief $(cat "$new4")"
+ends_with_addendum "$new4" brief || fail "old rex recover: brief $(cat "$new4")"
 # --recover takes the profile from the task too, before the code-mode terms, and refuses --profile; a task recorded as
 # poteto, the lead's old name, recovers as the lead and records it.
 rm "$tmp/old-rex"
