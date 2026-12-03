@@ -968,7 +968,7 @@ the hook finds each PR where it is an active subscriber (one admin query) and se
 stops being the owner,
 and a wake still waiting on its ack goes to the next active subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the reopen pop-up).
 An unclean end (reason `other`: a SIGTERM, which a restart or `pkill` sends first, or a closed pane) sends nothing, as a SIGKILL sends no `SessionEnd`.
-The session keeps its wakes: `cos revive --auto` resumes a lead that died so, and its resume gets its WAKE again (see Reboot), so no pop-up goes out while it comes back; a wake it never answers goes on after `COS_ACK_MIN`.
+The session keeps its wakes: `cos revive --auto` resumes a lead that died so, and its resume gets its WAKE again (see Reboot), so no pop-up goes out while it comes back; a wake still unanswered `COS_ACK_MIN` after its delivery goes on, as after a SIGKILL.
 Claude Code gives a `SessionEnd` hook 1.5 s, so it gives up on restate-server 0.8 s after it starts.
 When `claude --resume` reopens the session (same session id),
 each PR where it is active or offline gets `live: true` with its machine,
