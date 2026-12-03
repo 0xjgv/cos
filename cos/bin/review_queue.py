@@ -312,8 +312,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
             events = history(t["id"], env)
             if events is None:
-                print(f"cos queue: {name} {t['id']}: skipped, its history could not be read", file=sys.stderr)
-                continue
+                # Listed rather than hidden: showing the human a PR is safe, and cos start's queue cap counts it.
+                print(f"cos queue: {name} {t['id']}: its history could not be read; listed as undecided", file=sys.stderr)
+                events = []
             if covering(found, t, events) or verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")

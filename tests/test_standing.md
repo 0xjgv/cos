@@ -53,5 +53,5 @@ waiting, never lapsing and asking no one, on open threads, changes requested, CO
 a live standing approval of its own winning over the grant (a lead commit lapses it), the human's withdrawal written while `cos evidence` reads holding the merge back, `cos decide --standing-repo` granting and `--off` withdrawing, and a grant for another repo covering nothing;
 and `cos decide --standing-repo` refused inside an agent.
 `cos merge-verified --covers` from a lead's shell (agent markers, no terminal, restate-server unreachable, no ledger): exit 0 and no output for C itself and for a clean merge of main (C as 7 characters, H' as `HEAD`, the base as a ref or an oid);
-exit 1 and one stderr line for the evil merge (a path with no conflict changed), a resolution in the conflicted path alone, a commit of the lead's own and a C the repo does not hold;
+exit 1 and one stderr line for the evil merge (a path with no conflict changed), a resolution in the conflicted path alone, a commit of the lead's own (also one a replace ref in the lead's repo dresses as a clean merge of main) and a C the repo does not hold;
 exit 2 for a base or head git cannot read, no worktree, or three arguments.

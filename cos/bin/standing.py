@@ -98,7 +98,8 @@ def git(wt, *args, codes=(0,), timeout=effects.GIT_S, raw=False):
     for an exit code not in codes."""
     try:
         done = subprocess.run(["git", "-C", wt, *args], capture_output=True, stdin=subprocess.DEVNULL,
-                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0"), timeout=timeout)
+                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
+                                       GIT_GRAFT_FILE=os.devnull), timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Wait(f"git {args[0]} failed: {exc}") from None
     if done.returncode not in codes:

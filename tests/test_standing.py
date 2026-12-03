@@ -974,6 +974,12 @@ class MergeVerified(unittest.TestCase):
         self.edit(wt, "a.txt", 5, "a later change")
         own = self.git(wt, "rev-parse", "HEAD")
         no(own, f"its lead committed {own[:7]}")
+        # A replace ref in the lead's repo that dresses its own commit as a clean merge of the base changes nothing.
+        fake = self.git(wt, "commit-tree", self.git(wt, "merge-tree", "--write-tree", clean, f"{clean}^2"),
+                        "-p", clean, "-p", f"{clean}^2", "-m", "Merge main")
+        self.git(wt, "replace", own, fake)
+        no(own, f"its lead committed {own[:7]}")
+        self.git(wt, "replace", "-d", own)
         # A commit the repo does not hold, as Codex's review of a head force-pushed away.
         r = self.cos("merge-verified", "--covers", str(wt), "origin/main", "f" * 40, clean, env=lead)
         self.assertEqual((r.returncode, r.stderr), (1, f"cos merge-verified --covers: fffffff does not cover "

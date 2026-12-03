@@ -687,18 +687,18 @@ class Queue(unittest.TestCase):
         self.decide("--standing-repo", "o/r", "--ledger", "cos-x")
         self.assertEqual(self.log()[-1]["standing_repo"], "o/r")
 
-    def test_a_pr_whose_tasks_history_cannot_be_read_is_not_listed(self):
-        # r's live standing approval is in its history: unread, r is not listed as undecided, nor is any other PR.
+    def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_undecided(self):
+        # r's live standing approval is in its history: unread, r is listed for the human, as every other PR is.
         self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
                     item_kind="ready", verdict="approve", reason="", sha="1" * 40, standing=True)
+        read = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] in ("ready", "stalled")]
+        self.assertNotIn("cos-x:ready:r", read)
         (self.tmp / "show-fails").touch()
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual([i["id"] for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")], [])
-        self.assertIn("cos queue: cos-x r: skipped, its history could not be read", r.stderr)
-        (self.tmp / "show-fails").unlink()
-        ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] in ("ready", "stalled")]
-        self.assertEqual(ids, ["cos-x:ready:g", "cos-x:ready:h", "cos-x:stalled:s"])
+        unread = [i["id"] for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")]
+        self.assertEqual(sorted(unread), sorted(read + ["cos-x:ready:r"]))
+        self.assertIn("cos queue: cos-x r: its history could not be read; listed as undecided", r.stderr)
 
     def test_decide_standing_repo_refuses_inside_an_agent(self):
         before = len(self.log())
