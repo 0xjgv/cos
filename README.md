@@ -101,7 +101,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watch <PR url> [--take]` | Has Restate wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
+| `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief; with `--idea`, an improvement idea in its [suggestion box](#suggestion-box), which rings no one |
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all]` | The board: each PR as Restate last read it, each lead's pane, the open requests |
@@ -1533,6 +1533,26 @@ Then it runs the bucket predictor in shadow mode: it appends to `decisions/shado
 One run at a time: a second waits for the first.
 Nothing reads that file to act, nothing is approved for you, and no permission changes.
 `cos serve` runs it on the orchestrator before each weekend `cos distill` run, so the weekly report and the guesses need no one; a guess, once recorded for a predictor version, is never rewritten.
+
+### Suggestion box
+
+Friction an agent hits in another repo's tooling, or a change it would propose there, goes in that repo's suggestion box: `cos flag <repo> "<idea>" --idea --problem "<what it observed>" --evidence <path>`.
+It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger and the idea>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
+An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
+Each `cos distill` run, an empty week included, triages the box (`cos/bin/ideas.py`).
+The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`; an open idea with no cause starts the session in a week with no closed task.
+Ideas fold into one row per ledger and cause, an idea with none a row of its own, ranked by their distinct sources (the `<ledger>/<task>` that filed each) plus the distinct tasks whose lessons carry the cause, then oldest first.
+A row's status is never stored: it comes from your latest ask on it, keyed `idea-ask:<ledger>:<cause>`: proposed (none), asked (open), or as you answered it in `cos queue`, building, later or dropped (a reject drops it, its reason kept);
+an answer that is not yours, or no option of the three, reads as later with a note.
+A run files at most 3 asks,
+the highest ranked first,
+on proposed rows and on later or dropped rows with new evidence (an idea filed after your answer from a new source or with a new evidence path),
+and only as many as `cos queue` has room for under `COS_QUEUE_MAX` (5): none at the cap or when the queue cannot be read.
+Each ask holds the row's ideas, one a line, its counts, its evidence paths and the report's path, with the options build, later and drop.
+A row you answer build or drop is settled: each open idea of it answered with your decision, and each source ledger on this machine told once by an item to driver from `ideas`, which rings no one.
+A dropped idea filed again folds into its dropped row and is answered there, unless it brings new evidence, which asks you again.
+The run writes the whole backlog to `distill/<date>.suggestions.md`, the open rows ranked, then the decided ones, the asks it filed and why fewer than 3, and links it from the day's report.
+`cos distill --dry-run` prints that triage first, with the asks it would file and the rows it would settle, and files and writes none of it.
 
 ## Canary
 
