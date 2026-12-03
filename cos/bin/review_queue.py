@@ -678,7 +678,9 @@ def answer(item, verdict, reason, merged):
 
 
 def act(item, qid, verdict, reason, live, tid=None):
-    kind, t = item["kind"], item["t"]
+    kind = item["kind"]
+    # A task with no lead is the chief's own: its answer goes to the chief, as a task-less ask's does.
+    t = item["t"] if prstate.has_lead(item["t"]) else {}
     answered = kind == "ask" and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value

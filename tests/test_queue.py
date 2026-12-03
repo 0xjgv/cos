@@ -458,6 +458,17 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), ['me/chief@m cos decide: the human decided cos-x:ask:#21 '
                                         '(your question "Which db?"): reject, reason: postgres'])
 
+    def test_a_decision_on_a_task_with_no_lead_reaches_the_chief(self):
+        # The chief's own task (ledger new with no --lead): no lead named after it hears the answer, the chief does.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        self.chief()
+        out = self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
         old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],
