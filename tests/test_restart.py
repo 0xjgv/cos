@@ -4,6 +4,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -14,6 +15,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import deliver  # noqa: E402
 import effects  # noqa: E402
+import identities  # noqa: E402
 import restart  # noqa: E402
 import review_queue  # noqa: E402
 
@@ -268,6 +270,19 @@ class Dim(unittest.TestCase):
         self.assertEqual(restart.undim("\x1b[?25l❯ hi\x1b[?25h\x1b]0;title\x07"), "❯ hi")
 
 
+class Alive(unittest.TestCase):
+    def test_a_process_is_alive_by_the_start_cos_chief_records_and_an_empty_start_never_is(self):
+        me = identities.lstart(os.getpid())  # what cos chief records in chief.json
+        self.assertTrue(me)
+        self.assertTrue(restart.alive(os.getpid(), me))
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.assertFalse(restart.alive(gone.pid, me))
+        # ps prints nothing for a pid it does not find; a chief that could not read ps at launch records "".
+        self.assertEqual(identities.lstart(gone.pid), "")
+        self.assertFalse(restart.alive(gone.pid, ""))
+
+
 class Homes(Base):
     def test_a_lead_under_cos_lead_config_is_found(self):
         leads = self.tmp / "leads-config"
@@ -301,6 +316,7 @@ class Homes(Base):
         # cos start --account work: the registry and transcript under ~/.claude-work, which no variable names.
         work = self.tmp / "home" / ".claude-work"
         (work / "sessions").mkdir(parents=True)
+        (work / ".claude.json").write_text("{}")
         (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
         log = work / "projects" / "-wt" / f"{self.c.sid}.jsonl"
         log.parent.mkdir(parents=True)

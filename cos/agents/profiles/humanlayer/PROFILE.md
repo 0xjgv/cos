@@ -10,4 +10,4 @@ plugins:
 
 Use HumanLayer's `rpi` or `shipwright` skill for the requested flow. Run `rpi` by default and use its Claude Code routing.
 
-HumanLayer sessions share a memory directory. Save lessons that transfer to later sessions, such as a stage that stalled or a check that misled you. Keep the task's design and decisions in `.humanlayer/tasks/`.
+Keep the task's design and decisions in `.humanlayer/tasks/`.

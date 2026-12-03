@@ -10,8 +10,8 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV
-from .bin.profiles import state_root
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
+from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
@@ -88,19 +88,6 @@ def conversation(args, harness="claude"):
     return new, ["--session-id", new, *args]
 
 
-def started(pid):
-    """The start time ps prints for pid ('' when no such process), or None when ps cannot be read. exec keeps a
-    process's pid and start time, so the pair names one chief and a reused pid does not match. TZ and the locale
-    are fixed so every caller prints the same time."""
-    try:
-        done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                              env=dict(os.environ, TZ="UTC", LC_ALL="C"))
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    # ps exits 1 with no output for a pid it does not find.
-    return done.stdout.strip() if done.returncode == 0 else "" if done.returncode == 1 and not done.stdout else None
-
-
 def recorded(ledger):
     """The ledger's chief record, or None when there is none or it is malformed."""
     try:
@@ -117,7 +104,7 @@ def recorded(ledger):
 
 def alive(rec):
     """The record's processes that still run, or None when ps cannot be read."""
-    now = [(p, started(p["pid"])) for p in rec["procs"]]
+    now = [(p, lstart(p["pid"], timeout=10)) for p in rec["procs"]]
     if any(n is None for _, n in now):
         return None
     return [p for p, n in now if n and n == p["start"]]
@@ -465,7 +452,7 @@ def repo():
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
     except (OSError, subprocess.CalledProcessError):
         root = os.getcwd()
-    return root, ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
+    return root, ledger_name(root)
 
 
 def launch(args):
@@ -494,7 +481,7 @@ def launch(args):
         # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
         # from their prompt.
         try:
-            memory_dir = memory.folder(root, name)
+            memory_dir = memory.folder(root)
         except OSError as exc:
             memory_dir = None
             print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
@@ -521,7 +508,7 @@ def launch(args):
                 verdict = "join" if recorded(ledger) else None
             config = None if harness != "claude" else \
                 os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude")
-            me = {"pid": os.getpid(), "start": started(os.getpid()) or "", "pane": os.environ.get("REX_BLOCK"),
+            me = {"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or "", "pane": os.environ.get("REX_BLOCK"),
                   "session": os.environ.get("REX_SESSION"), "config": config}
             if verdict in (None, "join"):
                 before = target.read_bytes() if target.exists() else b""
