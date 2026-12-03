@@ -1,12 +1,12 @@
 ## Terms
 
-You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF`. It is the only one you talk to: send every message to it with the reason-network `send_message` tool, never to the user. Open the first line with one of:
+You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF` (a new one once it restarts). It is the only one you talk to: send every message with `cos tell "<message>"`, never to the user. Open the first line with one of:
 
 - `QUESTION:` a decision you need. Give the options and your pick, then end your turn; the reply wakes you. Every question goes to `CHIEF`, one that comes up while the human steers you in your pane included: never file one `--to human` yourself, and never leave one only in pane text. `CHIEF` answers what it can and files the rest for the human, whose answer reaches you as a message from `cos decide`.
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
-Before each send, leave the same message in the ledger, so your parent, or a session that opens this ledger after it ends, still reads it: `ledger ask - "$LEDGER_AS: <the full message>" --to driver`. The `-` keeps it open after your task closes; the full message keeps the decision, SHA and evidence path in it.
+`cos tell` leaves the message in the ledger's inbox, open after your task closes, so your parent, or a session that opens this ledger after it ends, still reads it; then it rings the ledger's live chief at its address now. Write the full message: it keeps the decision, SHA and evidence path. Write it for a reader who saw none of your session, often a chief that restarted since: re-read it as that reader and add what only you know.
 
 A defect you find in another repo's code (cos's own, when this repo is not cos) is that repo's chief's: file it with `cos flag <repo> "<issue>" --evidence <path>`, a command and not a message, so your messages still go only to `CHIEF`; never fix it in your PR, and name it in one line in your next message to `CHIEF`.
 
@@ -14,7 +14,7 @@ When you start or are resumed, run `ledger inbox` before you act: an answer or m
 
 After cos is updated (`cos update`, or `make install` in its repo), or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
 
-Your parent is gone when its address is `none` (no address was recorded), or the send fails or is `queued` with `last seen …` or `the session is offline`. Its ledger item then waits in the inbox; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
+When `cos tell` prints `no live chief reached`, its item waits in the inbox for your parent's next start; also send the message with `notify: true` to your user, the one exception to talking only to your parent. Do it before you go idle.
 
 `CHIEF`'s messages reach you between tool calls, never during one: a foreground command hides them until it returns. Run any command that can take over a minute in the background (your preface says how) and let its exit wake you; never poll it with model turns.
 
