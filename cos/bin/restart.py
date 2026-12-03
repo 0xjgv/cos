@@ -11,9 +11,9 @@ stale chief idle IDLE_S exits and comes back by `cos chief --resume` typed into 
 cos failover shares), so its Remote Control, the human's, comes back by itself on the same link; each failure that
 leaves it down pops up the human with the line to run by hand. A worker cos cannot restart (Remote Control, its folder
 gone, a shell held SHELL_S, CAP failed tries, no /restart) is reported once per session, installed version and kind:
-to the chief of the task it leads, else to the human by pop-up. A session's record keeps what was reported across
-installed versions, so a flip back and forth reports nothing twice, and outlives a pass that misses its session (a
-failed pane read) until the session is unseen FORGET_S.
+to the chief of the task it leads, else to the human by pop-up. A session's record keeps its tries and what was
+reported per installed version, so a flip back and forth repeats neither, and its tries RETRY_S apart on any version;
+it outlives a pass that misses its session (a failed pane read) until the session is unseen FORGET_S.
 
 cos restart-me, run by a Claude Code session in a Rex pane, asks for its own restart: it writes REQUEST to
 <state root>/.sessions/restart-me/<sessionId>.json, unless one is pending, this machine's pass is off, or (without
@@ -664,15 +664,14 @@ def alert(conv, text):
     return "the human by pop-up" if popup(text) else None
 
 
-def stalled(s, r, to, kind, why):
-    """alert() once per session (r, its record), installed version and kind of stall: r's alerted outlives a new
-    version, so a flip back and forth between two sends no second one."""
-    if [to, kind] in r.get("alerted", []):
+def stalled(s, v, to, kind, why):
+    """alert() once per session, installed version to (v, the session's record of to) and kind of stall."""
+    if kind in v.get("alerted", []):
         return
     who = alert(s["conv"], f"cos restart-stale: {s['name']} ({s['conv']}) runs Claude Code {s['version']}, not the "
                            f"installed {to}, and cos cannot restart it: {why}.")
     if who:
-        r["alerted"] = r.get("alerted", []) + [[to, kind]]
+        v["alerted"] = v.get("alerted", []) + [kind]
         print(f"{s['name']}: alerted {who}: {why}")
 
 
@@ -1026,28 +1025,29 @@ def main(argv):
         if not name:  # a chief in no Rex pane has none to type into
             found += [s for s in heads if s["pane"]]
         for s in found:
+            if s["conv"] in recs:  # seen while current too, so a later pass that misses it keeps its record
+                recs[s["conv"]]["seen"] = now()
             if s["conv"] in asked:  # its restart-me request decides when it restarts
                 continue
             what = verdict(s, to, now())
             label = f"{s['name']}: "
             if what == "current":
                 continue
-            r = recs.get(s["conv"])
-            if not r or r.get("to") != to:
-                r = recs[s["conv"]] = {"to": to, "tries": [], "alerted": (r or {}).get("alerted", [])}
-            r["seen"] = now()
+            # Its tries and alerts per installed version, so a flip back and forth repeats neither.
+            r = recs[s["conv"]] = {"seen": now(), "versions": (recs.get(s["conv"]) or {}).get("versions") or {}}
+            v = r["versions"].setdefault(to, {"tries": []})
             block = s["kind"] != "chief" and blocked(s)
             if block:
                 print(label + "cannot restart: " + block[1])
                 if not dry:
-                    stalled(s, r, to, *block)
+                    stalled(s, v, to, *block)
                 continue
             if what != "restart":
                 print(label + what.replace("wait:", "waits:", 1))
                 held = now() - s["since"] if s["since"] else 0
                 if not dry and s["kind"] != "chief" and s["status"] == "shell" and held >= SHELL_S:
                     shell = hung(s["pid"])
-                    stalled(s, r, to, "shell", (f"its oldest background shell, `{shell[0]}`, has run "
+                    stalled(s, v, to, "shell", (f"its oldest background shell, `{shell[0]}`, has run "
                                                 f"{shell[1] // 3600} h {shell[1] // 60 % 60} min" if shell else
                                                 f"its background shell or Monitor has run {int(held // 3600)} h")
                             + "; stop it, or restart the session by hand with /restart")
@@ -1055,20 +1055,20 @@ def main(argv):
             if dry:
                 print(label + f"would restart {s['version']} -> {to}")
                 continue
-            if r.get("cannot"):
-                why = r["cannot"] if isinstance(r["cannot"], str) else CANNOT  # a record from before FINAL holds True
-                print(label + "cannot restart: " + why)
-                stalled(s, r, to, "cannot", why)
+            if v.get("cannot"):
+                print(label + "cannot restart: " + v["cannot"])
+                stalled(s, v, to, "cannot", v["cannot"])
                 continue
-            if len(r["tries"]) >= CAP:
+            if len(v["tries"]) >= CAP:
                 print(label + f"stopped after {CAP} tries on {to}; restart it by hand")
-                stalled(s, r, to, "cap", f"{CAP} tries to /restart it failed"
-                        + (f", the last: {r['why']}" if r.get("why") else "") + "; restart it by hand")
+                stalled(s, v, to, "cap", f"{CAP} tries to /restart it failed"
+                        + (f", the last: {v['why']}" if v.get("why") else "") + "; restart it by hand")
                 continue
-            if r["tries"] and now() - r["tries"][-1] < RETRY_S:
-                print(label + f"waits: next try in {int(RETRY_S - (now() - r['tries'][-1]))} s")
+            last = max((x["tries"][-1] for x in r["versions"].values() if x["tries"]), default=0)
+            if now() - last < RETRY_S:  # on any version
+                print(label + f"waits: next try in {int(RETRY_S - (now() - last))} s")
                 continue
-            r["tries"].append(now())
+            v["tries"].append(now())
             save()  # the try is on disk before any key is typed
             if s["kind"] == "chief":  # keyed: whether its /exit was entered
                 ok, why, keyed = reopen_chief(s, f"cos: restarted onto {to}.", f"cos restart-stale: {s['name']} "
@@ -1079,13 +1079,13 @@ def main(argv):
             print(label + (f"restarted {s['version']} -> {to}" if ok else "not restarted") + (f": {why}" if why else ""))
             failed += not ok
             if ok:
-                r["done"] = now()
+                v["done"] = now()
             elif why in FINAL.values():  # never tried again on this version
-                r["cannot"] = why
+                v["cannot"] = why
             elif not keyed:  # no key reached the pane: a race, not a try
-                r["tries"].pop()
+                v["tries"].pop()
             else:
-                r["why"] = why  # the last failed try's, for the alert at CAP
+                v["why"] = why  # the last failed try's, for the alert at CAP
         if not name:  # a session unseen FORGET_S needs no record; a current one keeps it, for the next flip
             seen = {s["conv"] for s in found}
             for conv in [c for c in recs if c not in seen and now() - recs[c].get("seen", 0) > FORGET_S]:

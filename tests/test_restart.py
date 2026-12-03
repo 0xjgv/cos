@@ -520,7 +520,7 @@ class Pass(Base):
             code, out = self.run_main("--auto")
         self.assertEqual(code, 0)
         self.assertEqual(self.c.version, NEW)
-        self.assertEqual(len(tried[0]["claude-code:5e551011-0000-4000-8000-000000000001"]["tries"]), 1)
+        self.assertEqual(len(tried[0]["claude-code:5e551011-0000-4000-8000-000000000001"]["versions"][NEW]["tries"]), 1)
         self.assertIn("lead-a: restarted 2.1.332 -> 2.1.333", out)
         code, out = self.run_main("--auto")
         self.assertEqual(self.c.restarts, 1)
@@ -545,7 +545,7 @@ class Pass(Base):
         self.assertIn("its prompt holds other text", out)
         self.assertEqual(self.c.keys, [])
         recs = json.loads((Path(os.environ["COS_STATE"]) / ".sessions" / "restarts.json").read_text())
-        self.assertEqual(recs["claude-code:5e551011-0000-4000-8000-000000000001"]["tries"], [])
+        self.assertEqual(recs["claude-code:5e551011-0000-4000-8000-000000000001"]["versions"][NEW]["tries"], [])
 
     def test_an_installed_version_flipping_back_and_forth_restarts_a_session_once(self):
         for installed in (NEW, OLD, NEW, OLD, NEW):
@@ -836,6 +836,38 @@ class Alert(Base):
         self.assertIn(f"still not on {NEW}", self.chief[0][1])
         self.assertIn(f"{restart.CAP} tries", self.chief[0][1])
 
+    def test_flips_of_the_installed_version_keep_the_cap_per_version_and_the_gap_between_tries(self):
+        tries = []  # when each /restart was entered
+        self.c.key = lambda name: (self.c.keys.append(("key", name)), name == "enter" and tries.append(self.t))
+        for i in range(90):
+            with mock.patch.object(restart, "installed", lambda: ("2.1.334", "2.1.335")[i % 2]):
+                self.run_main("--auto")
+            self.t += 60
+        self.assertEqual(len(tries), 2 * restart.CAP)
+        self.assertTrue(all(b - a >= restart.RETRY_S for a, b in zip(tries, tries[1:])), tries)
+        self.assertEqual(sorted(text.split("not the installed ")[1][:7] for _, text in self.chief),
+                         ["2.1.334", "2.1.335"])
+
+    def test_a_session_current_after_a_flip_back_keeps_its_record(self):
+        self.c.cwd = str(self.tmp / "gone")
+        for installed in (NEW, OLD, NEW):  # stalled, current, stalled again
+            with mock.patch.object(restart, "installed", lambda: installed):
+                self.run_main("--auto")
+            self.t += 60
+        self.assertEqual(len(self.chief), 1)
+
+    def test_a_session_current_for_a_day_keeps_its_record_through_one_missed_pass(self):
+        self.c.cwd = str(self.tmp / "gone")
+        self.run_main("--auto")
+        with mock.patch.object(restart, "installed", lambda: OLD):  # current, and seen each pass
+            self.run_main("--auto")
+            self.t += restart.FORGET_S + 1
+            self.run_main("--auto")
+        with mock.patch.object(restart, "foreground", lambda pane: None):  # one failed pane read
+            self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(len(self.chief), 1)
+
     def test_a_session_without_restart_is_reported_never_retried_and_alerts_once(self):
         self.c.has_restart = False
         outs = []
@@ -863,12 +895,12 @@ class Alert(Base):
         self.shell(restart.SHELL_S)
         self.chief_ok = self.popup_ok = False
         self.run_main("--auto")
-        self.assertEqual(self.record().get("alerted", []), [])
+        self.assertEqual(self.record()["versions"][NEW].get("alerted", []), [])
         self.popup_ok = True
         self.run_main("--auto")
         self.run_main("--auto")
         self.assertEqual((len(self.chief), len(self.popped)), (2, 2))
-        self.assertEqual(self.record()["alerted"], [[NEW, "shell"]])
+        self.assertEqual(self.record()["versions"][NEW]["alerted"], ["shell"])
 
     def test_an_unread_ledger_pops_up_the_human_once(self):
         self.shell(restart.SHELL_S)
@@ -877,7 +909,7 @@ class Alert(Base):
         self.run_main("--auto")
         self.assertEqual((self.chief, len(self.popped)), ([], 1))
         self.assertNotIn("It leads", self.popped[0])
-        self.assertEqual(self.record()["alerted"], [[NEW, "shell"]])
+        self.assertEqual(self.record()["versions"][NEW]["alerted"], ["shell"])
 
     def test_a_worker_missed_one_pass_is_not_alerted_again(self):
         self.shell(restart.SHELL_S)

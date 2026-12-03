@@ -34,6 +34,7 @@ a restart that never shows the installed version fails naming it, and so does on
 The pass: `--auto` restarts an idle stale worker once, its try on disk before the first key;
 a busy worker waits, then restarts once idle 120 s;
 a failing restart gets at most 3 tries per version;
+under an installed version flipping between 2.1.334 and 2.1.335 each pass, a failing restart gets 3 tries per version, any two of them 600 s apart, and one alert per version;
 a session without `/restart` is reported and never tried again on that version;
 a pass that typed no key uses no try;
 an installed version flipping back and forth between two restarts a session once;
@@ -71,4 +72,6 @@ a session whose launch flags `/restart` cannot carry over alerts once and gets o
 when nobody is reached, nothing is recorded and the next pass tries again;
 when a ledger board cannot be read, the human gets one pop-up, since no chief can be found without it;
 a worker a pass misses (a failed pane read) keeps its record and is not alerted again when it is back, and its record goes once it is unseen 86400 s;
+a session current after a flip back keeps its record, so the flip forward alerts nothing again;
+a session current for over 86400 s, seen each pass, keeps its record through one missed pass;
 `--dry-run` sends nothing, and a `--name` pass alerts.

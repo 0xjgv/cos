@@ -793,7 +793,7 @@ HELP = (
             "to you; a hung background shell is named, with its age",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-restart off` or COS_AUTO_RESTART=0 in its environment, makes the same pass "
-            "over every worker, at most 3 tries per session and installed version, 10 minutes apart; "
+            "over every worker, at most 3 tries per session and installed version, 10 minutes apart on any version; "
             "<state root>/.sessions/restarts.json is its record",
             "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
         ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",

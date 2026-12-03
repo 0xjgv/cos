@@ -1101,7 +1101,7 @@ That is a new process, so `cos chief` renders its terms anew, and Remote Control
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
 A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
-A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record, with what was reported for each version, stays while the session is seen and goes once it has been unseen a day.
+A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
 That timeout also marks the restarted lead, still running, offline (`no ack`), so the pop-up asks you to reopen a session that is live; the PR's next wake key reaches it again.
