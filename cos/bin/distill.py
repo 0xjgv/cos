@@ -2,6 +2,7 @@
 
 import contextlib
 import fcntl
+import fnmatch
 import json
 import os
 import re
@@ -20,6 +21,7 @@ CLAUDE = os.path.expanduser("~/.claude")
 ISO = "%Y-%m-%dT%H:%M:%SZ"
 MAX_PRS, MAX_LINES = 3, 150
 CLOSED_RECHECK_S = 30 * 86400
+SECRETS = (".env*", "*.pem", "*.key", "id_*", "*credentials*", "*secret*", ".npmrc", ".netrc")
 SLUG = re.compile(r"[a-z0-9-]+")
 PULL = re.compile(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)")
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write", "Skill",
@@ -33,6 +35,13 @@ def notify(text):
     with contextlib.suppress(OSError):
         subprocess.run(["osascript", "-e", 'display notification "%s" with title "distill"' % text.replace('"', "'")],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def secret(tree, name):
+    """A path an unattended commit and push must not publish: one named like a secret, or a file over 1 MB."""
+    base, full = os.path.basename(name).lower(), os.path.join(tree, name)
+    return (any(fnmatch.fnmatchcase(base, g) for g in SECRETS)
+            or os.path.isfile(full) and not os.path.islink(full) and os.path.getsize(full) > 2 ** 20)
 
 
 def tally(listed, urls, lines):
@@ -255,7 +264,12 @@ class Distill:
                 lines.append(f"- {branch}: not opened, not a distill-* branch of {self.src} or ~/.claude")
             elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
-            elif not self.commit(repo, branch, title):
+            elif (changed := self.changed(repo, branch)) is None:
+                failed = True
+                lines.append(f"- {branch}: not opened, commit failed; see {self.log}")
+            elif risky := [p for p in changed[1] if secret(changed[0], p)]:
+                lines.append(f"- {branch}: not opened, {risky[0]} may be a secret or is over 1 MB")
+            elif changed[1] and not self.commit(changed[0], title):
                 failed = True
                 lines.append(f"- {branch}: not opened, commit failed; see {self.log}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
@@ -294,15 +308,16 @@ class Distill:
         return {row.removeprefix("branch refs/heads/"): rows[0].removeprefix("worktree ")
                 for rows in blocks[1:] for row in rows if row.startswith("branch refs/heads/")}
 
-    def commit(self, repo, branch, title):
-        """Commit the edits the session left in the worktree holding branch (Claude Code refuses the session git
-        there). False when the worktree's status or its commit fails."""
+    def changed(self, repo, branch):
+        """The worktree holding branch and the paths the session changed there (Claude Code refuses the session
+        git in it, so distill commits them): (None, []) with no worktree, None when its status fails."""
         tree = self.worktrees(repo).get(branch)
         if tree is None:
-            return True
-        status = self.git(tree, "status", "--porcelain", "--untracked-files=all")
-        if not status:
-            return status is not None
+            return None, []
+        status = self.git(tree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+        return None if status is None else (tree, [entry[3:] for entry in status.split("\0") if entry])
+
+    def commit(self, tree, title):
         # A hook's output, and a process it leaves, go to the log, never a pipe.
         with open(self.log, "ab") as log:
             return all(subprocess.run(["git", "-C", tree, *args], stdin=subprocess.DEVNULL, stdout=log,

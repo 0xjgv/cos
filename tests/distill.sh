@@ -588,6 +588,14 @@ rm "$HOME/.claude/.git/hooks/pre-commit"
 causes_run "commit: the session's edits"
 [[ $out == https://github.com/o/r/pull/* && $(git -C "$tmp/origin.git" log -1 --format=%s distill-g 2>/dev/null) == "distill: distill-g" &&
   -z $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: the session's edits: $out / $report"
+# A path that looks like a secret, or one over 1 MB, stops the branch: an unattended commit and push must not publish it.
+git_q -C "$HOME/.claude" worktree add -b distill-s "$tmp/wt-s" origin/main
+seq 3 >"$tmp/wt-s/s.txt" && echo TOKEN=x >"$tmp/wt-s/.env" && printf 'x\n' >"$COS_STATE/distill/distill-s.body.md"
+entry "$HOME/.claude" distill-s >"$tmp/manifest"
+causes_run "commit: a secret"
+[[ $out == "distill prepared 1, opened 0: distill-s: not opened, .env may be a secret or is over 1 MB; see $COS_STATE/distill/$day.md" &&
+  -n $(git -C "$tmp/wt-s" status --porcelain) ]] && ! git -C "$tmp/origin.git" rev-parse -q --verify distill-s >/dev/null ||
+  fail "commit: a secret: $out"
 # The main checkout is never committed, even on a listed branch: its edits are not the session's.
 git_q -C "$HOME/.claude" switch -c distill-h origin/main
 echo mine >"$HOME/.claude/h.txt" && printf 'x\n' >"$COS_STATE/distill/distill-h.body.md"
