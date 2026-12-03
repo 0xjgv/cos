@@ -401,11 +401,23 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "true; gh pr merge 7" "true && gh pr merge 7" "false || gh pr merge 7" "sudo gh pr merge 7" \
            "nohup gh pr merge 7 &" "find . -exec gh pr merge 7 \\;" "bash -c 'eval \"gh pr merge 7\"'" \
            'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' "echo \"\$(echo ')'; gh pr merge 7)\"" \
-           'cat <<EOF
+           'gh -R $(echo o/r) pr merge 7' 'gh pr merge $(echo 7)' 'gh -R `echo o/r` pr merge 7' \
+           "python3 '/a b/deploy_x.py'" "'/a b/deploy_x.py'" 'cat <<EOF
 $(gh pr merge 7)
-EOF' 'git commit -F - <<EOF
+EOF' "cat <<EOF
+'\$(gh pr merge 7)'
+EOF" 'git commit -F - <<EOF
 fix: `gh pr merge 7`
-EOF'; do
+EOF' "sh -s <<'EOF'
+gh pr merge 7
+EOF" 'bash <<EOF
+gh pr merge 7
+EOF' 'zsh <<EOF
+gh pr merge 7
+EOF' "x=\$(bash <<'EOF'
+gh pr merge 7
+EOF
+)"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
@@ -414,7 +426,8 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
            'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
            'ledger ask - "x: never gh pr merge" --to driver' 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
            'echo "python3 deploy_web.py"' "ssh host \"echo 'gh pr merge 7'\"" 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
-           'ledger say x "$(date): the human runs gh pr merge 7"' "cat > t.sh <<'EOF'
+           'ledger say x "$(date): the human runs gh pr merge 7"' \
+           "ledger say x 'Document \`gh pr merge 7\` in the runbook'" "rg -F '\$(gh pr merge 7)' tests" "cat > t.sh <<'EOF'
 gh pr merge 7
 EOF" "cat > t.sh <<'EOF'
 echo \"\$(gh pr merge 7)\"

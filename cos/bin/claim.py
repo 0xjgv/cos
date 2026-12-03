@@ -94,9 +94,10 @@ FINDERS = {"pgrep", "pidof", "ps"}
 # A line that does not lex alone is read with these as blanks: bash's $'it\'s', or a quote another line closes.
 QUOTING = re.compile(r"[\"'\\]")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
-# A command substitution's start, $( or a backtick, unless escaped; its close, the next backtick or the ) its $( opened,
-# past each quoted span whole, so a ( or ) in quotes does not count.
-SUBSTITUTION = re.compile(r"(?<!\\)(?:\$\(|`)")
+# A command substitution's start, $( or a backtick, and what substitutions() reads on its way to one: a backslash and
+# the character it escapes, a single-quoted span, a lone quote. A substitution's close is the next backtick or the ) its
+# $( opened, past each quoted span whole, so a ( or ) in quotes does not count.
+SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]", re.S)
 BACKTICK = re.compile(r"(?<!\\)`")
 PAREN = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|[()]")
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
@@ -431,50 +432,58 @@ def everyone(args):
     return bool({"-1", "0"} & set(args[1:] if args[:1] == ["--"] else args))
 
 
-def substitutions(text):
-    """The script of each command substitution in text, $(...) or `...`, to its close, else to text's end.
-    shortcut: the quoting around one is not read, so one in single quotes counts too; read it when that refuses a
-    command an agent needs."""
-    start = 0
+def substitutions(text, quotes=True):
+    """text with each command substitution in it, $(...) or `...` to its close (else to text's end), as the word _,
+    and the script of each. A backslash escapes the next character. With quotes, as bash reads a command (not a
+    heredoc's body), a single-quoted span runs nothing, while a substitution in double quotes runs; a quote that never
+    closes is a character."""
+    outer, runs, start, i, double = [], [], 0, 0, False
     while True:
-        m = SUBSTITUTION.search(text, start)
+        m = SUBSTITUTION.search(text, i)
         if not m:
-            return
-        if m[0] == "`":
-            close = BACKTICK.search(text, m.end())
-            end = close.start() if close else len(text)
-        else:
+            return "".join(outer) + text[start:], runs
+        i = m.end()
+        if m[0][0] == "'" and (double or not quotes):  # a ' is a character here: read on inside the span
+            i = m.start() + 1
+        elif m[0] == '"' and quotes:
+            double = not double
+        elif m[0] in ("`", "$("):
             depth, end = 1, len(text)
-            for p in PAREN.finditer(text, m.end()):
-                depth += {"(": 1, ")": -1}.get(p[0], 0)
+            for p in (BACKTICK if m[0] == "`" else PAREN).finditer(text, i):
+                depth += {"(": 1, ")": -1, "`": -1}.get(p[0], 0)
                 if not depth:
                     end = p.start()
                     break
-        yield text[m.end():end]
-        start = end + 1
+            runs.append(text[i:end])
+            outer += [text[start:m.start()], "_"]
+            start = i = end + 1
 
 
 def commands(text):
     """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
-    body is text and left out, and a command's script (script()) and a command substitution's (substitutions(), in a
-    heredoc's body too when bash expands it) are read the same way. Text that does not lex whole is read a line at a
-    time, and a line that does not lex alone with its quoting as blanks (QUOTING)."""
+    body is text and left out, a command substitution is the word _, and a command's script (script()) and a command
+    substitution's (substitutions(), in a heredoc's body too when bash expands it) are read the same way. A shell
+    with no -c script reads its stdin, so where one runs every heredoc body in text is read as commands too. Text
+    that does not lex whole is read a line at a time, and a line that does not lex alone with its quoting as blanks
+    (QUOTING)."""
     lines = CONTINUED.sub(r"\1", text).split("\n")
     inside = bodies(lines)
-    kept = [line for i, line in enumerate(lines) if i not in inside]
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
-    lexed = tokens("\n\n".join(kept), BashLex) or [
-        token for line in kept
+    kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
+    lexed = tokens(kept, BashLex) or [
+        token for line in kept.split("\n")
         for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
-    for words in map(program, simple(lexed)):
-        if not words:
-            continue
-        yield words
+    found = []
+    for words in filter(None, map(program, simple(lexed))):
+        found.append(words)
         run = script(words)
         if run:
-            yield from commands(run)
-    for run in substitutions("\n".join(line for i, line in enumerate(lines) if inside.get(i, True))):
-        yield from commands(run)
+            found += commands(run)
+    for run in runs + substitutions("\n".join(lines[i] for i in inside if inside[i]), quotes=False)[1]:
+        found += commands(run)
+    if any(os.path.basename(words[0]) in SHELLS and script(words) is None for words in found):
+        found += commands("\n".join(lines[i] for i in inside))
+    return found
 
 
 def subcommand(args):
@@ -495,12 +504,17 @@ def merges(words):
     return False
 
 
+def deploys(words):
+    """Whether words run a deploy script (DEPLOY), each word's blanks read as _ so a path with a space stays one word."""
+    return bool(DEPLOY.match(" ".join(re.sub(r"\s", "_", word) for word in [os.path.basename(words[0]), *words[1:]])))
+
+
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str) or not GUARDED.search(command):
         return None
-    found = list(commands(command))
-    if any(merges(words) or DEPLOY.match(" ".join([os.path.basename(words[0]), *words[1:]])) for words in found):
+    found = commands(command)
+    if any(merges(words) or deploys(words) for words in found):
         return GATED_REASON
     names = {os.path.basename(words[0]) for words in found}
     kills = [words[1:] for words in found if os.path.basename(words[0]) == "kill"]
