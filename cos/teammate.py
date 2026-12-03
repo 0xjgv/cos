@@ -298,8 +298,14 @@ def entries(log):
 
 
 def record(log, entry):
-    with log.open("a") as f:
-        f.write(json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n")
+    """Append entry as one line; after a record cut short with no newline, start a new line, so the record is lost
+    alone and cos evidence, reading one record per line, still reads this one."""
+    with log.open("a+b") as f:
+        torn = False
+        if f.tell():
+            f.seek(-1, os.SEEK_END)
+            torn = f.read(1) != b"\n"
+        f.write((torn * "\n" + json.dumps({"time": datetime.now(timezone.utc).strftime(STAMP), **entry}) + "\n").encode())
 
 
 def thread(log, thread_id):
@@ -718,11 +724,18 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
     if thread_id and not resume:
         print(f"cos teammate: thread {thread_id} is unknown or older than {THREAD_DAYS} day; answering fresh",
               file=sys.stderr)
-    began, reply, cost, session, err = time.monotonic(), None, None, None, "no session returned"
+    began, reply, cost, session, err, model = time.monotonic(), None, None, None, "no session returned", None
     # PROFILE.md is read per question, so an edited role takes effect at the next ask.
     version = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    # The commit the asker's worktree is at when it asks, which cos evidence matches to the PR head; None outside a
+    # worktree, before its first commit, and on a host, which has no asker_dir.
+    try:
+        head = git(asker_dir, "rev-parse", "HEAD").strip() if asker_dir else None
+    except (OSError, RuntimeError):
+        head = None
     try:
         _, terms, harness = role(path)
+        model = harness["model"]
         reply, cost, session = answer(path.parent, f"{CONTRACT.read_text().rstrip()}\n\n{terms}", harness, asker,
                                       question, resume, [asker_dir] if asker_dir else [])
     except (profiles.Error, OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
@@ -730,7 +743,7 @@ def answer_here(name, path, question, thread_id, asker, asker_dir=None):
     outcome = "answered" if session else "error"
     record(log, {"from": asker, "question": " ".join(question.split())[:160], "outcome": outcome,
                  "turnaround_s": round(time.monotonic() - began), "cost_usd": cost, "role": version,
-                 "session": session, "thread": resume})
+                 "session": session, "thread": resume, "model": model, "head": head})
     if not session:
         print(f"cos teammate: {name} could not answer: {' '.join(str(err).split())[:300]}", file=sys.stderr)
         return 1
