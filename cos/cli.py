@@ -218,11 +218,12 @@ HELP = (
             "hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
             "PR alone picks who gets each WAKE and each subscriber's own Owner (key: its conversation) reaches it: PR "
             "offers the wake to one subscriber at a time (Owner.offer: the owner while active, then the rest in "
-            "order, an offline one included unless it declined or did not ack); the Owner looks up the session's "
-            "Reason address, sends the packet (`round <k>` from the second CI round on the same checks) naming the "
-            "next subscriber, and answers PR.report: delivered; failed (`gone` with no address, `send failed`), "
-            "which marks the subscriber offline and offers the wake to the next; or unread (the `who` read failed), "
-            "which leaves it to the next read",
+            "order, an offline one included unless it declined or did not ack); the Owner sends the packet "
+            "(`round <k>` from the second CI round on the same checks), naming the next subscriber, to the "
+            "`cos teammate host` of the session's machine, which finds the session there (`cos help teammate`), "
+            "and answers PR.report from its reply: delivered (or resumed); failed (`deliver failed`), which marks "
+            "the subscriber offline and offers the wake to the next; or unread (`unknown`, or no reply in "
+            "COS_DELIVER_S seconds), which leaves it to the next read",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
             "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour (the PR's `backoff`): meanwhile the "
             "walk passes over one whose offer failed and holds the wake for one whose offer went unread (a failover "
@@ -316,9 +317,11 @@ HELP = (
             "refused before any change while an open task in any ledger (another chief's included) holds the branch "
             "in that repo, naming the task and its ledger, since wt-impl would put both leads in one worktree; a "
             "ledger it cannot read refuses too",
-            "refused while COS_QUEUE_MAX PRs (5) wait on the human across every ledger (`cos queue`'s ready and "
-            "stalled items): it names them and prints the rerun line; an unreadable queue only warns",
-            "refused for a request's ID (req-<n>): start a task, then `ledger set <task> request=<req>`",
+            "refused before any change while COS_QUEUE_MAX PRs (5) wait on the human across every ledger "
+            "(`cos queue`'s ready and stalled items): it names them and prints the rerun line; an unreadable queue "
+            "only warns",
+            "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
+            "request=<req>`",
             "`--profile <name>` (see `cos profiles`) gives the lead its terms after the lead terms, its harness, and "
             "its skills, plugins and memory as Claude Code settings through `rex-agents launch --settings`: "
             "profile=<name> and harness=<spec> on the task, kept by `--recover`, split out by `cos retro`; the "
@@ -351,9 +354,9 @@ HELP = (
             "`--recover`, split out by `cos retro`; `--recover --code-mode` is refused",
             "`--recover <lead>` relaunches a lead whose conversation is lost, after rerunning `wt-impl <branch>` from "
             "the root to refresh its worktree's include files (a failure only warns); it keeps the task's recorded "
-            "profile, and a task with none (a plain lead's, from before) or poteto or poteto-sol (the lead's old "
-            "names) relaunches as lead (poteto-sol on codex:gpt-6.2-sol:high when the task records no harness, "
-            "model or effort)",
+            "profile and records the one a relaunch runs: a task with none (a plain lead's, from before) or poteto "
+            "or poteto-sol (the lead's old names) relaunches as lead (poteto-sol on codex:gpt-6.2-sol:high when the "
+            "task records no harness, model or effort)",
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
@@ -446,7 +449,7 @@ HELP = (
             "`host` also listens as cos-actions in its own thread and runs one action, deliver, for the "
             "orchestrator's Reason person alone (`cos machine --write --orchestrator <person>`; anyone else is "
             "refused with one log line and no reply): a packet for a session here, {id, conv, pane, cwd, packet, "
-            "resume}",
+            "resume, reply}, reply a Restate awakeable id",
             "deliver: a session whose Rex pane runs a program gets it over Reason (`delivered`); one with no pane "
             "here, or a bare shell there, and no live Reason session is resumed with it when resume is true "
             "(`resumed`): a lead with a rex-agents record by `rex-agents resume` as its ledger task's owner, placed "
@@ -458,7 +461,8 @@ HELP = (
             "the session leads (`--to` its lead, keyed by the packet, so a retried WAKE reuses the item) and you get "
             "one pop-up a week per conversation to run `/mcp` in that pane and reconnect reason-network; a Rex or "
             "Reason read that fails is `unknown`, with nothing done",
-            "deliver's reply {id, result, why} goes back to the sender; a repeated id acts once and gets the same "
+            "deliver's reply {id, result, why} resolves that awakeable through the orchestrator's ingress; a "
+            "repeated id acts once and gets the same "
             "reply (<state root>/deliveries.json, kept a week)")),
         ("teammates", "[--json|--all|--report]", "list the teammates you can ask from here", "r",
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
@@ -502,18 +506,18 @@ HELP = (
             "`--live` reads the open tasks' PRs from GitHub and Rex now instead, and writes nothing",
             "`--all` prints one board section per ledger beside $LEDGER_DIR (else under ~/.local/state/cos), from "
             "the same one query, and needs no LEDGER_DIR; with `--live` it reads GitHub for each ledger")),
-        ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "r",
+        ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
             "for `human` oldest first, then PRs ready to merge, then stalled PRs",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
-            "approved or needing no review, green and mergeable at a head not yet decided, and no `cos watch` "
-            "subscriber has declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
+            "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
+            "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
-            "stalled and `cos watch` items are left out and it exits 1; no gh call, no write; the solo ledger is "
-            "not read",
+            "stalled and `cos watch` items are left out and it exits 1; no gh call; plain and `--json` write "
+            "nothing; the solo ledger is not read",
             "`--next` shows one item at a time: the first in full (task, PR, its status and diff, the whole ask, its "
             "options with the recommended one first), then one keystroke: 1-9 approves with that option, Enter with "
             "the recommended one, `a` approves (a ready PR after a `y`; one its chief sent back, held, never), `r` "
@@ -572,7 +576,8 @@ HELP = (
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
             "PR head sha, time, by: human), then acts: an ask is answered with the verdict and reason; a ready PR's "
-            "approve merges it first, as the repo owner's gh account with the repo's default merge method and only "
+            "approve merges it first, as the repo owner's gh login when gh holds one, else gh's current one, with the "
+            "repo's default merge method and only "
             "at the head the item shows (--match-head-commit; a failed merge records nothing); a stalled PR's "
             "approve prints the PR to merge on GitHub",
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
@@ -587,7 +592,8 @@ HELP = (
             "`cos decide` exits 1 so you tell it",
             "`cos decide`, `cos queue --next` and `cos queue --serve` first retry each such item an earlier run left "
             "open, a crash between the record and the send included; a send holds the ledger's deliver.lock and "
-            "goes only while its item is open, so two runs never both send it",
+            "goes only while its item is open, so two runs never send it at once, but one whose item then fails to "
+            "close goes again",
             "one approve or reject per item and PR head (`ledger decide` refuses a second under its lock), and either "
             "drops the PR from the queue until its head moves; a waiting prompt is recorded only and its pane "
             "printed (it never answers a prompt); `note` records only",
@@ -661,7 +667,9 @@ HELP = (
          ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
             "side pane has its layout",
-            "its keys decide the top item as `cos queue --next`'s do, through the same code",
+            "its keys decide the selected item (j/k or the arrows move it) as `cos queue --next`'s do, through the "
+            "same code; beside a Claude Code chief that asks you its decisions itself it takes q alone (README's "
+            "Decisions in the chief)",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
             "it refuses inside an agent, as `cos decide` does",
             "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
@@ -682,8 +690,8 @@ HELP = (
             "refuses a done or dropped task, and a dirty worktree: commit first",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
             "seconds; `cos evidence` needs a passing one at the PR head (README's Local check)",
-            "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run leaves none at "
-            "the SHA",
+            "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
+            "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
         ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
@@ -812,7 +820,7 @@ HELP = (
          "r", ("cost [--since <YYYY-MM-DD>] [--json]",), (
             "run it where the transcripts are (the laptop, not the mini): it reads each transcript changed since the "
             "date (default 7 days ago) under CLAUDE_CONFIG_DIR (else ~/.claude), COS_LEAD_CONFIG, ~/.claude and each "
-            "~/.claude-* directory, subagents included",
+            "~/.claude-<account> holding .claude.json (not a backup such as ~/.claude-work.bak), subagents included",
             "charges each API call once to the PR of the worktree and branch it ran in: a ledger task's worktree on "
             "its branch, the default branch or none, a PR subscriber's worktree on the PR's branch, else the PR "
             "GitHub names for that repository and branch (never a detached HEAD; a fork's PR is not one)",
