@@ -67,7 +67,8 @@ an unread inbox,
 no transcript under its recorded config,
 and mail that is answered,
 to someone else,
-from `driver` or from before the second of the transcript's last write.
+from `driver`,
+from `ideas` on no task (the suggestion box's) or from before the second of the transcript's last write.
 Mail filed in the second the chief died counts, and keeps counting after a reopen writes to the transcript and dies before it answers; once the chief is seen live, its next death counts from that death's last write.
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;

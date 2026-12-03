@@ -1092,7 +1092,7 @@ A relaunch keeps that backoff and cap by task, not conversation, since each rela
 Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
 it left no clean-exit mark,
 Reason lists no live session for its conversation and no process here runs it,
-and `ledger inbox` holds an open item to `driver` from anyone else filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
+and `ledger inbox` holds an open item to `driver` from anyone else but the suggestion box (`ideas` on no task) filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
 a time kept until it is seen live,
 so a reopen that writes to the transcript and dies before it answers leaves that mail counting.
 It runs `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
