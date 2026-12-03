@@ -25,6 +25,7 @@ Create a teammate when the same kind of question keeps coming, or when its notes
 
 1. In the repo it serves, run `cos teammate new <name> --description "<what it answers, one line>"`. It writes `teammates/<name>/PROFILE.md` in the main checkout (outside a repo, in the current directory); sharpen the role there. Sessions in that directory, under it, and in repos under it reach it.
    For one every session should reach, whatever its repo, add `--global`: it writes `~/.config/cos/teammates/<name>/PROFILE.md`.
+   cos ships three roles that need no description: `cos teammate new <design-advisor|optimizer|reviewer> --global`.
 2. Ask it a question. There is nothing to start.
 
-The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add.
+The folder starts untracked in the main checkout and lasts only once committed. A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`. Its `harness:` runs it on Claude Code, Codex or agy, within the human's model limits. On Claude Code, anything more comes from `.claude/settings.json` and `.mcp.json` beside it, which grant access and so are the human's to add; a Codex or agy teammate cannot keep them and is refused.
