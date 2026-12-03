@@ -749,13 +749,17 @@ HELP = (
             "is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
-            "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "
-            "gets /restart typed into its prompt: same process, pane and conversation, on the installed version "
-            "(README's Stale sessions)",
+            "a rex-agents worker on this machine whose Claude Code is older than the version ~/.local/bin/claude links "
+            "to, and idle 120 s, gets /restart typed into its prompt: same process, pane and conversation, on the "
+            "installed version (README's Stale sessions)",
             "`--dry-run` says what it would do and types nothing; `--name` takes one worker",
-            "Remote Control is disconnected first and reconnects by itself, under a new link",
-            "a busy, shell or waiting session waits; a chief is told once per version, never restarted unasked",
-            "a worker it cannot restart is reported once per installed version to its task's chief, else to you",
+            "leads run without Remote Control, which /restart refuses: a worker with it attached by hand "
+            "(/remote-control in its pane), or whose folder is gone, gets no key",
+            "a stale chief in a Rex pane, idle 120 s, exits and comes back with `cos chief --resume` typed into its "
+            "pane's shell, its Remote Control back by itself on the same link; a failure pops you up with that line",
+            "a busy, shell or waiting session waits",
+            "a worker it cannot restart is reported once per session and installed version to its task's chief, else "
+            "to you; a hung background shell is named, with its age",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-restart off` or COS_AUTO_RESTART=0 in its environment, makes the same pass "
             "over every worker, at most 3 tries per session and installed version, 10 minutes apart; "
@@ -766,14 +770,15 @@ HELP = (
             "run it as a tool call from a Claude Code session in a Rex pane, then end your turn: once the session "
             "has been idle 5 s, "
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
-            "onto <version>; continue: <note>` over Reason, never into the prompt",
+            "onto <version>; continue: <note>` over Reason, never into the prompt; a chief is exited and resumed with "
+            "that line as its first prompt instead",
             "the same process, pane and conversation, with the installed Claude Code, plugins, skills, settings files "
             "and hook code loaded anew; the appended system prompt (the terms) stays as launched, but a session "
             "`cos chief` or `cos start` launched with `cos terms --hook` is pointed at the installed cos's terms when "
             "they changed (README's Terms reload); a chief too, on any version",
             "the request is <state root>/.sessions/restart-me/<sessionId>.json; a second while one is pending keeps "
             "the first; a prompt that reaches the session first drops it",
-            "a lead's Remote Control is disconnected first; a chief's never is: it is asked once to disconnect it",
+            "a lead with Remote Control attached by hand, or whose folder is gone, is not restarted: its chief is told",
             "refused (exit 2), with nothing written, outside a Claude Code session in a Rex pane (Codex and agy have no "
             "in-place restart: it names their command), with `cos machine --write --auto-restart off`, and while "
             "nothing its last restart loaded has changed (README's Restart on request)",

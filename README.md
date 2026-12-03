@@ -1026,8 +1026,15 @@ Its version and state come from Claude Code's own registry,
 `~/.claude` or a `~/.claude-*` account,
 for the pid in the pane's foreground (`rex block call ... process`),
 compared with the version `~/.local/bin/claude` links to.
+Only a newer installed version makes a session stale, never an older one: that link flipped between 2.1.334 and 2.1.335 sixteen times in one night, and each flip restarted every session again.
 A worker is restarted only when that registry says `idle` and has said so for 2 minutes (an entry with no time waits); `busy` (mid-turn), `shell` (a background shell or Monitor runs) and `waiting` (a question or permission prompt open) wait, and each pass says why.
-A worker it cannot restart is reported once per session, installed version and kind of stall: `shell` held an hour, 3 failed tries (with the last failure's why), or a Claude Code with no `/restart`.
+A worker it cannot restart is reported once per session,
+installed version and kind of stall: Remote Control attached by hand,
+its folder gone,
+`shell` held an hour (naming the oldest command its Bash tool or Monitor runs, from `ps`, and its age),
+3 failed tries (with the last failure's why),
+or a Claude Code with no `/restart`;
+a version that flips away and back reports nothing again.
 The report goes to the live chief of the ledger the worker's task is in (`cos queue`'s chief lookup, so a Claude Code, Codex or agy chief), else to you as a pop-up.
 A ledger board that cannot be read counts as no task, so you get the pop-up; when neither is reached, nothing is recorded and the next pass tries again; `--dry-run` sends nothing.
 A record outlives a pass that misses its session (a failed pane read, say) until the session has been unseen a day, so one bad read never repeats an alert or a try.
@@ -1043,24 +1050,28 @@ settings,
 appended system prompt and disallowed tools.
 It fires no `SessionEnd`, so cos records no clean exit, `PR.session` never sees the session go offline, and `cos revive` sees it live throughout.
 Keys typed into an open dialog answer it (Enter approves a permission prompt, Esc cancels the tool call and the turn), so `/restart` is typed only after an idle check and entered only after a second one finds the session still idle with exactly `/restart` on its prompt;
-anything else gets no further key, and the next pass enters the `/restart` it left, or erases a `/remote-control`.
+anything else gets no further key, and the next pass enters the `/restart` it left.
 When that second check fails with the session idle (at once, or within 10 s once a short turn ends), Backspace erases what the prompt holds if it is a piece of the text the pass typed, so the prompt is left empty; any other text is left alone.
 A vim-mode prompt (`editorMode` in the session's `<config>/settings.json`) gets no key unless Claude Code's `-- INSERT --` label shows below the prompt,
 and a `-- NORMAL --` label there gets none: it draws no label in normal mode,
 where typed letters run as commands (`/remote-control` left `te-control` on a second line).
 The prompt is read from the pane's VT capture without its dim text: Claude Code draws its placeholder and its suggested next prompt dim, which a plain capture shows as typed.
-`/restart` is typed first, with Remote Control as it is, and Claude Code's reply is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
-Claude Code refuses it while Remote Control is connected ("Can't restart while Remote Control is connected"), and only that refusal gets `/remote-control` and its dialog's "Disconnect this session", then `/restart` again;
-Remote Control reconnects by itself once the session is back, under a new session link, so a claude.ai or phone view of the old link goes stale.
-A Claude Code without `/restart` (one outside its native install root, `${XDG_DATA_HOME:-~/.local/share}/claude/versions`, hides it) answers `Unknown command: /restart`: the pass reports it, keeps Remote Control connected and the prompt empty, and never tries that session again on that version.
-A session launched with a flag `/restart` cannot carry over (`--append-system-prompt-file`, a tool allowlist or restricted settings) answers "Can't switch to the new version from inside this session" before any Remote Control check.
-The pass reports it the same way, keeps Remote Control connected and never tries it again on that version.
+Claude Code's reply to `/restart` is read from what the session's transcript (`<config>/projects/<dir>/<sessionId>.jsonl`) gains after the Enter, not from the screen, which wraps a reply and scrolls an old one off.
+Claude Code refuses `/restart` while Remote Control is connected, and that refusal did not reach the transcript within 30 seconds, so `cos start` launches each Claude lead and role worker with `remoteControlAtStartup: false` in its `--settings`, which beats your own settings' `true`.
+Attach Remote Control to one by hand with `/remote-control` in its pane: the pass then gives it no key and tells its chief once per version to disconnect it the same way or restart it by hand.
+A worker whose folder (its registry's `cwd`) is gone, where `/restart` answers "Can't restart this session here.
+Its folder, <cwd>, can't be found.", gets no key either, and its chief is told once per version that it is orphaned and to close it.
+A Claude Code without `/restart` (one outside its native install root, `${XDG_DATA_HOME:-~/.local/share}/claude/versions`, hides it) answers `Unknown command: /restart`: the pass reports it, keeps the prompt empty, and never tries that session again on that version.
+A session launched with a flag `/restart` cannot carry over (`--append-system-prompt-file`, a tool allowlist or restricted settings) answers "Can't switch to the new version from inside this session".
+The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
-Esc goes only to that dialog, on screen: one that does not offer that choice is closed with it and the session is left as it was, and when no dialog shows (a turn started instead) no key follows.
-A chief is never restarted unasked: once per installed version it gets one Reason line, to the conversation its registry names, saying what it runs and how to restart itself.
-A chief from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found and not told.
+A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt and no open question (`AskUserQuestion` makes its registry say `waiting`), but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
+cos types `/exit`, waits for its process to end and its pane to show its shell, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> 'cos: restarted onto <version>.'` (`env -u CLAUDE_CONFIG_DIR` on the default account) and Enter.
+It counts once a Claude Code process in that pane runs the same conversation on the installed version: a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
+A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
+A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
-A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record goes once it is current or gone.
+A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record, with what was reported for each version, stays while the session is seen and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
 That timeout also marks the restarted lead, still running, offline (`no ack`), so the pop-up asks you to reopen a session that is live; the PR's next wake key reaches it again.
@@ -1076,7 +1087,8 @@ A session launched before this hook, a Codex or agy chief and a Codex lead have 
 
 **Restart on request.** A Claude Code session asks for its own restart with `cos restart-me [--force] ["<note>"]`, run as a tool call, then ends its turn: after `cos update`, say, or once its hooks or plugins changed.
 A restart loads the installed Claude Code binary, plugins, skills, settings files and hook code anew;
-the appended system prompt (a lead's or chief's terms) is part of the command line `/restart` replays, so it stays as launched, and a session cos launched with `cos terms --hook` is pointed at the installed cos's terms when they changed (Terms reload).
+the appended system prompt (a lead's terms) is part of the command line `/restart` replays, so it stays as launched, and a session cos launched with `cos terms --hook` is pointed at the installed cos's terms when they changed (Terms reload);
+a chief's exit and resume renders its terms anew.
 It is refused with exit 2,
 and nothing written,
 outside an agent session,
@@ -1090,17 +1102,7 @@ when its last restart loaded what a new one would (below) and `--force` is not g
 outside a Rex pane (`rex whoami --json`),
 or when that pane's foreground process is another.
 It writes `<state root>/.sessions/restart-me/<sessionId>.json` in one step, and only where none is.
-The request holds the pid,
-the registry's `startedAt`,
-the pane,
-the note (one line, at most 500 characters),
-when it asked,
-its transcript's size then,
-its tries,
-the last failure's why,
-whether a chief was asked to disconnect Remote Control,
-the session's Claude Code config dir,
-and whether its `COS_ROLE` is `chief`.
+The request holds the pid, the registry's `startedAt`, the pane, the note (one line, at most 500 characters), when it asked, its transcript's size then, its tries, the last failure's why, the session's Claude Code config dir, and whether its `COS_ROLE` is `chief`.
 A second request while one is pending keeps the first and its note, and says so; one left from before the session's last restart is replaced.
 Each `cos restart-stale` pass acts on these first, under its record's lock, and also when `rex-agents status` fails.
 It reads the session's registry entry and transcript in the config dir its request names, so it finds a session under its own `CLAUDE_CONFIG_DIR` that `cos serve`'s environment does not name.
@@ -1108,13 +1110,12 @@ It reads the session's registry entry and transcript in the config dir its reque
 A prompt that reaches the session after it asked drops the request, with no alert, since the session has moved on: a transcript line of type `user` from after it, with text, not `isMeta`, and not a local command (`/restart`, `/remote-control`), its output or a background task's notice.
 A Reason message is `isMeta`, so a WAKE does not drop it.
 A requester is restarted once its registry has said `idle` for 5 seconds, a chief too and on any version: the request is its consent.
-The restart is the same `/restart`, typed and checked the same way, but it counts once the registry's `startedAt` grows: `/restart` rewrites it on the same pid, on the same version too, where lsof and the version show nothing.
-A lead with Remote Control connected has it disconnected, as a stale worker does.
-A chief's Remote Control is never disconnected by cos: a chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) whose registry shows it connected gets one Reason line,
-`cos restart-me: Remote Control is connected; run /remote-control, choose Disconnect this session, and the restart follows.`,
-and its request waits.
+A worker's restart is the same `/restart`, typed and checked the same way, but it counts once the registry's `startedAt` grows: `/restart` rewrites it on the same pid, on the same version too, where lsof and the version show nothing.
+A worker with Remote Control connected, or whose folder is gone, gets no key: its request is given up at once and its task's chief told why.
+A chief (its `COS_ROLE` when it asked, or a ledger's `chief.json`) is exited and resumed as a stale chief is, with `cos: restarted onto <version>; continue: <note>` as its resume's first prompt, and its request is done once it is back;
+one no `chief.json` names waits, and is given up after 30 minutes.
 A session whose launch flags `/restart` cannot carry over (see Stale sessions) has its request given up at once; the refusal is kept in the request, so when the alert reaches nobody, the next pass alerts again and types nothing.
-The pass after the restart, not the same one, sends `cos: restarted onto <version>; continue: <note>` (`cos: restarted onto <version>.` with no note) over Reason to the conversation, so the session takes a turn on it: a Reason message sent while a session re-execs can be lost.
+For a worker, the pass after the restart, not the same one, sends `cos: restarted onto <version>; continue: <note>` (`cos: restarted onto <version>.` with no note) over Reason to the conversation, so the session takes a turn on it: a Reason message sent while a session re-execs can be lost.
 The note is never typed into the prompt; when Reason does not take it, the request stays and the next pass sends it again.
 Each restart on request is recorded, for a day, in `<state root>/.sessions/restart-me/receipts.json`: the version it restarted onto and the mtimes of what it loaded (its config dir's `settings.json` and `plugins/installed_plugins.json`, and the installed cos).
 `cos restart-me` refuses while the installed version and all those mtimes match: "already restarted onto <version> at <time>; nothing it reloads changed since".
@@ -1122,7 +1123,7 @@ That check sees no hook script, skill outside a plugin, local plugin directory o
 The plain call keeps the check, so a session that asks after each restart cannot loop.
 A request gets 3 tries to restart, and 30 minutes for the restart and its note; then the chief of the task the session leads, else you by pop-up, gets `cos restart-me: <name> (<conv>) asked to restart and cos could not: <why>.`, and the request goes once someone was reached.
 A request whose session is gone, or whose registry names another conversation (after a `/clear`), is dropped; a pass that typed no key takes its try back; `--dry-run` writes nothing, and `--name` acts on that worker's request alone, found by its registry's name or its rex-agents pane.
-The stale pass leaves a session with a request alone: a chief gets no Reason line, and a worker no stale `/restart`.
+The stale pass leaves a session with a request alone.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.
 
@@ -1171,12 +1172,13 @@ An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
-A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, so `chief.json` records its new account; its flags (`--model`, `--settings`, ...)
+A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
+its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
 A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
 A session that does not exit, a transcript copy that fails, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.
-A session with Remote Control connected still moves, and you get one pop-up to reconnect it with `/remote-control`.
+A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself on the same link once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
 The two accounts are different organizations, so Claude Code drops the earlier thinking on resume ("Claude can't use thinking from another organization") and the first turn after a move rebuilds the cache.
 When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
