@@ -279,4 +279,25 @@ task done ".fields.worktree = \"$repo\""
 ends "done, its worktree the main checkout" "a is already done; no process of its lead runs"
 alive "$checkout" || fail "main checkout: $checkout working in it was stopped"
 kill "$checkout"
+# A done task's worktree that is still there can hold a later task's lead or a human's editor: neither is its lead's.
+task done ".fields.lead_conversation = \"claude-code:$sid-8\""
+(cd "$wt" && exec sleep 300) </dev/null >/dev/null 2>&1 & editor=$!
+pids+=("$editor")
+disown -a
+start_lead "$sid-9" "$wt" "$wt"
+ends "done, its worktree there" "a is already done; no process of its lead runs"
+for p in "$editor" "$lead" "$child" "$grandchild"; do alive "$p" || fail "worktree there: $p was stopped"; done
+kill "$editor" "$lead" "$child" "$grandchild"
+# A pid in the snapshot cos close read before the pane closed gets a signal only while it is that process: one the
+# system gave to another process since has another start.
+(exec sleep 300) </dev/null >/dev/null 2>&1 & other=$!
+pids+=("$other")
+disown -a
+got=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import restart
+sys.exit(restart.close("stop", "", "", sys.argv[2]))' "$root/bin" "{\"$other\": \"Thu Jan  1 00:00:00 1970\"}") ||
+  fail "reused pid: exited $?"
+[[ $got == 0 ]] || fail "reused pid: printed '$got'"
+alive "$other" || fail "reused pid: $other, not the process the snapshot read, was stopped"
+kill "$other"
 echo "cos-close: ok"

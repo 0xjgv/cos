@@ -24,40 +24,28 @@ worker_owners() {
   jq -r --arg n "$lead" '.workers | if type == "array" then .[] | select(.name == $n) | .owner
       else error("no workers list") end' <<<"$all" 2>/dev/null
 }
-# Sets pids to what is left of the lead, by restart.leftovers, with the processes in kept that still run; $1 ends
-# the refusal.
-kept=""
-leftovers() {
-  pids=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
-from restart import leftovers
-found = leftovers(sys.argv[2], sys.argv[3], [int(p) for p in sys.argv[4:]])
-if found is None:
-    sys.exit(1)
-print(*found, sep="\n")' "$(dirname "$(realpath "$0")")" "$conv" "$wt" $kept) ||
-    die "$id: ps or lsof could not list processes$1"
-}
-stop_processes() {
-  local pids n=0
-  leftovers "$1"
-  [[ -n $pids ]] || return 0
-  kept+=" $(echo $pids)"
-  stopped=$(wc -l <<<"$pids" | tr -d ' ')
-  kill -TERM $pids 2>/dev/null
-  while :; do
-    leftovers "$1"
-    [[ -n $pids ]] || return 0
-    ((n++ < 15)) || break
-    sleep 0.2
-  done
-  kill -KILL $pids 2>/dev/null
-  sleep 0.2
-  leftovers "$1"
-  [[ -z $pids ]] || die "$id: processes $(echo $pids) still run after a KILL$1"
+# What is left of the lead, by restart.close: `leftovers` sets kept to it, {pid: start}, read while its pane is open,
+# since closing the pane leaves the lead's children to PID 1, where only kept finds them; `stop` stops it with kept
+# and sets stopped to how many it stopped. $2 ends the refusal.
+kept={} stopped=""
+lead() {
+  local out status=0
+  out=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+import restart
+sys.exit(restart.close(*sys.argv[2:]))' "$(dirname "$(realpath "$0")")" "$1" "$conv" "$wt" "$kept") || status=$?
+  ((status != 1)) || die "$id: ps or lsof could not list processes$2"
+  ((status == 0)) || die "$id: processes $out still run after a KILL$2"
+  if [[ $1 == leftovers ]]; then
+    kept=$out
+  elif [[ $out != 0 ]]; then
+    stopped=$out
+  fi
 }
 
-stopped=""
 if [[ $state == done || $state == dropped ]]; then
-  stop_processes ""
+  # Its worktree once removed holds only what its lead left; one still there can be a later task's, or a human's.
+  [[ ! -d $wt ]] || wt=""
+  lead stop ""
   if [[ -n $stopped ]]; then
     echo "$id is already $state; stopped processes: $stopped"
   else
@@ -91,13 +79,11 @@ if [[ -n $found ]]; then
   python3 "$(dirname "$(realpath "$0")")/identities.py" "$owner" <<<"$t" ||
     die "$id: could not preserve the lead identity before cleanup"
 fi
-# The lead's tree, read while it runs: closing its pane leaves its children to PID 1, where only kept finds them.
-leftovers "; its worktree stays"
-kept=$(echo $pids)
+lead leftovers "; its worktree stays"
 "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
 left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
 [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
-stop_processes "; its worktree stays"
+lead stop "; its worktree stays"
 if [[ -d $wt ]]; then
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi

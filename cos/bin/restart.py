@@ -33,6 +33,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import sys
 import tempfile
 import time
@@ -119,24 +120,33 @@ def registry(pid, config=None):
     return None
 
 
-def leftovers(conv, worktree, kept=()):
+def processes():
+    """{pid: (ppid, start, command)} of each process ps lists, zombies left out, start as identities.lstart prints it;
+    None when ps cannot be read."""
+    ok, out, _ = effects.run("ps", "-A", "-o", "pid=,ppid=,stat=,lstart=,command=", timeout=60,
+                             env=dict(os.environ, TZ="UTC", LC_ALL="C"))
+    found = {}
+    for line in out.splitlines() if ok else []:
+        m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w+ \w+ +\d+ [\d:]+ \d+)\s*(.*)", line)
+        if m and not m[3].startswith("Z"):
+            found[int(m[1])] = int(m[2]), m[4], m[5]
+    return found if ok else None
+
+
+def leftovers(conv, worktree, kept=None):
     """What cos close stops of a task whose lead is the conversation conv and whose worktree is worktree (either may be
-    ''), as sorted pids: each Claude Code process whose registry entry, under each of actions.homes(), names conv or a
+    ''), as {pid: start}: each Claude Code process whose registry entry, under each of actions.homes(), names conv or a
     cwd in worktree, with all its descendants; each process whose cwd is in worktree, or whose cwd or command line names
     conv's scratchpad, <tmp>/claude-<uid>/<project>/<sessionId> (a server or a `tail -F` loop its lead left behind);
-    and those of kept that still run (the lead's tree, read before its pane closed). Never this process or its
-    ancestors. A worktree that is a repository's main checkout (its .git a directory) matches nothing: the chief and
-    the human work there. A registry entry outlives a killed process and its pid can be reused: a process that started
-    after the entry's startedAt is another one. None when ps or lsof cannot be read."""
-    ok, table, _ = effects.run("ps", "-A", "-o", "pid=,ppid=,stat=,command=", timeout=60)
+    and each of kept, {pid: start}, that still runs with that start (the lead's tree, read before its pane closed).
+    Never this process or its ancestors. A worktree that is a repository's main checkout (its .git a directory) matches
+    nothing: the chief and the human work there. A registry entry outlives a killed process and its pid can be reused:
+    a process that started after the entry's startedAt is another one. None when ps or lsof cannot be read."""
+    procs = processes()
     read, cwds, _ = effects.run("lsof", "-a", "-d", "cwd", "-Fpn", timeout=60)
-    if not (ok and read):
+    if procs is None or not read:
         return None
-    procs, cwd, pid = {}, {}, None  # procs: {pid: (ppid, command)}, zombies left out; cwd: {pid: cwd}
-    for line in table.splitlines():
-        m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\S+) ?(.*)", line)
-        if m and not m[3].startswith("Z"):
-            procs[int(m[1])] = int(m[2]), m[4]
+    cwd, pid = {}, None
     for line in cwds.splitlines():
         if line[:1] == "p":
             pid = int(line[1:])
@@ -148,9 +158,9 @@ def leftovers(conv, worktree, kept=()):
 
     def inside(path):  # path is real, as lsof prints it
         return bool(wt) and (path + "/").startswith(wt)
-    found = {p for p in kept if p in procs}
+    found = {p for p, start in (kept or {}).items() if p in procs and procs[p][1] == start}
     found |= {p for p, c in cwd.items() if p in procs and (inside(c) or pad and pad.search(c))}
-    found |= {p for p, (_, command) in procs.items() if pad and pad.search(command)}
+    found |= {p for p, (_, _, command) in procs.items() if pad and pad.search(command)}
     leads = []
     for home in actions.homes():
         for f in Path(home).glob("sessions/*.json"):
@@ -160,13 +170,13 @@ def leftovers(conv, worktree, kept=()):
                     or isinstance(reg.get("cwd"), str) and inside(os.path.realpath(reg["cwd"]))):
                 continue
             try:
-                began = datetime.strptime(identities.lstart(reg["pid"], timeout=10) or "", "%a %b %d %H:%M:%S %Y")
+                began = datetime.strptime(procs[reg["pid"]][1], "%a %b %d %H:%M:%S %Y")
             except ValueError:
                 continue
             if began.replace(tzinfo=timezone.utc).timestamp() <= started(reg) / 1000:
                 leads.append(reg["pid"])
     mine, children = ancestors() | {os.getpid()}, {}
-    for p, (parent, _) in procs.items():
+    for p, (parent, _, _) in procs.items():
         children.setdefault(parent, []).append(p)
     tree = set()
     while leads:  # each lead's tree; an ancestor's holds this process
@@ -174,7 +184,49 @@ def leftovers(conv, worktree, kept=()):
         if p not in tree and p not in mine:
             tree.add(p)
             leads += children.get(p, [])
-    return sorted((found | tree) - mine)
+    return {p: procs[p][1] for p in sorted((found | tree) - mine)}
+
+
+def close(verb, conv, worktree, kept):
+    """cos close's stop of what is left of a lead (leftovers), run by cos/bin/cos-close; kept: JSON, {pid: start}.
+    leftovers prints them as that JSON, a later call's kept. stop sends each TERM, and what still runs 3 s later KILL,
+    each only to a pid that ps, read just before, shows with the start it was found with, so a pid the system gave to
+    another process since gets none; it prints how many it stopped, or the pids still running after the KILL and
+    returns 3. 1 when ps or lsof cannot be read."""
+    kept = {int(p): start for p, start in json.loads(kept).items()}
+    found = leftovers(conv, worktree, kept)
+    if found is None:
+        return 1
+    if verb == "leftovers":
+        print(json.dumps(found))
+        return 0
+    kept.update(found)  # a child its lead's end leaves to PID 1 is found by its pid alone
+
+    def kill(procs, sig):
+        live = processes() or {}
+        for p, start in procs.items():
+            if p in live and live[p][1] == start:
+                try:
+                    os.kill(p, sig)
+                except OSError:  # gone since, or not this user's
+                    pass
+    left = found
+    kill(left, signal.SIGTERM)
+    for _ in range(16):  # 3 s
+        if not left:
+            break
+        sleep(0.2)
+        left = leftovers(conv, worktree, kept)
+        if left is None:
+            return 1
+    if left:
+        kill(left, signal.SIGKILL)
+        sleep(0.2)
+        left = leftovers(conv, worktree, kept)
+        if left is None:
+            return 1
+    print(" ".join(map(str, left)) if left else len(found))
+    return 3 if left else 0
 
 
 def home_of(pid, config=None):

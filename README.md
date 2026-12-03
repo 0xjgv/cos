@@ -713,9 +713,11 @@ Auto-close closes it once its PR ends.
 Past that, cos does not chase a quiet lead, release its wait or hold its PR from you until `cos evidence` passes.
 The chief runs `cos evidence` by hand, `cos revive` for what `--auto` leaves, and `cos close` for what Auto-close leaves.
 `cos close` stops what is left of the lead with TERM, then KILL, and never stops its own caller.
+Each signal goes only to a pid that `ps`, read just before it, shows with the start it was found with, so a pid the system gave to another process since gets none.
 That is the lead's Claude Code process, found by the registry entry (`<config>/sessions/<pid>.json`) that names the task's `lead_conversation` or a cwd in its worktree, with every descendant it has before its pane closes, since closing the pane leaves its children to PID 1.
 It also stops each process whose cwd is in the worktree, and each whose cwd or command line names the lead's scratchpad, `<tmp>/claude-<uid>/<project>/<sessionId>`, such as a server or a `tail -F` loop the lead started there.
 On a task already done or dropped, whose lead's pane may belong to a chief that is gone, it stops only those and leaves the state, so a lead left running is stopped by its task, whoever launched it; with nothing left it says so and exits 0.
+There it matches by the worktree only once that folder is gone: one still there can be a later task's, or hold your editor.
 A worktree field that names a repository's main checkout (its `.git` a directory) matches no process, since the chief and you work there.
 Each session's `Owner` keeps its marks per PR in `prs[<url>]`: the offer in flight, the wake, the CI round, re-requests and ready pop-ups.
 Each of its effects runs in a named journaled step, so a replay does not repeat it; a send whose process dies after delivery and before its journal entry repeats once.

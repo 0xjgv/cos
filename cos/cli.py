@@ -758,7 +758,9 @@ HELP = (
             "worktree) with every descendant, read before its pane closes; each process whose cwd is in the "
             "worktree; and each whose cwd or command line names the lead's scratchpad, "
             "<tmp>/claude-<uid>/<project>/<sessionId>",
-            "on a done or dropped task it only stops those, leaving the state, and says when nothing runs",
+            "each signal goes only to a pid ps shows, just before, with the start it was found with",
+            "on a done or dropped task it only stops those, by the worktree only once that folder is gone, leaving the "
+            "state, and says when nothing runs",
             "safe to run again after a close that failed halfway: a worktree already gone is skipped")),
         ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]", "revive --auto"), (
