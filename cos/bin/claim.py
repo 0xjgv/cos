@@ -71,12 +71,20 @@ KILL_REASON = ("a pattern kill reaches every agent session, whose command line c
                "lookup and a kill as separate commands")
 # Words that run the words after them, each with its options that take a value (timeout's duration follows them),
 # and the shell keywords a command can follow.
-RUNS_NEXT = {"env": ("-u", "-C", "-P"), "sudo": ("-u", "-g"), "doas": ("-a", "-C", "-u"), "exec": ("-a",),
-             "nohup": (), "time": (), "command": (), "timeout": ("-s", "-k"), "nice": ("-n",), "setsid": (),
-             "stdbuf": ("-i", "-o", "-e"), "caffeinate": ("-t", "-w"),
-             "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s"),
+RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
+             "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
+                      "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
+                      "--other-user"),
+             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (),
+             "timeout": ("-s", "-k", "--signal", "--kill-after"), "nice": ("-n", "--adjustment"), "setsid": (),
+             "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "caffeinate": ("-t", "-w"),
+             "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
+                       "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars",
+                       "--process-slot-var"),
              **dict.fromkeys(("!", "{", "if", "then", "elif", "else", "do", "while", "until"), ())}
 SHELLS = ("sh", "bash", "zsh", "dash")
+# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|.
+REDIRECT = re.compile(r"&?[<>]+[&|]?")
 # Programs that look up pids, and one in a kill's quoted or backticked command substitution: kill "$(pgrep -f x)".
 FINDERS = {"pgrep", "pidof", "ps"}
 FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:%s)\b" % "|".join(sorted(FINDERS)))
@@ -160,8 +168,8 @@ def tokens(text, lexer=shlex.shlex):
 
 
 def simple(lexed):
-    """Each simple command in lexed (tokens()), as its words: they split at ; & | ( ) < > and newlines, and a
-    redirection's target (the file of > f, the 1 of 2>&1, a heredoc's word) is not one."""
+    """Each simple command in lexed (tokens()), as its words: they split at ; & | ( ) and newlines, and a
+    redirection (> f, 2>&1, a heredoc's << word) is left out, its target included, while the command goes on."""
     words, target = [], False
     for token in [*lexed, ";"]:
         if not re.fullmatch(r"[;&|()<>\n]+", token):
@@ -169,9 +177,12 @@ def simple(lexed):
                 words.append(token)
             target = False
             continue
-        if token[0] in "<>" and words and words[-1].isdigit():
-            words.pop()  # the fd of 2>&1
-        target = bool(re.search(r"[<>][&|]?$", token))  # not <( or >(, whose next word runs
+        if REDIRECT.fullmatch(token):  # not <( or >(, whose next word runs
+            if words and words[-1].isdigit() and token[0] in "<>":
+                words.pop()  # the fd of 2>&1
+            target = True
+            continue
+        target = False
         yield words
         words = []
 

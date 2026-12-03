@@ -404,7 +404,7 @@ killed=$(python3 -c 'import json, sys; print(json.dumps({"decision": "deny", "re
 for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $(pgrep -f x)' \
            "kill -9 \$(pgrep -f 'cos check')" "pgrep -f x | xargs kill" "pgrep -f x | xargs -n 1 kill -9" \
            'kill "$(pgrep -f x)"' 'kill `pgrep -f x`' "for p in \$(pgrep -f x); do kill \$p; done" \
-           "sudo -u root pkill x" "env A=1 pkill x" "A=1 timeout -s KILL 5 pkill x" "nohup pkill x" "! pkill x" \
+           "sudo -u root pkill x" "sudo --user root pkill x" "sudo -p pw pkill x" "kill -9 2>/dev/null -1" "pkill >/dev/null 2>&1 -f x" "timeout --signal KILL 5 pkill x" "env A=1 pkill x" "A=1 timeout -s KILL 5 pkill x" "nohup pkill x" "! pkill x" \
            "exec pkill x" "command pkill x" "time pkill x" "if true; then pkill x; fi" "{ pkill x; }" \
            "true && killall x" 'kill $(pidof python3)' "bash -c 'pkill -f x'" "sh -c \"pgrep -f x | xargs kill\"" \
            "cd /w  # it's the check
