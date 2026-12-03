@@ -70,7 +70,7 @@ class Contract(unittest.TestCase):
         self.home.mkdir()
         self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ingress)
         self.server.log, self.server.replies = [], {}
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -419,14 +419,13 @@ class Contract(unittest.TestCase):
 
     def test_a_pasted_log_past_the_argv_limit_is_filed_whole(self):
         # Linux caps one argument at 128 KiB, macOS all of them at 1 MiB: a prompt past both.
-        for size in (200 * 1024, 2 * 1024 * 1024):
-            text = "Why does this fail?\n" + "x" * size
-            for kind in self.kinds():
-                with self.subTest(kind=kind, size=size):
-                    ledger, env = self.chief_env(kind)
-                    self.hook(kind, self.prompt(kind, f"c-{size}", text), env)
-                    texts = [r["fields"]["text"] for r in self.filed(ledger)]
-                    self.assertTrue(texts[-1:] == [text], f"filed {[len(t) for t in texts]} chars, sent {len(text)}")
+        text = "Why does this fail?\n" + "x" * (2 * 1024 * 1024)
+        for kind in self.kinds():
+            with self.subTest(kind=kind):
+                ledger, env = self.chief_env(kind)
+                self.hook(kind, self.prompt(kind, "c-1", text), env)
+                texts = [r["fields"]["text"] for r in self.filed(ledger)]
+                self.assertTrue(texts[-1:] == [text], f"filed {[len(t) for t in texts]} chars, sent {len(text)}")
 
     def test_a_prompt_with_no_turn_key_is_filed_without_one(self):
         for kind in self.kinds():

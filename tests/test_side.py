@@ -3,6 +3,7 @@ import json
 import os
 import pty
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -577,6 +578,8 @@ class Key(unittest.TestCase):
 class Pane(unittest.TestCase):
     """cos side in a terminal, on a scratch ledger whose chief is this test's process."""
 
+    GRACE = 0.2  # side.GRACE_S for the cases that only wait it out (side.py's is 1.5)
+
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp())
         bin_ = t / "bin"
@@ -624,12 +627,12 @@ class Pane(unittest.TestCase):
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
-        args = ["side", str(self.ledger)]
-        if patch:  # side.py itself, as cos side execs it, though under this Python
+        args, python = ["side", str(self.ledger)], sys.executable
+        if patch:  # side.py itself, as cos side execs it: under the python3 its #! line finds on PATH
             code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import side; {patch}; "
                     f"sys.exit(side.main(sys.argv[1:]))")
-            args = args[1:]
-        p = subprocess.Popen([sys.executable, "-c", code, *args], stdin=slave, stdout=slave,
+            args, python = args[1:], "python3"
+        p = subprocess.Popen([python, "-c", code, *args], stdin=slave, stdout=slave,
                              stderr=slave, env=env or self.env, start_new_session=True)
         os.close(slave)
         out = [] if raw is None else raw
@@ -664,12 +667,12 @@ class Pane(unittest.TestCase):
         self.fail("timed out")
 
     def test_it_refuses_inside_an_agent_and_records_nothing(self):
+        # One marker proves cos side runs the check; tests/test_human.py runs every marker through it.
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(sys.argv[1:]))"
-        for key in AGENT_VARS:
-            got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
-                                 text=True, env=dict(self.env, **{key: "x"}), stdin=subprocess.DEVNULL, timeout=60)
-            self.assertEqual(got.returncode, 3, key)
-            self.assertIn(f"only the human decides, and {key} is set", got.stderr)
+        got = subprocess.run([sys.executable, "-c", code, "side", str(self.ledger)], capture_output=True,
+                             text=True, env=dict(self.env, CLAUDECODE="x"), stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(got.returncode, 3, got.stderr)
+        self.assertIn("only the human decides, and CLAUDECODE is set", got.stderr)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
 
     def test_the_merge_order_comes_from_the_ledger_and_restates_admin_with_no_gh_call_and_links_on_a_terminal(self):
@@ -689,7 +692,7 @@ class Pane(unittest.TestCase):
             def log_message(self, *args):
                 pass
         admin = http.server.HTTPServer(("127.0.0.1", 0), Admin)
-        threading.Thread(target=admin.serve_forever, daemon=True).start()
+        threading.Thread(target=admin.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(admin.server_close)
         self.addCleanup(admin.shutdown)
         # gh fails the test if called: it leaves a mark.
@@ -728,10 +731,10 @@ class Pane(unittest.TestCase):
         rec = json.loads((self.ledger / "chief.json").read_text())
         rec["asks"] = True
         (self.ledger / "chief.json").write_text(json.dumps(rec))
-        press, screen, p = self.side()
+        press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}")
         self.until(lambda: "1 decision waits: answered in the chief, or `cos queue --next`" in screen())
         self.assertNotIn("Which port?", screen())
-        time.sleep(side.GRACE_S)
+        time.sleep(self.GRACE)
         for k in ("a", "\n", "1", "r", "j"):
             press(k)
         time.sleep(1)
@@ -742,14 +745,15 @@ class Pane(unittest.TestCase):
 
     def test_a_key_decides_the_top_item_through_decide_and_the_asker_gets_it(self):
         # A wider grace for a loaded machine: at 1.5 s the a below came after it under make test's load.
-        grace = 10
-        press, screen, p = self.side(patch=f"side.GRACE_S = {grace}")
+        # SIGUSR1 ends it once the a is refused, so the test does not wait it out.
+        press, screen, p = self.side(patch="side.GRACE_S = 10; import signal; "
+                                           "signal.signal(signal.SIGUSR1, lambda *_: setattr(side, 'GRACE_S', 0))")
         self.until(lambda: "Which port?" in screen())
         # A key as the item comes to the top was meant for the one before: it is not applied.
         press("a")
         self.until(lambda: "cos-x:ask:#1 just came to the selection: read it, then press again" in screen())
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
-        time.sleep(grace)
+        p.send_signal(signal.SIGUSR1)
         press("r")
         self.until(lambda: "reason: " in screen())
         press("use 8081\n")
@@ -766,11 +770,11 @@ class Pane(unittest.TestCase):
 
     def test_an_escape_sequence_that_is_no_move_decides_nothing_and_leaves_the_selection(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never", "5: ask again"])
-        press, screen, _ = self.side()
+        press, screen, _ = self.side(patch=f"side.GRACE_S = {self.GRACE}")
         self.until(lambda: "▶ ? Which port?" in screen())
         press("j")  # to the ask with options, where a stray 2 or 5 would approve
         self.until(lambda: "▶ ? Deploy now?" in screen())
-        time.sleep(side.GRACE_S)
+        time.sleep(self.GRACE)
         for name, seq in (("Shift+Up", "\x1b[1;2A"), ("F5", "\x1b[15~")):
             press(seq)
             self.until(lambda: f"key ESC{seq[1:]} does nothing here" in screen())
@@ -781,11 +785,11 @@ class Pane(unittest.TestCase):
 
     def test_on_a_pane_too_short_for_an_asks_options_enter_the_digits_and_a_decide_nothing(self):
         self.ask("Deploy now?", options=["1: yes", "2: no", "3: later", "4: never"])
-        press, screen, _ = self.side(columns=107, rows=9)
+        press, screen, _ = self.side(columns=107, rows=9, patch=f"side.GRACE_S = {self.GRACE}")
         self.until(lambda: "▶ ? Which port?" in screen())
         press("j")
         self.until(lambda: side.HIDDEN in screen())
-        time.sleep(side.GRACE_S)
+        time.sleep(self.GRACE)
         press("1")
         self.until(lambda: "options hidden: enlarge the pane to choose one; nothing recorded" in screen())
         press("\n")
@@ -796,9 +800,9 @@ class Pane(unittest.TestCase):
 
     def test_j_and_the_arrows_move_the_selection_a_key_acts_on_it_and_question_mark_shows_the_keys(self):
         self.ask("Deploy now?")
-        press, screen, _ = self.side()
+        press, screen, _ = self.side(patch=f"side.GRACE_S = {self.GRACE}")
         self.until(lambda: "▶ ? Which port?" in screen())
-        time.sleep(side.GRACE_S)  # the first draw's grace: a move is not held by it, a decision is
+        time.sleep(self.GRACE)  # the first draw's grace: a move is not held by it, a decision is
         press("j")
         self.until(lambda: "▶ ? Deploy now?" in screen())
         press("\x1b[A")
@@ -825,7 +829,7 @@ class Pane(unittest.TestCase):
         self.until(lambda: screen().split("KEYS  any key closes this")[-1].count("cos-x:ask:#1 · task -") >= 1)
         self.assertEqual(len([e for e in self.log() if e["kind"] == "decision"]), 1)
         # t, the to-do's old toggle, does nothing and points at ?.
-        time.sleep(side.GRACE_S)  # #1 came to the selection after the decision: its grace first
+        time.sleep(self.GRACE)  # #1 came to the selection after the decision: its grace first
         press("t")
         self.until(lambda: "key 't' does nothing here: ? shows the keys" in screen())
         self.assertEqual(len([e for e in self.log() if e["kind"] == "decision"]), 1)

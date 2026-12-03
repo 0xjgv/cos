@@ -75,7 +75,7 @@ and no `CLAUDECODE`,
 `COS_PROFILE` or an inherited `COS_TERMS` in its environment;
 `<ledger>/agy/.agents` holds the `cos-chief` agent (frontmatter, an agy preface, `cos.md`) and the `cos-chief` plugin whose hooks run `cos claim-hook --harness antigravity || true` on `SessionStart`, `PreInvocation`, `Stop` and `run_command`'s `PreToolUse` and `PostToolUse`;
 Reason's MCP server and hooks come from a stub `reason-network setup --no-service` run under a temporary HOME, and are left out, with no setup run, when the user's `~/.gemini/config/mcp_config.json` already has `reason-network`;
-the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation;
+the record holds `harness: agy`, no conversation for a new chief and no Claude config, and `--resume`, `--conversation` or `-r` records the conversation and opens with one `-i` turn, unless the caller passed its own, so Reason lists the chief;
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
 An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.

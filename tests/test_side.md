@@ -58,13 +58,12 @@ on a scratch ledger whose chief is the test's own process (a stub `reason-networ
 with stub `ledger` (the real CLI),
 `rex-agents` and `rex`,
 `tests/fixtures/bin/ps` showing a human's terminal,
-and Restate at a closed port: it refuses with exit 3 and records nothing when `LEDGER_AS`,
-`CLAUDECODE`,
-`CODEX_THREAD_ID`,
-`ANTIGRAVITY_CONVERSATION_ID` or `COS_ROLE` is set;
+and Restate at a closed port: it refuses with exit 3 and records nothing when an agent marker (`CLAUDECODE`) is set,
+`tests/test_human.py` running every marker through the check;
 an ask filed on its ledger, and one on another ledger beside it (as the count line), shows within a quarter of the minute between Restate reads, with `COS_STATE` pointing elsewhere;
-a key pressed as a refresh brings an item to the selection is not applied, and says so (with a 10 s grace, run as `side.py` itself, so a loaded machine cannot outrun it);
+a key pressed as a refresh brings an item to the selection is not applied, and says so (with a 10 s grace, run as `side.py` itself, so a loaded machine cannot outrun it, then ended by SIGUSR1 so the test does not wait it out);
 the waits allow 60 s and return once their check passes.
+The cases that only wait the grace out run `side.py` itself with a 0.2 s grace, under the `python3` its `#!` line finds on PATH, as `cos side` runs it.
 Shift+Up and F5 on an ask with five options decide nothing, leave the selection and say so, and a `k` after them moves it;
 `r`, then a reason typed at its prompt, rejects the selected ask through `cos decide`'s code: the decision event is the human's, the chief gets the answer over Reason, the pane shows nothing waiting and stays open, and `q` closes it with exit 0;
 `j` and the arrow keys (CSI and SS3) move the selection, a key then acts on the selected (second) ask, the item at its place is selected next, `?` shows every key, and the next key (an `a`) only closes them: the selected item shows again and nothing is decided;
