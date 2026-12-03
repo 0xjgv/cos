@@ -308,8 +308,7 @@ launch_steps() {
   # reads ~/.zshenv first; a Claude lead's merge guard and terms reload, beside the hooks of the user's own settings.
   # A lead reads its repo's memory in its terms and writes no shared memory: not Codex's memories, which every Codex
   # session of the user shares, nor, on Claude Code, its own memory or any under the state root.
-  # Remote Control off over the user's remoteControlAtStartup: a lead reports to its chief, and /restart refuses a
-  # session with Remote Control connected.
+  # remoteControlAtStartup off, over the user's own: /restart refuses a session with Remote Control connected.
   local e codex_hook
   codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
   codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"

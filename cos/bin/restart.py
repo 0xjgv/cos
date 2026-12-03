@@ -70,14 +70,12 @@ CANNOT = f"its Claude Code has no /restart ({UNKNOWN}); restart it by hand"
 FLAGS = (f"its launch flags rule out /restart ({PINNED}); exit it and start it again, with --continue to keep the "
          "conversation")
 FINAL = {UNKNOWN: CANNOT, PINNED: FLAGS}  # the replies no retry changes, and the why each gives
-# Why a worker gets no key: /restart refuses a session with Remote Control connected, and cos starts leads without it.
 REMOTE = ("Remote Control is connected, which /restart refuses; disconnect it with /remote-control in its pane, or "
           "restart it by hand")
 # A restart-me request, one file per conversation: its Claude Code pid, the registry's startedAt (ms) when it asked,
 # its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries and
 # the last failed one's why. Read with a default, since a request from before them has none: config, its Claude Code
-# config dir; chief, whether its COS_ROLE is chief; and final, a FINAL refusal's why, once one came. One from an older
-# cos also holds told, unread.
+# config dir; chief, whether its COS_ROLE is chief; and final, a FINAL refusal's why, once one came.
 REQUEST = ("conv", "pid", "started", "pane", "note", "at", "offset", "tries", "why")
 REQUEST_IDLE_S = 5  # a requester ended its turn after asking: this short an idle is its safe point
 REQUEST_TTL_S = 1800  # a request not done in this long is dropped, and its chief or the human told
@@ -194,7 +192,7 @@ def close(verb, conv, worktree, kept):
     if verb == "leftovers":
         print(json.dumps(found))
         return 0
-    kept.update(found)  # a child its lead's end leaves to PID 1 is found by its pid alone
+    kept.update(found)  # a child its lead's end leaves to PID 1 is out of the tree walk's reach
 
     def kill(procs, sig):
         live = processes() or {}
@@ -202,7 +200,7 @@ def close(verb, conv, worktree, kept):
             if p in live and live[p][1] == start:
                 try:
                     os.kill(p, sig)
-                except OSError:  # gone since, or not this user's
+                except OSError:
                     pass
     left = found
     kill(left, signal.SIGTERM)
@@ -573,10 +571,9 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
     (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
-    its shell, after() when given (failover's transcript copy: why it failed, or None), and revive.chief_line, with
-    text as its first prompt, typed there, under config (its own by default). ok once a Claude Code process in its
-    pane runs that conversation, with why naming its version when to is given and it runs another; Remote Control,
-    which its settings turn on, comes back by itself on the same link. entered: whether /exit was; each failure after
+    its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
+    typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
+    with why naming its version when to is given and it runs another. entered: whether /exit was; each failure after
     it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
     pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
     config = config or s["config"]
@@ -853,10 +850,10 @@ def give_up(path, req, s, why):
 
 
 def answer(name, dry, heads):
-    """Act on each restart-me request, only that of --name's worker when given (by its registry's name or its
-    rex-agents pane); heads: the ledgers' chief sessions by pid. A chief's request is done once reopen_chief brings it
-    back with its note as the first prompt; a worker's once /restart landed and the pass after sent its note over
-    Reason. (the conversations that have one, how many failed)."""
+    """(the conversations that have one, how many failed): act on each restart-me request, only that of --name's
+    worker when given (by its registry's name or its rex-agents pane); heads: the ledgers' chief sessions by pid. A
+    chief's request is done once reopen_chief brings it back with its note as the first prompt; a worker's once
+    /restart landed and the pass after sent its note over Reason."""
     asked, failed = set(), 0
     blocks = {w["block"] for w in effects.live_workers() or [] if w["name"] == name} if name else set()
     for path in sorted(p for p in requests_dir().glob("*.json") if p.name != RECEIPTS):
@@ -907,7 +904,7 @@ def answer(name, dry, heads):
                 done = "restarted on request; its note goes over Reason on the next pass"
             print(label + (done if ok else "not restarted on request") + (f": {why}" if why else ""))
             failed += not ok
-            if ok and head:  # its note was its first prompt: done
+            if ok and head:
                 receipt(dict(head, pid=foreground(head["pane"])))
                 put(path, req, keep=False)
             elif ok:
@@ -1049,7 +1046,7 @@ def main(argv):
         if found is None:
             print("cos restart-stale: rex-agents status --all failed", file=sys.stderr)
             return 1
-        if not name:  # a chief in no Rex pane has none to type into
+        if not name:
             found += [s for s in heads if s["pane"]]
         for s in found:
             if s["conv"] in recs:  # seen while current too, so a later pass that misses it keeps its record
@@ -1060,7 +1057,6 @@ def main(argv):
             label = f"{s['name']}: "
             if what == "current":
                 continue
-            # Its tries and alerts per installed version, so a flip back and forth repeats neither.
             r = recs[s["conv"]] = {"seen": now(), "versions": (recs.get(s["conv"]) or {}).get("versions") or {}}
             v = r["versions"].setdefault(to, {"tries": []})
             block = s["kind"] != "chief" and blocked(s)
@@ -1092,12 +1088,12 @@ def main(argv):
                         + (f", the last: {v['why']}" if v.get("why") else "") + "; restart it by hand")
                 continue
             last = max((x["tries"][-1] for x in r["versions"].values() if x["tries"]), default=0)
-            if now() - last < RETRY_S:  # on any version
+            if now() - last < RETRY_S:
                 print(label + f"waits: next try in {int(RETRY_S - (now() - last))} s")
                 continue
             v["tries"].append(now())
             save()  # the try is on disk before any key is typed
-            if s["kind"] == "chief":  # keyed: whether its /exit was entered
+            if s["kind"] == "chief":
                 ok, why, keyed = reopen_chief(s, f"cos: restarted onto {to}.", f"cos restart-stale: {s['name']} "
                                               f"({s['conv']}) runs Claude Code {s['version']}; cos typed /exit to "
                                               f"restart it onto {to}", to)
@@ -1114,7 +1110,7 @@ def main(argv):
                 v["tries"].pop()
             else:
                 v["why"] = why  # the last failed try's, for the alert at CAP
-        if not name:  # a session unseen FORGET_S needs no record; a current one keeps it, for the next flip
+        if not name:  # a session unseen FORGET_S needs no record
             seen = {s["conv"] for s in found}
             for conv in [c for c in recs if c not in seen and now() - recs[c].get("seen", 0) > FORGET_S]:
                 del recs[conv]
