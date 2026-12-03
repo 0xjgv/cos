@@ -1141,6 +1141,16 @@ class AskTest(RepoTest):
         self.assertEqual(entry["role"], hashlib.sha256(self.profile.read_bytes()).hexdigest()[:12])
         self.assertEqual(teammate.profile_of("echo"), self.profile)
 
+    def test_an_answer_logs_the_teammates_model_and_the_askers_head(self):
+        # cos evidence reads them: an answer by another model family at the PR head is an independent review.
+        self.assertEqual(self.ask("q?")[0], 0)
+        self.assertEqual((self.entries()[-1]["model"], self.entries()[-1]["head"]), ("claude-opus-5-5", None))
+        self.git("commit", "-q", "--allow-empty", "-m", "change", cwd=self.repo)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, capture_output=True, text=True).stdout.strip()
+        write_profile(self.profile, "description: d\nharness: codex:gpt-6.2-astra:high\n")
+        self.assertEqual(self.ask("q?", result=None)[0], 0)
+        self.assertEqual((self.entries()[-1]["model"], self.entries()[-1]["head"]), ("gpt-6.2-astra", head))
+
     def test_a_thread_within_a_day_resumes_and_an_unknown_or_old_one_answers_fresh_with_a_note(self):
         self.answered("s-0", 2)
         self.answered("s-old", 30)
@@ -1497,8 +1507,8 @@ class OverReasonTest(RepoTest):
         self.assertEqual(reply[:6], ["send", "mp/lead-y", "--from", "teammates", "--reply-to", "Q1"])
         self.assertEqual(json.loads(reply[-1]), {"wire": teammate.WIRE, "rc": 0,
                                                  "out": "ANSWER: 7\n\nthread: s-1\n", "err": ""})
-        self.assertEqual(teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[-1]["from"],
-                         "lead-y via mp/lead-y")
+        entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[-1]
+        self.assertEqual((entry["from"], entry["model"], entry["head"]), ("lead-y via mp/lead-y", "claude-opus-5-5", None))
 
     def test_host_runs_a_global_teammate_with_no_repo_added(self):
         self.machine("laptop")

@@ -208,6 +208,18 @@ class Queue(unittest.TestCase):
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
         self.assertFalse(ready["cos-x:ready:r"]["held"])
 
+    def test_a_ready_pr_whose_review_the_chief_waived_says_so_in_the_queue_and_the_merge_question(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        self.append(kind="set", task="r", fields={"review_waived": "doc-only: a README line"})
+        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+        r, g = ready["cos-x:ready:r"], ready["cos-x:ready:g"]
+        self.assertEqual(r["ask"], "merge #1 [review waived: doc-only: a README line] PR 1 (review APPROVED, checks SUCCESS)")
+        self.assertNotIn("waived", g["ask"])
+        question, = review_queue.questions([r])
+        self.assertTrue(question["question"].startswith("Merge #1 [review waived: doc-only: a README line] PR 1? "),
+                        question["question"])
+
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h holds PR 4 until r merges; g's PR 2 is listed once, as the ledger's item.
         self.watch(watched(4), watched(2), watched(7))

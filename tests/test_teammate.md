@@ -2,9 +2,9 @@
 A teammate with `machine:` asked on another machine through a stub `reason-network` sends the question, thread and asker to that machine's `teammates` session from a fresh reply session, and prints the reply's stdout, stderr and rc, with nothing run or logged here.
 It is refused with one line and rc 1, never run here, when the machine is not on the team, `reason-network team` fails, the send fails or no reply comes.
 On its own machine it answers here, and a teammate with no machine never asks Reason.
-`cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address.
+`cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address, its `model`, and no `head`.
 It replies rc 1 with nothing run for a teammate that lives elsewhere or is unknown, and answers a stray message with a note.
-`cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session and `thread`, and writes `profile.json`.
+`cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session, `thread`, the teammate's `model` and the asker's worktree `head` (null before its first commit), and writes `profile.json`.
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.

@@ -18,7 +18,8 @@ SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit
-[ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] && echo "$(cat "$STUB/head") https://github.com/o/r/pull/1"
+[ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] &&
+  jq -nr --arg h "$(cat "$STUB/head")" '{headRefOid: $h, url: "https://github.com/o/r/pull/1", baseRefName: "main"}' | jq -r "$7"
 SH
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" STUB="$tmp" COS_STATE="$tmp/state"
@@ -30,10 +31,16 @@ ev="$wt/.cos/evidence.json"
 mkdir -p "$wt/.cos"
 echo "$sha" >"$tmp/head"
 
-task() {
+task() {  # a claude lead's task, its review waived by the chief (driver)
   jq -n --arg wt "$wt" --arg ev "${1-.cos/evidence.json}" --arg pr "${2:-$pr}" \
-    --arg s "${3:-review}" '{id: "a", state: $s, fields: ({pr: $pr, worktree: $wt} + if $ev == "" then {} else {evidence: $ev} end)}' \
+    --arg s "${3:-review}" '{id: "a", state: $s, fields: ({pr: $pr, worktree: $wt, model: "claude-opus-5-5",
+      review_waived: "doc-only"} + if $ev == "" then {} else {evidence: $ev} end),
+      history: [{actor: "driver", kind: "set", task: "a", fields: {review_waived: "doc-only"}}]}' \
     >"$tmp/task.json"
+}
+retask() { jq "$1" "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"; }
+waive() {  # waive <actor> <reason>: the actor sets review_waived on the task
+  retask ".fields.review_waived = \"$2\" | .history += [{actor: \"$1\", kind: \"set\", task: \"a\", fields: {review_waived: \"$2\"}}]"
 }
 evidence() {
   jq -n --arg pr "$pr" --arg sha "$sha" "{pr: \$pr, sha: \$sha,
@@ -57,6 +64,7 @@ evidence
 got=$("$root/bin/cos-evidence" a) || fail "valid: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
 unverified: brief check: $sha is not a commit in $wt
+review waived by driver: doc-only
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
@@ -79,6 +87,7 @@ evidence '.consults = [
 got=$("$root/bin/cos-evidence" a) || fail "consults: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
 unverified: brief check: $sha is not a commit in $wt
+review waived by driver: doc-only
 consult: reviewer th-1: fixed the retry
 unverified: consult: reviewer th-2: declined (no answer to a on that thread in this machine's teammate log)
 unverified: consult: reviewer th-3: copied (no answer to a on that thread in this machine's teammate log)
@@ -94,6 +103,56 @@ for bad in '{}' '[1]' '[{teammate: "reviewer", thread: "th-1", question: "q"}]' 
   evidence ".consults = $bad"
   refuses "consults $bad" "cos-evidence: a: consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
 done
+
+# The independent review: a consult this machine's teammate log answered for a, by another model family than the
+# task's model, at the PR head; else the chief's waiver, which the lead cannot set.
+none() {  # none <family> <head7>: the refusal with neither
+  echo "cos-evidence: a: independent review: none at $2: no consult answered in this machine's teammate log by" \
+    "another model family than $1, at that head or with only base merges since; ask a local teammate of another" \
+    "family (cos teammate ask reviewer) with the diff, or the chief sets review_waived=<reason>"
+}
+reviewed() {  # reviewed <fields>: rv's log holds one answer to a on thread th-9 with those fields
+  mkdir -p "$COS_STATE/teammates/rv"
+  jq -cn "{time: \"t\", from: \"a\", outcome: \"answered\", session: \"th-9\"} + ($1)" >"$COS_STATE/teammates/rv/requests.jsonl"
+}
+cites='.consults = [{teammate: "rv", thread: "th-9", question: "review the diff", outcome: "fixed one"}]'
+retask 'del(.fields.review_waived) | .history = []'
+evidence
+refuses "no consult" "$(none claude 1111111)"
+evidence "$cites"
+reviewed "{model: \"claude-fable-5-2\", head: \"$sha\"}"
+refuses "same-family consult" "$(none claude 1111111)"
+reviewed '{}'
+refuses "an answer logged before model and head were" "$(none claude 1111111)"
+reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\", from: \"b\"}"
+refuses "another task's answer" "$(none claude 1111111)"
+reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
+refuses "an answer at another head, not in the worktree" "$(none claude 1111111)"
+reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
+got=$("$root/bin/cos-evidence" a) || fail "independent review at the head: exited $?"
+[[ $got == "ok a: 2 criteria pass at $sha
+unverified: brief check: $sha is not a commit in $wt
+independent review: rv th-9 (gpt-6.2-astra) at 1111111
+consult: rv th-9: fixed one
+review: bin/x:12: the retry loop ends on the first error
+unproven: not run on Linux" ]] || fail "independent review at the head: got '$got'"
+# A task with no model takes its family from its harness: codex is gpt, so a gpt answer is no independent review.
+retask 'del(.fields.model) | .fields.harness = "codex:gpt-6.2-astra:high"'
+refuses "codex lead, gpt consult" "$(none gpt 1111111)"
+reviewed "{model: \"claude-opus-5-5\", head: \"$sha\"}"
+got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "codex lead, claude consult: exited $?"
+[[ $got == "independent review: rv th-9 (claude-opus-5-5) at 1111111" ]] || fail "codex lead, claude consult: got '$got'"
+retask 'del(.fields.harness)'
+refuses "no model family" "cos-evidence: a: independent review: a has no model field, nor a claude or codex harness, to tell another family by; the chief sets review_waived=<reason>"
+retask '.fields.model = "claude-opus-5-5"'
+evidence
+waive driver "doc-only: a README line"
+got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "waived by the chief: exited $?"
+[[ $got == "review waived by driver: doc-only: a README line" ]] || fail "waived by the chief: got '$got'"
+waive a "mine"
+refuses "waived by the lead, after the chief" "cos-evidence: a: review_waived set by the lead; only the chief may waive
+$(none claude 1111111)"
+task
 evidence
 task "$ev"
 got=$("$root/bin/cos-evidence" a | sed -n 1p) || fail "absolute path: exited $?"
@@ -130,6 +189,7 @@ got=$("$root/bin/cos-evidence" a) || fail "green check log: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
 check: make test passed at 1111111 in 42s
 unverified: brief check: $sha is not a commit in $wt
+review waived by driver: doc-only
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "green check log: got '$got'"
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
@@ -261,4 +321,26 @@ jq '.fields.check = "echo checked"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$
 "$root/bin/cos-check" a >/dev/null || fail "cos check: exited $?"
 got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
 [[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
+
+# An answer at an older head stands when the head adds only merges and the base's commits (origin/<base>) since:
+# not a commit of the lead's own, nor a head that dropped the reviewed commit.
+retask 'del(.fields.check, .fields.review_waived) | .history = []'
+g() { git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
+base=$(g commit-tree -m base "$sha^{tree}")
+g update-ref refs/remotes/origin/main "$base"
+merged=$(g commit-tree -p "$sha" -p "$base" -m "merge main" "$sha^{tree}")
+own=$(g commit-tree -p "$merged" -m fix "$sha^{tree}")
+dropped=$(g commit-tree -p "$sha" -m "a fix the head lacks" "$sha^{tree}")
+reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
+echo "$merged" >"$tmp/head"
+evidence "$cites | .sha = \"$merged\""
+got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "only a base merge since the answer: exited $?"
+[[ $got == "independent review: rv th-9 (gpt-6.2-astra) at ${sha:0:7}" ]] || fail "only a base merge since the answer: got '$got'"
+echo "$own" >"$tmp/head"
+evidence "$cites | .sha = \"$own\""
+refuses "a commit of the lead's own since the answer" "$(none claude "${own:0:7}")"
+echo "$merged" >"$tmp/head"
+evidence "$cites | .sha = \"$merged\""
+reviewed "{model: \"gpt-6.2-astra\", head: \"$dropped\"}"
+refuses "an answer at a commit the head dropped" "$(none claude "${merged:0:7}")"
 echo "cos-evidence: ok"

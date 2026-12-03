@@ -22,9 +22,10 @@ jq -e 'def s: type == "string";
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
 ev_pr=$(jq -r .pr "$ev") sha=$(jq -r .sha "$ev")
-gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url -q '.headRefOid + " " + .url' 2>/dev/null) && [[ -n $gh ]] ||
+gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefName \
+  -q '.headRefOid + " " + .url + " " + .baseRefName' 2>/dev/null) && [[ -n $gh ]] ||
   die "$id: gh pr view $pr failed"
-head=${gh%% *} url=${gh#* }
+read -r head url base <<<"$gh"
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
@@ -73,23 +74,61 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
     esac
   fi
 fi
+# The independent review: an answer to a consult the lead lists, by another model family than the task's (its model
+# ID's first segment, else its harness's), at the PR head or at a commit the head adds only merges and the base's
+# commits to; else review_waived, set last by anyone but the lead: the chief.
+family=$(field .fields.model)
+family=${family%%-*}
+[[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;; esac
+covers() {  # covers <commit>: the PR head is that commit, or adds to it only merges and origin/<base>'s commits
+  [[ $1 == "$head" ]] || { [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && git -C "$wt" merge-base --is-ancestor "$1" "$head" 2>/dev/null &&
+    added=$(git -C "$wt" rev-list --no-merges "$1..$head" "^origin/$base" 2>/dev/null) && [[ -z $added ]]; }
+}
+waived=$(field '.fields.review_waived | strings | gsub("\\s+"; " ")') waiver=
+if [[ -n $waived ]]; then
+  by=$(jq -r '[.history[]? | select(.fields | type == "object" and has("review_waived"))] | last | .actor // ""' <<<"$t")
+  if [[ $by == "$id" ]]; then
+    problem "review_waived set by the lead; only the chief may waive"
+  else
+    waiver="review waived by $by: $waived"
+  fi
+fi
+# Each consult the lead recorded, checked against this machine's teammate log: an answer on that thread to this task, as
+# `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there,
+# so its answer is unverified here and is no independent review.
+teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
+consulted= independent=
+while IFS=$'\x1f' read -r name thread outcome; do
+  log="$teammates/$name/requests.jsonl" answers=
+  [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
+    answers=$(jq -nr --arg s "$thread" --arg t "$id" 'inputs | select(.session == $s and .outcome == "answered"
+      and (.from == $t or (.from | tostring | startswith($t + " via "))))
+      | "\(.model // "")\u001f\(.head // "")"' "$log" 2>/dev/null) || answers=
+  if [[ -z $answers ]]; then
+    consulted+="unverified: consult: $name $thread: $outcome (no answer to $id on that thread in this machine's teammate log)"$'\n'
+    continue
+  fi
+  consulted+="consult: $name $thread: $outcome"$'\n'
+  while IFS=$'\x1f' read -r model at; do
+    [[ -z $independent && -n $family && -n $model && ${model%%-*} != "$family" ]] && covers "$at" &&
+      independent="independent review: $name $thread ($model) at ${at:0:7}"
+  done <<<"$answers"
+done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
+  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
+if [[ -z $independent && -z $waiver && -z $family ]]; then
+  problem "independent review: $id has no model field, nor a claude or codex harness, to tell another family by;" \
+    "the chief sets review_waived=<reason>"
+elif [[ -z $independent && -z $waiver ]]; then
+  problem "independent review: none at ${head:0:7}: no consult answered in this machine's teammate log by another" \
+    "model family than $family, at that head or with only base merges since; ask a local teammate of another family" \
+    "(cos teammate ask reviewer) with the diff, or the chief sets review_waived=<reason>"
+fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
 [[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
-# Each consult the lead recorded, checked against this machine's teammate log: an answer on that thread to this task, as
-# `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there.
-teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
-while IFS=$'\x1f' read -r name thread outcome; do
-  log="$teammates/$name/requests.jsonl"
-  if [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
-    jq -ne --arg s "$thread" --arg t "$id" 'any(inputs; .session == $s and .outcome == "answered"
-      and (.from == $t or (.from | tostring | startswith($t + " via "))))' "$log" >/dev/null 2>&1; then
-    echo "consult: $name $thread: $outcome"
-  else
-    echo "unverified: consult: $name $thread: $outcome (no answer to $id on that thread in this machine's teammate log)"
-  fi
-done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
-  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev")
+[[ -z $independent ]] || echo "$independent"
+[[ -z $waiver ]] || echo "$waiver"
+printf '%s' "$consulted"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"
