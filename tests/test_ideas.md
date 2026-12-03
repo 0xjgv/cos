@@ -1,0 +1,11 @@
+`tests/test_ideas.py`: the suggestion box (`cos flag --idea`, then `cos distill`'s triage in `cos/bin/ideas.py`), run from a package copy whose `review_queue.py` is a stub `cos queue --json`, on temp ledgers; the session, `cos teammates`, notices and `gh` are stubbed.
+Two ideas from two sources that the session gives one cause fold into one row counting 2 sources, ranked above a row of 1, and each row gets one ask for the human (`idea-ask:<ledger>:<cause>`, options build, later and drop), its first line the counts and each idea on a line;
+an empty week runs the session for ideas with no cause and hands it each idea with its source, evidence and status, and a rerun asks nothing again and starts no session.
+distill records a causes line naming an idea as an `idea` row in `outcomes.jsonl` and refuses one naming an item that is no idea, and an idea's null cause, counting both in the report.
+A run files at most 3 asks, the most sources plus tasks with lessons on the cause first, then the oldest, and the next run asks the rest;
+none while `cos queue` holds `COS_QUEUE_MAX` items, when it cannot be read, or when the cap is malformed, each said in the report, and as many as a raised cap leaves.
+A row the human drops is settled: its idea answered with the reason, and the source's ledger told once by an item to driver from `ideas`;
+the idea filed again with nothing new folds into the dropped row and is answered, with no ask, and filed with a new evidence path it is asked again, the ask saying why.
+A row approved to build answers its ideas, a later one from another source included, tells each source ledger, and is never asked again.
+An answer that is not the human's build, later or drop reads as later, with a note, and leaves the idea open.
+A dry run over a state with no closed task prints the triage, the ask it would file, the row it would settle and the decided rows, and writes no ledger, no `outcomes.jsonl` row and no report.

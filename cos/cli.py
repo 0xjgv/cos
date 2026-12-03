@@ -915,7 +915,11 @@ HELP = (
             "`--since <time>` keeps the tasks closed after it",
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run, the closed tasks retro read first, and opens nothing",
+            "`cos distill --dry-run` previews the run, the suggestion box's triage and the closed tasks retro read "
+            "first, and opens and files nothing",
+            "triages the suggestion box (`cos flag --idea`) each run, an empty week included: folds the ideas by "
+            "cause, writes the ranked backlog to <state root>/distill/<date>.suggestions.md, and asks you about the "
+            "top 3 at most in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
             "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
             "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "

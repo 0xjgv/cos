@@ -111,7 +111,7 @@ cp "$cursor" "$tmp/cursor.was"
 log="$COS_STATE/distill/$(date +%Y-%m-%d).log"
 rm -f "$log" "$tmp/osascript.log"
 out=$("$tmp/quiet/distill.py" --dry-run 2>/dev/null) && s=0 || s=$?
-[[ $s -eq 1 && $out == "distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept" ]] &&
+[[ $s -eq 1 && $out == "distill: suggestion box: empty"$'\n'"distill: retro read no closed task, but 1 closed since 2026-11-01T00:00:00Z (cos-x/a); cursor kept" ]] &&
   cmp -s "$cursor" "$tmp/cursor.was" && [[ ! -e $log && ! -e $tmp/osascript.log ]] ||
   fail "dry run, empty retro with a closed task: exit $s: $out / log $(cat "$log" 2>&1) / notice $(cat "$tmp/osascript.log" 2>&1)"
 out=$("$tmp/quiet/distill.py" 2>/dev/null) && s=0 || s=$?
@@ -143,6 +143,7 @@ grep -q "^PR manifest: $COS_STATE/distill/.*\.prs\.jsonl$" <<<"$out" || fail "dr
 grep -q "^PR cap: 3 PRs, each at most 150 changed lines$" <<<"$out" || fail "dry run cap"
 grep -q "^Outcomes: $COS_STATE/distill/outcomes\.jsonl$" <<<"$out" || fail "dry run outcomes"
 grep -q "^Causes: $COS_STATE/distill/.*\.causes\.jsonl$" <<<"$out" || fail "dry run causes"
+grep -q "^Ideas: $COS_STATE/distill/.*\.ideas\.jsonl$" <<<"$out" || fail "dry run ideas"
 [[ $(cat "$cursor") == 2026-11-01T00:00:00Z && ! -e $tmp/log ]] || fail "dry run moved something"
 grep -qE 'a two|a one($|[^-])' <<<"$out" && fail "dry run: the prompt holds lesson text"
 jq -e '.wakes | length == 1' "$COS_STATE"/distill/*.jsonl >/dev/null || fail "records carry wakes"
