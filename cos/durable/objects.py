@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
+from ..bin.prstate import flags_since, keep_conflict, no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -452,16 +452,21 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != me
     before = next((s["push"]["at"] for s in subs if s["owner"] == me and s.get("push")), -1)
+    pushed = bool(new["push"]) and new["push"]["at"] > before
     pending = await ctx.get("pending", type_hint=dict)
-    acks = bool(new["push"]) and new["push"]["at"] > before and owner == me \
-        and pending is not None and pending.get("phase") != "offered"
+    acks = pushed and owner == me and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
+    # A push of another head than the missed wake's answers it: its session worked on it past its ack timer.
+    answered = pushed and bool(missed) and pending is None and missed["key"].split("/", 1)[0] != new["push"]["sha"]
     # An ended PR left the poller: a subscribe reads it again, in case it reopened.
     if merged is None and not owns and not acks and not missed and not ended:
         return {"changed": False}
     if merged is not None:
         ctx.set("subscribers", merged)
-    if owns:
+    if answered:
+        ctx.clear("missed")
+        missed = None
+    if owns or answered and next(s for s in merged or subs if s["owner"] == me)["status"] == "active":
         ctx.set("owner", me)
     if acks or owns and pending is not None and pending["to"] != me:
         ctx.clear("pending")
@@ -539,10 +544,12 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
+    last = await ctx.get("last", type_hint=dict) or {}
+    s = keep_conflict(s, last)
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
-    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
+    since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
@@ -567,10 +574,16 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     wake_key = s["wake_key"]
     if (await ctx.get("backoff", type_hint=dict) or {}).get("key", wake_key) != wake_key:
         ctx.clear("backoff")
-    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
-        return
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
+    # A pending or missed wake for another key is for a state the PR has left: its timer, a subscribe or a
+    # SessionStart would hand out a stale packet. The next read due offers the current key.
+    if pending is not None and not same:
+        ctx.clear("pending")
+    if (await ctx.get("missed", type_hint=dict) or {}).get("key", wake_key) != wake_key:
+        ctx.clear("missed")
+    if wake_key in (await ctx.get("delivered", type_hint=dict) or {}):
+        return
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
     # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):

@@ -316,6 +316,18 @@ def no_checks(s, prev, now):
         settle(s, True)
 
 
+def keep_conflict(s, prev):
+    """s, or, when s reads an open PR's mergeable as UNKNOWN on the head prev (its PR object's last read) found
+    conflicting, s with prev's conflict and base_sha: GitHub answers UNKNOWN while it recomputes after the base moves."""
+    if s.get("state") != "OPEN" or s.get("mergeable") != "UNKNOWN" or s.get("sha") != prev.get("sha") \
+            or "conflict" not in (prev.get("flags") or []):
+        return s
+    s = dict(s, base_sha=prev["base_sha"], flags=[f for f in FLAGS if f == "conflict" or f in s["flags"]])
+    settle(s, s["checks"]["rollup"] == "SUCCESS")
+    s["wake_key"] = wake_key(s)
+    return s
+
+
 def flags_since(s, prev, now):
     """When s's head was first read with flags, carried from prev (its PR object's last read) while that head kept
     flags, else now (a new head, or flags new on it); None when s has none."""

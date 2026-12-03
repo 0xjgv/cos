@@ -361,6 +361,20 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertGreater(tried, 0)
         self.assertEqual(len(self.gh_posts(131)), tried)
 
+    def test_a_conflict_read_mergeable_unknown_on_its_head_keeps_its_conflict_and_wakes_once(self):
+        for n, flags, rollup in ((191, ("conflict",), "SUCCESS"), (192, ("conflict", "ci-failed"), "FAILURE")):
+            with self.subTest(flags=flags):
+                read = {"review": "NONE", "checks": {"rollup": rollup, "failed": [UNIT] if rollup == "FAILURE" else [],
+                                                     "pending": [], "pass": 0}}
+                self.subscribe(n, 1)
+                s = self.observe(n, "c1", flags=flags, mergeable="CONFLICTING", **read)
+                self.observe(n, "c2", flags=flags[1:], mergeable="UNKNOWN", **read)
+                st = self.state(n)
+                self.assertEqual((st["last"]["flags"], st["last"]["wake_key"], st.get("pending", {}).get("key")),
+                                 (list(flags), s["wake_key"], s["wake_key"]))
+                self.observe(n, "c3", flags=flags, mergeable="CONFLICTING", **read)
+                self.assertEqual(len(self.sends(n)), 1)
+
     def test_a_pr_with_no_flags_sends_nothing(self):
         self.subscribe(116, 1)
         self.observe(116, flags=())
@@ -720,6 +734,26 @@ class AckTests(Wakes, unittest.TestCase):
         wait_until(lambda: len(self.woken(175)) == 2)
         self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
         self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
+
+    def test_a_push_past_the_missed_wakes_head_answers_it(self):
+        s = self.missed(176, 1)
+        self.call(176, "subscribe", {"sub": sub(176, 1, push={"sha": "bbbbbbb2", "at": 9})})
+        st = self.state(176)
+        self.assertEqual((len(self.woken(176)), "missed" in st, st.get("owner"), self.statuses(176)),
+                         (1, False, conv(176, 1), [("1", "active", None)]), "the missed wake is not offered again")
+        self.assertEqual(st["delivered"], {s["wake_key"]: conv(176, 1)})
+        new = self.observe(176, "c2", sha="bbbbbbb2")
+        wait_until(lambda: len(self.woken(176)) == 2)
+        self.assertTrue(self.woken(176)[1].startswith("send a176/s1 WAKE ci-failed · PR #176 @ bbbbbbb"))
+        self.assertEqual(self.state(176)["delivered"].get(new["wake_key"]), conv(176, 1))
+
+    def test_a_declined_subscribers_push_past_the_missed_wakes_head_clears_it_and_takes_nothing(self):
+        self.missed(177, 1)
+        self.call(177, "decline", {"conv": conv(177, 1)})
+        self.call(177, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": 9})})
+        st = self.state(177)
+        self.assertEqual((len(self.woken(177)), "missed" in st, "owner" in st, self.statuses(177)),
+                         (1, False, False, [("1", "declined", "no ack")]))
 
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)
@@ -1306,7 +1340,7 @@ class StopGateTests(Stops, unittest.TestCase):
         self.observe(511)
         self.observe(511, "c2", flags=("ci-failed", "conflict"))
         self.observe(511, "c3")
-        self.assertNotEqual(self.state(511)["pending"]["key"], self.state(511)["last"]["wake_key"])
+        self.assertNotIn("pending", self.state(511), "the read back at the delivered key retired the later wake")
         self.assertEqual(self.stop(511, 1), NOTHING)
 
     def test_an_acked_wake_leaves_nothing_owed_and_the_next_one_is(self):
@@ -1495,6 +1529,30 @@ class SettleAckTests(Wakes, unittest.TestCase):
         self.observe(205, "c2", checks={"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0})
         self.settled(205, 1)
         self.assertEqual((self.statuses(205), len(self.sends(205))), ([("1", "active", None), ("2", "active", None)], 1))
+
+    def delivered_then_another(self, n):
+        """Key A (ci-failed), then key B (a review thread opened on the same head), each delivered at its second read."""
+        thread = {"flags": ("ci-failed", "review-threads"), "threads": [THREAD]}
+        for cycle, kw in (("c1", {}), ("c2", {}), ("c3", thread), ("c4", thread)):
+            self.observe(n, cycle, **kw)
+
+    def test_a_read_back_at_a_delivered_key_retires_the_later_pending_wake_so_its_timer_offers_nothing(self):
+        self.subscribe(217, 1, 2)
+        self.delivered_then_another(217)
+        self.observe(217, "c5")
+        self.settled(217, 2)
+        self.assertEqual(([e.split()[1] for e in self.sends(217)], self.statuses(217), "pending" in self.state(217)),
+                         (["a217/s1", "a217/s1"], [("1", "active", None), ("2", "active", None)], False))
+
+    def test_a_read_back_at_a_delivered_key_retires_the_later_missed_wake(self):
+        self.subscribe(218, 1)
+        self.delivered_then_another(218)
+        self.settled(218, 2)
+        wait_until(lambda: "missed" in self.state(218))
+        self.observe(218, "c5")
+        self.subscribe(218, 1)
+        self.assertEqual(([e.split()[1] for e in self.sends(218) if not e.startswith("send --notify")],
+                          "missed" in self.state(218)), (["a218/s1", "a218/s1"], False))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())

@@ -263,6 +263,25 @@ class PrState(unittest.TestCase):
             {"name": "unit", "conclusion": "FAILURE"}]}}}}]}}
         self.assertEqual(key(**red), key(**red, **moved))
 
+    def test_a_conflict_holds_while_github_reads_the_same_head_mergeable_unknown(self):
+        moved = {"baseRef": {"target": {"oid": "b2"}}}
+        last, unknown = prstate.derive(node(mergeable="CONFLICTING")), prstate.derive(node(mergeable="UNKNOWN", **moved))
+        held = prstate.keep_conflict(unknown, last)
+        self.assertEqual({k: held[k] for k in ("flags", "base_sha", "wake_key", "next", "ready")},
+                         {"flags": ["conflict"], "base_sha": "b1", "wake_key": last["wake_key"], "next": "lead fixing",
+                          "ready": False})
+        self.assertEqual(unknown["flags"], [], "the read itself is left as it was")
+        red = {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [
+            {"name": "unit", "conclusion": "FAILURE"}]}}}}]}}
+        self.assertEqual(prstate.keep_conflict(prstate.derive(node(mergeable="UNKNOWN", **red)),
+                                               prstate.derive(node(mergeable="CONFLICTING", **red)))["flags"],
+                         ["conflict", "ci-failed"], "in FLAGS order")
+        for why, s, prev in (("a new head", prstate.derive(node(mergeable="UNKNOWN", headRefOid="s2")), last),
+                             ("no conflict on the last read", unknown, prstate.derive(node())),
+                             ("GitHub answered", prstate.derive(node(mergeable="MERGEABLE", **moved)), last),
+                             ("closed", prstate.derive(node(mergeable="UNKNOWN", state="CLOSED")), last)):
+            self.assertIs(prstate.keep_conflict(s, prev), s, why)
+
 
 OWNER = "claude-code:0wner"
 LEAD = "claude-code:1ead"
