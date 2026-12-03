@@ -4,16 +4,7 @@ Every test of the passing class runs once, the run exits 1, and the output of ea
 With one unit at a time, the `.sh` files and `test_durable*` classes start first, by name, then the other classes by their test count, most first.
 On SIGTERM the runner sends a running `.sh` unit SIGTERM, so the unit's EXIT trap runs, then prints the failures collected so far and exits 130.
 A SIGKILL of the runner's process group, as the canary sends past its limit, ends its units too.
-Test discovery's import of a module and the unit's both see only `PATH`,
-`LANG`,
-`LC_ALL`,
-`TMPDIR`,
-the runner's junk values,
-the runner's `PYTHONUSERBASE` and `uv cache dir`,
-and a `HOME` of their own,
-removed when the process ends: a real-looking `LEDGER_AS`,
-`LEDGER_DIR`,
-`REASON_NETWORK`,
-`COS_INVOKED_AS` or a new variable in the runner's environment never reaches it.
+Test discovery's import of a module and the unit's both see only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, the junk values, the runner's `PYTHONUSERBASE` and `uv cache dir`, and a `HOME` of their own that is removed when the process ends.
+A real-looking `LEDGER_AS`, `LEDGER_DIR`, `REASON_NETWORK`, `COS_INVOKED_AS` or new variable in the runner's environment never reaches them.
 While other holders lock every slot in `~/.cache/cos-test-slots`, one per core, no unit starts; once one is free, the unit runs.
 Each run here points `HOME` at its own temp dir, so it never takes the machine's slots.
