@@ -1551,28 +1551,32 @@ One with no cause joins the row of the last earlier idea of its identity (its le
 Rows rank by their distinct sources (the `<ledger>/<task>` that filed each idea) plus the distinct tasks whose lessons carry the cause, then oldest first.
 The ledgers alone hold the box's asks and your answers.
 An ask's key names the ideas it covers: `idea-ask:<ledger>:<the ideas' numbers joined by +>`, `<ledger>` being the ledger's name when it is 1-64 of lowercase letters, digits, `.`, `_` and `-`, else `=` and its hash, as in `idea-outcome:` keys.
-An ask covers every idea of its row whose number fits the key's 128 characters, the open ones first and newest first, and shows you those; one it leaves out is judged as an idea filed after it.
-An open ask on that prefix whose key names no ideas is ignored, and named in the report.
+An ask covers as many of its row's ideas as fit both its key's 128 characters and the 4000 characters of a question `cos queue` shows whole, taken in turn: the new evidence first, then the open ideas, each newest first, then the answered ones;
+it shows you those, and one it leaves out is judged as an idea filed after it.
+A row whose first idea and its evidence alone pass those 4000 characters is not asked, and the report says so.
+Only the box's own asks count: to you from the driver, on no task, with the options build, later and drop, naming only ideas filed before it; any other open ask on that prefix is ignored, and named in the report.
 Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision reads as later with a note.
-An ask whose decision was recorded without its answer is decided, and the run writes its answer from the decision, so `cos queue` shows it no more and it takes no second decision.
+An ask whose decision was recorded without its answer is decided, and `ledger decide` refuses a second decision on it.
+The run gives the ledger's driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, since `cos decide`'s own copy comes after the answer and was lost with it, then writes the answer from the decision, so `cos queue` shows the ask no more.
 An ask answered with no decision of yours reads as later with a note, and only when no decision of yours reaches the row.
-Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause.
+Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause, an idea the run settled with a row you decided included.
 A row's status is never stored: asked while an ask reaching one of its ideas waits on you, else your latest decision on the asks reaching its ideas (building, later or dropped), else proposed.
 A run files at most 3 asks,
 the highest ranked first,
-on proposed rows and on later or dropped rows with new evidence (an open idea no ask covered, from a source or with an evidence path that none of the ideas the deciding ask showed you has),
+on proposed rows and on later or dropped rows with new evidence (an open idea no ask covered, from a source or with an evidence path that none of the ideas you saw for it has: those the deciding ask showed you, and those of each ask you decided that reaches its identity),
 and only as many as `cos queue`,
 read under the run's own state root,
 has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no JSON list,
 whatever its exit code.
 The queue is counted once a run, so an ask someone else files during it can take the queue past the cap, as one during `cos start` can.
 A row with an open ask gets no other, so two rows that each have an open ask and then merge under one cause wait on both, and your later decision is the row's.
+A run asks once about an idea: a row that an ask filed in the same run reaches through an idea's identity waits on that ask, neither asked nor settled.
 Each ask holds the ideas it covers, one a line, their evidence paths, the row's counts and the report's path, with the options build, later and drop.
-A row you answer build, or drop with no new evidence, is settled: for each open idea of it, its source ledger on this machine told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>`, which rings no one, then the idea answered with your decision.
-An idea whose tell or answer fails stays open and the row is not counted settled; a later run tells and answers it then, its tell finding the first while that is unread.
+A row you answer build, or drop with no new evidence, is settled: for each open idea of it, its source ledger on this machine told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>:<ask>`, which rings no one, then the idea answered with your decision.
+An idea whose tell or answer fails stays open and the row is not counted settled; a later run tells and answers it then, and tells only when its source's ledger never held an item on that key, open or closed, so each source hears of each decision once.
 A dropped idea filed again is answered with the drop, whatever row it lands in, unless it brings new evidence, which asks you again.
 The run writes the whole backlog to `distill/<date>.suggestions.md`, an empty box's too, the open rows ranked, then the decided ones, the asks it filed and why fewer than 3, and links it from the day's report.
-`cos distill --dry-run` prints that triage first, with the asks it would file and the rows it would settle, and files and writes none of it.
+`cos distill --dry-run` prints that triage first, with the asks it would file, counting the room in `cos queue` the answers it would write make, and the rows it would settle, and files and writes none of it.
 
 ## Canary
 
