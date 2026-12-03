@@ -253,6 +253,11 @@ class IdeasTests(unittest.TestCase):
                 self.distill(env=env)
                 self.assertEqual(self.asks(), [])
                 self.assertIn(why, self.report())
+        # An item whose id is no string still counts.
+        self.queue(json.dumps([{"id": []}, {"id": {}}, {"id": 1}, {}, "q"]))
+        self.distill()
+        self.assertEqual(self.asks(), [])
+        self.assertIn("0 asks of at most 3: cos queue holds 5 items of COS_QUEUE_MAX 5", self.report())
         # Its list counts whatever its exit code, as cos start reads it.
         self.queue(5, 1)
         self.distill(env={"COS_QUEUE_MAX": "6"})
@@ -566,6 +571,27 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual((self.asks(), self.item(again)), ([], ("answered", said)))
         self.assertIn(f"- cos-x board-reads: dropped (ask #{ask['n']}): not worth a lead", self.report())
 
+    def test_only_settles_own_answer_written_after_the_decision_carries_it_to_an_idea_filed_again(self):
+        board = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(board, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        # Ideas on other matters, each answered from ideas naming the ask: in words of its own, in settle's words before
+        # the human decided, and in settle's words for a verdict the human did not give.
+        words = ("keep the audit log a year", "keep the audit log a month", "keep the audit log a week")
+        own, early, wrong = [self.idea("cos-b/lead-2", w, "--problem", "p") for w in words]
+        self.ledger("cos-x", "answer", str(own), f"withdrawn pending discussion (ask #{ask['n']})", "--as", "ideas")
+        self.ledger("cos-x", "answer", str(early), f"approved to build by the human (ask #{ask['n']})", "--as", "ideas")
+        self.decide(ask["n"], "approve", "build")
+        self.ledger("cos-x", "answer", str(wrong), f"dropped by the human (ask #{ask['n']})", "--as", "ideas")
+        self.distill()
+        self.assertEqual(self.item(board), ("answered", f"approved to build by the human (ask #{ask['n']})"))
+        # Filed again, each is asked about: the human's build on the board reaches none of them.
+        again = [self.idea("cos-b/lead-2", w, "--problem", "p") for w in words]
+        self.distill()
+        self.assertEqual([self.item(n) for n in again], [("open", None)] * 3)
+        self.assertEqual(sorted(self.asked()), [(own, again[0]), (early, again[1]), (wrong, again[2])])
+
     def test_a_dropped_idea_filed_again_with_evidence_an_earlier_drop_showed_asks_no_one(self):
         first = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
         self.cause(first, "slow-board")
@@ -601,6 +627,21 @@ class IdeasTests(unittest.TestCase):
         said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
         self.assertEqual((self.asks(), self.item(first), self.item(second)),
                          ([], ("answered", said), ("answered", said)))
+
+    def test_a_row_waiting_on_an_ask_keeps_it_when_an_ask_filed_this_run_reaches_it_too(self):
+        board = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(board, "slow-board")
+        self.distill()
+        [old] = self.asks()
+        # The same idea under two causes: one joins the waiting row, the other is a row of its own, asked this run.
+        page = self.idea("cos-b/lead-2", "split the queue page", "--problem", "slow")
+        self.cause(page, "queue-page")
+        joined = self.idea("cos-b/lead-2", "split the queue page", "--evidence", "one.log")
+        self.cause(joined, "slow-board")
+        self.distill()
+        [new] = [a for a in self.asks() if a["n"] != old["n"]]
+        self.assertEqual(sorted(self.asked()), [(board,), (page,)])
+        self.assertIn(f"1. cos-x slow-board: asked (ask #{old['n']}, #{new['n']})", self.report())
 
     def test_a_row_an_ask_filed_this_run_reaches_is_not_settled_by_an_older_decision(self):
         first = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
@@ -913,6 +954,17 @@ class IdeasTests(unittest.TestCase):
         [next_] = self.asked()
         self.assertLessEqual(set(paths) - set(covers), set(next_))
 
+    def test_an_evidence_path_shows_its_control_characters_escaped(self):
+        path = self.tmp / "tab\there.log"
+        path.write_text("boom\n")
+        self.cause(self.idea("cos-a/lead-1", "cache the board", "--evidence", path.name), "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        shown = f"evidence: {str(path)!r}"
+        self.assertIn(shown, ask["text"].splitlines())
+        self.assertIn(f"   - {shown}", self.report().splitlines())
+        self.assertNotIn("\t", ask["text"] + self.report())
+
     def test_a_row_whose_first_idea_alone_passes_cos_queues_whole_question_is_not_asked(self):
         paths = " ".join(f"/logs/{'d' * 100}/{k}.log" for k in range(40))
         big = json.loads(self.ledger("cos-x", "ask", "-", f"IDEA from cos-a/lead-1 (-) in /r @ - -: keep the logs\n"
@@ -937,11 +989,13 @@ class IdeasTests(unittest.TestCase):
         def stray(name, task, covers, *args):
             return json.loads(self.ledger(name, "ask", task, "Rotate the logs?", "--to", "human", "--key",
                                           f"idea-ask:{name}:{covers}", *args, "--json"))["seq"]
-        for name in ("on-a-task", "from-a-lead", "other-options", "before-its-ideas"):
+        for name in ("on-a-task", "from-a-lead", "other-options", "before-its-ideas", "out-of-order", "repeated",
+                     "zero-padded"):
             (self.state / name).mkdir()
             (self.state / name / "events.jsonl").write_text("")
         # Each covers ideas of its ledger but is no ask of the box's: a question on a task, one a lead asked, one with
-        # other options, and one keyed with ideas filed after it. Each row's two ideas keep its key from theirs.
+        # other options, one keyed with ideas filed after it, and three keyed with ideas filed before it but not as the
+        # box writes their key, in order and each once. Each row's two ideas keep its key from theirs.
         self.ledger("on-a-task", "new", "t1", "Logs")
         ideas, strays = {}, {}
         ideas["on-a-task"] = [idea("on-a-task"), idea("on-a-task")]
@@ -953,11 +1007,14 @@ class IdeasTests(unittest.TestCase):
                                         "yes", "--option", "no")
         strays["before-its-ideas"] = stray("before-its-ideas", "-", 2, "--as", "driver", *options)
         ideas["before-its-ideas"] = [idea("before-its-ideas"), idea("before-its-ideas")]
+        for name, covers in (("out-of-order", "{1}+{0}"), ("repeated", "{0}+{0}+{1}"), ("zero-padded", "0{0}+{1}")):
+            ideas[name] = [idea(name), idea(name)]
+            strays[name] = stray(name, "-", covers.format(*ideas[name]), "--as", "driver", *options)
         self.outcomes(*({"kind": "idea", "ledger": name, "seq": n, "cause": "logs"}
                         for name, seqs in ideas.items() for n in seqs))
-        # Four rows: the second run asks about the fourth.
-        self.distill()
-        self.distill()
+        # Seven rows, three asked a run.
+        for _ in range(3):
+            self.distill()
         for name, n in strays.items():
             with self.subTest(name=name):
                 [ignored] = [a for a in self.asks(name) if a["n"] == n]

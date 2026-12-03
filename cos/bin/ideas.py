@@ -12,18 +12,19 @@ first.
 
 The ledgers alone hold the box's asks and the human's answers. The box's ask is one file_ask filed: to the human from
 driver on no task, with the build, later and drop options, keyed idea-ask:<its ledger's tag>:<the seqs of the ideas it
-covers, joined by +>, each an idea filed before it. Any other ask on that prefix is ignored, and named in the report
-while open. The human's answer is the decision ledger decide records on the ask (its n), never an answer's actor:
-approve with build, later or drop, or reject, which drops; any other decision reads as later with a note. An ask decided
-but still open (the ledger stopped between the decision and its answer; ledger decide refuses another decision on it)
-is decided: the run gives the ledger's driver the decision, since cos decide's copy for it comes after the answer and
-was lost too, then answers the ask from it, so cos queue lists it no more. An ask answered with no decision reads as
-later with a note, and only where no decision of the human's reaches the row.
+covers, in order and each once, joined by +>, each an idea filed before it. Any other ask on that prefix is ignored, and
+named in the report while open. The human's answer is the decision ledger decide records on the ask (its n), never an
+answer's actor: approve with build, later or drop, or reject, which drops; any other decision reads as later with a
+note. An ask decided but still open (the ledger stopped between the decision and its answer; ledger decide refuses
+another decision on it) is decided: the run gives the ledger's driver the decision, since cos decide's copy for it comes
+after the answer and was lost too, then answers the ask from it, so cos queue lists it no more. An ask answered with no
+decision reads as later with a note, and only where no decision of the human's reaches the row.
 
-A decision reaches an idea through its identity: an idea takes every ask that covered an idea of its identity, and
-every ask the human decided that settle's answer to one names, whatever row either is in now. Status is never stored: a
-row is asked while an ask reaching one of its ideas waits on the human, else takes the latest decision of the human's on
-the asks reaching its ideas, else the latest plain answer, else is proposed, or closed when none of its ideas is open.
+A decision reaches an idea through its identity: an idea takes every ask that covered an idea of its identity, and every
+ask the human decided that settle's answer to one names, written after the decision in the words settle writes for it,
+whatever row either is in now. Status is never stored: a row is asked while an ask reaching one of its ideas waits on
+the human, else takes the latest decision of the human's on the asks reaching its ideas, else the latest plain answer,
+else is proposed, or closed when none of its ideas is open.
 
 A run asks about at most 3 rows, the highest ranked first: proposed ones, and later or dropped ones with new evidence
 (an open idea no ask covered, from a source or with an evidence path that none of the ideas the human saw for it has:
@@ -72,10 +73,16 @@ def tag(ledger):
         else "=" + hashlib.sha256(ledger.encode()).hexdigest()[:16]
 
 
+def ask_key(ledger, seqs):
+    """The key of the box's ask in ledger on the ideas seqs: their seqs in order, each once."""
+    return f"{ASK}{tag(ledger)}:{'+'.join(map(str, sorted(set(seqs))))}"
+
+
 def covered(ledger, key):
-    """The idea seqs the ask in ledger on key covers, as file_ask wrote them, or None for a key it never writes."""
+    """The idea seqs the ask in ledger on key covers, or None for a key ask_key never writes."""
     m = re.fullmatch(re.escape(f"{ASK}{tag(ledger)}:") + r"([0-9]+(?:\+[0-9]+)*)", key)
-    return [int(s) for s in m[1].split("+")] if m else None
+    seqs = [int(s) for s in m[1].split("+")] if m else []
+    return seqs if seqs and ask_key(ledger, seqs) == key else None
 
 
 def identity(i):
@@ -210,8 +217,8 @@ def row(ledger, cause, ideas, tasks, known):
 def rows(ideas, asks, lesson_rows):
     """The ideas folded by (ledger, cause) into rows, ranked: the most sources plus tasks with lessons on the cause
     first, then the oldest (filed first, within a ledger by seq). Each idea gets the asks that reach its identity: each
-    that covered an idea of it, and each the human decided that settle's answer to one names; and covered, whether an
-    ask covered the idea itself."""
+    that covered an idea of it, and each the human decided that settle's answer to one names, written after the
+    decision in the words settle writes for it; and covered, whether an ask covered the idea itself."""
     tasks, known, reach, mine, groups, last = {}, {(i["ledger"], i["seq"]): i for i in ideas}, {}, set(), {}, {}
     for r in causes(lesson_rows).values():
         if r.get("cause") is not None:
@@ -223,7 +230,10 @@ def rows(ideas, asks, lesson_rows):
     for i in ideas:
         m = CITED.search(i["answer"]) if i["by"] == IDEAS else None
         a = asks.get((i["ledger"], int(m[1]))) if m else None
-        if a and a["covers"] and a["decision"]:
+        # Only settle's own answer carries the decision it names: written after it, in the words settle writes for it.
+        if a and a["covers"] and a["decision"] and a["decision"]["seq"] < i["closed"] \
+                and a["verdict"]["status"] in SETTLED \
+                and i["answer"] == settled_answer(a["verdict"]["status"], a["verdict"]["reason"], a["seq"]):
             reach.setdefault(identity(i), {})[a["seq"]] = a
     for i in ideas:
         cause = last[identity(i)] = i["cause"] or last.get(identity(i)) or f"#{i['seq']}"
@@ -251,7 +261,7 @@ def slots(state, gone):
         queued = None
     if not isinstance(queued, list):
         return 0, f"cos queue could not be read: {((err.strip() or out.strip()).splitlines() or ['no output'])[-1]}"
-    queued = [q for q in queued if not (isinstance(q, dict) and q.get("id") in gone)]
+    queued = [q for q in queued if not (isinstance(q, dict) and isinstance(q.get("id"), str) and q["id"] in gone)]
     n = max(0, min(MAX_ASKS, int(cap) - len(queued)))
     return n, "" if n == MAX_ASKS else f"cos queue holds {len(queued)} items of COS_QUEUE_MAX {cap}"
 
@@ -280,7 +290,9 @@ def counts(r):
 
 
 def evidence(paths):
-    return " ".join(shlex.quote(p) for p in paths)
+    """paths on one line, each as a shell takes it, or as Python writes it when it holds a character a line would not
+    show as it is (a tab, say)."""
+    return " ".join(shlex.quote(p) if p.isprintable() else repr(p) for p in paths)
 
 
 def ask_text(r, shown, report):
@@ -305,7 +317,7 @@ def draft(r, report):
     shown, text, key = [], "", ""
     for i in sorted(r["ideas"], key=lambda i: (i not in r["fresh"], i["status"] != "open", -i["seq"])):
         more = sorted(shown + [i], key=lambda i: i["seq"])
-        k, t = f"{ASK}{tag(r['ledger'])}:{'+'.join(str(j['seq']) for j in more)}", ask_text(r, more, report)
+        k, t = ask_key(r["ledger"], [j["seq"] for j in more]), ask_text(r, more, report)
         if len(k) > KEY_MAX or len(t) > TEXT_MAX:
             break
         shown, text, key = more, t, k
@@ -324,15 +336,21 @@ def file_ask(r, text, key, state):
         return None, (err or out).strip() or "no output"
 
 
+def settled_answer(status, reason, n):
+    """What settle answers an idea with, for the human's decision on ask #n: its status (building or dropped) and
+    reason."""
+    return f"{SETTLED[status][0]} by the human" + (f": {reason}" if reason else "") + f" (ask #{n})"
+
+
 def settle(r, state, keys):
     """For each of row r's open ideas, tell its source ledger's chief the human's decision, by an inbox item to driver
     keyed idea-outcome:<the row ledger's tag>:<the idea's seq>:<the deciding ask's>, which rings no one, unless keys
     (read's, by ledger) show it was, then answer the idea with it. An idea whose tell or answer fails stays open for a
     later run; one from a ledger not on this machine is answered untold: (whether every tell and answer was written,
     what it did, notes)."""
-    word, then = SETTLED[r["status"]]
+    then = SETTLED[r["status"]][1]
     [ask] = r["asks"]
-    said = f"{word} by the human" + (f": {r['reason']}" if r["reason"] else "") + f" (ask #{ask['seq']})"
+    said = settled_answer(r["status"], r["reason"], ask["seq"])
     label, pending = f"{r['ledger']} {r['cause']}", [i for i in r["ideas"] if i["status"] == "open"]
     done, notes = [], []
     for i in pending:
@@ -448,11 +466,14 @@ def triage(state, outcomes, report, dry):
             continue
         asked.append(f"would ask: {label}" if dry else f"asked #{seq}: {label}")
         reached.update((identity(i), seq) for i in shown)
-    # A run asks once about an idea: each row an ask filed this run reaches waits on it, as the next run reads it.
+    # A run asks once about an idea: each row an ask filed this run reaches waits on it, beside any it waited on, as the
+    # next run reads it.
     for r in ranked:
         waits = {reached[identity(i)] for i in r["ideas"] if identity(i) in reached}
         if waits:
-            r.update(status="asked", asks=[{"seq": s} for s in sorted(waits - {None})], reason="", settle=False)
+            held = {a["seq"] for a in r["asks"]} if r["status"] == "asked" else set()
+            r.update(status="asked", asks=[{"seq": s} for s in sorted(held | (waits - {None}))], reason="",
+                     settle=False)
     for r in (r for r in ranked if r["settle"]):
         if dry:
             settled.append(f"would settle {r['ledger']} {r['cause']}: answer "

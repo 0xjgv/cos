@@ -8,13 +8,13 @@ the session, `cos teammates`, notices and `gh` are stubbed, and the human's deci
 Two ideas from two sources that the session gives one cause fold into one row counting 2 sources,
 ranked above a row of 1,
 and each row gets one ask for the human (options build, later and drop),
-keyed `idea-ask:<ledger>:<the idea seqs it covers, joined by +>`,
+keyed `idea-ask:<ledger>:<the idea seqs it covers, in order and each once, joined by +>`,
 its first line the counts and each idea on a line;
 an empty week runs the session for ideas with no cause and hands it each idea with its source, evidence and status, and a rerun asks nothing again and starts no session.
 An open idea with no cause filed before the window's start starts no session in an empty week, and the triage still asks about it as a row of its own, `#<seq>`.
 distill records a causes line naming an idea as an `idea` row in `outcomes.jsonl` and refuses one naming an item that is no idea, and an idea's null cause, counting both in the report.
 A run files at most 3 asks, the most sources plus tasks with lessons on the cause first, then the first filed, ideas filed in one second included, and the next run asks the rest;
-none while `cos queue` holds `COS_QUEUE_MAX` items, when its output is no JSON list, or when the cap is malformed, each said in the report, and as many as a raised cap leaves, its list counted though it exits 1;
+none while `cos queue` holds `COS_QUEUE_MAX` items, items whose ids are no strings included, when its output is no JSON list, or when the cap is malformed, each said in the report, and as many as a raised cap leaves, its list counted though it exits 1;
 `cos queue` is read under the triage's state root, not the root of a `LEDGER_DIR` set elsewhere.
 A row the human drops is settled: its idea answered with the reason, and the source's ledger told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>:<ask>`;
 the idea filed again with nothing new folds into the dropped row and is answered, with no ask, and the same idea filed with a new evidence path is asked again, the ask covering every idea of the row and saying why.
@@ -29,7 +29,9 @@ An idea dropped with another, moved to a cause of its own, then filed again by i
 An idea from another source that its sender answered before a run read it is no new evidence for a dropped row.
 An idea of the same sender with the evidence a drop showed joins the dropped row and is answered with the drop, and after it moves to a cause of its own, the same idea filed again takes that drop too, with no ask.
 An idea dropped with one evidence path, then asked about and dropped again with another under a second cause, asks no one when filed again with the first: the human saw both.
-One run files one ask for an idea filed under two causes, the second row shown waiting on it, and the drop answers both; a row whose idea an ask filed that run reaches, with a new path under another cause, is not settled by the older drop, waits on that ask, and the human's build answers both.
+One run files one ask for an idea filed under two causes, the second row shown waiting on it, and the drop answers both;
+a row waiting on an ask that an ask filed this run reaches too shows both;
+a row whose idea an ask filed that run reaches, with a new path under another cause, is not settled by the older drop, waits on that ask, and the human's build answers both.
 Rows never share an ask: two causes past the key's length that share a prefix, a cause spelled like an uncaused idea's old label, and a ledger whose name holds a space each get their own.
 A decision recorded without its answer (the ledger stopped between the two writes) decides the still-open ask: the row is settled, the ask answered from the decision, and another decision on it refused, before a run answers it and after a run fails to;
 the run leaves the driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, though the ask's answer fails, and once the driver closes it, the retry that answers the ask files no other;
@@ -49,7 +51,15 @@ A row of 22 ideas in a ledger with a 64-character name, whose seqs overflow the 
 When the idea left out comes from a source of its own, the next ask covers it first, then the newest that fit, and its drop answers all 22.
 A row of 12 ideas whose lines pass the 4000 characters `cos queue` shows of a question gets an ask covering the newest whose lines fit, under 4000 characters, with the evidence of those it covers and the report's path last; dropped, the next ask covers the ideas it left out.
 A row whose first idea and its evidence alone pass 4000 characters is not asked, says so, and leaves the run's one slot to the next row.
-An open ask on the box's key prefix whose key names no ideas is ignored and named in the report, and so is one on a task, one from a lead, one with other options and one naming ideas filed after it: each row gets an ask of its own.
+An open ask on the box's key prefix whose key names no ideas is ignored and named in the report,
+and so is one on a task,
+one from a lead,
+one with other options,
+one naming ideas filed after it,
+and one naming ideas filed before it out of order,
+twice or zero-padded: each row gets an ask of its own.
+Only settle's own answer carries the decision it names to an idea filed again: an idea answered from `ideas` naming the ask the human built in words of its own, in settle's words before the human decided, or in settle's words for a drop the human never gave, filed again, is asked about.
+An evidence path holding a tab shows it escaped, as Python writes the path, in the ask and the report.
 A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1;
 a triage that fails too goes in the log before the run's own error, which stands;
 a triage that fails after the run returned its failure adds no notice of its own.

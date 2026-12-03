@@ -1555,16 +1555,17 @@ Ideas fold into one row per ledger and cause.
 One with no cause joins the row of the last earlier idea of its identity (its ledger, its sender and its words, whatever their case and spacing), else is a row of its own, `#<seq>`, which no cause slug can be.
 Rows rank by their distinct sources (the `<ledger>/<task>` that filed each idea) plus the distinct tasks whose lessons carry the cause, then oldest first.
 The ledgers alone hold the box's asks and your answers.
-An ask's key names the ideas it covers: `idea-ask:<ledger>:<the ideas' numbers joined by +>`, `<ledger>` being the ledger's name when it is 1-64 of lowercase letters, digits, `.`, `_` and `-`, else `=` and its hash, as in `idea-outcome:` keys.
+An ask's key names the ideas it covers: `idea-ask:<ledger>:<the ideas' numbers in order, each once, joined by +>`, `<ledger>` being the ledger's name when it is 1-64 of lowercase letters, digits, `.`, `_` and `-`, else `=` and its hash, as in `idea-outcome:` keys.
 An ask covers as many of its row's ideas as fit both its key's 128 characters and the 4000 characters of a question `cos queue` shows whole, taken in turn: the new evidence first, then the open ideas, each newest first, then the answered ones;
 it shows you those, and one it leaves out is judged as an idea filed after it.
 A row whose first idea and its evidence alone pass those 4000 characters is not asked, and the report says so.
-Only the box's own asks count: to you from the driver, on no task, with the options build, later and drop, naming only ideas filed before it; any other open ask on that prefix is ignored, and named in the report.
+Only the box's own asks count: to you from the driver, on no task, with the options build, later and drop, keyed as the run writes it, naming only ideas filed before it; any other open ask on that prefix is ignored, and named in the report.
 Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision reads as later with a note.
 An ask whose decision was recorded without its answer is decided, and `ledger decide` refuses another decision on it.
 The run gives the ledger's driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, since `cos decide`'s own copy comes after the answer and was lost with it, then writes the answer from the decision, so `cos queue` shows the ask no more.
 An ask answered with no decision of yours reads as later with a note, and only when no decision of yours reaches the row.
 Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause, an idea the run settled with a row you decided included.
+Only the run's own answer to an idea carries your decision so: one written after the decision, in the words the run writes for it.
 A row's status is never stored: asked while an ask reaching one of its ideas waits on you, else your latest decision on the asks reaching its ideas (building, later or dropped), else proposed.
 A run files at most 3 asks,
 the highest ranked first,
@@ -1575,8 +1576,8 @@ has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no
 whatever its exit code.
 The queue is counted once a run, so an ask someone else files during it can take the queue past the cap, as one during `cos start` can.
 A row with an open ask gets no other, so two rows that each have an open ask and then merge under one cause wait on both, and your later decision is the row's.
-A run asks once about an idea: a row that an ask filed in the same run reaches through an idea's identity waits on that ask, neither asked nor settled.
-Each ask holds the ideas it covers, one a line, their evidence paths, the row's counts and the report's path, with the options build, later and drop.
+A run asks once about an idea: a row that an ask filed in the same run reaches through an idea's identity waits on that ask, beside any it waited on already, neither asked nor settled.
+Each ask holds the ideas it covers, one a line, their evidence paths (one holding a character a line would not show, a tab say, written as Python writes it), the row's counts and the report's path, with the options build, later and drop.
 A row you answer build, or drop with no new evidence, is settled: for each open idea of it, its source ledger on this machine told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>:<ask>`, which rings no one, then the idea answered with your decision.
 An idea whose tell or answer fails stays open and the row is not counted settled; a later run tells and answers it then, and tells only when its source's ledger never held an item on that key, open or closed, so each source hears of each decision once.
 A dropped idea filed again is answered with the drop, whatever row it lands in, unless it brings new evidence, which asks you again.
