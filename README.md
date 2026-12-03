@@ -123,7 +123,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos cost [--since <date>]` | What each PR cost in tokens and in your touches, from this machine's transcripts |
-| `cos improve metrics\|mine\|sample\|score` | Phase 0's turn metrics and correction miner ([Self-improvement](#self-improvement)) |
+| `cos improve metrics\|mine\|sample\|score\|decisions` | Phase 0's turn metrics and correction miner, and how often you take the chief's recommendation ([Self-improvement](#self-improvement)) |
 | `cos profile <name>` | Opens an interactive session with a profile, here |
 | `cos profiles` | Lists the profiles and when to use each; its help has the profile format |
 | `cos teammate new\|ask\|tidy\|host` | Creates a teammate, asks it one question now, tidies its memory, or answers other machines' questions ([Teammates](#teammates)) |
@@ -1377,6 +1377,19 @@ its text and an empty `label` for you to set,
 with the miner's answers in `sample-<date>.key.jsonl` beside it;
 it refuses with fewer than 50 of either and never writes over a sample or key that exists;
 `cos improve score <file>` prints precision and recall on corrections, recall weighted by each stratum's size, and the gate: provisional until 50 rows of each stratum and every sampled row carry a label, then pass when both unrounded estimates reach 80%.
+`cos improve decisions [--weeks <n>]` reads every ledger under the state root and reports how often you took the chief's recommendation: an ask's first option, the one its question marks Recommended, and a ready PR's merge.
+It writes `decisions/<ISO week>.json` for the last n ISO weeks (UTC, default 4, the current one partial), one group per decision kind and ledger with the agreement and its Wilson 95% interval, and prints one line per group.
+A row is your decision on an ask or a ready PR (a note is none), one per item and head, and one per key for an ask with a key, since a question asked again would leak its answer.
+Its class is agreed, other (another option), free text (a reason no option names), rejected, or unclear (an option ask approved with no reason, or an ask not found); agreement leaves unclear out of the denominator.
+Beside the class, `reversed` marks a later decision on the same key of another class, and `later_lesson` a `lesson:` said on the task after it.
+`saved` counts the agreed asks, the interrupts a predictor at that agreement would have saved; a merge is protected: reported, never treated as permission.
+It also scores two predictors on one chronological split (the oldest 80% of rows train, the rest test) into `decisions/holdout.json`: the baseline always takes the recommendation,
+and the bucket predictor takes it when you agreed in its kind and ledger,
+or its kind when that has under 5 rows,
+with a Wilson lower bound of at least 0.5.
+Each prints its guesses, the correct ones, false approves by consequence (merge or ask) and the interrupts saved.
+Then it runs the bucket predictor in shadow mode: it appends to `decisions/shadow.jsonl` a guess for each row not yet in it, learned only from the rows before it.
+Nothing reads that file to act, nothing is approved for you, and no permission changes.
 `cos serve` does not run it yet.
 
 ## Canary

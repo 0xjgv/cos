@@ -5,6 +5,7 @@ usage: cos improve metrics [--weeks <n>]
        cos improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]
        cos improve sample [--seed <n>]
        cos improve score <sample file>
+       cos improve decisions [--weeks <n>]
 
 A typed turn is a human prompt as cos cost counts it (cost.read: origin kind human, not a tool result, a WAKE packet,
 a cos notice or a task notification), its text not empty once <system-reminder> and <reason-message> blocks are cut;
@@ -54,6 +55,19 @@ its key and prints precision and recall on corrections, recall weighted by strat
 corrections; the gate is provisional until 50 rows of each stratum and every sampled row carry a label, and compares
 the unrounded estimates with 0.8.
 
+decisions reads every ledger under the state root and writes decisions/<ISO week>.json for each of the last n ISO
+weeks (UTC, default 4, the current one partial): per decision kind and ledger, how often the human took the chief's
+recommendation (an ask's first option, a ready PR's merge), with a Wilson 95% interval. A row is a human decision on
+an ask or a ready PR, a note none: one per ledger, item and head, and one per key for an ask with a key, the first; a
+later decision on it of another class marks it reversed, and later_lesson a `lesson:` said on its task after it. Its
+class is agreed, other (another option), free_text (a reason no option names), rejected, or unclear (an option ask
+approved with no reason, or an ask not found), and agreement is agreed over every class but unclear. It scores a
+baseline (always take the recommendation) and the bucket predictor (take it when the human agreed in its (kind,
+ledger) bucket, or its kind's when that bucket has under 5 rows, with a Wilson lower bound of at least 0.5) on one
+chronological 80/20 split into decisions/holdout.json, and appends to decisions/shadow.jsonl the bucket's guess for
+each row not in it, trained on the rows before it. Nothing acts on a guess, and a merge is protected, never
+permission: saved counts asks only.
+
 Everything it writes stays under <state root>/improve/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos; never
 beside a LEDGER_DIR), the directory 0700 and the files that quote turns 0600, since turns quote customer code. Runs
 under the system python3 (3.9); stdlib only.
@@ -79,6 +93,7 @@ import claim
 import cost
 import identities
 import prstate
+import review_queue
 import revive
 
 USAGE = __doc__.split("\n\n")[1]
@@ -105,6 +120,10 @@ TEXT_MAX, PREV_MAX, RULE_LINES = 3000, 1500, 300
 SEARCH = """query($q:String!,$after:String){search(query:$q,type:ISSUE,first:100,after:$after){
 pageInfo{hasNextPage endCursor} nodes{... on PullRequest{url number title body headRefName mergedAt
 repository{nameWithOwner} reviews(states:CHANGES_REQUESTED,first:100){nodes{commit{oid}}}}}}}"""
+DECIDED = ("agreed", "other", "free_text", "rejected")  # agreement's denominator; unclear is reported apart
+ASKED = re.compile(r"#(\d+)$")  # an older decision names its ask's seq only at the end of its item id
+Z, FLOOR, MIN_ROWS = 1.96, 0.5, 5  # Wilson's 95%; the bucket predictor's least lower bound and rows
+PREDICTOR = "bucket@1"
 
 
 def state():
@@ -784,6 +803,192 @@ def score(args):
     return 0
 
 
+def wilson(k, n):
+    """The Wilson score interval (z 1.96) of k agreed in n, or None when n is 0."""
+    if not n:
+        return None
+    p, q = k / n, Z * Z / n
+    mid, half = p + q / 2, Z * math.sqrt(p * (1 - p) / n + q / (4 * n))
+    return [(mid - half) / (1 + q), (mid + half) / (1 + q)]
+
+
+def classify(kind, verdict, reason, ask):
+    """(the class of a human's decision, the option it picked); the chief recommends a ready PR's merge and an ask's
+    first option (cos queue's dialog marks it Recommended)."""
+    if verdict == "reject":
+        return "rejected", None
+    if kind == "ready":
+        return "agreed", None
+    if ask is None:
+        return "unclear", None
+    options = [o for o in ask.get("options") or [] if isinstance(o, str)]
+    if not options:
+        return ("free_text" if reason else "agreed"), None
+    option = review_queue.picked({"options": options}, "approve", reason)[0]
+    if option:
+        return ("agreed" if option == options[0] else "other"), option
+    return ("free_text" if reason else "unclear"), None
+
+
+def decided():
+    """Every human decision on an ask or a ready PR in every ledger, by (at, ledger, seq): {id, at, seq, kind, ledger,
+    class, option, reason, later_lesson, reversed}. One per ledger, item and head, and one per key for an ask with a
+    key, since a question asked again would leak its answer: the first, which a later one of another class marks
+    reversed. later_lesson: a `lesson:` said on its task after it."""
+    rows = []
+    for d in ledgers():
+        name, events = os.path.basename(d), actions.lines(os.path.join(d, "events.jsonl"))
+        asks = {e.get("seq"): e for e in events if e.get("kind") == "ask"}
+        lessons = {}
+        for e in events:
+            if e.get("kind") == "say" and str(e.get("text")).startswith("lesson:"):
+                lessons.setdefault(e.get("task"), []).append(e.get("seq"))
+        first = {}
+        for e in events:
+            kind, at, seq = e.get("item_kind"), prstate.epoch(e.get("at")), e.get("seq")
+            if e.get("kind") != "decision" or e.get("by") != "human" or kind not in ("ask", "ready") \
+                    or e.get("verdict") not in ("approve", "reject") or at is None:
+                continue
+            m = ASKED.search(str(e.get("item")))
+            ask = asks.get(e["n"] if isinstance(e.get("n"), int) else int(m[1]) if m else None) \
+                if kind == "ask" else None
+            reason = str(e.get("reason") or "")
+            cls, option = classify(kind, e["verdict"], reason, ask)
+            same = ("key", ask["key"]) if ask and ask.get("key") else (e.get("item"), e.get("sha") or "")
+            if same in first:
+                first[same]["reversed"] |= first[same]["class"] != cls
+                continue
+            first[same] = {"id": f"{name}:{seq}", "at": at, "seq": seq, "kind": kind, "ledger": name, "class": cls,
+                           "option": option, "reason": reason, "reversed": False,
+                           "later_lesson": any(s > seq for s in lessons.get(e.get("task"), ()))}
+        rows += first.values()
+    return sorted(rows, key=lambda r: (r["at"], r["ledger"], r["seq"]))
+
+
+def group(kind, ledger, rows):
+    """One week's counts for a decision kind and ledger; a merge is protected: reported, never permission, so no
+    interrupt it would save."""
+    c = Counter(r["class"] for r in rows)
+    k, n, ready = c["agreed"], sum(c[x] for x in DECIDED), kind == "ready"
+    w = wilson(k, n)
+    return {"kind": kind, "ledger": ledger, "n": len(rows), **{x: c[x] for x in DECIDED + ("unclear",)},
+            "agreement": ratio(k, n, 3), "wilson95": [round(x, 3) for x in w] if w else None,
+            "saved": None if ready else k, "later_lesson": sum(r["later_lesson"] for r in rows),
+            "reversed": sum(r["reversed"] for r in rows), "protected": ready}
+
+
+def learn(seen, r):
+    """Count a labeled row into the bucket predictor's [agreed, rows], per (kind, ledger) and per kind."""
+    for b in ((r["kind"], r["ledger"]), r["kind"]):
+        got = seen.setdefault(b, [0, 0])
+        got[0] += r["class"] == "agreed"
+        got[1] += 1
+
+
+def bucket(seen, row):
+    """"recommended" when the human agreed in row's (kind, ledger) bucket, or its kind's when that one has under
+    MIN_ROWS rows, with a Wilson lower bound of at least FLOOR; else "ask"."""
+    for b in ((row["kind"], row["ledger"]), row["kind"]):
+        k, n = seen.get(b, (0, 0))
+        if n >= MIN_ROWS:
+            return "recommended" if wilson(k, n)[0] >= FLOOR else "ask"
+    return "ask"
+
+
+PREDICTORS = {"baseline": lambda seen, row: "recommended", PREDICTOR: bucket}
+
+
+def tally(guesses):
+    """Counts over (kind, label, guess): a guess of "recommended" is correct when the human agreed, and a false
+    approve, by its consequence, when the human decided otherwise; saved counts correct guesses on asks only."""
+    t = {"n": 0, "guessed": 0, "correct": 0, "abstained": 0, "false_approve": {"merge": 0, "ask": 0}, "saved": 0}
+    for kind, label, guess in guesses:
+        t["n"] += 1
+        if guess != "recommended":
+            t["abstained"] += 1
+            continue
+        t["guessed"] += 1
+        if label == "agreed":
+            t["correct"] += 1
+            t["saved"] += kind == "ask"
+        elif label != "unclear":
+            t["false_approve"]["merge" if kind == "ready" else "ask"] += 1
+    return t
+
+
+def summary(t):
+    f = t["false_approve"]
+    return f"guessed {t['guessed']}, correct {t['correct']}, false approves {f['merge']} merge {f['ask']} ask"
+
+
+def save(path, doc):
+    """Write doc whole to path, 0600: a tmp file renamed over it."""
+    with open(private(path + ".tmp"), "w") as fh:
+        json.dump(doc, fh, indent=2)
+    os.replace(path + ".tmp", path)
+
+
+def decisions(args):
+    n = int(flags(args, {"--weeks": "4"})["--weeks"])
+    now, rows = time.time(), decided()
+    out = os.path.join(private(), "decisions")
+    os.makedirs(out, 0o700, exist_ok=True)
+    for start in week_starts(n, now + WEEK_S):  # the last n weeks, this one included
+        k, partial = week_of(start), start + WEEK_S > now
+        mine = [r for r in rows if week_of(r["at"]) == k]
+        groups = [group(kind, ledger, [r for r in mine if (r["kind"], r["ledger"]) == (kind, ledger)])
+                  for kind, ledger in sorted({(r["kind"], r["ledger"]) for r in mine})]
+        save(os.path.join(out, f"{k}.json"), {
+            "week": k, "from": day(start), "to": day(start + WEEK_S), "partial": partial, "groups": groups,
+            "rows": [{"id": r["id"], "at": day_time(r["at"]), **{x: r[x] for x in (
+                "kind", "ledger", "class", "option", "reason", "later_lesson", "reversed")}} for r in mine],
+            "notes": ["the chief recommends an ask's first option and a ready PR's merge",
+                      "agreement is agreed / (agreed + other + free_text + rejected); unclear is reported apart",
+                      "saved: the interrupts a predictor at this agreement would have saved, the agreed asks; a "
+                      "merge is protected: reported, never treated as permission",
+                      "one row per ledger, item and head, and per key for an ask with a key: the first"]})
+        for g in groups:
+            w = g["wilson95"]
+            print(f"{k}{' (partial)' if partial else ''} {g['kind']} {g['ledger']}: n {g['n']}, agreed {g['agreed']}, "
+                  f"other {g['other']}, free-text {g['free_text']}, rejected {g['rejected']}, unclear "
+                  f"{g['unclear']}, agreement {g['agreement']}{f' [{w[0]}, {w[1]}]' if w else ''}, "
+                  + ("protected" if g["protected"] else f"saved {g['saved']}"))
+        if not groups:
+            print(f"{k}{' (partial)' if partial else ''}: no decisions")
+    labeled = [r for r in rows if r["class"] != "unclear"]
+    cut, seen = len(labeled) * 4 // 5, {}  # floor(0.8 n), the oldest
+    for r in labeled[:cut]:
+        learn(seen, r)
+    test = labeled[cut:]
+    scored = {name: tally((r["kind"], r["class"], guess(seen, r)) for r in test) for name, guess in PREDICTORS.items()}
+    save(os.path.join(out, "holdout.json"), {
+        "rows": len(labeled), "train": cut, "test": len(test), "test_from": day_time(test[0]["at"]) if test else None,
+        "predictors": scored,
+        "notes": ["both predictors see the same split: the oldest 80% of rows train, the rest test; unclear rows are "
+                  "in neither",
+                  "a guess is recommended (take the chief's recommendation) or ask (leave it to the human)",
+                  "false_approve: a guess the human did not agree with, by consequence; saved: correct guesses on "
+                  "asks only, since a merge is protected"]})
+    for name, t in scored.items():
+        print(f"holdout {name}: test {t['n']} of {len(labeled)}, {summary(t)}, abstained {t['abstained']}, saved "
+              f"{t['saved']}")
+    path = private(os.path.join(out, "shadow.jsonl"))
+    have, seen, new = cached(path), {}, []
+    for r in rows:  # each guess learns only from the rows before it
+        if r["id"] not in have:
+            new.append({"id": r["id"], "at": day_time(r["at"]), "kind": r["kind"], "ledger": r["ledger"],
+                        "predictor": PREDICTOR, "guess": bucket(seen, r), "label": r["class"],
+                        "recorded_at": day_time(now)})
+        if r["class"] != "unclear":
+            learn(seen, r)
+    if new:
+        actions.append(path, new)
+    t = tally((x.get("kind"), x.get("label"), x.get("guess")) for x in cached(path).values())
+    print(f"shadow {PREDICTOR}: rows {t['n']} (new {len(new)}), {summary(t)}; nothing acts on a guess")
+    print(f"wrote {out}")
+    return 0
+
+
 def flags(args, defaults):
     """{flag: value} for flags given once each with a value, defaults for the rest; ValueError on anything else."""
     got, seen, args = dict(defaults), set(), list(args)
@@ -802,7 +1007,7 @@ def usage():
 
 
 def main(argv):
-    verbs = {"metrics": metrics, "mine": mine, "sample": sample, "score": score}
+    verbs = {"metrics": metrics, "mine": mine, "sample": sample, "score": score, "decisions": decisions}
     if not argv or argv[0] not in verbs:
         return usage()
     try:

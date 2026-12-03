@@ -1,0 +1,3 @@
+`cos improve decisions [--weeks <n>]` reports how often the human took the chief's recommendation (an ask's first option, a ready PR's merge), per ISO week, decision kind and ledger, with a Wilson 95% interval, in `<state root>/improve/decisions/<ISO week>.json`.
+It scores a baseline and a first intent predictor, the bucket predictor, on one chronological 80/20 holdout (`decisions/holdout.json`), and runs the bucket predictor in shadow mode: `decisions/shadow.jsonl` records its guess for each decision, learned only from the decisions before it.
+It is read-only on the ledgers: nothing acts on a guess, a merge is never treated as permission, and no permission or ask path changes.
