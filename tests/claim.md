@@ -40,7 +40,8 @@ a reply owing nothing writing and printing nothing;
 a hanging call (30 s) ending the hook within 5 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) sends nothing, and one that `cd`s into the repository subscribes that worktree;
-`PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`, with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
+`PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`,
+with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
 a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
 `mergePullRequest` and the deploy scripts,
 and `{"decision": "allow"}` for anything else,
