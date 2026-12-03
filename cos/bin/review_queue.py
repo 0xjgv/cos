@@ -286,7 +286,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if not url or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url \
                     or s.get("state") != "OPEN":
                 continue
-            line = f"#{s['number']} {s['title']} (review {s['review']}, checks {s['checks']['rollup']})"
+            # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos evidence
+            # alone checks that the chief did.
+            waived = f.get("review_waived")
+            title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
+            line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
             if verdicts(t["id"], s["sha"], env) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
@@ -294,7 +298,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 if after == "-":
                     add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
                         sha=s["sha"], held=held(f, s["sha"]),
-                        title=s["title"])
+                        title=title)
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:

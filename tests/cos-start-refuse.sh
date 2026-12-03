@@ -4,6 +4,7 @@
 for bad in bad_name Upper -dash; do
   refuses "bad name $bad" "cos-start: lead name must be 1-64 lowercase letters, digits and hyphens: '$bad'" "$bad" "${ok_args[@]}"
 done
+refuses "the chief's name" "cos-start: lead name driver is the chief's ledger name: pick another" driver "${ok_args[@]}"
 printf '%s\n' '{"id":"req-7","state":"todo","lead":null,"fields":{"kind":"request","from":"human","text":"T"}}' >"$tmp/tasks/req-7.json"
 refuses "a request" "cos-start: req-7 is a request: start a task for it, then ledger set <task> request=req-7" req-7 "${ok_args[@]}"
 rm "$tmp/tasks/req-7.json"

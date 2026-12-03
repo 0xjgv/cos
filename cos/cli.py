@@ -775,6 +775,13 @@ HELP = (
             "here has no answer on that thread logged from the task (`<task> via <sender>` for a teammate hosted "
             "here), so a lead cannot cite another lead's thread (a teammate on another machine logs there); a "
             "malformed list fails",
+            "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
+            "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit followed only by "
+            "clean merges of the PR's base commit, printed as `independent review: <teammate> <thread> (<model>) at "
+            "<sha7>` (README's Independent review)",
+            "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
+            "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
