@@ -892,7 +892,7 @@ class TidyTest(StateTest):
         self.assertEqual(kwargs["cwd"], self.profile.parent)
         self.assertNotIn("late", prompt)
         self.assertEqual(json.loads((self.folder / "tidy.json").read_text())["lessons"], 2)
-        self.assertEqual([e["cost_usd"] for e in teammate.entries(self.log) if e["outcome"] == "tidy"], [0.5])
+        self.assertEqual([e["cost_usd"] for e in teammate.entries(self.log)[0] if e["outcome"] == "tidy"], [0.5])
         rc, _, _, run = self.tidy()
         prompt = run.call_args.args[0][run.call_args.args[0].index("-p") + 1]
         self.assertIn('"text": "late"', prompt)
@@ -1137,7 +1137,7 @@ class AskTest(RepoTest):
         return rc, printed(out), printed(err), [argv for argv, _ in runs]
 
     def entries(self):
-        return teammate.entries(self.log)
+        return teammate.entries(self.log)[0]
 
     def answered(self, session, hours):
         self.log.parent.mkdir(parents=True, exist_ok=True)
@@ -1324,7 +1324,7 @@ class GlobalAskTest(RepoTest):
             os.chdir(cwd)
             self.assertEqual(self.run_quietly(lambda: teammate.ask("g", "lesson: x -> y"))[0], 0)
         os.chdir(self.tmp)
-        return [e.get("dir") for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl")
+        return [e.get("dir") for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl")[0]
                 if e["outcome"] == "lesson"]
 
     def tidy(self, spec):
@@ -1391,7 +1391,7 @@ class GlobalAskTest(RepoTest):
     def test_a_lesson_from_a_worktree_that_is_gone_by_its_tidy_reads_the_repos_main_checkout(self):
         self.ask("claude:sonnet:high")
         self.lessons_from(self.wt)
-        lesson = [e for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl") if e["outcome"] == "lesson"]
+        lesson = [e for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl")[0] if e["outcome"] == "lesson"]
         self.assertEqual((lesson[0]["dir"], lesson[0]["repo"]), (str(self.wt), str(self.repo)))
         self.git("worktree", "remove", "--force", str(self.wt), cwd=self.repo)
         self.assertEqual(add_dirs(self.tidy("claude:sonnet:high")), [str(self.repo)])
@@ -1406,7 +1406,7 @@ class GlobalAskTest(RepoTest):
             worktrees.append(self.tmp / f"wt-{len(worktrees)}")
             self.git("worktree", "add", "-q", str(worktrees[-1]), cwd=bare)
             self.lessons_from(worktrees[-1])
-        lessons = [e for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl")
+        lessons = [e for e in teammate.entries(self.tmp / "state/teammates/g/requests.jsonl")[0]
                    if e["outcome"] == "lesson"]
         self.assertEqual([(e["dir"], e.get("repo")) for e in lessons], [(str(wt), None) for wt in worktrees])
 
@@ -1550,7 +1550,7 @@ class OverReasonTest(RepoTest):
         self.assertEqual(reply[:6], ["send", "mp/lead-y", "--from", "teammates", "--reply-to", "Q1"])
         self.assertEqual(json.loads(reply[-1]), {"wire": teammate.WIRE, "rc": 0,
                                                  "out": "ANSWER: 7\n\nthread: s-1\n", "err": ""})
-        entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[-1]
+        entry = teammate.entries(self.tmp / "state/teammates/ds/requests.jsonl")[0][-1]
         self.assertEqual((entry["from"], entry["model"], entry["head"]), ("lead-y via mp/lead-y", "claude-opus-5-5", None))
 
     def test_host_runs_a_global_teammate_with_no_repo_added(self):
@@ -1564,7 +1564,7 @@ class OverReasonTest(RepoTest):
         self.assertNotIn("--add-dir", claude[0])
         self.request(teammate="gl", question="lesson: x -> y")
         self.assertEqual(self.run_quietly(lambda: teammate.host(once=True))[0], 0)
-        lesson = teammate.entries(self.tmp / "state/teammates/gl/requests.jsonl")[-1]
+        lesson = teammate.entries(self.tmp / "state/teammates/gl/requests.jsonl")[0][-1]
         self.assertEqual((lesson["outcome"], "dir" in lesson), ("lesson", False))
 
     def test_host_refuses_a_teammate_that_does_not_live_here_and_answers_a_stray_message_with_a_note(self):
@@ -1716,7 +1716,7 @@ class ReportTest(StateTest):
         self.assertEqual(ds, {
             "name": "ds", "profile": str(profile), "requests": 5, "answered": 4, "errors": 1,
             "senders": 3, "cost_usd": 1.1, "cost_per_answer": 0.275, "median_s": 25.0,
-            "memory_lines": 7, "index_lines": 3, "lessons": [
+            "memory_lines": 7, "index_lines": 3, "skipped": 0, "lessons": [
                 {"time": day(6), "from": "me/b", "about": "s1", "text": "x -> y", "role": "r1"},
                 {"time": day(7), "from": "me/b", "about": None, "text": "no answer", "role": None},
                 {"time": day(8), "from": "me/c", "about": "s0", "text": "old answer", "role": "v0"}]})
@@ -1728,7 +1728,7 @@ class ReportTest(StateTest):
         self.assertEqual(qa, {"name": "qa", "profile": str(self.tmp / "b/teammates/qa/PROFILE.md"),
                               "requests": 0, "answered": 0, "errors": 0, "senders": 0, "cost_usd": 0,
                               "cost_per_answer": None, "median_s": None, "memory_lines": 0, "index_lines": 0,
-                              "versions": [], "lessons": []})
+                              "versions": [], "lessons": [], "skipped": 0})
         # A torn record in the middle or at the end, or a line that holds no object, is skipped: every row still prints.
         log = self.tmp / "state/teammates/ds/requests.jsonl"
         lines = log.read_text().splitlines(keepends=True)
@@ -1736,7 +1736,11 @@ class ReportTest(StateTest):
                        + "".join(lines[3:]) + '{"time": "2026-11-10T11:00:00Z", "outcome": "answ')
         torn = cos("teammates", "--report", "--since", "2026-11-05T00:00:00Z")
         self.assertEqual((torn.returncode, torn.stderr), (0, ""))
-        self.assertEqual([json.loads(line) for line in torn.stdout.splitlines()], [json.loads(line) for line in got.stdout.splitlines()])
+        clean = [json.loads(line) for line in got.stdout.splitlines()]
+        self.assertEqual([t.pop("skipped") for t in clean], [0, 0])
+        rows = [json.loads(line) for line in torn.stdout.splitlines()]
+        self.assertEqual([t.pop("skipped") for t in rows], [4, 0])  # the two torn lines, null and []
+        self.assertEqual(rows, clean)
         everything = [json.loads(line) for line in cos("teammates", "--report").stdout.splitlines()]
         self.assertEqual((everything[0]["requests"], len(everything[0]["lessons"])), (6, 4))
         for bad in (["--report", "--since"], ["--report", "--since", "last week"], ["--report", "--json"]):
