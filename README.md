@@ -252,7 +252,7 @@ ranked as `cos queue` ranks them and read without Rex (with restate-server down,
 and hands the chief the exact questions for the first 4,
 which it asks at the end of its reply.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
-A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
+A ready PR offers `Merge #<n> @<sha7>`, `Merge when verified @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so the asker gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
@@ -260,6 +260,30 @@ a merge merges only at the head the question showed (`--match-head-commit`), and
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
 the hook offers each question once per chief conversation (`asked` in its state file), so it comes back only as another question, a ready PR at its next head.
 The hook tells the chief what it recorded; for a task-less ask, whose asker is the chief itself, that note is the delivery, since Reason refuses a session's send to itself.
+
+Merge when verified approves a PR once, at the head the question shows, and merges nothing then: a standing approval, which `ledger decide --standing` records as yours alone, as it records every decision ([Only the human decides](#only-the-human-decides)).
+`cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
+While it lives the PR is not in `cos queue`, so nothing asks you about it again.
+A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` and `Hold` alone, and `cos decide` takes no other approve of it.
+`cos merge-verified --auto`,
+which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
+merges the PR later at its head H' as Restate last read it,
+once it is verified there: the PR ready and MERGEABLE,
+the after= task's PR merged,
+its check log and `cos evidence` passing at H' (read, never rerun),
+and every commit from the approved head H to H' a merge of its base (`git fetch origin pull/<n>/head <base>` in the lead's worktree, then `git rev-list --no-merges H..H' ^origin/<base>` is empty) whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
+It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed.
+It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git or gh call fails.
+The approval lapses on a commit of the lead's own,
+a merge that changes a path with no conflict,
+failing evidence or check at H',
+the chief's held= at H',
+open review threads or changes requested,
+or a closed PR: `cos merge-verified` asks you why (key `standing-lapsed:<seq>`),
+notes `standing-lapsed:<seq>` on the task,
+and the PR is back in `cos queue` as a ready PR.
+`cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing.
+It refuses when an agent marker is set, and no agent records a standing approval.
 
 The open dialog holds the chief's turn, and with it every lead waiting on the chief: a Reason message sent meanwhile waits inside Claude Code, and reaches the chief, in send order, only once the dialog closes (measured on 2.1.334).
 So the hook hands no question while something already waits on the chief: an open item in its ledger inbox from anyone else (a lead's `DONE:`, `FAILED:` or `QUESTION:`, a `FLAG`, a heartbeat alert; not the chief's own note to itself),
@@ -1255,7 +1279,7 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 ```
 
 `--if key=value` (repeatable; key is `state`, `lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse with `condition_failed` unless every condition holds when it takes the lock, so a wait the lead changed first is never overwritten.
-`after=<task>` only holds a PR out of `cos queue`'s ready items until that task is done or dropped; it does not park a lead.
+`after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering only a standing approval ([Decisions in the chief](#decisions-in-the-chief)); it does not park a lead.
 A task without a PR must be marked done by its owner after verifying the result.
 
 ## Self-improvement

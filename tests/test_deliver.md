@@ -65,8 +65,15 @@ and `cos machine --write --orchestrator <person>`,
 `--auto-revive on|off`,
 `--auto-restart on|off`,
 `--auto-watchdog on|off`,
-`--auto-failover on|off` and `--auto-canary on|off` recorded with this machine's Reason person (each null until set),
+`--auto-failover on|off`,
+`--auto-canary on|off` and `--auto-merge on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-revive` with no value, `block`, `1`, `--auto_revive`; `--auto-restart OFF`; `--auto-watchdog` with no value or `0`; `--auto-failover no`; `--auto-canary` with no value or `1`) refused with nothing changed;
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
+`--auto-revive` with no value, `block`, `1`, `--auto_revive`;
+`--auto-restart OFF`;
+`--auto-watchdog` with no value or `0`;
+`--auto-failover no`;
+`--auto-canary` with no value or `1`;
+`--auto-merge yes`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity.
 `transcript_home` skips a transcript the glob finds but stat does not (a dangling link) and returns the account whose copy exists.

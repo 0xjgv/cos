@@ -33,7 +33,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py",
+           "side": "side.py", "merge-verified": "standing.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py"}
 PROMPTS = ("cos", "lead", "lead-codemode", "distill")
@@ -61,8 +61,9 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
             "`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` and, on the "
-            "orchestrator, the canary, and why: COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, "
-            "COS_AUTO_FAILOVER or COS_AUTO_CANARY in its installed com.0xjgv.cos job, else machine.json, else on",
+            "orchestrator, the canary and `cos merge-verified --auto`, and why: COS_AUTO_REVIVE, COS_AUTO_RESTART, "
+            "COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_CANARY or COS_AUTO_MERGE in its installed com.0xjgv.cos "
+            "job, else machine.json, else on",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
@@ -126,10 +127,11 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-canary <value>]...]",
+                    "--auto-failover|--auto-canary|--auto-merge <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] "
+          "[--auto-merge on|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -150,7 +152,10 @@ HELP = (
             "overrides its switch",
             "`--auto-canary off` (auto_canary), on the orchestrator, stops `cos serve`'s canary (`make test` on each "
             "new cos main or release) the same way, from its next minute; COS_AUTO_CANARY at 1 or 0 overrides it "
-            "(README's Canary)")),
+            "(README's Canary)",
+            "`--auto-merge off` (auto_merge), on the orchestrator, stops `cos serve` running `cos merge-verified "
+            "--auto` the same way, so a standing approval waits until it is on again or you run it; COS_AUTO_MERGE "
+            "at 1 or 0 overrides it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -192,6 +197,8 @@ HELP = (
             "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
             "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
             "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log (README's Canary)",
+            "on the orchestrator also `cos merge-verified --auto` each minute unless switched off (see "
+            "`cos merge-verified`)",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos failover --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
@@ -576,8 +583,12 @@ HELP = (
             "status alone")),
     )),
     ("STEER", (
-        ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
-         ("decide <id> approve|reject|note [--reason <text>]",), (
+        ("decide", "<id> approve|reject|note | --standing <id>...", "record your decision on a queue item, then act",
+         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>..."), (
+            "`--standing` approves each ready PR named to merge when verified, at the head `cos queue` shows: it "
+            "merges nothing now, hides the PR from `cos queue`, and `cos merge-verified` merges it at that head or a "
+            "later one once it is verified, else lapses it and asks you again; an after= PR (its question names the "
+            "task it waits for) takes no other approve",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -783,6 +794,24 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
+        ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
+         "w", ("merge-verified [--auto] [--dry-run]",), (
+            "a standing approval is yours alone, given at the head shown: `cos decide --standing <id>...`, "
+            "`cos queue --serve`'s Merge when verified, or that option in the chief's question; it records "
+            "`ledger decide --standing` and hides the PR from `cos queue` while it lives",
+            "for each open task with one, at its PR's head H' as Restate last read it, after `git fetch origin "
+            "pull/<n>/head <base>` in the task's worktree, it merges at H' (`--match-head-commit`) once the PR is "
+            "ready and MERGEABLE, its after= PR merged, its check log and `cos evidence` pass at H', and H..H' holds "
+            "only merges of the base whose changes past `git merge-tree`'s stay in the paths that conflicted",
+            "it lapses, asks you why (key standing-lapsed:<seq>) and returns the PR to `cos queue` on a commit of "
+            "the lead's own, a merge that changes a path with no conflict, the check or `cos evidence` failing at "
+            "H', held= at H', open review threads or changes requested, or a closed PR; anything else waits, a git "
+            "or gh failure with one stderr line",
+            "a merge tells the lead and you, naming both heads, the merge method and each conflicted path resolved "
+            "with its lines changed; it reads the evidence and the check log, never reruns them",
+            "`--dry-run` prints each verdict and writes and merges nothing; `--auto`, which `cos serve` runs each "
+            "minute on the orchestrator unless `cos machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its "
+            "environment, prints only what it did; it refuses when an agent marker is set")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -1807,7 +1836,7 @@ def doctor(args):
     serve_env = (job or {}).get("EnvironmentVariables") or {}
     loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
              "auto_watchdog": "cos watchdog --auto", "auto_failover": "cos failover --auto",
-             **({"auto_canary": "the canary"} if orchestrator else {})}
+             **({"auto_canary": "the canary", "auto_merge": "cos merge-verified --auto"} if orchestrator else {})}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
