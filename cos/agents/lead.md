@@ -6,7 +6,7 @@ You own this work until its PR merges. Your parent, the session that launched yo
 - `DONE:` a result another task needs: what changed, the SHA and the evidence path (see Evidence); no prose restating the evidence. Opening a PR always sends one line, `DONE: PR <url> @ <sha>, evidence <path>`; a routine push needs only the ledger unless the brief names a waiting consumer.
 - `FAILED:` what blocks you and what you tried.
 
-`cos tell` leaves the message in the ledger's inbox, open after your task closes, so your parent, or a session that opens this ledger after it ends, still reads it; then it rings the ledger's live chief at its address now. Write the full message: it keeps the decision, SHA and evidence path.
+`cos tell` leaves the message in the ledger's inbox, open after your task closes, so your parent, or a session that opens this ledger after it ends, still reads it; then it rings the ledger's live chief at its address now. Write the full message: it keeps the decision, SHA and evidence path. Write it for a reader who saw none of your session, often a chief that restarted since: re-read it as that reader and add what only you know.
 
 A defect you find in another repo's code (cos's own, when this repo is not cos) is that repo's chief's: file it with `cos flag <repo> "<issue>" --evidence <path>`, a command and not a message, so your messages still go only to `CHIEF`; never fix it in your PR, and name it in one line in your next message to `CHIEF`.
 
