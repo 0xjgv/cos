@@ -13,7 +13,7 @@ a Codex chief keeps a caller's `-m` and bypass flag as the only ones (codex refu
 Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a stub restate ingress: `gh pr merge` is denied in that harness's reply shape and `git status` is not;
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;
-`SessionStart` under the chief's process writes the conversation into `chief.json` for Codex and agy and leaves a Claude Code chief's record alone;
+`SessionStart` under the chief's process writes the conversation into `chief.json` on every harness;
 the captured `SessionEnd` of Claude Code (`/exit`) and of Codex (`/quit`, reason `other`, which Codex sends only on a deliberate exit) marks a clean exit, and a Claude Code `SessionEnd` with reason `other` does not.
 Requests,
 fed each harness's per-prompt payload (`UserPromptSubmit`, agy's `PreInvocation` with `invocationNum` 0) under a chief's environment with the source tree's `ledger` on PATH: a human prompt files one request `req-1` holding the text,
@@ -22,7 +22,7 @@ and a second run for the same turn files nothing;
 a prompt past the argv limit (2 MiB, over Linux's 128 KiB per argument and macOS's 1 MiB in all) is filed whole;
 only Claude Code's hook prints the id, as `additionalContext`, and only for a new request;
 a payload with no turn files its request without a key;
-a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's line, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;
+a `<task-notification>` or `<reason-message>` wake, `/compact` (with an argument too), `/clear`, a `<command-name>/compact` tag, the doorbell's two lines, a resumed agy chief's first line, a blank prompt and agy's later invocations of a turn file nothing;
 a lead (`LEDGER_DIR` without `COS_ROLE=chief`) and a chief without `LEDGER_DIR` file nothing, not even in the git repository of the hook's cwd;
 a `ledger` that hangs ends the hook within 4.5 s with a `timed out` line in the `hook.log` beside the ledger, and a reply the hook cannot read (not JSON, a list, no `task`, `null`) leaves a `bad reply` line there and prints nothing.
 Prompts: `cos/agents/cos.md` and `lead.md` name no harness, harness tool, path or id variable, and each harness has its preface;

@@ -16,7 +16,7 @@ says why and writes nothing;
 so does `machine.json`'s `auto_restart` `off`, naming `cos machine --write --auto-restart on`, with or without `COS_AUTO_RESTART=1` in the caller's environment;
 so do two arguments, a flag, `--force` with two arguments or twice, and a note over 500 characters.
 The pass: a request from the ledger's chief gets `/exit`,
-then `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief --resume <id> 'cos: restarted onto <version>; continue: <note>'` in its pane's shell,
+then `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>; continue: <note>' LEDGER_DIR=<ledger> cos chief --resume <id>` in its pane's shell,
 and is done in that pass with no Reason line or pop-up,
 and its next request is refused by the receipt;
 a chief back on another version than the installed one is done, its output naming both, with no pop-up;

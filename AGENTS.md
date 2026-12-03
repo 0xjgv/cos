@@ -19,7 +19,9 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py` and `revive.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
+`cos doorbell` runs `doorbell.py` (which imports `claim.py`, `effects.py`, `ingress.py` and `restart.py`, and `review_queue.py` through `claim.py` for a Claude Code chief's decisions),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
+`cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
 `distill.py` imports `actions.py`,
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
@@ -32,19 +34,20 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
 
 ## Commands
 
-- `make test`: every test,
-  with `LEDGER_AS` and `LEDGER_DIR` set to junk,
-  so a test that inherits a chief's value fails,
-  `COS_ROLE` and `BUMP` set to junk,
-  so no test sees a chief's role or a release's bump,
-  `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` at a closed port,
-  so no test reaches this machine's restate-server,
-  and `REASON_NETWORK` at a path that does not exist,
-  so a test that forgets its Reason stub sends nothing and never pops up the human,
-  and `COS_INVOKED_AS` empty,
-  so `cos check`'s own invocation never shows in a script's rerun line.
+- `make test`: every test.
   It is cos's `check` (`cos start --check "make test"`).
   It runs `scripts/test.py`, which runs each `tests/*.sh` and each `TestCase` class in `tests/test_*.py` as its own process, one per core (`-j N` sets how many), and prints each failed unit's output at the end.
+  A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (its `PASSED`), so nothing a chief or lead exports reaches a test, while test discovery and each unit get it alike;
+  `HOME` is a temp dir of the unit's own, with `PYTHONUSERBASE` and `UV_CACHE_DIR` still at the runner's, so `restate-sdk` stays in reach;
+  and its `JUNK` sets `LEDGER_AS` and `LEDGER_DIR` to junk,
+  so a test that forgets its ledger stub fails,
+  `COS_ROLE` and `BUMP` to junk,
+  `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` to a closed port,
+  so no test reaches this machine's restate-server,
+  and `REASON_NETWORK` to a path that does not exist,
+  so a test that forgets its Reason stub sends nothing and never pops up the human.
+  A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
+  Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where the canary and every lead meet): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
@@ -67,7 +70,8 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,
-  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly (README's Revive on demand),
+  which `cos serve` runs each minute to resume a no-PR lead that died uncleanly,
+  and a Claude Code chief that died uncleanly once a lead wrote to it since (README's Revive on demand),
   `cos watchdog --auto`,
   which it runs each minute to nudge a no-PR lead gone quiet,
   then tell its chief,
@@ -79,6 +83,7 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Leads, sessions and the chief never poll; keep it that way.
   The exceptions are local and spend no model turn: an agy chief's `cos doorbell` reads this machine's Reason every few seconds and types one line into the idle chief's pane when it holds mail, since Reason hands an Antigravity CLI session its mail only at its next turn;
+  a Claude Code chief's `cos doorbell` reads its ledger's decisions and restate-server once a minute and types one line into the idle chief's pane when one is overdue (README's Decisions in the chief);
   and `cos side`, the chief's side pane, stats each ledger's `events.jsonl` once a second, reads the ledgers again when one changes, and reads Rex and restate-server's admin SQL API at most once a minute, with no `gh` call.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.

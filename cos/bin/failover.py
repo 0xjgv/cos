@@ -159,6 +159,7 @@ def move(s, at, uuid, to, moved, save, dry):
     if dry:
         say(f"would move from {src} to {dst}")
         return True
+    config = "" if to == "default" else to
     if s["kind"] == "lead":
         found = deliver.lead_of(s["conv"])
         if found is effects.READ_FAILED or not found or found[1].get("state") in ("done", "dropped"):
@@ -175,7 +176,7 @@ def move(s, at, uuid, to, moved, save, dry):
             return True
         # What reopen runs, as its owner, before leadpane places it.
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
-                              *revive.resume_argv(t, text, "" if to == "default" else to)])
+                              *revive.resume_argv(t, text, config)])
     else:
         wait = safe(s)  # restart.reopen_chief checks that it is ready; the idle window comes first
         if wait:
@@ -214,7 +215,7 @@ def move(s, at, uuid, to, moved, save, dry):
     # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
     closed = restart.until(lambda: exited(s), restart.EXIT_S) and not revive.husk(s["pane"])
     notes = []
-    if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, "" if to == "default" else to):
+    if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
         say(f"failed: {'; '.join(notes)}")
         return False

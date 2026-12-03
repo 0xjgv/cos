@@ -542,7 +542,12 @@ class Chiefs(World):
     def line(self, c, to, text):
         config = ["-u", "CLAUDE_CONFIG_DIR"] if to == "default" else [f"CLAUDE_CONFIG_DIR={to}"]
         return f"cd {shlex.quote(str(self.tmp / 'repo'))} && " + shlex.join(
-            ["env", *config, f"LEDGER_DIR={self.ledger}", "cos", "chief", "--resume", c.sid, text])
+            ["env", *config, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={self.ledger}", "cos", "chief", "--resume",
+             c.sid])
+
+    def prompt(self, typed):
+        """The text the typed line gives the chief as its first prompt, in COS_CHIEF_PROMPT."""
+        return next(a.split("=", 1)[1] for a in shlex.split(typed) if a.startswith("COS_CHIEF_PROMPT="))
 
     def test_a_capped_chief_types_exit_then_its_reopen_line_on_the_next_account(self):
         c = self.chief()
@@ -550,7 +555,7 @@ class Chiefs(World):
         self.assertEqual(code, 0, out)
         self.assertEqual(c.keys[:2], [("send", "/exit"), ("key", "enter")])
         (typed,) = self.typed
-        text = shlex.split(typed)[-1]
+        text = self.prompt(typed)
         self.assertEqual(typed, self.line(c, self.work, text))
         self.assertIn("usage cap", text)
         self.assertEqual(c.keys[2:], [("send", typed), ("key", "enter")])
@@ -565,7 +570,7 @@ class Chiefs(World):
         self.run_main("--auto")
         (typed,) = self.typed
         argv = shlex.split(typed.split(" && ", 1)[1])
-        self.assertEqual(argv[argv.index("chief") + 1:-1], ["--model", "opus", "--settings", settings,
+        self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--settings", settings,
                                                             "--permission-mode", "plan", "--resume", c.sid])
 
     def test_a_chief_whose_human_is_typing_is_not_moved(self):
@@ -627,7 +632,7 @@ class Chiefs(World):
         c = self.chief(account=self.work)
         self.run_main("--auto")
         (typed,) = self.typed
-        self.assertEqual(typed, self.line(c, "default", shlex.split(typed)[-1]))
+        self.assertEqual(typed, self.line(c, "default", self.prompt(typed)))
 
     def test_a_chief_with_no_cwd_recorded_reopens_in_home(self):
         self.chief()

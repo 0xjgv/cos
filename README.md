@@ -102,6 +102,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
+| `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all]` | The board: each PR as Restate last read it, each lead's pane, the open requests |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
@@ -112,7 +113,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
-| `cos revive [--all] [--dry-run] \| --auto` | Reopens the leads a Rex kill or restart halted |
+| `cos revive [--all] [--dry-run] \| --auto` | Reopens the leads a Rex kill or restart halted, and with `--auto` a dead chief its leads wrote to |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
@@ -251,6 +252,13 @@ the chief's `UserPromptSubmit` hook (`cos claim-hook`) reads the ledger's asks f
 ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone),
 and hands the chief the exact questions for the first 4,
 which it asks at the end of its reply.
+A decision that has waited `COS_ASK_AFTER_MIN` minutes (15) comes on any chief turn, not only one you typed: a lead's message, a WAKE, a task notification, the doorbell's ring.
+On such a turn the hook offers the overdue questions alone, the first 4, and only while nothing waits on the chief (the gate below), which spends nothing of your next prompt's hold.
+A question whose dialog closed unanswered since your last prompt is not offered on such a turn, since you are away; it comes with your next prompt.
+An idle chief takes no turn, so in Rex `cos chief` starts `cos doorbell` beside a Claude Code chief too, as beside an agy one (Harnesses).
+Once a minute it reads what the chief's next turn would offer;
+when a decision is overdue and nothing waits on the chief, it types `cos: a decision waits on the human.` into the chief's prompt with the agy doorbell's guards (idle, so no dialog open, the prompt empty, checked again before Enter), and that turn's hook hands the questions.
+It rings at most once in `COS_BELL_MIN` minutes (30) unless another decision comes into the first 4 the turn would offer, tries a ring that met a draft or a busy chief again at the next minute's read, and logs to `<ledger>/doorbell.log` with no word of what the prompt held.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
@@ -271,6 +279,11 @@ which Claude Code runs while it shows the dialog,
 waits that long and then denies the call,
 which closes the dialog with no `PostToolUse`,
 so nothing is recorded and the items stay in `cos queue` and come back with your next prompt (measured on 2.1.334).
+Each cos question says when it closes,
+just before its tag: `(closes HH:MM if unanswered; after that, it comes back with your next message)`,
+the note's time plus `COS_ASK_MIN` in the chief's local time,
+at or before the real close since the wait starts once the dialog shows,
+so an answer you give later on another copy of the dialog (your phone) records nothing and is no surprise.
 Answer a cos question first and the hook's wait ends there, and one whose answers are still being recorded (a merge) is left to finish;
 the call is uncleared before the deny, so no `ledger decide --dialog` records it meanwhile, but an answer you give in the moment the deny goes out still records: Claude Code then ignores the deny and runs `PostToolUse`, which only your answer brings.
 The chief's own questions, untagged, close the same way, telling the chief to ask again on your next prompt.
@@ -283,12 +296,13 @@ Only your answer decides, never the model's.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
 which a `PreToolUse` hook sees and a human's answer never shows in (measured on 2.1.334, where the dialog still shows and your pick replaces the model's): the chief's `PreToolUse` hook denies a tagged question whose input carries `answers`,
 one that is not exactly as its note gave it (text, header, options and their descriptions, `multiSelect`),
-and one on a turn you did not type (a lead's message, a WAKE, a cos notice: you may be away, and the dialog would hold the chief);
+and one on a turn whose note did not offer it (an earlier turn's, or one whose note offered none);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 The state is one file per chief conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the chief, so it records only an item that call asked, while it is cleared ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.
-Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers.
+Only a chief whose `chief.json` records `asks` is told to ask, since a chief started before this build has no `AskUserQuestion` hooks and would lose your answers;
+only one that records `overdue` too is told to on a turn you did not type, since one started before has no `PermissionRequest` hook to close a dialog you never see.
 Codex and agy chiefs have no such dialog: their decisions stay in `cos queue --next`, `cos queue --serve` and the side pane.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
@@ -389,10 +403,17 @@ with no live chief, or one outside Rex or in a pane Rex no longer has, it refuse
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
 On a Claude Code chief's ledger (`cos chief` records `asks` in its `chief.json`, read at each draw; a chief started before this build has none) the chief asks your decisions itself ([Decisions in the chief](#decisions-in-the-chief)),
-so the pane shows the to-do and the merge order (half the rows left at most),
+so the pane shows the to-do,
+the merge order and the decisions waiting on you,
 then one line,
-`N decisions wait: answered in the chief, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
+`N here: answered in the chief, or `cos queue --next`` (`None here: answered in their chiefs, or `cos queue --next`` when only other ledgers' wait,
+`No decision waits` with none),
+with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
 and takes `q` alone: no key there decides.
+**Waiting on you** lists every ledger's decisions, cos watch's included: each ask and each ready PR not held, one row each with its age, ledger, kind's icon and short title, oldest first.
+A row is marked `!`, and bold red on a terminal, once its decision has waited `COS_ASK_AFTER_MIN` minutes (15 by default), and the header counts those.
+It is read-only, a second view of what the chiefs ask, so a decision no chief asks still shows; it comes from the queue the pane reads already, so its ages move on each ledger event and at least once a minute.
+On a Claude Code chief's pane it takes half the rows at least when it needs them and the merge order half of those left; on a Codex or agy chief's pane it shows between the merge order and the next row, six rows at most, in the rows the selected item leaves, beside this ledger's own list.
 The rest of this section is the pane of a Codex or agy chief.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
@@ -1045,7 +1066,24 @@ which records a clean end (any `SessionEnd`, which Codex sends only on `/quit` a
 stays down until `cos revive`.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that lead and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
 Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
-A chief is never resumed by `--auto`: a dead chief stays down until you start it.
+`--auto` reopens a dead chief only when its leads wrote to it since it died, the incident it exists for: a chief gone for hours while its leads' `DONE:` and `QUESTION:` waited.
+Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
+it left no clean-exit mark,
+Reason lists no live session for its conversation and no process here runs it,
+and `ledger inbox` holds an open item to `driver` from anyone else filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
+a time kept until it is seen live,
+so a reopen that writes to the transcript and dies before it answers leaves that mail counting.
+It runs `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
+the line `cos failover` types for a chief,
+under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
+`cos chief` gives claude `COS_CHIEF_PROMPT` as its last argument and keeps it out of the flags `chief.json` records, so no later reopen replays it.
+It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
+`cos chief` checks `chief.json` under its lock, so the reopened chief never runs beside another: with `COS_CHIEF_REVIVE=1` it is refused even by a live process of its own conversation, which a `cos chief --resume` by hand would join.
+A chief with no lead mail since it died stays down, however long ago that was.
+A Codex chief is left to `cos chief`, which resumes the last chief after any exit; `--auto` does not read its transcript.
+So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
+`cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
+A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
 
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.
 `cos restart-stale` finds each one on this machine and restarts it onto the installed version at its next safe point, never mid-turn.
@@ -1099,7 +1137,11 @@ The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
 A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt and no open question (`AskUserQuestion` makes its registry say `waiting`), but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
 It gets `/exit` only while its own process is its pane's foreground: a chief suspended under another program, another Claude Code say, gets no key.
-cos types `/exit`, waits for its process to end and its pane to show its shell, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> 'cos: restarted onto <version>.'` (`env -u CLAUDE_CONFIG_DIR` on the default account) and Enter.
+cos types `/exit`,
+waits for its process to end and its pane to show its shell,
+then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` on the default account),
+the line Account failover types,
+and Enter.
 It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
@@ -1207,9 +1249,9 @@ An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
-A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
+A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
 its flags (`--model`, `--settings`, ...)
-are the options `chief.json` records and their values, less the ones that name its conversation, a prompt (a word no option takes, such as an earlier resume's note) and `--` with what follows it; a chief launched before cos recorded them gets none.
+are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
 A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
 A session that does not exit, a transcript copy that fails, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.
@@ -1227,9 +1269,9 @@ A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` m
 A record's `updated_at` is when its last report arrived; it does not track progress.
 `cos board` shows the state as `worker=<state>` and a waiting lead's prompt on its row; `cos queue` lists a lead whose pane waits on a prompt first.
 
-**The inbox.** A lead leaves each message to its parent in `ledger inbox` too (`ledger ask - "<lead>: <message>" --to driver` before each `QUESTION:`, `DONE:` or `FAILED:`), so its parent, or a session that opens the ledger after it ends, reads it there.
-A lead sends to the address `cos start` gave it and never looks it up again, so a parent that restarts with a new Reason address reads its leads' messages in the inbox.
-When the parent is gone (its address is `none`, or the send fails or is queued offline), the lead also sends the message to you with `notify: true`.
+**The inbox.** A lead sends each `QUESTION:`, `DONE:` or `FAILED:` with `cos tell`, which leaves it in `ledger inbox` (`ledger ask - "<lead>: <message>" --to driver`), so its parent, or a session that opens the ledger after it ends, reads it there.
+`cos tell` then rings the ledger's live chief at the Reason address it has at that moment, never the address `cos start` gave the lead, so a parent that restarts with a new address still gets its leads' messages.
+When no live chief is reached, the lead also sends the message to you with `notify: true`.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.

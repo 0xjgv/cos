@@ -197,8 +197,8 @@ class Pass(Me):
             ledger = self.as_chief(stack)
             code, out = self.run_main("--auto")
             self.assertEqual(code, 0, out)
-            line = "cd / && " + shlex.join(["env", f"CLAUDE_CONFIG_DIR={self.home}", f"LEDGER_DIR={ledger}", "cos",
-                                            "chief", "--resume", self.c.sid, LINE])
+            line = "cd / && " + shlex.join(["env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={LINE}",
+                                            f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", self.c.sid])
             self.assertEqual(self.c.typed, [line])
             self.assertEqual(self.c.keys, [("send", "/exit"), ("key", "enter"), ("send", line), ("key", "enter")])
             self.assertIn("lead-a: restarted on request", out)

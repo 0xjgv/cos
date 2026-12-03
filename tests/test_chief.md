@@ -12,20 +12,35 @@ a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
-`asks` recorded in its `chief.json` and none in an agy chief's),
+`asks` and `overdue` recorded in its `chief.json` and neither in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
 A chief in a linked worktree of a repo with no `origin` names `<COS_STATE>/memory/cos-<main checkout dir>`, the folder its leads read, not one named for its worktree.
 a Codex chief's `developer_instructions` and an agy chief's agent file name that folder and say `MEMORY.md is empty`, then, once it has a line, hold that line.
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
-a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and starts once it exits;
+a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
 a program in an exited chief's old pane does not block;
 `ps` failing warns and starts, leaving the record and without naming the override;
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
+with no conversation named,
+a chief that exited is resumed with `--resume <conv>`,
+saying so and not that a new chief starts,
+whether it exited uncleanly or its `SessionEnd` hook left the clean-exit mark,
+while a Claude chief that died before its first turn,
+with no transcript to resume,
+starts a new conversation;
+`--fresh` starts a new conversation and reaches neither claude nor the record;
+`--resume`, `-r`, `--resume=`, `--session-id` or `--continue` keep the conversation they name;
+a Codex chief that exited, even cleanly, is resumed as `codex resume <conv>`;
+an exited agy chief starts anew, and a chief whose record has no `args` (a cos before 0.15.0) is resumed;
+a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
+a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
+under `COS_CHIEF_REVIVE=1`, `cos revive --auto`'s reopen, a `--resume` that would join the live chief exits 1 with the record unchanged, and the variable never reaches claude;
+`COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
 `--bg` and `--background` are refused;
@@ -66,6 +81,7 @@ the record holds `harness: agy`, no conversation for a new chief and no Claude c
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
 An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.
+A Claude Code chief in a Rex pane starts it too, as `cos doorbell <ledger> <pid> <block> <session>` from PATH (a stub, never the installed cos), logging to `<ledger>/doorbell.log`; outside Rex, or with `--help` first, none.
 The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.
 Reason's setup runs with only PATH and the temporary HOME, no `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`; the doorbell is `cos` from PATH; and an exited agy chief with no recorded conversation names `agy conversations list`.
 A `--settings` object naming `editorMode` hands that mode to the doorbell as `COS_AGY_EDITOR`.

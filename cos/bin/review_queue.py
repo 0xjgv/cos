@@ -170,10 +170,10 @@ def chief_conversations(ledger):
 
 
 def send_chief(ledger, text):
-    """(reached, how) of giving text to the ledger's live chief over Reason."""
+    """(reached, how) of giving text to the ledger's live chief over Reason; a send Reason only queued, for a chief
+    gone offline, reaches no one."""
     for conv in dict.fromkeys(chief_conversations(ledger)):
-        to = effects.conversation_address(conv)
-        if isinstance(to, str) and to and run(effects.REASON, "send", to, text)[0]:
+        if effects.send(conv, text) == "delivered":
             return True, "sent to its session"
     return False, ""
 
@@ -534,6 +534,13 @@ def waiting(ledger):
             if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not i["held"])]
 
 
+def option_reason(options, i):
+    """The reason that picks options[i]: its id, or the whole option when an earlier one has the same id, which
+    picked() matches before any id."""
+    ids = [o.split(":")[0].strip() or o for o in options[:i + 1]]
+    return options[i] if ids[-1] in ids[:-1] else ids[-1]
+
+
 def choices(item):
     """[(label, description, verdict, reason)] the chief's question offers on ask item, the recommended first: its
     first 4 options, each approving with its id as the page's buttons do, and Reject beside a lone one; Approve and
@@ -541,13 +548,12 @@ def choices(item):
     is the question's only one."""
     reject = ("Reject", "tell the asker no", "reject", REJECTED_HERE)
     got, seen = [], set()
-    for o in (item.get("options") or [])[:4]:
-        oid = o.split(":")[0].strip() or o
-        label = o if oid in seen else oid
+    options = (item.get("options") or [])[:4]
+    for i, o in enumerate(options):
+        label = option_reason(options, i)
         if label not in seen:
             seen.add(label)
-            # A repeated id's reason is its whole option, which picked() matches before any id.
-            got.append((label, o.partition(":")[2].strip(), "approve", o if label == o else oid))
+            got.append((label, o.partition(":")[2].strip(), "approve", label))
     if not got:
         return [("Approve", "tell the asker yes", "approve", ""), reject]
     got[0] = (got[0][0] + RECOMMENDED, *got[0][1:])
@@ -642,8 +648,12 @@ def merge(item):
 def picked(item, verdict, reason):
     """(the option an approve picks, the rest of its reason): the page and --next send "<option id>[: <reason>]"."""
     options = (item.get("options") or []) if verdict == "approve" and reason else []
-    if reason in options:  # a whole option: the chief's question sends one whose id repeats
+    if reason in options:  # a whole option: sent for one whose id repeats
         return reason, ""
+    whole = [o for i, o in enumerate(options) if option_reason(options, i) == o]
+    for o in sorted(whole, key=len, reverse=True):  # the same with a typed reason after it, the longest first
+        if reason.startswith(o + ":"):
+            return o, reason[len(o) + 1:].strip()
     head, _, rest = reason.partition(":")
     for o in options:
         if (o.split(":")[0].strip() or o) == head.strip():
@@ -1169,7 +1179,7 @@ def press(item, k, state):
         return None, "Enter takes the recommended option; this item has none"
     k, typed = "1" if k == "\n" else k, state["typed"]
     if k in "123456789" and int(k) <= len(options):
-        verdict, reason = "approve", options[int(k) - 1].split(":")[0].strip() or options[int(k) - 1]
+        verdict, reason = "approve", option_reason(options, int(k) - 1)
         reason += f": {typed}" if typed else ""
     elif k in ("a", "r", "n"):
         verdict, reason = {"a": "approve", "r": "reject", "n": "note"}[k], typed

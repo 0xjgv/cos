@@ -599,24 +599,20 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
     (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
-    its shell, after() when given (failover's transcript copy: why it failed, or None), and `cd <its cwd> && env
-    <config> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> <text>` typed there, under config (its own by
-    default). ok once a Claude Code process in its pane runs that conversation, with why naming its version when to is
-    given and it runs another; Remote Control, which its settings turn on, comes back by itself on the same link.
-    entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human: stuck, then why
-    and the line to run by hand."""
+    its shell, after() when given (failover's transcript copy: why it failed, or None), and revive.chief_line, with
+    text as its first prompt, typed there, under config (its own by default). ok once a Claude Code process in its
+    pane runs that conversation, with why naming its version when to is given and it runs another; Remote Control,
+    which its settings turn on, comes back by itself on the same link. entered: whether /exit was; each failure after
+    it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
     pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
     config = config or s["config"]
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
     except (OSError, ValueError):
         rec = {}
-    rec = rec if isinstance(rec, dict) else {}
     # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
-    env = (["-u", "CLAUDE_CONFIG_DIR"] if not config or Path(config) == Path.home() / ".claude"
-           else [f"CLAUDE_CONFIG_DIR={config}"])
-    line = f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
-        ["env", *env, f"LEDGER_DIR={s['ledger']}", "cos", "chief", *flags(rec.get("args")), "--resume", sid, text])
+    default = not config or Path(config) == Path.home() / ".claude"
+    line = revive.chief_line(s["ledger"], rec if isinstance(rec, dict) else {}, sid, text, "" if default else config)
     # cos serve runs this pass and failover side by side: two reopens at once would type each one's line into the
     # Claude Code the other's started, so the second waits for its next pass.
     with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
