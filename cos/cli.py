@@ -1556,32 +1556,83 @@ def _distill_problems():
 
 
 def _canary():
-    """The canary's state (cos/canary.py) as (text, failed), or None: its last pass for the installed cos failing,
-    else no main fetched for canary.UNFETCHED_S, else that pass passing; none yet, or one for another version, which
-    the next pass replaces, says nothing."""
+    """The canary's state (cos/canary.py) as (key, text, log), or None: its last pass for the installed cos failing
+    (canary:<sha7>), else no main fetched for canary.UNFETCHED_S (canary:unfetched, no log), else that pass passing
+    (key None); none yet, or one for another version, which the next pass replaces, says nothing."""
     record = canary.result()
     record = record if record and record.get("version") == __version__ else None
     sha = str((record or {}).get("sha"))[:7]
     if record and record.get("exit") != 0:
-        return f"the installed cos check ({__version__}) fails on main @ {sha}; log {record.get('log')}", True
+        return f"canary:{sha}", _canary_failure(record, sha), record.get("log")
     if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
         since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
-        return f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", True
-    return (f"canary: the installed cos check ({__version__}) passes on main @ {sha}", False) if record else None
+        return "canary:unfetched", f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", None
+    return (None, f"canary: the installed cos check ({__version__}) passes on main @ {sha}", record.get("log")) \
+        if record else None
+
+
+def _canary_failure(record, sha):
+    """A failed pass's text, by its triage (canary.triage, each failed unit rerun alone): a unit that fails alone is a
+    defect, shown with the end of its rerun; every one passing alone is load or a flake; no triage, the pass's log."""
+    head, log = f"the installed cos check ({__version__}) fails on main @ {sha}", record.get("log")
+    reruns = [e for e in record.get("triage") or [] if isinstance(e, dict)]
+    alone = [e for e in reruns if e.get("exit") not in (0, None)]
+    passed = [e for e in reruns if e.get("exit") == 0]
+    left = [str(e.get("unit")) for e in reruns if e.get("exit") is None]
+    if alone:
+        first = alone[0]
+        try:
+            tail = Path(first["log"]).read_text(errors="replace").splitlines()[-20:]
+        except (OSError, TypeError):
+            tail = []
+        return (f"{head}: a defect: {', '.join(str(e.get('unit')) for e in alone)} "
+                f"fail{'s' if len(alone) == 1 else ''} run alone too; reproduce it with "
+                f"`make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
+                f"{first['log']}, the pass's {log}; its rerun ends:" + "".join(f"\n  {line}" for line in tail))
+    if left:
+        return (f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
+                f"run alone, and {', '.join(left)} {'was' if len(left) == 1 else 'were'} not rerun before the pass's "
+                f"limit, so it may still be a defect; log {log}")
+    if passed:
+        return (f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
+                f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
+                f"{', '.join(str(e.get('load')) for e in passed)} before each rerun; nothing to fix in cos: if it "
+                "recurs, shed load (fewer leads or checks) on this machine; "
+                f"`rm {canary.home() / 'result.json'}` reruns the pass; log {log}")
+    return f"{head}; log {log}"
 
 
 def _canary_problems():
+    """The canary's problem, filed for the cos repo's chief: {key: (canary.src(), text, its log or None)}."""
     found = _canary()
-    return {"canary": found[0]} if found and found[1] else {}
+    if not (found and found[0]):
+        return {}
+    key, text, log = found
+    return {key: (canary.src(), text, log if log and os.path.isfile(log) else None)}
 
 
-def _alert(problems):
-    """One line per problem, and one pop-up to the human for each problem not popped up yet, sent to the person
-    machine.json names as notify (its cos-actions session), else to this machine's own. .doctor-alerted.json under the state root keeps the
-    keys popped up: a problem that clears leaves it, so its return pops up again, and a failed pop-up is never kept,
-    so the next run sends it again. cos serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock
-    beside the record holds its read to its write: two runs at once pop a problem up once. A lock it cannot take (an
-    unwritable state root) costs one line, not the problems."""
+def _flag(target, text, key, evidence):
+    """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor from no ledger: None once the
+    item is filed or found open, else why not."""
+    env = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
+    argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key, *(("--evidence", evidence) if evidence else ())]
+    try:
+        done = subprocess.run(argv, env=dict(env, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return str(e)
+    return None if done.returncode == 0 else done.stderr.strip() or f"exit {done.returncode}"
+
+
+def _alert(problems, routed):
+    """One line per problem. A problem the chief owns (routed: {key: (target, text, evidence path or None)}) is filed
+    once, with `cos flag`, in the inbox of the chief of target's ledger, which rings that chief; each other one pops up
+    the human once, sent to the person machine.json names as notify (its cos-actions session), else to this
+    machine's own. .doctor-alerted.json under the state root keeps the keys filed or popped up: a problem that clears
+    leaves it, so its return files or pops up again, and a failed one is never kept, so the next run tries again. cos
+    serve's doctor and the com.0xjgv.cos-doctor job both run this, so a lock beside the record holds its read to its
+    write: two runs at once file or pop a problem up once. A lock it cannot take (an unwritable state root) costs one
+    line, not the problems."""
     record = profile_config.state_root() / ".doctor-alerted.json"
     with contextlib.ExitStack() as held:
         try:
@@ -1599,7 +1650,7 @@ def _alert(problems):
                 if set(problems) - alerted else None
         except (TypeError, ValueError, AttributeError):
             person = None
-        kept = alerted & set(problems)
+        kept = alerted & (set(problems) | set(routed))
         for key, text in problems.items():
             print(f"PROBLEM {text}")
             if key in alerted:
@@ -1609,6 +1660,15 @@ def _alert(problems):
                 kept.add(key)
             else:
                 print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
+        for key, (target, text, evidence) in routed.items():
+            print(f"PROBLEM {text}")
+            if key in alerted:
+                continue
+            why = _flag(target, text, key, evidence)
+            if why is None:
+                kept.add(key)
+            else:
+                print(f"cos doctor --alert: no inbox item for {key} ({why}); the next run tries again", file=sys.stderr)
         if kept != alerted:
             tmp = record.with_name(record.name + ".tmp")
             try:
@@ -1616,7 +1676,7 @@ def _alert(problems):
                 os.replace(tmp, record)
             except OSError as e:
                 print(f"cos doctor --alert: {e}", file=sys.stderr)
-    return 1 if problems else 0
+    return 1 if problems or routed else 0
 
 
 def _launchd_domain(label):
@@ -1753,8 +1813,8 @@ def doctor(args):
     if args:
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs), **_sweep_problems(),
-                       **(_distill_problems() | _canary_problems() if orchestrator else {})})
+                       **_machine_problems(procs), **_sweep_problems(), **(_distill_problems() if orchestrator else {})},
+                      _canary_problems() if orchestrator else {})
     problems = []
 
     def line(text, problem=False):
@@ -1833,7 +1893,7 @@ def doctor(args):
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
     if orchestrator and (found := _canary()):
-        line(*found)
+        line(found[1], problem=bool(found[0]))
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

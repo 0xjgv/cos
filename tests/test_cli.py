@@ -599,6 +599,23 @@ class DoctorTests(unittest.TestCase):
         record = self.state / ".doctor-alerted.json"
         return json.loads(record.read_text()) if record.exists() else None
 
+    def real_ledger(self):
+        """The installed ledger, the real one, which `cos flag` writes through."""
+        stub(self.tool, "ledger", f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -m cos.cli "
+                                  'ledger "$@"')
+
+    def cos_chief(self):
+        """The cos repo (COS_SRC) and its chief's ledger, cos-a, whose chief works in it."""
+        self.real_ledger()
+        src = self.dir / "cos-src"
+        subprocess.run(["git", "init", "-q", str(src)], check=True)
+        (self.state / "cos-a/chief.json").write_text(json.dumps({"cwd": str(src), "procs": []}))
+        self.env["COS_SRC"] = str(src)
+
+    def inbox(self, ledger="cos-a"):
+        got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
+        return json.loads(got.stdout)
+
     def test_healthy(self):
         pkg = cli.PKG / "bin"
         self.ps.write_text(f"   11 ?? bash {pkg}/cos-start a\n")
@@ -1165,7 +1182,9 @@ class DoctorTests(unittest.TestCase):
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs distill")
 
-    def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_a_problem_popped_up_once(self):
+    def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_filed_once_for_the_cos_chief(self):
+        self.cos_chief()
+        (self.state / "cos-a/chief.json").rename(self.state / "cos-a/chief.json.away")
         record = self.state / ".canary/result.json"
         record.parent.mkdir()
 
@@ -1177,13 +1196,24 @@ class DoctorTests(unittest.TestCase):
                       self.doctor().stdout)
         self.assertEqual(self.doctor("--alert").stdout, "")
         write(exit=2)
-        problem = f"PROBLEM the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
+        problem = f"the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
+        got = self.doctor("--alert")
+        self.assertEqual((got.stdout, self.alerted()), (f"PROBLEM {problem}\n", None), "no chief for COS_SRC yet")
+        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for canary:aaaaaaa (cos flag: no "
+                                              f"ledger for {self.env['COS_SRC']} on this machine "), got.stderr)
+        (self.state / "cos-a/chief.json.away").rename(self.state / "cos-a/chief.json")
         for _ in range(2):
-            self.assertEqual(self.doctor("--alert").stdout, problem + "\n")
-        self.assertEqual(self.pops(), ["cos doctor: " + problem.removeprefix("PROBLEM ")])
-        self.assertIn(problem, self.problems(self.doctor()))
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, f"PROBLEM {problem}\n", ""))
+        [item] = self.inbox()
+        self.assertEqual((item["key"], item["status"], item["from"]), ("canary:aaaaaaa", "open", "flag"))
+        self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ") and item["text"].endswith(f": {problem}"),
+                        item["text"])
+        self.assertEqual((self.pops(), self.alerted()), ([], ["canary:aaaaaaa"]), "the chief's, not the human's")
+        self.assertIn(f"PROBLEM {problem}", self.problems(self.doctor()))
         write(exit=2, version="0.0.1-old")
         self.assertEqual(self.doctor("--alert").stdout, "", "another version's failure waits for the next pass")
+        self.assertEqual(self.alerted(), [], "a problem that clears leaves the record")
         write(exit=2)
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs the canary")
