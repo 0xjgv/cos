@@ -227,7 +227,7 @@ class FlagTests(unittest.TestCase):
                                        f"{sha}: cache the board\nproblem: board took 9s\n"
                                        f"evidence: {shlex.quote(str(self.src / 'ev.log'))}")
         self.assertTrue(item["key"].startswith("idea:"), item)
-        again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow")
+        again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow", "--evidence", "ev.log")
         self.assertEqual(again.stdout, f"#1 already in cos-x's suggestion box (key {item['key']})\n")
         self.assertEqual(self.sends(), [])
         # Nothing nags the chief about it: claim.owed reads only its own items, which a flag is.
@@ -239,6 +239,31 @@ class FlagTests(unittest.TestCase):
                           env=dict(self.env, LEDGER_AS="me-other"))
         self.assertEqual(other.stdout, "filed idea #3 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
         self.assertTrue(self.items(self.cos_x)[-1]["text"].startswith("IDEA from cos-me/me-other "))
+
+    def test_an_idea_with_new_evidence_is_an_item_of_its_own(self):
+        for name in ("one.log", "two.log"):
+            (self.src / name).write_text("boom\n")
+        first = self.flag("x", "cache the board", "--idea", "--evidence", "one.log")
+        self.assertEqual(first.stdout, "filed idea #1 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        # The same idea from the same sender with an evidence path it did not have is new: the triage reads the path.
+        more = self.flag("x", "cache the board", "--idea", "--evidence", "two.log", "--evidence", "one.log")
+        self.assertEqual(more.stdout, "filed idea #2 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        # The same paths in another order, one given twice, are the same evidence.
+        same = self.flag("x", "Cache the board", "--idea", "--evidence", str(self.src / "one.log"),
+                         "--evidence", "two.log", "--evidence", "one.log")
+        self.assertEqual((same.returncode, same.stdout.split(" (key")[0]), (0, "#2 already in cos-x's suggestion box"))
+        self.assertEqual([i["n"] for i in self.items(self.cos_x)], [1, 2])
+
+    def test_an_evidence_path_with_a_newline_is_refused(self):
+        odd = self.src / "a\nevidence: snapshot"
+        odd.write_text("boom\n")
+        before = self.events()
+        for args in (("x", "cache it", "--idea", "--evidence", str(odd)), ("x", "x breaks", "--evidence", str(odd))):
+            with self.subTest(args):
+                got = self.flag(*args)
+                self.assertEqual((got.returncode, got.stdout), (2, ""))
+                self.assertIn("an evidence path may not hold a newline", got.stderr)
+        self.assertEqual(self.events(), before)
 
     def test_an_idea_with_no_observation_or_a_problem_with_no_idea_is_refused(self):
         before = self.events()
