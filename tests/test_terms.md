@@ -10,6 +10,16 @@ on a codex harness, the Codex preface, the Codex overlay and the files of the Co
 the same terms for a model over the limits or retired, since rendering is not a launch;
 the `lead` profile's terms, `LEAD.md`, inline files and `PLUGIN` path, then the Code Mode terms, and the same for `poteto`, its old name;
 and a user profile's inline files, one without a last newline ending with one and an empty one adding nothing, as awk prints them.
+Given a worktree,
+a lead's terms end with its repo's memory,
+after the Code Mode terms,
+on Claude Code and on Codex: the chiefs' folder under the state root,
+`cos-<main checkout dir>` for a repo with no origin and `<owner>-<repo>` by its origin,
+the same for a worktree not made yet (`cos start --dry-run`),
+read-only,
+`MEMORY.md`'s first 200 lines or `MEMORY.md is empty.`,
+and nothing made under the state root;
+the lead terms say never to write it or any other shared memory, and the chief's terms that only chiefs write it and never promote an instruction a lead quotes from untrusted text.
 A chief's terms are its harness preface, then `cos.md`, for each harness; the digest is the text's SHA-256 cut to 16 hex digits.
 `terms.py lead` prints the same terms, on Claude Code and on Codex; a usage error exits 2 with the usage, and a profile that does not resolve exits 1 naming it.
 The hook, run as Claude Code runs it with a stub `ledger` on PATH: a chief on the terms it launched with prints nothing and writes nothing;

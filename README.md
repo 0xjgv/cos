@@ -324,15 +324,15 @@ and the relaunch is checked.
 The file is yours: cos never writes it, and a chief or lead never edits it.
 
 ```json
-{"version": 1, "max_effort": {"claude-fable-*": "high", "*": "xhigh"}}
+{"version": 1, "max_effort": {"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}}
 ```
 
 Each key of `max_effort` is an `fnmatch` pattern on the resolved model ID (`claude-fable-5-2`, never the alias `fable`), and its value the highest effort the pattern allows, in the order `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra` (`none` and `minimal` are Codex's alone).
 A pattern that is exactly `*` caps only a model no other pattern matches; among the other patterns that match, every rule applies, so the strictest wins.
 A model no pattern matches is uncapped.
-So `{"claude-fable-*": "high", "gpt-6.2-astra*": "max", "*": "xhigh"}` lets Astra run at `max`, Fable at `high` and every other model at `xhigh`.
+So the file above lets Astra run at `max`, Fable at `high` and every other model at `xhigh`.
 A rule's name is `<pattern>:<cap>`, such as `claude-fable-*:high`.
-With no file, cos applies the default above: Fable at `high` at most, every other model at `xhigh`, so no `max` or `ultra`.
+With no file, cos applies the default above: Astra at `max` at most, for the packaged `reviewer` teammate, Fable at `high`, every other model at `xhigh`, so no other `max` and no `ultra`.
 A malformed file (bad JSON, a `version` other than 1, `max_effort` missing or not an object, an unknown effort) refuses every launch, naming its path.
 A refusal names the file and each rule the launch breaks, and prints the ask that would allow it.
 Only you allow more,
@@ -506,30 +506,52 @@ The asker decides whether a question continues an earlier answer's thread; any o
 
 - Create: `cos teammate new <name> --description "<what it answers>"` in the repo writes `teammates/<name>/PROFILE.md` in its main checkout (outside a repo, in the current dir) from `cos/agents/teammate-profile.md` (`--harness` defaults to `claude:opus:medium`), and nothing else.
   The folder starts untracked: commit it to keep it.
-  A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`; anything more comes from its `.claude/settings.json`, which is the human's to add.
-  `--global` writes `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md` instead, from any directory: a teammate for every session, with no repo added to its runs.
+  A teammate reads its repo (credentials denied), runs read-only shell commands there, and writes only `memory/`; on claude, anything more comes from its `.claude/settings.json`, which is the human's to add.
+  `--global` writes `${XDG_CONFIG_HOME:-~/.config}/cos/teammates/<name>/PROFILE.md` instead, from any directory: a teammate for every session, which reads the repo of whoever asks it (see Ask).
+- Roles: `cos teammate new <role> --global` with no `--description` writes a packaged role from `cos/agents/teammates/`, `--harness` replacing its own harness line.
+  `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
+  `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
+  `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured).
 - Reach: `ask` runs the nearest `teammates/<name>` at or above the cwd's repo main checkout (outside a repo, the cwd), so a worktree outside the repo counts, else the global one.
   `~/Code/corgea/doghouse` reaches `~/Code/corgea` and `~/Code`; `~/Code/cos` does not reach `~/Code/corgea`, and `~/Code` does not reach the teammates under it.
 - Define: `teammates/<name>/PROFILE.md` in any repo, frontmatter then the role.
   `description` (what it answers) is required; `harness` defaults to `claude:opus:medium`.
+  `harness` is `claude:<model>[:<effort>]`,
+  `codex:<model>[:<effort>]` or `agy:<model>[:<effort>]`,
+  within the human's limits (`${XDG_CONFIG_HOME:-~/.config}/cos/limits.json`, else the packaged caps, as for a lead): a harness over them is refused wherever the profile is read,
+  and no task can lift a limit for a teammate.
+  An agy model ID carries its level (`gemini-4-neon-xhigh`), so the limits read that level; only a spec whose model ID has none names an effort, which agy then gets as `--effort`, and one that names both is refused.
   Permissions and MCP servers stay in the files Claude Code reads beside it: `.claude/settings.json` and `.mcp.json`.
+  Only Claude Code honors them, so a codex or agy teammate with either beside its `PROFILE.md` is refused.
   Commit `memory/` beside it.
-- Ask: `cos teammate ask <name> "<question>"` runs one `claude -p` in the teammate's directory,
-  with `--add-dir` the repo that holds `teammates/`,
-  the profile's model and effort,
-  `cos/agents/teammate.md` then the role as its appended system prompt,
-  its auto-memory in `memory/`,
-  `dontAsk` permissions and credential files denied.
+- Ask: `cos teammate ask <name> "<question>"` runs the teammate's harness once in its directory: on claude, `claude -p` reads what is piped to `ask`; codex and agy get nothing on stdin.
+  It reads one repo besides its directory: the repo that holds `teammates/`, or for a global teammate the asker's worktree (`git rev-parse --show-toplevel` in the asker's cwd), where a lead's changes live; asked outside a git repo, from `~` say, it reads none.
+  A global teammate reads none when `cos teammate host` runs it, since its cwd is not the asker's, and at `tidy` it reads the worktrees its lessons were asked from.
+  On claude it runs one `claude -p`, with `--add-dir` that repo, the profile's model and effort, `cos/agents/teammate.md` then the role as its appended system prompt, its auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
   The teammate's own `.claude/settings.json` rides `--settings`, its grants added to those, because Claude Code ignores a project's settings in a dir nobody trusted, as a global teammate's is.
-  The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like).
-  It prints the final message, then `thread: <id>`, the run's session.
+  The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
+  On codex it runs one `codex exec` with no user config, rules, apps, hooks or web search, and on agy one `agy -p --sandbox` as the agent `cos-teammate`, with no MCP tool, `command(...)` allow or `--dangerously-skip-permissions`.
+  Each gets the contract, the role and its memory (where notes go, then `memory/MEMORY.md`), and writes only `memory/`.
+  Neither reads the repo itself: each reads a snapshot, a shallow clone of HEAD with the uncommitted changes to tracked files copied in and no remote, under `${COS_STATE:-~/.local/state/cos}/teammates/<name>/snapshots/` and removed after the run.
+  So it holds no older commit, stash, tag, remote URL or untracked file, and `git diff <base>...HEAD` there finds no base: give the teammate the diff of committed work.
+  The prompt names each snapshot and the repo it copies, and the answer names the repo's paths; `snapshots` in `cos/teammate.py` says why.
+  codex's fence (`codex_argv`) reads `/` but the credentials, each worktree, git dir and object store of the repo and each disk under `/Volumes`, and of your home only the snapshot, the teammate's folder and codex's own files.
+  It writes only `memory/` and its own `tmp/`, its shell's `TMPDIR`.
+  agy's settings (`agy_argv`) allow reading the snapshots and writing `memory/` and deny the credential paths; measured on agy 1.5.22, its tools write only `memory/`, reach no network and read neither the repo nor the rest of your home.
+  Before either starts, cos refuses, with one line and an `error` in the log, a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path (`.ssh/`, `.aws/`, `.config/`).
+  It refuses a credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
+  On codex it refuses a path its fence cannot deny (one with a control or glob character) and an `mcp_servers` in `/etc/codex/config.toml` or `managed_config.toml`, which `--ignore-user-config` keeps.
+  git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
+  It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   `PROFILE.md` is read for each question.
-  An answer takes minutes: an agent runs it in the background.
+  An answer takes minutes, 30 at most: an agent runs it in the background.
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was logged less than a day ago; if the resumed run fails, the question is answered fresh once.
   An unknown or older id answers fresh, with one note on stderr.
   The id is a session uuid only `ask` printed: holding it is what lets an asker continue.
 - Correct: `ask <name> --thread <id> "lesson: <what was wrong> -> <what is right>"` logs it (`outcome: lesson`, the text, and `about`, the thread) and starts no run.
+  A global teammate's lesson asked here also logs `dir`, the asker's worktree (none outside a git repo), so `tidy` can check it there, and `repo`, a linked worktree's main checkout, read instead once the worktree is gone;
+  a bare repo's worktree logs no `repo`, since the dir that holds the bare repo is no checkout of it.
 - Tidy: `cos teammate tidy <name>`,
   from any directory,
   runs the teammate once with `cos/agents/teammate-tidy.md` and the lessons logged since the last tidy,
@@ -538,8 +560,11 @@ The asker decides whether a question continues an earlier answer's thread; any o
   merges and deletes notes,
   keeps `memory/MEMORY.md` an index under 200 lines,
   and prints a summary.
+  A global teammate reads each `dir` its pending lessons logged that still exists, else that lesson's `repo`, once each, so it checks a lesson where it was asked: on claude a `--add-dir` each, on codex and agy a snapshot of each, its credential globs denied under each;
+  a scoped one reads its repo alone.
+  On codex or agy a lesson whose dir cos would refuse to snapshot (above) is skipped, with one stderr line naming it and why, and the others still go; with none left and a short index it runs nothing.
   With no pending lesson and a short index it prints `nothing to tidy` and runs nothing.
-  The cursor (`tidy.json`, the lessons handled) moves only after a good run, to the count read before it.
+  The cursor (`tidy.json`, the lessons handled) moves only after a good run, or with no run once every pending lesson was skipped, to the count read before it.
   A tidy that overlaps another waits on `tidy.lock`, then finds those lessons handled.
 - Report: `cos teammates --report [--since <time>]` prints one JSON line per teammate with its numbers per `role` version and its lessons.
   `cos distill` tidies each teammate, then hands the week's report to its session, which reports on it but changes nothing: a role lives in another repo.
@@ -560,8 +585,7 @@ State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`: `run.lock` 
 `profile.json` (the profile it last answered from),
 `tidy.json` (the lessons `tidy` has handled),
 `tidy.lock` (held for a whole tidy) and `requests.jsonl` (one line per question: `from` (the asker's `LEDGER_AS`, else its cwd), outcome, turnaround, cost, `role` (the first 12 hex of PROFILE.md's sha256 as read for that answer), `session` and `thread` (the session it resumed, or null);
-a lesson's line holds `lesson` and `about` instead).
-Teammates run on Claude Code only for now; a `codex:` harness is refused.
+a lesson's line holds `lesson`, `about` and, for a global teammate asked here, `dir` instead).
 
 ## ledger
 
@@ -1218,6 +1242,7 @@ matches the task's PR and its current head (a SHA of 7 or more characters matche
 every criterion passed,
 it names its review places and the lead's transcript shows a fresh-context `Agent` call after that SHA was committed,
 then a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when it cannot read the transcript or the commit here),
+one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
