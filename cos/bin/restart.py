@@ -339,12 +339,13 @@ def verdict(s, to, t):
 
 
 def blocked(s):
-    """(kind, why) of what keeps any key from restarting the worker s, else None: Remote Control a human attached, or
-    its folder gone, where /restart answers "Can't restart this session here. Its folder, <cwd>, can't be found"."""
-    if s["remote"]:
-        return "remote", REMOTE
+    """(kind, why) of what keeps any key from restarting the worker s, else None: its folder gone, where /restart
+    answers "Can't restart this session here. Its folder, <cwd>, can't be found", which no disconnect changes, or
+    Remote Control a human attached."""
     if isinstance(s["cwd"], str) and s["cwd"] and not os.path.isdir(s["cwd"]):
         return "orphan", f"its folder, {s['cwd']}, is gone, so it is orphaned; close it with cos close"
+    if s["remote"]:
+        return "remote", REMOTE
     return None
 
 
@@ -1026,7 +1027,7 @@ def main(argv):
             if what != "restart":
                 print(label + what.replace("wait:", "waits:", 1))
                 held = now() - s["since"] if s["since"] else 0
-                if not dry and s["status"] == "shell" and held >= SHELL_S:
+                if not dry and s["kind"] != "chief" and s["status"] == "shell" and held >= SHELL_S:
                     shell = hung(s["pid"])
                     stalled(s, r, to, "shell", (f"its oldest background shell, `{shell[0]}`, has run "
                                                 f"{shell[1] // 3600} h {shell[1] // 60 % 60} min" if shell else

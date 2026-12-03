@@ -659,6 +659,12 @@ class Chief(Base):
         self.run_main("--auto")
         self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
 
+    def test_a_chief_in_a_long_shell_waits_and_alerts_nobody(self):
+        self.c.status, self.c.idle_since = "shell", self.t - restart.SHELL_S
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-a: waits: a background shell or Monitor runs", out)
+        self.assertEqual((self.c.keys, self.popped, self.chief), ([], [], []))
+
     def test_a_chief_in_no_rex_pane_is_left_alone(self):
         self.record(pane=None)
         _, out = self.run_main("--auto")
@@ -744,6 +750,13 @@ class Alert(Base):
         (self.tmp / "deleted-worktree").mkdir()  # a folder that is there restarts
         self.run_main("--auto")
         self.assertEqual(self.c.restarts, 1)
+
+    def test_a_lead_with_remote_control_whose_folder_is_gone_is_told_to_close_it(self):
+        self.c.rc, self.c.cwd = True, str(self.tmp / "deleted-worktree")
+        self.run_main("--auto")
+        (_, text), = self.chief
+        self.assertIn("orphaned; close it with cos close", text)
+        self.assertNotIn("Remote Control", text)
 
     def test_a_long_shell_names_its_oldest_command_and_its_age(self):
         self.shell(restart.SHELL_S)

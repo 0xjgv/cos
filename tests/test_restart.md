@@ -51,12 +51,14 @@ a chief on the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief with Remote Control connected keeps it and never gets `/remote-control`;
 a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt gets no key;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;
+a chief whose status stays shell 3600 s waits and alerts nobody, since the hung-shell notice is a worker's;
 a chief in no Rex pane is left alone.
 The alert: a stale worker cos cannot restart is reported in one line that names it, its conversation, both versions, its ledger and why, to the chief of the task it leads, once per kind, and again on a new installed version;
 a long shell is told once per installed version across 2.1.334 and 2.1.335 flipping back and forth;
 a long shell names the oldest command its Claude Code runs in Claude Code's Bash wrapper (`... && eval '<command>' < /dev/null ...`, its quotes unescaped), cut to 120 characters, with its age from `ps`, past an older MCP server and another session's shell;
 a lead with Remote Control attached by hand gets no key and its chief one line naming `/remote-control in its pane`, again on a new installed version;
 a lead whose folder (its registry's `cwd`) is gone gets no key and its chief one line saying it is orphaned and to close it with `cos close`, and once the folder is there it restarts;
+a lead with Remote Control whose folder is gone is told it is orphaned, not to disconnect;
 with no task, or no chief reached, the human gets one pop-up;
 a status shell held 3600 s alerts, and a shorter one sends nothing;
 3 failed tries alert once with the last failure's why, and a session without `/restart` alerts once;
