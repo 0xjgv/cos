@@ -199,7 +199,7 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
-| Clean exit (`cos revive`) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
+| Clean exit (`cos revive`, wake hand-off) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
 Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
@@ -963,10 +963,12 @@ when restate-server fails it appends one line (time, conversation, then repo, br
 A Codex session cos did not launch, which runs none of these hooks, subscribes with `cos watch`.
 
 The session hooks keep a session's PRs in step with it.
-When a session ends,
+When a session exits cleanly (any `SessionEnd` but Claude Code's reason `other`),
 the hook finds each PR where it is an active subscriber (one admin query) and sends `PR.session` with `live: false`: the subscriber turns `offline` (`session ended`),
 stops being the owner,
 and a wake still waiting on its ack goes to the next active subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the reopen pop-up).
+An unclean end (reason `other`: a SIGTERM, which a restart or `pkill` sends first, or a closed pane) sends nothing, as a SIGKILL sends no `SessionEnd`.
+The session keeps its wakes: `cos revive --auto` resumes a lead that died so, and its resume gets its WAKE again (see Reboot), so no pop-up goes out while it comes back; a wake it never answers goes on after `COS_ACK_MIN`.
 Claude Code gives a `SessionEnd` hook 1.5 s, so it gives up on restate-server 0.8 s after it starts.
 When `claude --resume` reopens the session (same session id),
 each PR where it is active or offline gets `live: true` with its machine,
@@ -1107,6 +1109,7 @@ A chief seen dead before the boot, or never seen live, waits for lead mail as be
 An `--auto` record from before the boot is dropped, so its tries and any stop count from the boot; a chief's sightings stay.
 A pass that cannot read Rex, Reason, the process table or a ledger, as just after a boot, decides nothing and spends no try.
 A WAKE delivered to a session that died before it answered comes back when the session resumes: its `SessionStart` hook prints the packet again and the ack timer starts over, unless the session started with that WAKE (`deliver`'s resume, or the hook already printed it).
+The restart hands that WAKE to no one and pops up no one: its SIGTERM ends each Claude Code session with reason `other`, an unclean end, which keeps the session's wakes (session hooks, above).
 With FileVault on, the machine waits at its unlock screen until someone types the password, unless it restarted with `sudo fdesetup authrestart`.
 
 **Stale sessions.** When Claude Code updates, a running session keeps the binary it started with until it restarts.

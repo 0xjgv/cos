@@ -667,11 +667,11 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @pr.handler()
 async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
-    """A session's hook, {conv, live}. live: false (SessionEnd) marks its entry offline and hands a wake it holds to
-    the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd, records
-    them, marks an offline entry active and, with missed and no owner, gives it the missed wake, or gives it again a
-    wake it holds (held()) unacked that reached its last process while it ran, which may have died before it read
-    it: the hook prints the packet this returns, which is the delivery, and the ack timer starts over."""
+    """A session's hook, {conv, live}. live: false (a clean SessionEnd) marks its entry offline and hands a wake it
+    holds to the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd,
+    records them, marks an offline entry active and, with missed and no owner, gives it the missed wake, or gives it
+    again a wake it holds (held()) unacked that reached its last process while it ran, which may have died before it
+    read it: the hook prints the packet this returns, which is the delivery, and the ack timer starts over."""
     conv = arg.get("conv") if isinstance(arg, dict) else None
     live = arg.get("live") if isinstance(arg, dict) else None
     extra = set(arg) - {"conv", "live"} if isinstance(arg, dict) else set()
