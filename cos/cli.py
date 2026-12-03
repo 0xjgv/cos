@@ -720,12 +720,16 @@ HELP = (
             "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
             "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
             "to fix it")),
-        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
-         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
-            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
+        ("doorbell", "<ledger> <chief pid> <Rex block> [<Rex session>]",
+         "ring an idle chief: agy's when Reason holds its mail, Claude Code's when a decision is overdue",
+         "w", ("doorbell <ledger> <chief pid> <Rex block>",), (
+            "started by `cos chief` in Rex, not a command to type; it exits with the chief",
             "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
             "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
-            "logs each ring to <ledger>/agy/doorbell.log")),
+            "a Claude Code chief gets a line when a decision has waited COS_ASK_AFTER_MIN minutes (15), its gate is "
+            "clear and it is idle (no dialog open), at most once in COS_BELL_MIN minutes (30) unless another is "
+            "overdue: that turn's hook puts it to you",
+            "logs each ring to <ledger>/agy/doorbell.log, a Claude Code chief's to <ledger>/doorbell.log")),
     )),
     ("FINISH", (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (

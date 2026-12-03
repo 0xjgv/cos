@@ -12,7 +12,7 @@ a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
-`asks` recorded in its `chief.json` and none in an agy chief's),
+`asks` and `overdue` recorded in its `chief.json` and neither in an agy chief's),
 and `cos chief` sending nothing to a stub ingress.
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
@@ -81,6 +81,7 @@ the record holds `harness: agy`, no conversation for a new chief and no Claude c
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
 An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.
+A Claude Code chief in a Rex pane starts it too, as `cos doorbell <ledger> <pid> <block> <session>` from PATH (a stub, never the installed cos), logging to `<ledger>/doorbell.log`; outside Rex, or with `--help` first, none.
 The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.
 Reason's setup runs with only PATH and the temporary HOME, no `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`; the doorbell is `cos` from PATH; and an exited agy chief with no recorded conversation names `agy conversations list`.
 A `--settings` object naming `editorMode` hands that mode to the doorbell as `COS_AGY_EDITOR`.
