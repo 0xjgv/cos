@@ -1,0 +1,1 @@
+A lead's `git` shim lets `git stash list` through, since it only reads the shared stash, and its refusal of every other `git stash` says how to run a test against the committed code: commit, swap the file in with `git show HEAD:<path>`, restore it with `git checkout HEAD -- <path>`.

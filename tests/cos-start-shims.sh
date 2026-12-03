@@ -17,10 +17,11 @@ for args in "stash" "stash pop" "-C ../sib stash drop" "-c core.pager=cat stash 
   read -ra argv_ <<<"$args"
   status=0
   err=$(cd "$wt" && PATH=$lead_path git "${argv_[@]}" 2>&1) || status=$?
-  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"* ]] || fail "lead git $args: exited $status: $err"
+  [[ $status -eq 1 && $err == "git: cos leads may not run git stash"*"git show HEAD:"* ]] || fail "lead git $args: exited $status: $err"
 done
 [[ $(git -C "$repo" stash list) == "stash@{0}: On sib: sibling" && ! -e $sib/f && ! -e $wt/f ]] ||
   fail "lead git: the sibling's stash changed: $(git -C "$repo" stash list)"
+[[ $(cd "$wt" && PATH=$lead_path git stash list 2>&1) == "stash@{0}: On sib: sibling" ]] || fail "lead git: stash list refused"
 [[ $(cd "$wt" && PATH=$lead_path git -C "$sib" --no-pager log -1 --format=%s) == init ]] || fail "lead git: log failed"
 git -C "$repo" worktree remove "$sib"
 mkdir "$tmp/cwd-git"
