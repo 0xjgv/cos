@@ -361,21 +361,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertGreater(tried, 0)
         self.assertEqual(len(self.gh_posts(131)), tried)
 
-    def test_a_conflict_read_mergeable_unknown_on_its_head_and_base_changes_nothing_and_wakes_once(self):
-        for n, flags, ci in ((191, ("conflict",), GREEN), (192, ("conflict", "ci-failed"), RED)):
-            with self.subTest(flags=flags):
-                self.subscribe(n, 1)
-                self.observe(n, "c1", flags=flags, mergeable="CONFLICTING", **ci)
-                wait_until(lambda: (self.state(n).get("pending") or {}).get("phase") == "delivered")
-                before = self.state(n)
-                time.sleep(1.1)  # read_at has whole seconds
-                self.observe(n, "c2", flags=flags[1:], mergeable="UNKNOWN", **ci)
-                after = self.state(n)
-                self.assertGreater(after["last"].pop("read_at"), before["last"].pop("read_at"))
-                self.assertEqual(after, before)
-                self.observe(n, "c3", flags=flags, mergeable="CONFLICTING", **ci)
-                self.assertEqual([e.split(" · ")[0] for e in self.sends(n)], [f"send a{n}/s1 WAKE {'+'.join(flags)}"])
-
     def test_a_pr_with_no_flags_sends_nothing(self):
         self.subscribe(116, 1)
         self.observe(116, flags=())
@@ -407,22 +392,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([k for k in ("ended", "told") if k in st], [])
         self.assertEqual([e.split()[1] for e in self.sends(119)], ["a119/s1", "a119/s1", "a119/s1"])
         self.assertTrue(self.sends(119)[2].split(" ", 2)[2].startswith("WAKE ci-failed"))
-
-    def test_a_read_mergeable_unknown_after_a_closed_conflicting_read_reopens_the_pr(self):
-        url, conflict = URL.format(193), {"flags": ("conflict",), "mergeable": "CONFLICTING", **GREEN}
-        self.subscribe(193, 1)
-        self.flag("slow-a193_s1")
-        closed = pr_state(193, state="CLOSED", **conflict)
-        self.h.send("PR", url, "observe", {"s": closed, "cycle": "c1"}, f"observe:{url}:c1")
-        wait_until(lambda: "telling" in self.state(193) and self.sends(193))
-        self.observe(193, "c2", flags=(), mergeable="UNKNOWN", **GREEN)
-        st = self.state(193)
-        self.assertEqual(([k for k in ("ended", "told", "telling") if k in st], st["last"]["state"]), ([], "OPEN"),
-                         "the end notice's report, after the read, ends nothing")
-        self.assertIn(url, self.h.state("Poller", "o")["keys"])
-        self.flag("slow-a193_s1", False)
-        self.observe(193, "c3", **conflict)
-        self.assertEqual([e.split(" · ")[0] for e in self.sends(193) if " WAKE " in e], ["send a193/s1 WAKE conflict"])
 
 
 
@@ -762,8 +731,9 @@ class AckTests(Wakes, unittest.TestCase):
         s = self.missed(176, 1)
         self.push(176, 1, "bbbbbbb2")
         st = self.state(176)
-        self.assertEqual((len(self.woken(176)), "missed" in st, st.get("owner"), self.statuses(176)),
-                         (1, False, conv(176, 1), [("1", "active", None)]), "the missed wake is not offered again")
+        self.assertEqual((len(self.woken(176)), "missed" in st, "owner" in st, self.statuses(176)),
+                         (1, False, False, [("1", "active", None)]),
+                         "the missed wake is not offered again, and the push takes no ownership")
         self.assertEqual(st["delivered"], {s["wake_key"]: conv(176, 1)})
         new = self.observe(176, "c2", sha="bbbbbbb2")
         wait_until(lambda: len(self.woken(176)) == 2)
@@ -776,10 +746,11 @@ class AckTests(Wakes, unittest.TestCase):
         url, threaded = URL.format(177), pr_state(177, flags=("ci-failed", "review-threads"), threads=[THREAD])
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": threaded, "cycle": "c2"}, f"observe:{url}:c2"))
         wait_until(lambda: len(self.woken(177)) == 2)
+        owner = self.state(177).get("owner")
         self.h.call("PR", url, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
                                              "take": False, "branch": True})
         st = self.state(177)
-        self.assertEqual((st["pending"]["phase"], "missed" in st, st.get("owner")), ("offered", False, conv(177, 1)))
+        self.assertEqual((st["pending"]["phase"], "missed" in st, st.get("owner")), ("offered", False, owner))
         self.wait_undelayed(177)
         self.assertEqual([e.split(" · ")[0] for e in self.woken(177)],
                          ["send a177/s1 WAKE ci-failed", "send a177/s1 WAKE ci-failed+review-threads"])
@@ -812,36 +783,9 @@ class AckTests(Wakes, unittest.TestCase):
                                              "take": False, "branch": True})
         self.wait_undelayed(183)
         st = self.state(183)
-        self.assertEqual(([e.split(" · ")[0] for e in self.woken(183)], "pending" in st, "missed" in st, st.get("owner")),
-                         (["send a183/s1 WAKE ci-failed", "send a183/s2 WAKE ci-failed"], False, False, conv(183, 1)),
+        self.assertEqual(([e.split(" · ")[0] for e in self.woken(183)], "pending" in st, "missed" in st, "owner" in st),
+                         (["send a183/s1 WAKE ci-failed", "send a183/s2 WAKE ci-failed"], False, False, False),
                          "the failed offer's report hands the answered wake to nobody")
-
-    def test_the_ack_timer_hands_a_wake_on_when_the_last_read_has_no_wake_key(self):
-        # An earlier build's PR.last can hold the PR's lifecycle alone.
-        self.missed(181, 1)
-        self.put(181, lambda st: st["last"].pop("wake_key"))
-        self.subscribe(181, 2)
-        self.settled(181, 2)
-        wait_until(lambda: len(self.woken(181)) >= 3)
-        self.assertEqual(([e.split()[1] for e in self.woken(181)[:3]], self.statuses(181)[1]),
-                         (["a181/s1", "a181/s2", "a181/s1"], ("2", "offline", "no ack")))
-
-    def test_a_missed_conflict_read_mergeable_unknown_is_still_the_resumes_packet(self):
-        self.subscribe(184, 1)
-        self.observe(184, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
-        self.settled(184, 1)
-        wait_until(lambda: "missed" in self.state(184))
-        self.observe(184, "c2", flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        got = self.call(184, "session", {"conv": conv(184, 1), "live": True})
-        self.assertTrue((got["packet"] or "").startswith("WAKE conflict+ci-failed · PR #184"), got)
-
-    def test_a_declined_sessions_push_answers_the_missed_wake_it_got_and_takes_nothing(self):
-        self.missed(180, 1)
-        self.call(180, "decline", {"conv": conv(180, 1)})
-        self.push(180, 1, "bbbbbbb2")
-        st = self.state(180)
-        self.assertEqual((len(self.woken(180)), "missed" in st, "owner" in st, self.statuses(180)),
-                         (1, False, False, [("1", "declined", "no ack")]))
 
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)
@@ -1147,41 +1091,6 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["delivered"][s["wake_key"]], st["pending"]["to"]), (conv(292, 2),) * 3,
                          "the first offer's late delivered report changes nothing")
         self.assertEqual([e.split()[1] for e in self.sends(292)], ["a292/s1", "a292/s2"])
-
-    def test_a_push_leaves_another_subscribers_retry_of_a_wake_it_never_got(self):
-        # S1 misses A. B's offer to S1 waits on a reply that never comes when S1's session ends, so B fails over to
-        # S2, whose unread reply leaves B to its retry timer. S1's push answers A and makes it the owner again.
-        url = URL.format(294)
-        self.subscribe(294, 1)
-        self.observe(294)
-        self.call(294, "timeout", self.state(294)["pending"])
-        wait_until(lambda: "missed" in self.state(294))
-        for k, result in ((1, "none"), (2, "unknown")):
-            path = self.h.stubs / f"reply-c294-{k}"
-            path.write_text(result)
-            self.addCleanup(path.unlink, missing_ok=True)
-        b = pr_state(294, sha="ccccccc3")
-        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": b, "cycle": "c2"}, f"observe:{url}:c2"))
-        self.live(294, 2)
-        self.h.call("PR", url, "subscribe", {"sub": sub(294, 2)})
-        self.h.call("PR", url, "session", {"conv": conv(294, 1), "live": False})
-        wait_until(lambda: (self.state(294).get("pending") or {}).get("phase") == "retry")
-        retry = self.state(294)["pending"]
-        self.assertEqual((retry["key"], retry["to"]), (b["wake_key"], conv(294, 2)))
-        at = int(time.time())
-        for sha, t in (("bbbbbbb2", at), ("ccccccc3", at + 1)):
-            self.h.call("PR", url, "subscribe", {"sub": sub(294, 1, push={"sha": sha, "at": t}), "take": False,
-                                                 "branch": True})
-        st = self.state(294)
-        self.assertEqual((st.get("owner"), "missed" in st, st.get("pending")), (conv(294, 1), False, retry),
-                         "S1's push answers A alone")
-        (self.h.stubs / "reply-c294-2").unlink()
-        self.h.wait_completed(self.h.send("PR", url, "timeout", retry))
-        wait_until(lambda: (self.state(294).get("pending") or {}).get("phase") == "delivered")
-        st = self.state(294)
-        self.assertEqual((st["owner"], st["pending"]["to"], st["delivered"].get(b["wake_key"])), (conv(294, 2),) * 3)
-        self.assertEqual([e.split(" · ")[0] for e in self.sends(294) if e.startswith("send a294/")],
-                         ["send a294/s1 WAKE ci-failed", "send a294/s2 WAKE ci-failed"])
 
     def test_a_late_report_for_an_older_offer_changes_nothing(self):
         self.subscribe(210, 1, 2)
@@ -1540,8 +1449,6 @@ class StopRecordTests(Stops, unittest.TestCase):
 
 
 UNIT, E2E = {"name": "unit", "url": ""}, {"name": "e2e", "url": ""}
-RED = {"review": "NONE", "checks": {"rollup": "FAILURE", "failed": [UNIT], "pending": [], "pass": 0}}
-GREEN = {"review": "NONE", "checks": {"rollup": "SUCCESS", "failed": [], "pending": [], "pass": 1}}
 THREAD = {"id": "T1", "seen": "", "path": "a.py", "line": 3, "author": "rev", "body": "rename this", "url": "u1"}
 COMMENT = {"kind": "comment", "id": "C1", "author": "rev", "body": "and add a test", "url": "u2", "bot": False}
 
@@ -1628,48 +1535,6 @@ class SettleTests(Wakes, unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
 
-    def test_an_acked_conflict_read_mergeable_unknown_with_ci_green_wakes_nobody_and_stays_the_last_read(self):
-        self.subscribe(219, 1)
-        for cycle in ("c1", "c2"):
-            self.observe(219, cycle, flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
-        self.assertTrue(self.ack(219, 1)["acked"])
-        last = self.state(219)["last"]
-        time.sleep(1.1)  # read_at has whole seconds
-        for cycle in ("c3", "c4"):
-            self.observe(219, cycle, flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        now = self.state(219)["last"]
-        self.assertGreater(now.pop("read_at"), last.pop("read_at"))
-        self.assertEqual((now, len(self.sends(219))), (last, 1))
-
-    def test_reads_mergeable_unknown_count_for_no_ci_failure(self):
-        self.subscribe(223, 1)
-        self.observe(223, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
-        self.observe(223, "c2", flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        self.observe(223, "c3", flags=("ci-failed",), mergeable="UNKNOWN", base_sha="d" * 40, **RED)
-        self.observe(223, "c4", flags=(), mergeable="MERGEABLE", base_sha="d" * 40, **GREEN)
-        self.assertEqual(self.sends(223), [])
-
-    def test_a_ci_failure_read_beside_mergeable_unknown_wakes_once_two_later_reads_find_it(self):
-        self.subscribe(222, 1)
-        self.observe(222, "c1", flags=("conflict",), mergeable="CONFLICTING", **GREEN)
-        self.assertTrue(self.ack(222, 1)["acked"])
-        for cycle in ("c2", "c3"):
-            self.observe(222, cycle, flags=("ci-failed",), mergeable="UNKNOWN", base_sha="d" * 40, **RED)
-        self.observe(222, "c4", flags=("ci-failed",), mergeable="MERGEABLE", base_sha="d" * 40, **RED)
-        self.assertEqual(len(self.sends(222)), 1, "one read GitHub answered is not settled")
-        self.observe(222, "c5", flags=("ci-failed",), mergeable="MERGEABLE", base_sha="d" * 40, **RED)
-        self.assertEqual([e.split(" · ")[0] for e in self.sends(222)],
-                         ["send a222/s1 WAKE conflict", "send a222/s1 WAKE ci-failed"])
-
-    def test_an_unknown_read_on_another_base_branch_is_read_as_any_read(self):
-        retargeted = {"flags": ("ci-failed",), "mergeable": "UNKNOWN", "base": "release", "base_sha": "d" * 40, **RED}
-        self.subscribe(221, 1)
-        self.observe(221, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
-        self.observe(221, "c2", **retargeted)
-        self.observe(221, "c3", **retargeted)
-        self.assertEqual(([e.split(" · ")[0] for e in self.sends(221)], self.state(221)["last"]["base_sha"]),
-                         (["send a221/s1 WAKE ci-failed"], "d" * 40))
-
     def test_a_sessions_settle_is_kept_until_delivery_so_the_read_after_a_failed_one_is_due_at_once(self):
         self.subscribe(206, 1)
         self.flag("fail-a206_s1")
@@ -1696,31 +1561,6 @@ class SettleAckTests(Wakes, unittest.TestCase):
         self.observe(205, "c2", checks={"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0})
         self.settled(205, 1)
         self.assertEqual((self.statuses(205), len(self.sends(205))), ([("1", "active", None), ("2", "active", None)], 1))
-
-    THREADED = {"flags": ("ci-failed", "review-threads"), "threads": [THREAD]}
-
-    def left_for_a_delivered_key(self, n):
-        """s1 gets the ci-failed wake, then the ci-failed+review-threads one, and its ack timer fires while the reads
-        are back at the first: no ack, no offer."""
-        self.subscribe(n, 1, 2)
-        for cycle, kw in (("c1", {}), ("c2", {}), ("c3", self.THREADED), ("c4", self.THREADED), ("c5", {})):
-            self.observe(n, cycle, **kw)
-        self.settled(n, 2)
-        self.assertEqual(([e.split()[1] for e in self.sends(n)], self.statuses(n)),
-                         ([f"a{n}/s1", f"a{n}/s1"], [("1", "active", None), ("2", "active", None)]))
-
-    def test_the_ack_timer_of_a_wake_the_reads_left_for_a_delivered_key_offers_nothing(self):
-        self.left_for_a_delivered_key(217)
-        self.assertTrue(self.ack(217, 1)["acked"], "its holder can still ack it")
-
-    def test_the_ack_timer_of_a_wake_the_reads_left_hands_it_on_once_they_come_back_to_it(self):
-        self.left_for_a_delivered_key(218)
-        self.observe(218, "c6", **self.THREADED)
-        wait_until(lambda: len(self.sends(218)) >= 3)
-        self.assertEqual(([e.split(" · ")[0] for e in self.sends(218)[:3]], self.statuses(218)[0]),
-                         ([f"send a218/s{k} WAKE {flags}" for k, flags in (
-                             (1, "ci-failed"), (1, "ci-failed+review-threads"), (2, "ci-failed+review-threads"))],
-                          ("1", "offline", "no ack")))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())

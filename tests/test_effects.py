@@ -263,20 +263,6 @@ class PrState(unittest.TestCase):
             {"name": "unit", "conclusion": "FAILURE"}]}}}}]}}
         self.assertEqual(key(**red), key(**red, **moved))
 
-    def test_a_read_mergeable_unknown_on_the_head_and_base_branch_the_last_found_conflicting_is_unsure(self):
-        moved = {"baseRef": {"target": {"oid": "b2"}}}
-        last, unknown = prstate.derive(node(mergeable="CONFLICTING")), prstate.derive(node(mergeable="UNKNOWN", **moved))
-        self.assertTrue(prstate.unsure(unknown, last), "the base moved: GitHub recomputes")
-        for why, s, prev in (("a new head", prstate.derive(node(mergeable="UNKNOWN", headRefOid="s2")), last),
-                             ("another base branch", prstate.derive(node(mergeable="UNKNOWN", baseRefName="release")),
-                              last),
-                             ("no conflict on the last read", unknown, prstate.derive(node())),
-                             ("no last read", unknown, {}),
-                             ("GitHub answered", prstate.derive(node(mergeable="MERGEABLE", **moved)), last),
-                             ("closed", prstate.derive(node(mergeable="UNKNOWN", state="CLOSED")), last),
-                             ("reopened", unknown, prstate.derive(node(mergeable="CONFLICTING", state="CLOSED")))):
-            self.assertFalse(prstate.unsure(s, prev), why)
-
 
 OWNER = "claude-code:0wner"
 LEAD = "claude-code:1ead"

@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import flags_since, no_checks, pr_key, unsure, wake_due
+from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -454,7 +454,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     before = next((s["push"]["at"] for s in subs if s["owner"] == me and s.get("push")), -1)
     pushed = bool(new["push"]) and new["push"]["at"] > before
     pending = await ctx.get("pending", type_hint=dict)
-    acks = pushed and owner == me and pending is not None and pending["to"] == me and pending.get("phase") != "offered"
+    acks = pushed and owner == me and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
     # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
     # Only the push cos claim-hook sends as it happens (Branch.subscribe's forward: branch) counts; one Branch.promote
@@ -474,7 +474,7 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
             ctx.clear("pending")
             pending = None
         missed = None
-    if owns or answered and next(s for s in merged or subs if s["owner"] == me)["status"] != "declined":
+    if owns:
         ctx.set("owner", me)
     if acks or owns and pending is not None and pending["to"] != me:
         ctx.clear("pending")
@@ -552,16 +552,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
-    last = await ctx.get("last", type_hint=dict) or {}
-    # A read GitHub has yet to answer changes nothing but when the PR was last read: the next is weighed against the
-    # last.
-    if unsure(s, last):
-        ctx.set("last", dict(last, read_at=iso(await ctx.time())))
-        return
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
-    since = flags_since(s, last, now)
+    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
@@ -670,9 +664,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     """COS_ACK_MIN after a delivery with no ack: its holder is offline (no ack) and the wake goes to the next. A
-    retry timer (an unread report in a failover) offers it again. While the PR's last read has another wake key,
-    neither acts but to fire again an ack delay later: the pending wake stays for its holder to ack, until a read
-    clears it or comes back to it. A pending written before phase reads as delivered."""
+    retry timer (an unread report in a failover) offers it again. A pending written before phase reads as
+    delivered."""
     pending = await ctx.get("pending", type_hint=dict)
     wake = await ctx.get("wake", type_hint=dict)
     if not pending or not isinstance(arg, dict) or pending["key"] != arg.get("key") \
@@ -680,11 +673,6 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     phase, tried = pending.get("phase", "delivered"), pending.get("tried", [])
     if phase == "offered":
-        return
-    read = (await ctx.get("last", type_hint=dict) or {}).get("wake_key")
-    if read and read != pending["key"]:
-        ctx.object_send(timeout, key=ctx.key(), arg=arg, send_delay=ack_delay(),
-                        idempotency_key=f"timeout:{ctx.key()}:{pending['key']}:{ctx.request().id}")
         return
     if phase == "delivered":
         ctx.set("subscribers", offline(await entries_of(ctx), pending["to"], "no ack", iso(await ctx.time())))

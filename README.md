@@ -837,10 +837,7 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `cleared`, `still` | The wake's flags no longer set (not flagged, not proven fixed) and still set |
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
-**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING: a read of mergeable UNKNOWN on a head and base branch the last read found open and conflicting,
-as GitHub answers while it recomputes after the base moves,
-changes nothing but `last`'s `read_at`,
-so the next read is weighed against the one before it),
+**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING),
 `ci-failed`,
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
@@ -894,8 +891,7 @@ Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
-A push of another head than the missed wake's, from the session it was delivered to, as `cos claim-hook` sends it through the branch, answers it too: `missed` and any offer of that wake to another subscriber are cleared, and that session, unless it declined the PR, is the owner again.
-A push `Branch.promote` carries does not answer a missed wake: it may predate the wake.
+A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
@@ -1191,7 +1187,7 @@ A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
-A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`); while the PR's last read has another wake key, the timer waits another `COS_ACK_MIN` instead.
+A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
 That timeout also marks the restarted lead, still running, offline (`no ack`), so the pop-up asks you to reopen a session that is live; the PR's next wake key reaches it again.
 
 **Terms reload.** A restart keeps the appended system prompt the session launched with, as `/compact` does, so on its own it picks up no new lead terms, profile terms or plugin path they name.
