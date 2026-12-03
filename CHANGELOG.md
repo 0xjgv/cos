@@ -2,6 +2,40 @@
 
 ## Unreleased
 
+## 0.15.0
+
+- New `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`: any agent on this machine files a defect it found in another repo's code,
+  cos's own included,
+  as an open inbox item in that repo's chief's ledger,
+  and rings that chief at its live Reason address,
+  never at a session name that may have gone stale.
+  The target is a ledger's name, `cos-<target>`, a directory or `owner/repo` (a GitHub URL too), resolved through each chief's `chief.json`; several ledgers or none is refused, since a ledger lives on its chief's machine.
+  The item names the sender (ledger, `LEDGER_AS`, conversation, repo, branch, commit) and each evidence path, and is keyed by the ledger and the issue, so the same issue flagged again finds the open item and rings no one.
+  The lead and chief terms now send another repo's defect there with `cos flag` instead of fixing it in their own PR, and the chief triages a `FLAG` item in `ledger inbox`.
+- A profile runs on whichever harness the chief picks with `--harness`, so `poteto-sol` is gone: `cos start --harness codex:gpt-6.2-sol:high --why "<reason>"` launches what `--profile poteto-sol` did, and `cos profile lead --harness codex:gpt-6.2-sol:high` opens it by hand.
+  A profile declares what each harness needs in an overlay beside `PROFILE.md`, `on-claude.md` or `on-codex.md`, in the same shape: on that harness its keys win over `PROFILE.md`'s and its terms follow `PROFILE.md`'s, before `LEAD.md`.
+  A profile with overlays runs on their harnesses alone, and `--harness` of another kind refuses.
+  `cos profiles` lists the harnesses each profile's overlays run on, with each overlay's `use_when` and `avoid_when`, and `cos doctor` checks each of them.
+  A `--harness agy:…` in `cos start`, `cos profile` or a teammate now says that cos launches agy only as a chief, since rex-agents cannot launch, resume or revive an agy session (it takes only `claude-*` and `gpt-*` models), rather than calling it an unknown harness.
+  A new `cos start --profile poteto-sol` refuses and names `--harness codex:gpt-6.2-sol:high --why <reason>`.
+  `poteto` is now `lead`, every lead's profile: `cos start` with no `--profile` runs it, so the plain lead is gone, and `--profile default` refuses, naming the change.
+  Pass `--profile` only for another profile, such as `tester` or `humanlayer`.
+  `COS_DEFAULT_PROFILE` is gone, and a shell that still sets it changes nothing: delete it from your shell profile.
+  `cos start --recover` relaunches a task recorded as `poteto`, as `poteto-sol` or with no profile (a plain lead's) as `lead`, and records `profile=lead`; a `poteto-sol` task that recorded no harness, model or effort relaunches on `codex:gpt-6.2-sol:high`.
+  `lead` keeps its memory in `profiles/lead/memory` under the state root, so move `profiles/poteto/memory` there before the first lead starts on this build.
+  A machine whose lead config lacks the pstack Claude Code plugin now refuses every `cos start` with no `--profile`, and `cos doctor` reports that as a problem.
+  So does an account (`cos start --account <name>`) without it: `cos doctor`'s account check reports it as a problem, no longer a note.
+  A Codex lead on the `lead` profile, any `--harness codex:…` with no `--profile` and a recovered Codex task that recorded no profile included, now needs the pstack Codex plugin (`pstack@pstack-claude`) installed and enabled.
+  An overlay's `gaps:` names what a lead on its harness lacks of the lead contract, with the chief's workaround for each, and `cos profiles` prints it as `<harness> gaps:`; the packaged `lead`'s Codex overlay lists the brief check, revive and account gaps.
+- `cos failover`,
+  which `cos serve` runs each minute unless `cos machine --write --auto-failover off`,
+  moves a lead or chief whose Claude account hit its usage cap to the next account (the default or a `~/.claude-*` directory holding `.claude.json`) in the same conversation,
+  at a safe point,
+  and pops you up once when every account is capped (see Account failover).
+  A moved lead's task records its new `account`, which `cos start --recover` relaunches on.
+  `cos restart-stale` and `cos watchdog` read a moved session's transcript in the account it runs on, not the copy it left, and `cos teammate host` resumes a session on the account holding its newest copy.
+  This ends 0.14.0's rule that a lead keeps its account for its whole life: a capped lead or chief now moves to the next account.
+
 ## 0.14.0
 
 - A copy of a Claude Code config dir such as `~/.claude-work.bak` is no account: cos reads only a `~/.claude-<name>` whose name `cos start --account` takes (`[a-z0-9][a-z0-9_-]*`).

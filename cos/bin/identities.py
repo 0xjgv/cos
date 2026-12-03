@@ -67,13 +67,17 @@ def env_args(owner):
         [f"{k}={v}" for k, v in env.items()]
 
 
+def rex_agents_dir():
+    """rex-agents' state root: its worker records and its relayed permission requests."""
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "rex-agents"
+
+
 def worker_record(owner, name):
     # shortcut: read the same record rex-agents resume uses until status exposes its identity.
     key = owner_hash(owner)
     if not key or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name):
         return {}
-    path = (Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-            / "rex-agents" / "workers" / key / f"{name}.json")
+    path = rex_agents_dir() / "workers" / key / f"{name}.json"
     try:
         rec = json.loads(path.read_text())
     except (OSError, ValueError):
