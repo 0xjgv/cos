@@ -1,0 +1,77 @@
+# Wake triage: can a cheap check skip review wakes that change nothing?
+
+Result: no triage earns a place in front of review wakes.
+The one clear waste is a stale wake redelivered after its session already pushed, which needs a fix in the wake path, not a triage.
+
+## Method
+
+`scripts/wake_triage.py rebuild` finds each review WAKE (flags `review-threads`, `pr-comments` or `changes-requested`) in this machine's Claude Code transcripts and labels it by what the woken session did in its wake window: `change` (a push after an edit or commit),
+`answer` (a reply, a resolved thread or `cos ack`, no push),
+or `nothing`.
+`score` prints base rates per item class and scores skip rules.
+Rules were fixed on the train set (wakes before 2026-12-02) and scored once on the held-out set (2026-12-02 to 2026-12-03).
+The labelled rows hold private review text, so they stay out of git; this file holds aggregates only.
+
+Labels were checked against GitHub.
+The push signal agreed with GitHub's activity API on 141 of 142 wakes, and the change label agreed with the PR's commits in the window on 309 of 322.
+A hand check of 10 random wakes agreed on 10.
+
+## Data
+
+457 WAKE deliveries reached 83 sessions from 2026-11-29 to 2026-12-03; 322 were review wakes, on 233 heads.
+No Codex or Antigravity session received one.
+31 review wakes also carried `ci-failed` or `conflict`, so no triage could skip them.
+
+| Review-only wakes | change | answer | nothing |
+|---|---|---|---|
+| 291 | 130 | 145 | 16 |
+
+A review-only wake costs a median 201k units (input 1, cache write 1.25, cache read 0.1, output 5), p90 693k.
+
+Share of items whose wake changed code, all 322 wakes:
+
+| Item class | Items | Changed |
+|---|---|---|
+| Codex thread, P2 | 46 | 83% |
+| Human thread | 24 | 62% |
+| Corgea bot thread, high | 162 | 39–45% |
+| Corgea bot thread, nitpick | 155 | 39% |
+| Corgea bot thread, medium | 144 | 26% |
+
+No class has a change rate near zero, so no split by author, kind or priority skips safely.
+
+## Rules on held-out data
+
+186 held-out wakes over 1.54 days; per week is scaled by 7 / 1.54.
+
+| Rule | Skipped | Wrong skips | Units saved per week |
+|---|---|---|---|
+| only bot review bodies of low risk | 9 | 1 | 5.2M |
+| only review bodies | 11 | 3 | 8.8M |
+| redelivered wake key | 14 | 3 (none a lost review) | 21.7M |
+| only Corgea medium threads | 32 | 5 | 33.2M |
+| only nitpick threads | 26 | 10 | 26.8M |
+| only bot items | 134 | 58 | 210.8M |
+
+Delaying a skipped wake to the next wake on its PR saves almost nothing: most later wakes come from the session's own push, so a skipped wake has no later one to ride.
+
+## Why a model triage is not worth trying
+
+The wakes that change nothing are mostly `answer` wakes (145 of 161): the session reads a bot finding, declines it, replies and resolves the thread.
+Skipping such a wake does not remove that work; the thread stays open, keeps the PR off ready, and returns in the next wake.
+The findings behind them change code 26–45% of the time, so even a model with 90% recall would hide about 4 in 100 bot findings that needed a fix.
+True `nothing` wakes are 18 of 322, and 11 of them are redeliveries.
+
+## The waste worth fixing
+
+17 wakes were a key already delivered to the same session 1 to 100 minutes earlier (median 32).
+Every first delivery was labelled `change`, so each redelivery named a head the session had already pushed past.
+They cost 7.7M units, about 13.7M per week.
+This matches the stale re-offer after a push inferred in the observer-alarms conflict-latency study.
+
+## Limits
+
+- Transcripts from this mini only, 2026-11-29 to 2026-12-03; the MacBook's are not here, and held-out covers 1.54 days, so the weekly numbers are rough.
+- GitHub's activity API returns 404 on two Corgea repos, so their pushes rest on the commit check alone.
+- A GraphQL thread reply cannot be mapped to its thread, so item labels on wakes with several threads are coarser than wake labels.
+- Codex P3 threads never occurred, so a P3 rule is untested.
