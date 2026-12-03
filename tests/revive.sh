@@ -25,6 +25,7 @@ case $1 in
     n=$(printf '%s\n' "$@" | sed -n '/^--name$/{n;p;}')
     echo "$n ${CLAUDE_CODE_SESSION_ID-}" >>"$STUB/resumed"
     [ -e "$STUB/lost-$n" ] && { echo "Error: No record for worker $n at /x; yours: none" >&2; exit 1; }
+    [ -e "$STUB/taken-$n" ] && { echo "Error: Worker $n already has a Rex pane; close it before relaunching" >&2; exit 1; }
     exit 0 ;;
 esac
 SH
@@ -176,6 +177,14 @@ echo '{"records": [{"state": "working", "updated_at": "2026-11-21T10:00:00Z"}]}'
 echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 out=$(COS_STATE=$st revive --all --dry-run) || [[ $? == 1 ]] || fail "--all failed: $out"
 grep -q '^cos-a/gone:' <<<"$out" || fail "--all missed cos-a: $out"
+# Another reviver reopened the lead between the look and the resume: rex-agents refuses, and the lead is live.
+{ echo '{"tasks": ['; task taken active "$me"; echo ']}'; } >"$st/cos-b/board.json"
+echo '{"kind": "claude", "id": "c-taken"}' >"$tmp/xdg/rex-agents/workers/$h/taken.json"
+touch "$tmp/taken-taken"
+rc=0; out=$(LEDGER_DIR=$st/cos-b revive) || rc=$?
+[[ $rc == 0 ]] || fail "a lead another reviver reopened is no failure, got $rc: $out"
+grep -qx 'cos-b/taken: live: reopened by another reviver' <<<"$out" || fail "taken: $out"
+
 rc=0; revive 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "no LEDGER_DIR and no --all must exit 2, got $rc"
 rc=0; LEDGER_DIR=$a revive --bogus 2>/dev/null || rc=$?; [[ $rc == 2 ]] || fail "unknown option must exit 2, got $rc"
 echo "revive: ok"

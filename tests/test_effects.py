@@ -348,9 +348,18 @@ class Guards(unittest.TestCase):
             (self.tmp / "state").write_text("CLOSED")
             self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "failed")
             self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", "claude-code:other")[0], "failed")
-        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
-                mock.patch.object(effects.leadpane, "run", lambda *a, **k: True):
-            self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), ("resumed", "rex-agents resume of a"))
+        rex_agents = self.tmp / "bin" / "rex-agents"
+        here = lambda ledger, command, execute, owner=None, ignore=None: execute(command)
+        for body, want in (("exit 0", ("resumed", "rex-agents resume of a")),
+                           ("echo 'Error: boom' >&2; exit 1", ("failed", "rex-agents resume of a failed")),
+                           # cos revive reopened it meanwhile: unknown, so its wake is offered again, not handed on
+                           ("echo 'Error: Worker a already has a Rex pane; close it before relaunching' >&2; exit 1",
+                            ("unknown", "a has a Rex pane again: another resume reopened it meanwhile"))):
+            rex_agents.write_text(f"#!/bin/sh\n{body}\n")
+            rex_agents.chmod(0o755)
+            with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                    mock.patch.object(effects.leadpane, "run", here):
+                self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), want)
 
     def test_resume_lead_refreshes_nothing_for_an_ended_pr_and_asks_reason_after_the_refresh(self):
         refreshed = []

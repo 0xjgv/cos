@@ -104,11 +104,12 @@ def resume_argv(t, text, config=None):
 
 def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
-    resumed. A lead whose recorded model is retired is not resumed, since its conversation reruns that model: the
-    human is asked for another. Nor is one whose rex-agents record runs another model or effort than its task's (the
-    human's pick): cos start --recover relaunches it on the task's. Either way its husk pane is closed, since that
-    relaunch refuses a lead rex-agents still lists. config: the Claude Code config dir it resumes on from now, "" for
-    the default account (none); None keeps the one rex-agents recorded."""
+    resumed, here or by another reviver since look() saw it gone. A lead whose recorded model is retired is not
+    resumed, since its conversation reruns that model: the human is asked for another. Nor is one whose rex-agents
+    record runs another model or effort than its task's (the human's pick): cos start --recover relaunches it on the
+    task's. Either way its husk pane is closed, since that relaunch refuses a lead rex-agents still lists. config: the
+    Claude Code config dir it resumes on from now, "" for the default account (none); None keeps the one rex-agents
+    recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner, model, effort, task = f["owner"], f.get("model") or "", f.get("effort") or "", t.get("id")
     if config is not None:
@@ -155,6 +156,9 @@ def reopen(ledger, t, pane, text, say, config=None):
     err = err.strip().splitlines()[-1] if err.strip() else "rex-agents resume failed"
     if ok:
         say("resumed")
+    elif effects.TAKEN in err:  # another reviver reopened it since look()
+        say("live: reopened by another reviver")
+        return True
     elif any(s in err for s in LOST):
         say(f"failed: conversation lost; recover it from its parent: LEDGER_DIR={shlex.quote(ledger)} cos start --recover {lead}")
     else:

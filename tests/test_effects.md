@@ -22,7 +22,8 @@ none for a repository with no GitHub origin or a task with no worktree or branch
 touching nothing for an ended PR,
 then reads the task again and asks again,
 Reason included (an unread PR `unknown`; a closed one, another conversation, one come back elsewhere or a task dropped meanwhile, or a PR merged during the refresh `failed`),
-and resumes otherwise;
+and resumes otherwise through `rex-agents resume`,
+whose failure is `failed` and whose refusal of a lead with a Rex pane again (another resume reopened it meanwhile) `unknown`;
 run as a script with `resume` it prints the refusal for `cos start --recover` and exits 1.
 `MakeTestEnv`, under `make test`'s environment only: `REASON_NETWORK` names nothing that runs, so `deliver.popup` with a notify person sends nothing.
 `COS_INVOKED_AS` is empty there, so `cos check`'s own invocation never shows in a script's rerun line.

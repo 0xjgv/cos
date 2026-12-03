@@ -22,6 +22,7 @@ def minutes(name, default):
     return int(os.environ.get(name) or default) * 60
 
 
+TAKEN = "already has a Rex pane"  # rex-agents' refusal to resume a lead another resume reopened meanwhile
 HUNG_S = minutes("COS_HUNG_MIN", 30)
 STALLED_S = minutes("COS_STALLED_MIN", 120)
 PANE_READ_S = 10
@@ -260,11 +261,15 @@ def resume_lead(ledger, t, text, conv, timeout=None):
     owner, lead = t["fields"]["owner"], t.get("lead") or t["id"]
     resume = ["rex-agents", "resume", "--name", lead, "--task", text]
     try:
-        ok = leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
-                          owner)
+        ok, err = leadpane.run(ledger, resume,
+                               lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[::2], owner)
     except (leadpane.Error, OSError) as exc:
         return "failed", f"no place in the playground: {exc}"
-    return ("resumed", f"rex-agents resume of {lead}") if ok else ("failed", f"rex-agents resume of {lead} failed")
+    if ok:
+        return "resumed", f"rex-agents resume of {lead}"
+    if TAKEN in err:  # cos revive reopened it meanwhile: offered again, the wake reaches it live
+        return "unknown", f"{lead} has a Rex pane again: another resume reopened it meanwhile"
+    return "failed", f"rex-agents resume of {lead} failed"
 
 
 READ_FAILED = object()
