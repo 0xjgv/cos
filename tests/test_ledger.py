@@ -415,6 +415,22 @@ class Ledger(unittest.TestCase):
             self.assertIn("bad_tell", r.stderr)
         self.assertEqual(len(self.log()), 5)
 
+    def test_decide_answers_an_item_once_though_its_answer_was_lost(self):
+        self.human()
+        self.run_l("ask", "-", "Ship it?", "--to", "human")
+        self.json("decide", "-", "approve", "--id", "l:ask:#1", "--kind", "ask", "--answer", "1", "--as", "human")
+        # The ledger stopped between the decision and its answer: the item is open, and decided.
+        events = self.repo / ".git/ledger/events.jsonl"
+        events.write_text("".join(events.read_text().splitlines(keepends=True)[:-1]))
+        self.assertEqual(self.json("show", "#1")["status"], "open")
+        r = self.run_l("decide", "-", "reject", "--reason", "no", "--id", "l:ask:#1", "--kind", "ask", "--answer", "1",
+                       "--as", "human", "--json", ok=False)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("decided", r.stderr)
+        self.assertEqual([e["kind"] for e in self.log()], ["ask", "decision"])
+        # A note on it, which answers nothing, is still recorded.
+        self.json("decide", "-", "note", "--reason", "later", "--id", "l:ask:#1", "--kind", "ask", "--as", "human")
+
     def test_decide_is_the_humans_alone_whatever_its_environment_says(self):
         self.human()
         self.run_l("new", "x", "X")

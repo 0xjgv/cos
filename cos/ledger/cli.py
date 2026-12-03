@@ -256,6 +256,9 @@ def cmd_decide(store, a):
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
+            # A decision whose answer the ledger lost, stopping between the two writes, still holds.
+            need(not any(e.get("kind") == "decision" and e.get("n") == a.answer for e in events), "decided",
+                 f"#{a.answer} was decided already; nothing recorded.")
         if a.verdict != "note" and a.sha:
             need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
