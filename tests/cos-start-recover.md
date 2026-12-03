@@ -4,7 +4,7 @@ and, for a lead with a rex-agents record, one that exited cleanly or runs elsewh
 It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;
 the terms go in a new terms file, and a foreign one there refuses;
-a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it and makes no worktree;
+a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it, sets no state and makes no worktree;
 a second recovery nests none of the first.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.
@@ -27,3 +27,4 @@ A `poteto` task last launched on `gpt-6.2-sol`, or a `poteto-sol` task that reco
 A retired recorded model stops `--recover` before the `wt-impl` refresh and any resume, a resumable conversation's and a deleted profile's included, with one `ledger ask <task> ... --to human --key model-unavailable:<task>:<model>` (none under `--dry-run`), exit 1.
 Once the task records another model (the human's pick), a resumable conversation whose rex-agents record runs another model or effort is relaunched on the task's, saying why, with no `rex-agents resume`;
 one whose record matches the task resumes, and an unknown permission mode refuses before the refresh when the record runs another model, since a relaunch needs the profile.
+A record whose Claude Code conversation has no transcript in any config home (its lead killed before its first turn) is relaunched, saying why, with no `rex-agents resume`, and one whose transcript is only under the task's `account` resumes.

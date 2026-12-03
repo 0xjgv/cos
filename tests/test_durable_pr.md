@@ -83,6 +83,11 @@ an ending owner with nothing pending giving up the PR,
 an ending non-owner leaving the owner its wake,
 a repeated end changing nothing,
 a resume taking a missed wake with no Reason send (owner, delivered, recorded in its `Owner`, a scheduled timer that applies while the earlier one does not),
+a resume of the owner holding a delivered wake unacked,
+which died with it,
+printing that wake again with no Reason send (a new `gen` and timer, the earlier timer then doing nothing, the same start's second hook printing nothing, and the ack answering it),
+through the real `cos claim-hook`: the sole subscriber's unclean `SessionEnd` (reason `other`) leaving its PR as it was with no pop-up and its resume printing the wake again,
+where a clean one (`prompt_input_exit`) takes it `offline` (`session ended`) with the wake missed and one pop-up,
 a resume leaving a live owner its PR (one that took it while the wake was missed included),
 an ended session seen live at the next wake revived,
 a declined subscriber's end and resume changing nothing,
@@ -95,7 +100,7 @@ and taken offline by its `SessionEnd`;
 `deliver` with a 2 s reply wait: a live session's wake sent to `me/cos-actions` (no `--from`) as `{id, conv, pane, cwd, packet, resume: true, reply}` and delivered there,
 the stub host resolving the `reply` awakeable,
 the `Owner` keeping the reply as `delivery` and a later read past the wait sending nothing again;
-a gone one `resumed`, owning the wake with no Reason send;
+a gone one `resumed`, owning the wake with no Reason send, its resume's hook printing nothing more;
 `failed` going to the next candidate;
 `unknown`, no reply and a reply naming another id or no JSON holding the wake (no owner, pending or missed) and the next read offering it again with a new `id` and awakeable;
 a session on another machine is `tests/test_durable_two_machines.py`'s, against that machine's real host, but for an earlier build's entry with no `person`, woken through its address's machine, and told there when its PR merges;

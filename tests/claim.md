@@ -23,11 +23,11 @@ a push to a non-GitHub remote (an ssh-alias `github.com-work` one sends),
 while `main` sends once `origin/HEAD` names another;
 a refusing or unreachable restate-server costs one `.sessions/hook.log` line each and exit 0;
 the hook prints nothing and never stores or sends the command.
-Against a stub admin `/query` too: `SessionEnd` queries once (`strpos` on the conversation's JSON) and sends `PR.session` with `live: false`,
+Against a stub admin `/query` too: a clean `SessionEnd` queries once (`strpos` on the conversation's JSON) and sends `PR.session` with `live: false`,
 no idempotency key,
 only to the PR where the session (an earlier build's lead entry holding its conversation included) is active (not offline, declined, another conversation or an unparsable row);
 `SessionStart` with `source: resume` calls it with `live: true` and its `person`, `pane` and `cwd` on each PR where it (such a lead entry included) is active or offline and prints each returned packet under one header line;
-`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even with restate-server down, but not for `reason: other` (a hangup: a closed or killed pane), and `SessionStart` removes it;
+`SessionEnd` records a clean end, its `reason`, in `.sessions/ended/<conversation>`, even with restate-server down, but not for `reason: other` (a hangup: a closed or killed pane), which sends nothing either, and `SessionStart` removes it;
 a session id holding a path stays one file under `.sessions/ended`;
 `startup` and a bad session id send nothing;
 a hanging `/query` or send (30 s) ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps, with one `timed out` line;
