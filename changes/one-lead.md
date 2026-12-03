@@ -5,5 +5,6 @@ The tester and humanlayer profiles are deleted, and the lead's terms move to `co
 A task no longer records `profile=`, and `cos retro` drops its `profile` column.
 An old task's `profile` field (`tester`, `humanlayer`, `poteto`, `poteto-auto`, `lead`) is ignored: `cos start --recover`, `cos revive` and `cos terms --hook` treat it as the poteto lead with the same settings and terms;
 a `poteto-sol` task that recorded no harness now relaunches on the default `claude:opus:medium`.
+A relaunch of a `poteto-auto` task (`cos start --recover` after its conversation is lost) runs the lead's `bypassPermissions`, not that profile's `permission_mode: auto`; a resume keeps the mode it launched with.
 `cos profile [--harness <spec>]` takes no name and opens the poteto lead.
 `~/.config/cos/profiles/`, the human's `poteto-auto` among them, stays on disk untouched, but cos no longer reads it.

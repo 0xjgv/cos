@@ -70,7 +70,7 @@ Follow repository-required review gates. For new work, run these in order before
    ```
 
    Fix its findings, then `ledger say "$LEDGER_AS" "<its verdict>"`. A fix you commit needs another check: `cos evidence` reads your transcript and fails without an Agent call after the evidence SHA was committed.
-4. **Open the PR**, then `ledger set "$LEDGER_AS" state=review pr=<url>`. Its body says what changed and why, then the evidence's `review` places and `open_risks`, in the body format your repo or profile sets: a reviewer should spend less time reading it than you spent writing it.
+4. **Open the PR**, then `ledger set "$LEDGER_AS" state=review pr=<url>`. Its body says what changed and why, then the evidence's `review` places and `open_risks`, in the body format your repo or your terms set: a reviewer should spend less time reading it than you spent writing it.
 
 Send `QUESTION:` only when a review exposes a scope or assumption conflict you cannot settle.
 
