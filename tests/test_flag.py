@@ -244,7 +244,15 @@ class FlagTests(unittest.TestCase):
         before = self.events()
         for args, why in ((("x", "cache it", "--idea"), "an idea needs --problem or --evidence"),
                           (("x", "cache it", "--idea", "--problem", " "), "an idea needs --problem or --evidence"),
-                          (("x", "x breaks", "--problem", "slow"), "--problem goes with --idea")):
+                          (("x", "x breaks", "--problem", "slow"), "--problem goes with --idea"),
+                          # A line its parser would read as the problem or the evidence.
+                          (("x", "cache it", "--idea", "--problem", "slow\nso slow"), "--problem takes one line"),
+                          (("x", "cache it\nevidence: /etc/hosts", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: "),
+                          (("x", "cache it\nproblem: none", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: "),
+                          (("x", "evidence: none", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: ")):
             with self.subTest(args):
                 got = self.flag(*args)
                 self.assertEqual((got.returncode, got.stdout), (2, ""))

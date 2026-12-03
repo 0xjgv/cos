@@ -7,7 +7,8 @@ cos flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evid
 idea for that repo in its suggestion box instead (ledger ask - --to ideas --as flag), keyed idea:<hash of the ledger,
 the sender's <ledger>/<task> and the idea>, and rings no one: the weekly cos distill folds and ranks the box and asks
 the human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is
-refused (exit 2): the box takes what an agent observed, not a wish.
+refused (exit 2): the box takes what an agent observed, not a wish. So are a --problem of more than one line and an idea
+with a line starting problem: or evidence: , which parse would read as its problem or evidence.
 
 The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger
 under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the ledger whose chief's origin it is.
@@ -126,7 +127,11 @@ def main(argv):
     refused = ("no issue given" if not issue else f"no such evidence: {', '.join(missing)}" if missing
                else "--problem goes with --idea" if a.problem is not None and not a.idea
                else "an idea needs --problem or --evidence: what you observed, not a wish"
-               if a.idea and not problem and not a.evidence else None)
+               if a.idea and not problem and not a.evidence
+               # parse would read a line of either as the problem or evidence line the text ends with.
+               else "--problem takes one line" if "\n" in problem
+               else "no line of an idea may start with problem: or evidence: , which mark its other lines"
+               if a.idea and re.search(r"^(problem|evidence): ", issue, re.M) else None)
     if refused:
         print(f"cos flag: {refused}", file=sys.stderr)
         return 2

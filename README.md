@@ -1540,6 +1540,7 @@ Friction an agent hits in another repo's tooling, or a change it would propose t
 It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger, the sender and the idea>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
 The same idea from another `<ledger>/<task>` is an item of its own.
 An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
+Its `--problem` takes one line, and no line of the idea may start with `problem: ` or `evidence: `, which mark those lines of the item.
 Each `cos distill` run triages the box (`cos/bin/ideas.py`), an empty week included and a run that fails once its session would start, on the causes recorded so far; a triage that fails then goes in the day's log, and the run's own error stands.
 The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`;
 an open idea with no cause filed since the window's start starts the session in a week with no closed task, so one the session skips starts at most one such session.
