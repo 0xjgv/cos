@@ -143,7 +143,7 @@ def row(ledger, cause, ideas, ask, tasks):
 
 def rows(ideas, asks, lesson_rows):
     """The ideas folded by (ledger, cause) into rows, ranked: the most sources plus tasks with lessons on the cause
-    first, then the oldest."""
+    first, then the oldest (filed first, within a ledger by seq)."""
     tasks, groups = {}, {}
     for r in causes(lesson_rows).values():
         if r.get("cause") is not None:
@@ -152,7 +152,7 @@ def rows(ideas, asks, lesson_rows):
         groups.setdefault((i["ledger"], i["cause"] or f"idea-{i['seq']}"), []).append(i)
     return sorted((row(ledger, cause, mine, asks.get((ledger, ask_key(ledger, cause))), len(tasks.get(cause, ())))
                    for (ledger, cause), mine in groups.items()),
-                  key=lambda r: (-r["score"], r["first"], r["ledger"], r["cause"]))
+                  key=lambda r: (-r["score"], r["first"], r["ledger"], r["ideas"][0]["seq"]))
 
 
 def slots():

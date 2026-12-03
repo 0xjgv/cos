@@ -94,7 +94,7 @@ class IdeasTests(unittest.TestCase):
         return got["status"], got["answer"]
 
     def asks(self):
-        """cos-x's asks to the human, by key."""
+        """cos-x's open asks to the human, by key."""
         return {i["key"]: i for i in self.items("cos-x") if i["to"] == "human"}
 
     def decide(self, n, answer):
@@ -171,18 +171,22 @@ class IdeasTests(unittest.TestCase):
         self.assertIn("- cause lines refused: 2", self.report("md").splitlines())
 
     def test_at_most_three_asks_a_run_the_highest_ranked_first(self):
-        old = self.idea("cos-a/lead-1", "idea aa", "--problem", "p")
+        old = self.idea("cos-a/lead-1", "idea zz", "--problem", "p")
         b1 = self.idea("cos-a/lead-1", "idea bb", "--problem", "p")
         b2 = self.idea("cos-b/lead-2", "idea bb too", "--problem", "p")
         new = self.idea("cos-a/lead-1", "idea cc", "--problem", "p")
         lessons = self.idea("cos-b/lead-2", "idea dd", "--problem", "p")
-        for seq, cause in ((old, "aa"), (b1, "bb"), (b2, "bb"), (new, "cc"), (lessons, "dd")):
+        for seq, cause in ((old, "zz"), (b1, "bb"), (b2, "bb"), (new, "cc"), (lessons, "dd")):
             self.cause(seq, cause)
+        # All filed in one second: the order they were filed in still ranks zz before cc.
+        events = self.state / "cos-x/events.jsonl"
+        events.write_text("".join(json.dumps(dict(json.loads(line), at="2026-12-01T00:00:00Z")) + "\n"
+                                  for line in events.read_text().splitlines()))
         self.outcomes(*({"kind": "lesson", "ledger": "cos-a", "seq": s, "task": t, "cause": "dd"}
                         for s, t in ((1, "t1"), (2, "t2"), (3, "t2"))))
         self.distill()
-        # dd: 1 source and 2 tasks with lessons; bb: 2 sources; aa and cc: 1 source each, aa older.
-        self.assertEqual(sorted(self.asks()), ["idea-ask:cos-x:aa", "idea-ask:cos-x:bb", "idea-ask:cos-x:dd"])
+        # dd: 1 source and 2 tasks with lessons; bb: 2 sources; zz and cc: 1 source each, zz filed first.
+        self.assertEqual(sorted(self.asks()), ["idea-ask:cos-x:bb", "idea-ask:cos-x:dd", "idea-ask:cos-x:zz"])
         self.assertIn("1. cos-x dd: asked", self.report())
         self.distill()
         self.assertEqual(len(self.asks()), 4)
