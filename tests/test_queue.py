@@ -682,6 +682,16 @@ class Queue(unittest.TestCase):
         good = {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/json", "X-Cos-Token": token}
         return call, host, port, token, good
 
+    def test_a_task_with_no_lead_is_the_chiefs_on_the_board_never_a_gone_worker(self):
+        # The chief's own task (ledger new with no --lead): no pane of its own, so its card's worker is the chief.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "active", "owner": ME})
+        call, host, _, token, _ = self.serve()
+        status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
+        self.assertEqual(status, 200)
+        n = next(c for c in json.loads(items)["board"] if c["id"] == "cos-x:n")
+        self.assertEqual((n["worker"], n["next"]), ("chief", "no PR yet"))
+
     def test_serve_refuses_writes_inside_an_agent(self):
         self.env = dict(self.env, CLAUDECODE="1")
         call, *_, good = self.serve()

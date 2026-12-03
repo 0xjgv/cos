@@ -265,4 +265,13 @@ cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge
 grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"
 
+# A task the chief made itself (ledger new with no --lead) gets the lead a start launches on it: cos watchdog, board
+# and revive follow a lead only when its task names it. A rerun on a task that names it (a above) sets no lead.
+printf 'Take it over.\n' >"$tmp/brief o.md"
+jq -n '{id: "o", state: "todo", lead: null, fields: {}, history: []}' >"$tmp/tasks/o.json"
+rm -f "$tmp/log"
+start o >/dev/null || fail "a task with no lead: exited $?"
+grep -q '^ledger set o repo=.* parent=me/cos-chief-home lead=o mode=$' "$tmp/log" ||
+  fail "a task with no lead: its lead not set: $(cat "$tmp/log")"
+
 echo "cos-start-launch: ok"

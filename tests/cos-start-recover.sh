@@ -157,6 +157,8 @@ grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permi
   fail "recover rerun: launch $(cat "$tmp/log")"
 [[ $(jq -r .fields.profile "$tmp/tasks/r.json") == lead ]] || fail "recover rerun: profile not recorded: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
+# r's task names no lead: the recover names r, or cos watchdog, board and revive would read it as the chief's own.
+[[ $(jq -r .fields.lead "$tmp/tasks/r.json") == r ]] || fail "recover: lead not set: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 

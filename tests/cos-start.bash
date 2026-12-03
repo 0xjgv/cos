@@ -86,7 +86,7 @@ case "$1" in
   show) [ -e "$STUB/ledger-down" ] && exit 1
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
-        printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
+        printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;
   board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
          [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
          [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;

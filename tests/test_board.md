@@ -1,6 +1,8 @@
 `tests/test_board.py`: `cos board` (`cos/bin/board.py`) from a stub admin `/query`,
 the package's `ledger` and stub `gh`,
 `rex-agents` and `rex` that log each call: the groups with each PR as its `PR` object's `last` (an earlier build's lifecycle-only read `not read yet`) and each worker from its Rex pane (working, idle, a waiting lead's prompt on one line, hung, error, gone),
+a task with no lead (the chief's own) as `worker=chief`,
+never `gone` or `next: resume` (no PR: `next: chief working` under quiet; a PR: its PR's next),
 a lead with no PR whose pane is hung,
 idle or in error under leads stuck (`next: lead hung`, `lead idle`, `lead error`),
 the inbox line,
