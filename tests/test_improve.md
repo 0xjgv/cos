@@ -43,15 +43,16 @@ Bad usage, `decisions` included.
 `decisions` (the `Decisions` class),
 on ledgers in a temp `COS_STATE`: each class rule as a subtest (a ready PR merged or sent back,
 an ask rejected,
-an ask with no options approved bare or in words,
+an ask with no options unclear whether approved bare or in words or rejected,
 the first option by id or whole,
 another option,
+an option id two options share unclear and a shared id's whole option another,
 an option ask approved with no reason,
 a reason no option names,
 an ask not in the ledger,
 an older decision with no `n` found by its item id);
 a note, a stalled PR and a decision not the human's no rows;
-one row per item and head, a new head its own row, one per key for a keyed ask with a later answer of another class marking it reversed and an alike one not, the same key in another ledger its own row;
+one row per item and head, a new head its own row, one per key for a keyed ask with a later answer of another class or another option of the same class marking it reversed and an alike one not, the same key in another ledger its own row;
 `later_lesson` only for a `lesson:` said on the same task after the decision;
 the week files for the last n weeks with the current one partial,
 a group's counts with unclear outside the agreement and the Wilson interval of 4/5 and 2/2,
@@ -61,4 +62,6 @@ an empty state printing no decisions,
 the directories 0700 and the files 0600 under umask 022 with no tmp file left;
 the holdout's one chronological split across ledgers (30 rows, 24 train, 6 test, the unclear row in neither) with the baseline's and the bucket predictor's counts,
 the bucket deferring on a ledger it saw disagree 5 times though every ask together passes and backing off to every ask for a ledger with 1 row;
-the shadow file holding every row once, its first guesses learned only from the rows before them, a rerun appending nothing and a new decision appending one.
+the shadow file holding every row once, its first guesses learned only from the rows before them, a rerun appending nothing and a new decision appending one;
+two asks of one dialog both guessed from the rows decided before they were asked, the second not learning from the first's answer;
+a second run waiting while another holds the lock, writing nothing until it is released.

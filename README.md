@@ -1380,15 +1380,20 @@ it refuses with fewer than 50 of either and never writes over a sample or key th
 `cos improve decisions [--weeks <n>]` reads every ledger under the state root and reports how often you took the chief's recommendation: an ask's first option, the one its question marks Recommended, and a ready PR's merge.
 It writes `decisions/<ISO week>.json` for the last n ISO weeks (UTC, default 4, the current one partial), one group per decision kind and ledger with the agreement and its Wilson 95% interval, and prints one line per group.
 A row is your decision on an ask or a ready PR (a note is none), one per item and head, and one per key for an ask with a key, since a question asked again would leak its answer.
-Its class is agreed, other (another option), free text (a reason no option names), rejected, or unclear (an option ask approved with no reason, or an ask not found); agreement leaves unclear out of the denominator.
-Beside the class, `reversed` marks a later decision on the same key of another class, and `later_lesson` a `lesson:` said on the task after it.
+Its class is agreed, other (another option), free text (a reason no option names), rejected, or unclear; agreement leaves unclear out of the denominator.
+A decision is unclear when its ask has no options (its question offers plain Approve and Reject and recommends neither), when it approves with no reason or with an option id two options share (`cos queue --next` sends the id alone), or when its ask is not found.
+Beside the class, `reversed` marks a later decision on the same key with another answer (class or option), and `later_lesson` a `lesson:` said on the task after it.
 `saved` counts the agreed asks, the interrupts a predictor at that agreement would have saved; a merge is protected: reported, never treated as permission.
+A Hold in the chief's question records nothing, so the merge figures cover recorded merges and send-backs only.
+Protection and a false approve's consequence follow the item kind, so an ask whose option itself merges counts as an ask.
+`saved` counts decisions, not whole dialogs you could have skipped.
 It also scores two predictors on one chronological split (the oldest 80% of rows train, the rest test) into `decisions/holdout.json`: the baseline always takes the recommendation,
 and the bucket predictor takes it when you agreed in its kind and ledger,
 or its kind when that has under 5 rows,
 with a Wilson lower bound of at least 0.5.
 Each prints its guesses, the correct ones, false approves by consequence (merge or ask) and the interrupts saved.
-Then it runs the bucket predictor in shadow mode: it appends to `decisions/shadow.jsonl` a guess for each row not yet in it, learned only from the rows before it.
+Then it runs the bucket predictor in shadow mode: it appends to `decisions/shadow.jsonl` a guess for each row not yet in it, learned only from the rows decided before its ask was asked, so the asks of one dialog share one guess state.
+One run at a time: a second waits for the first.
 Nothing reads that file to act, nothing is approved for you, and no permission changes.
 `cos serve` does not run it yet.
 

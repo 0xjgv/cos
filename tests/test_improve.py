@@ -710,7 +710,7 @@ class Decisions(unittest.TestCase):
         return {r["id"]: r for p in self.out.glob("*-W*.json") for r in json.loads(p.read_text())["rows"]}
 
     def test_classes(self):
-        opts = ("a: ship it", "b: wait")
+        opts, shared = ("a: ship it", "b: wait"), ("deploy: staging", "deploy: production")
         self.ledger("cos-x", [asked(n, options=() if n in (2, 3) else opts) for n in range(1, 11)] + [
             decision(11, "ready", "approve", task="t1", sha="s1"),
             decision(12, "ready", "reject", "fix the test", task="t2", sha="s2"),
@@ -726,14 +726,20 @@ class Decisions(unittest.TestCase):
             decision(22, "ask", "approve", "b", ask=10, older=True),
             decision(23, "ask", "note", "later", ask=9),
             decision(24, "stalled", "approve", task="t3", sha="s3"),
-            decision(25, "ready", "approve", task="t4", sha="s4", by="lead")])
+            decision(25, "ready", "approve", task="t4", sha="s4", by="lead"),
+            asked(26, options=()), decision(27, "ask", "reject", "no", ask=26),
+            asked(28, options=shared), decision(29, "ask", "approve", "deploy", ask=28),
+            asked(30, options=shared), decision(31, "ask", "approve", "deploy: production", ask=30)])
         self.run_decisions()
         rows = self.rows()
         for name, seq, cls, option in (("a ready PR merged", 11, "agreed", None),
                                        ("a ready PR sent back", 12, "rejected", None),
                                        ("an ask rejected", 13, "rejected", None),
-                                       ("an ask with no options approved bare", 14, "agreed", None),
-                                       ("an ask with no options answered in words", 15, "free_text", None),
+                                       ("an ask with no options approved bare", 14, "unclear", None),
+                                       ("an ask with no options answered in words", 15, "unclear", None),
+                                       ("an ask with no options rejected", 27, "unclear", None),
+                                       ("an id two options share, as cos queue --next sends it", 29, "unclear", None),
+                                       ("a shared id's whole option", 31, "other", "deploy: production"),
                                        ("the first option by its id", 16, "agreed", "a: ship it"),
                                        ("the first option whole", 17, "agreed", "a: ship it"),
                                        ("another option, with a reason", 18, "other", "b: wait"),
@@ -744,9 +750,10 @@ class Decisions(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual((rows[f"cos-x:{seq}"]["class"], rows[f"cos-x:{seq}"]["option"]), (cls, option))
         # a note, a stalled PR and a decision not the human's are no rows
-        self.assertEqual(sorted(rows), [f"cos-x:{n}" for n in range(11, 23)])
+        self.assertEqual(sorted(rows), sorted(f"cos-x:{n}" for n in (*range(11, 23), 27, 29, 31)))
 
     def test_one_row_per_item_and_key(self):
+        abc = ("a: x", "b: y", "c: z")
         self.ledger("cos-x", [
             decision(1, "ready", "approve", task="t1", sha="s1"),
             decision(2, "ready", "approve", task="t1", sha="s1"),  # the same head again: the first wins
@@ -754,13 +761,16 @@ class Decisions(unittest.TestCase):
             asked(4, key="K"), decision(5, "ask", "approve", "a", ask=4),
             asked(6, key="K"), decision(7, "ask", "approve", "b", ask=6),  # asked again, answered otherwise
             asked(8, key="L"), decision(9, "ask", "approve", "a", ask=8),
-            asked(10, key="L"), decision(11, "ask", "approve", "a", ask=10)])  # asked again, answered alike
+            asked(10, key="L"), decision(11, "ask", "approve", "a", ask=10),  # asked again, answered alike
+            asked(12, key="M", options=abc), decision(13, "ask", "approve", "b", ask=12),
+            asked(14, key="M", options=abc), decision(15, "ask", "approve", "c", ask=14)])  # another other
         self.ledger("cos-y", [asked(1, key="K"), decision(2, "ask", "approve", "a", ask=1, ledger="cos-y")])
         self.run_decisions()
         rows = self.rows()
-        self.assertEqual(sorted(rows), ["cos-x:1", "cos-x:3", "cos-x:5", "cos-x:9", "cos-y:2"])
+        self.assertEqual(sorted(rows), ["cos-x:1", "cos-x:13", "cos-x:3", "cos-x:5", "cos-x:9", "cos-y:2"])
         self.assertEqual({k: r["reversed"] for k, r in rows.items()},
-                         {"cos-x:1": False, "cos-x:3": False, "cos-x:5": True, "cos-x:9": False, "cos-y:2": False})
+                         {"cos-x:1": False, "cos-x:3": False, "cos-x:5": True, "cos-x:9": False, "cos-x:13": True,
+                          "cos-y:2": False})
 
     def test_later_lesson(self):
         def say(seq, task, text):
@@ -789,7 +799,8 @@ class Decisions(unittest.TestCase):
         out = self.run_decisions()
         # the last 2 weeks, this one included; no tmp file left
         self.assertEqual(sorted(p.name for p in self.out.iterdir()),
-                         sorted([f"{week(monday(0))}.json", f"{week(monday(1))}.json", "holdout.json", "shadow.jsonl"]))
+                         sorted([f"{week(monday(0))}.json", f"{week(monday(1))}.json", "holdout.json", "shadow.jsonl",
+                                 "run.lock"]))
         before, now = (json.loads((self.out / f"{week(monday(k))}.json").read_text()) for k in (1, 0))
         self.assertEqual((before["partial"], now["partial"]), (False, True))
         self.assertEqual(before["from"], monday(1).strftime("%Y-%m-%d"))
@@ -872,6 +883,41 @@ class Decisions(unittest.TestCase):
         self.ledger("cos-z", [asked(5), decision(6, "ask", "approve", "a", ask=5, ledger="cos-z")])
         self.assertIn("rows 32 (new 1)", self.run_decisions())
         self.assertEqual(json.loads(path.read_text().splitlines()[-1])["id"], "cos-z:6")
+
+    def test_shadow_guesses_as_of_the_ask(self):
+        t = [monday(3) + timedelta(minutes=m) for m in range(8)]
+        events = []
+        for n in range(4):  # 4 agreed: too few to guess
+            events += [asked(2 * n + 1, at=t[n]), decision(2 * n + 2, "ask", "approve", "a", ask=2 * n + 1, at=t[n])]
+        self.ledger("cos-x", events + [
+            asked(9, at=t[4]), asked(10, at=t[4]),  # one dialog asks both
+            decision(11, "ask", "approve", "a", ask=9, at=t[5]),  # the fifth agreed, enough to guess
+            decision(12, "ask", "approve", "a", ask=10, at=t[6]),
+            asked(13, at=t[7]), decision(14, "ask", "approve", "a", ask=13, at=t[7])])
+        self.run_decisions()
+        shadow = [json.loads(x) for x in (self.out / "shadow.jsonl").read_text().splitlines()]
+        # both asks of the dialog guess from the 4 before it; the next ask learns from all 6
+        self.assertEqual([(x["id"], x["guess"]) for x in shadow],
+                         [(f"cos-x:{n}", "ask") for n in (2, 4, 6, 8, 11, 12)] + [("cos-x:14", "recommended")])
+
+    def test_a_second_run_waits(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        self.out.mkdir(parents=True)
+        lock_file = self.out / "run.lock"
+        with open(lock_file, "a") as lock:
+            os.chmod(lock_file, 0o644)
+            fcntl.flock(lock, fcntl.LOCK_EX)  # a first run holds it
+            run = subprocess.Popen([sys.executable, str(SCRIPT), "decisions"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, env=self.env)
+            deadline = time.time() + 60
+            # a run makes the lock file 0600, then waits on it: it must not finish meanwhile
+            while run.poll() is None and stat.S_IMODE(lock_file.stat().st_mode) != 0o600 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertIsNone(run.poll(), "it ran while another run held the lock")
+            self.assertFalse((self.out / "shadow.jsonl").exists())
+        out, err = run.communicate(timeout=60)
+        self.assertEqual(run.returncode, 0, err)
+        self.assertIn("rows 1 (new 1)", out)
 
 
 if __name__ == "__main__":

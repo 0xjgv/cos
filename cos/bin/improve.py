@@ -59,14 +59,15 @@ decisions reads every ledger under the state root and writes decisions/<ISO week
 weeks (UTC, default 4, the current one partial): per decision kind and ledger, how often the human took the chief's
 recommendation (an ask's first option, a ready PR's merge), with a Wilson 95% interval. A row is a human decision on
 an ask or a ready PR, a note none: one per ledger, item and head, and one per key for an ask with a key, the first; a
-later decision on it of another class marks it reversed, and later_lesson a `lesson:` said on its task after it. Its
-class is agreed, other (another option), free_text (a reason no option names), rejected, or unclear (an option ask
-approved with no reason, or an ask not found), and agreement is agreed over every class but unclear. It scores a
-baseline (always take the recommendation) and the bucket predictor (take it when the human agreed in its (kind,
-ledger) bucket, or its kind's when that bucket has under 5 rows, with a Wilson lower bound of at least 0.5) on one
-chronological 80/20 split into decisions/holdout.json, and appends to decisions/shadow.jsonl the bucket's guess for
-each row not in it, trained on the rows before it. Nothing acts on a guess, and a merge is protected, never
-permission: saved counts asks only.
+later decision on it with another answer (class or option) marks it reversed, and later_lesson a `lesson:` said on
+its task after it. Its class is agreed, other (another option), free_text (a reason no option names), rejected, or
+unclear (an ask with no options, which recommends nothing; an approve with no reason or with an option id two options
+share, since cos queue --next sends the id alone; or an ask not found), and agreement is agreed over every class but
+unclear. It scores a baseline (always take the recommendation) and the bucket predictor (take it when the human agreed
+in its (kind, ledger) bucket, or its kind's when that bucket has under 5 rows, with a Wilson lower bound of at least
+0.5) on one chronological 80/20 split into decisions/holdout.json, and appends to decisions/shadow.jsonl the bucket's
+guess for each row not in it, trained on the rows decided before its ask was asked. Nothing acts on a guess, and a
+merge is protected, never permission: saved counts asks only. One run at a time: a second waits.
 
 Everything it writes stays under <state root>/improve/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos; never
 beside a LEDGER_DIR), the directory 0700 and the files that quote turns 0600, since turns quote customer code. Runs
@@ -814,16 +815,18 @@ def wilson(k, n):
 
 def classify(kind, verdict, reason, ask):
     """(the class of a human's decision, the option it picked); the chief recommends a ready PR's merge and an ask's
-    first option (cos queue's dialog marks it Recommended)."""
+    first option (cos queue's dialog marks it Recommended). An ask with no options recommends nothing (the dialog
+    offers plain Approve and Reject), so it is unclear, as is one not found."""
+    if kind == "ready":
+        return ("agreed" if verdict == "approve" else "rejected"), None
+    options = [o for o in (ask or {}).get("options") or [] if isinstance(o, str)]
+    if not options:
+        return "unclear", None
     if verdict == "reject":
         return "rejected", None
-    if kind == "ready":
-        return "agreed", None
-    if ask is None:
-        return "unclear", None
-    options = [o for o in ask.get("options") or [] if isinstance(o, str)]
-    if not options:
-        return ("free_text" if reason else "agreed"), None
+    head = reason.partition(":")[0].strip()
+    if reason not in options and sum((o.split(":")[0].strip() or o) == head for o in options) > 1:
+        return "unclear", None  # cos queue --next sends a shared id alone: which option it meant is lost
     option = review_queue.picked({"options": options}, "approve", reason)[0]
     if option:
         return ("agreed" if option == options[0] else "other"), option
@@ -831,10 +834,11 @@ def classify(kind, verdict, reason, ask):
 
 
 def decided():
-    """Every human decision on an ask or a ready PR in every ledger, by (at, ledger, seq): {id, at, seq, kind, ledger,
-    class, option, reason, later_lesson, reversed}. One per ledger, item and head, and one per key for an ask with a
-    key, since a question asked again would leak its answer: the first, which a later one of another class marks
-    reversed. later_lesson: a `lesson:` said on its task after it."""
+    """Every human decision on an ask or a ready PR in every ledger, by (at, ledger, seq): {id, at, asked, seq, kind,
+    ledger, class, option, reason, later_lesson, reversed}. One per ledger, item and head, and one per key for an ask
+    with a key, since a question asked again would leak its answer: the first, which a later one with another answer
+    (class or option) marks reversed. asked: when its ask was asked, else when it was decided. later_lesson: a
+    `lesson:` said on its task after it."""
     rows = []
     for d in ledgers():
         name, events = os.path.basename(d), actions.lines(os.path.join(d, "events.jsonl"))
@@ -856,9 +860,10 @@ def decided():
             cls, option = classify(kind, e["verdict"], reason, ask)
             same = ("key", ask["key"]) if ask and ask.get("key") else (e.get("item"), e.get("sha") or "")
             if same in first:
-                first[same]["reversed"] |= first[same]["class"] != cls
+                first[same]["reversed"] |= (first[same]["class"], first[same]["option"]) != (cls, option)
                 continue
             first[same] = {"id": f"{name}:{seq}", "at": at, "seq": seq, "kind": kind, "ledger": name, "class": cls,
+                           "asked": (prstate.epoch(ask.get("at")) if ask else None) or at,
                            "option": option, "reason": reason, "reversed": False,
                            "later_lesson": any(s > seq for s in lessons.get(e.get("task"), ()))}
         rows += first.values()
@@ -930,9 +935,15 @@ def save(path, doc):
 
 def decisions(args):
     n = int(flags(args, {"--weeks": "4"})["--weeks"])
-    now, rows = time.time(), decided()
     out = os.path.join(private(), "decisions")
     os.makedirs(out, 0o700, exist_ok=True)
+    with open(private(os.path.join(out, "run.lock")), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # one run at a time: two would append the same shadow row twice
+        return report(n, out)
+
+
+def report(n, out):
+    now, rows = time.time(), decided()
     for start in week_starts(n, now + WEEK_S):  # the last n weeks, this one included
         k, partial = week_of(start), start + WEEK_S > now
         mine = [r for r in rows if week_of(r["at"]) == k]
@@ -946,7 +957,12 @@ def decisions(args):
                       "agreement is agreed / (agreed + other + free_text + rejected); unclear is reported apart",
                       "saved: the interrupts a predictor at this agreement would have saved, the agreed asks; a "
                       "merge is protected: reported, never treated as permission",
-                      "one row per ledger, item and head, and per key for an ask with a key: the first"]})
+                      "one row per ledger, item and head, and per key for an ask with a key: the first",
+                      "a Hold in the chief's question records nothing, so the merge figures cover recorded merges "
+                      "and send-backs only",
+                      "protected and a false approve's consequence follow the item kind, so an ask whose option "
+                      "itself merges counts as an ask",
+                      "saved counts decisions, not whole dialogs the human could have skipped"]})
         for g in groups:
             w = g["wilson95"]
             print(f"{k}{' (partial)' if partial else ''} {g['kind']} {g['ledger']}: n {g['n']}, agreed {g['agreed']}, "
@@ -973,14 +989,16 @@ def decisions(args):
         print(f"holdout {name}: test {t['n']} of {len(labeled)}, {summary(t)}, abstained {t['abstained']}, saved "
               f"{t['saved']}")
     path = private(os.path.join(out, "shadow.jsonl"))
-    have, seen, new = cached(path), {}, []
-    for r in rows:  # each guess learns only from the rows before it
-        if r["id"] not in have:
-            new.append({"id": r["id"], "at": day_time(r["at"]), "kind": r["kind"], "ledger": r["ledger"],
-                        "predictor": PREDICTOR, "guess": bucket(seen, r), "label": r["class"],
-                        "recorded_at": day_time(now)})
-        if r["class"] != "unclear":
-            learn(seen, r)
+    have, seen, guesses, i = cached(path), {}, {}, 0
+    # each guess learns only from the rows decided before its ask was asked: a dialog's asks share one state
+    for r in sorted(rows, key=lambda r: r["asked"]):
+        while i < len(labeled) and labeled[i]["at"] < r["asked"]:
+            learn(seen, labeled[i])
+            i += 1
+        guesses[r["id"]] = bucket(seen, r)
+    new = [{"id": r["id"], "at": day_time(r["at"]), "kind": r["kind"], "ledger": r["ledger"], "predictor": PREDICTOR,
+            "guess": guesses[r["id"]], "label": r["class"], "recorded_at": day_time(now)}
+           for r in rows if r["id"] not in have]
     if new:
         actions.append(path, new)
     t = tally((x.get("kind"), x.get("label"), x.get("guess")) for x in cached(path).values())
