@@ -735,12 +735,13 @@ HELP = (
             "here has no answer on that thread logged from the task (`<task> via <sender>` for a teammate hosted "
             "here), so a lead cannot cite another lead's thread (a teammate on another machine logs there); a "
             "malformed list fails",
-            "it fails without an independent review: a consult whose answer that log holds from the task, by another "
-            "model family than the task's `model` (its first `-` segment; with none, the `harness`: codex is gpt), "
-            "at the PR head or with only merges and origin/<base>'s commits since, printed as `independent review: "
-            "<teammate> <thread> (<model>) at <sha7>` (README's Independent review)",
+            "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
+            "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
+            "than the task's `model`, else its `harness`'s, at the PR head or at a commit making the same change to "
+            "the PR's base commit (a clean base merge since), printed as `independent review: <teammate> <thread> "
+            "(<model>) at <sha7>` (README's Independent review)",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
-            "<actor>: <reason>`; a waiver the lead (the task's own name) set last fails",
+            "<actor>: <reason>`; a waiver any lead (an actor with a task of its name) set last, or a blank one, fails",
             "the task needs the fields pr, worktree and evidence")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (

@@ -1250,14 +1250,20 @@ else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
-A `consults` entry counts when that teammate's `requests.jsonl` here holds an `answered` record on its thread from the task,
-whose `model` is of another family than the task's `model` (the ID's first `-` segment: `claude`, `gpt`, `gemini`; with no `model`, the `harness`, `codex` as `gpt`),
+Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
+A reviewer's `consults` entry counts when that teammate's `requests.jsonl` here holds an `answered` record on its thread from the task,
+whose `model` is of another family than the task's,
 and whose `head`,
 the asker's worktree `HEAD` that `cos teammate ask` logs,
-is the PR head or a commit the head adds only merges and `origin/<base>`'s commits to.
+is the PR head or makes the same change to the PR's base commit (`baseRefOid`).
+A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
+The same change means the `git patch-id --stable` of the commit's diff from its merge base with the base commit equals the head's,
+so a clean merge of the base keeps the review,
+while a commit of the lead's own or an edit inside a merge needs another,
+as does a base or reviewed commit missing from the worktree.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by <actor>: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
-A waiver the lead set last is refused.
+A waiver is refused when a lead set it last (an actor with a task of its name, as each lead's task is) or its reason is blank.
 Known limit: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field; and any local process can write the teammate log, which is cos's record, not the lead's evidence.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.

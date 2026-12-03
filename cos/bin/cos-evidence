@@ -22,8 +22,8 @@ jq -e 'def s: type == "string";
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
 ev_pr=$(jq -r .pr "$ev") sha=$(jq -r .sha "$ev")
-gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefName \
-  -q '.headRefOid + " " + .url + " " + .baseRefName' 2>/dev/null) && [[ -n $gh ]] ||
+gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefOid \
+  -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
   die "$id: gh pr view $pr failed"
 read -r head url base <<<"$gh"
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
@@ -74,21 +74,31 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
     esac
   fi
 fi
-# The independent review: an answer to a consult the lead lists, by another model family than the task's (its model
-# ID's first segment, else its harness's), at the PR head or at a commit the head adds only merges and the base's
-# commits to; else review_waived, set last by anyone but the lead: the chief.
-family=$(field .fields.model)
-family=${family%%-*}
-[[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;; esac
-covers() {  # covers <commit>: the PR head is that commit, or adds to it only merges and origin/<base>'s commits
-  [[ $1 == "$head" ]] || { [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && git -C "$wt" merge-base --is-ancestor "$1" "$head" 2>/dev/null &&
-    added=$(git -C "$wt" rev-list --no-merges "$1..$head" "^origin/$base" 2>/dev/null) && [[ -z $added ]]; }
+# The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
+# by another model family than the task's, at the PR head or at a commit that makes the same change to the PR's base;
+# else review_waived with a reason, set last by the chief: an actor that names no task, as each lead names its own.
+fam() { case ${1%%-*} in claude | gpt | gemini) echo "${1%%-*}" ;; esac; }  # fam <model ID>: its family, else nothing
+family=$(fam "$(field .fields.model)")
+# A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
+[[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
+  agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
+change() {  # change <commit>: the patch ID of its diff from its merge base with the PR's base commit, its own change
+  local fork
+  fork=$(git -C "$wt" merge-base "$base" "$1" 2>/dev/null) &&
+    git -C "$wt" diff-tree -p --binary "$fork" "$1" | git -C "$wt" patch-id --stable
 }
-waived=$(field '.fields.review_waived | strings | gsub("\\s+"; " ")') waiver=
-if [[ -n $waived ]]; then
+covers() {  # covers <commit>: the PR head is that commit, or makes the same change, as after a clean merge of the base
+  local was
+  [[ $1 == "$head" ]] ||
+    { [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && was=$(change "$1") && [[ -n $was && $was == "$(change "$head")" ]]; }
+}
+waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
+if [[ -n $(field .fields.review_waived) ]]; then
   by=$(jq -r '[.history[]? | select(.fields | type == "object" and has("review_waived"))] | last | .actor // ""' <<<"$t")
-  if [[ $by == "$id" ]]; then
-    problem "review_waived set by the lead; only the chief may waive"
+  if [[ -z $waived ]]; then
+    problem "review_waived is blank; the chief waives with a reason"
+  elif ledger show --json "$by" 2>/dev/null | jq -e --arg b "$by" '.id == $b' >/dev/null 2>&1; then
+    problem "review_waived set by $by, a lead; only the chief may waive"
   else
     waiver="review waived by $by: $waived"
   fi
@@ -109,19 +119,22 @@ while IFS=$'\x1f' read -r name thread outcome; do
     continue
   fi
   consulted+="consult: $name $thread: $outcome"$'\n'
+  [[ $name == reviewer || $name == reviewer-* ]] || continue  # only a reviewer's answer is a review
   while IFS=$'\x1f' read -r model at; do
-    [[ -z $independent && -n $family && -n $model && ${model%%-*} != "$family" ]] && covers "$at" &&
+    other=$(fam "$model")
+    [[ -z $independent && -n $family && -n $other && $other != "$family" ]] && covers "$at" &&
       independent="independent review: $name $thread ($model) at ${at:0:7}"
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
 if [[ -z $independent && -z $waiver && -z $family ]]; then
-  problem "independent review: $id has no model field, nor a claude or codex harness, to tell another family by;" \
+  problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
     "the chief sets review_waived=<reason>"
 elif [[ -z $independent && -z $waiver ]]; then
-  problem "independent review: none at ${head:0:7}: no consult answered in this machine's teammate log by another" \
-    "model family than $family, at that head or with only base merges since; ask a local teammate of another family" \
-    "(cos teammate ask reviewer) with the diff, or the chief sets review_waived=<reason>"
+  problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
+    "another model family than $family answered a consult in this machine's teammate log, at that head or at a" \
+    "commit with the same change (only a clean base merge since); ask one here (cos teammate ask reviewer, or" \
+    "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
 fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
