@@ -154,6 +154,24 @@ def binary(pid):
     return found.pop() if len(found) == 1 else None
 
 
+def hung(pid):
+    """(command, seconds) of the oldest shell the Claude Code process pid runs for its Bash tool or Monitor, by ps, the
+    command cut to 120 characters; None when ps shows none. Claude Code 2.1.335 runs each as `<shell> -c source
+    <snapshot> ... && eval '<command>' < /dev/null && pwd -P >| ...`, and its MCP servers are children too, so only
+    that form counts."""
+    ok, out, _ = effects.run("ps", "-A", "-o", "ppid=,etime=,command=", timeout=effects.PANE_READ_S)
+    found = []
+    for line in out.splitlines() if ok else []:
+        m = re.fullmatch(r"\s*(\d+)\s+(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)\s+.*? && eval '(.*)' < /dev/null.*", line)
+        if m and m[1] == str(pid):
+            days, hours, mins, secs = (int(n or 0) for n in m.group(2, 3, 4, 5))
+            found.append((((days * 24 + hours) * 60 + mins) * 60 + secs, m[6].replace("'\"'\"'", "'")))
+    if not found:
+        return None
+    age, command = max(found)
+    return command[:120], age
+
+
 def rex(pane, *args):
     return effects.run("rex", "--autostart=false", *args[:1], "-s", pane["session"], "-b", pane["block"], *args[1:],
                        timeout=effects.PANE_READ_S)
@@ -870,8 +888,11 @@ def main(argv):
                 print(label + what.replace("wait:", "waits:", 1))
                 held = now() - s["since"] if s["since"] else 0
                 if not dry and s["status"] == "shell" and held >= SHELL_S:
-                    stalled(s, r, to, "shell", f"its background shell or Monitor has run {int(held // 3600)} h; "
-                                               "stop it, or restart the session by hand with /restart")
+                    shell = hung(s["pid"])
+                    stalled(s, r, to, "shell", (f"its oldest background shell, `{shell[0]}`, has run "
+                                                f"{shell[1] // 3600} h {shell[1] // 60 % 60} min" if shell else
+                                                f"its background shell or Monitor has run {int(held // 3600)} h")
+                            + "; stop it, or restart the session by hand with /restart")
                 continue
             if dry:
                 print(label + f"would restart {s['version']} -> {to}")

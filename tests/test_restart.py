@@ -21,6 +21,7 @@ import review_queue  # noqa: E402
 
 REAL_REGISTRY = restart.registry
 REAL_TRANSCRIPT = restart.transcript
+REAL_RUN = effects.run
 
 OLD, NEW = "2.1.332", "2.1.333"
 RULE = "─" * 58 + " lead-a ─"
@@ -148,6 +149,7 @@ class Base(unittest.TestCase):
         self.c.log.write_text("")
         self.pane = {"name": "lead-a", "owner": "0123456789abcdef", "session": "session:s", "block": "block:b"}
         self.told = []
+        self.ps = ""  # what `ps -A -o ppid=,etime=,command=` prints: no process by default
         # The alert's reach: the task a worker leads (none by default), its chief and the human's pop-up.
         self.lead, self.chief, self.popped = None, [], []
         self.chief_ok = self.popup_ok = True
@@ -171,6 +173,8 @@ class Base(unittest.TestCase):
             mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
+            mock.patch.object(effects, "run", lambda *argv, **kw: (True, self.ps, "") if argv[:1] == ("ps",)
+                              else REAL_RUN(*argv, **kw)),
         ]
         for p in patches:
             p.start()
@@ -648,6 +652,25 @@ class Alert(Base):
         (self.tmp / "deleted-worktree").mkdir()  # a folder that is there restarts
         self.run_main("--auto")
         self.assertEqual(self.c.restarts, 1)
+
+    def test_a_long_shell_names_its_oldest_command_and_its_age(self):
+        self.shell(restart.SHELL_S)
+        # Claude Code 2.1.335 wraps each Bash tool or Monitor command so (ps, 2026-12-03); its MCP servers are children too.
+        wrap = ("/bin/zsh -c source /Users/x/.claude/shell-snapshots/snapshot-zsh-1-a.sh 2>/dev/null || true && "
+                "\\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval '{}' < /dev/null && pwd -P >| /tmp/claude-ab12-cwd")
+        quote = "'\"'\"'"
+        hung = f"codex exec -m gpt-6 {quote}review the diff{quote} " + "x" * 200
+        self.ps = "\n".join([
+            f"  {self.c.pid} 01-02:10:00 /Users/x/.reason/bin/reason-network mcp",
+            f"  {self.c.pid}    01:05:09 " + wrap.format(hung),
+            f"  {self.c.pid}       00:30 " + wrap.format("sleep 5"),
+            f"  999      2-05:00:00 " + wrap.format("another session's"),
+        ])
+        self.run_main("--auto")
+        (_, text), = self.chief
+        command = "codex exec -m gpt-6 'review the diff' " + "x" * 200
+        self.assertIn(f"its oldest background shell, `{command[:120]}`, has run 1 h 5 min; stop it", text)
+        self.assertNotIn("x" * 121, text)
 
     def test_a_short_shell_sends_nothing(self):
         self.shell(restart.SHELL_S - 1)
