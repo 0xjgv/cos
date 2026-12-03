@@ -237,7 +237,9 @@ and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13)
 its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard refuses `gh pr merge` anywhere in a command, a quoted `bash -c` or a commit message that names it included: it is the only merge gate, so it errs on the safe side (commit such a message with `git commit -F <file>`).
+The guard reads the words of each command a command runs, not its text, so a quoted argument, a quoted heredoc's body or a grep pattern that only names `gh pr merge` runs.
+It refuses `gh pr merge` run anywhere: after `;`, `&&`, `|`, `sudo`, `env` or `xargs`, as `find -exec`'s command, inside `bash -c`, `eval` or `env -S`, and in a command substitution, in a heredoc's body too when its word is unquoted.
+It does not read a command string another program runs (`watch '...'`, `ssh host '...'`) or a program named by a variable, and it refuses a command substitution in single quotes too.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

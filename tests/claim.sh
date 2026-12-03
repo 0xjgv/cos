@@ -385,19 +385,46 @@ session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file 
 deny='{"decision": "deny", "reason": "the human merges: cos queue"}'
 allow='{"decision": "allow"}'
 for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
+           "gh api -XPUT repos/o/r/pulls/7/merge" "gh api --method=put repos/o/r/pulls/7/merge" \
            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
            "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh" \
            "cd ~/r && bash all_wave_deployments.sh" "cd r; ./all_wave_deployments.sh" "python3.12 scripts/deploy_web.py" \
            "./scripts/deploy_web.py --prod" "uv run --with x deploy_x.py" "(python -u deploy_api.py)" \
+           "sh -c 'python3 deploy_web.py'" "eval ./all_wave_deployments.sh" \
            "GH_TOKEN=x gh pr merge 7" "/opt/homebrew/bin/gh pr merge 7" "echo ok | gh pr merge 7" \
            "  gh pr merge 7" "if true; then gh pr merge 7; fi" "env GH_TOKEN=x gh pr merge 7" "{ gh pr merge 7; }" \
            "if gh pr merge 7; then :; fi" "bash -c 'gh pr merge 7'" "timeout 60 gh pr merge 7" "! gh pr merge 7" \
-           "git commit -m 'never gh pr merge'" "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7"; do
+           "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7" "gh pr -R o/r merge 7" "sh -c 'gh pr merge 7'" \
+           'bash -c "gh pr merge 7"' "eval 'gh pr merge 7'" "eval gh pr merge 7" "env -S 'gh pr merge 7'" \
+           "env A=1 gh pr merge 7" "echo 7 | xargs gh pr merge" "echo 7 | xargs -I{} gh pr merge {}" \
+           "true; gh pr merge 7" "true && gh pr merge 7" "false || gh pr merge 7" "sudo gh pr merge 7" \
+           "nohup gh pr merge 7 &" "find . -exec gh pr merge 7 \\;" "bash -c 'eval \"gh pr merge 7\"'" \
+           'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' "echo \"\$(echo ')'; gh pr merge 7)\"" \
+           'cat <<EOF
+$(gh pr merge 7)
+EOF' 'git commit -F - <<EOF
+fix: `gh pr merge 7`
+EOF'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
-           "cos decide 3 approve"; do
+           "cos decide 3 approve" "git commit -m 'never gh pr merge'" "grep -n 'gh pr merge' cos/bin/claim.py" \
+           'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
+           'ledger ask - "x: never gh pr merge" --to driver' 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
+           'echo "python3 deploy_web.py"' 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
+           'ledger say x "$(date): the human runs gh pr merge 7"' "cat > t.sh <<'EOF'
+gh pr merge 7
+EOF" "cat > t.sh <<'EOF'
+echo \"\$(gh pr merge 7)\"
+EOF" 'git commit -F - <<EOF
+fix: guard
+
+the human runs gh pr merge 7
+EOF' "git commit -m \"\$(cat <<'EOF'
+fix: never run \`gh pr merge\` from an agent
+EOF
+)\""; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.

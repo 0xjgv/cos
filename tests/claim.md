@@ -40,7 +40,12 @@ a reply owing nothing writing and printing nothing;
 a hanging call (30 s) ending the hook within 5 s with one `timed out` line, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) sends nothing, and one that `cd`s into the repository subscribes that worktree;
-`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`, a `gh api` PUT to `pulls/<n>/merge`, `mergePullRequest` and the deploy scripts, and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
+`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`,
+a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
+`mergePullRequest` and the deploy scripts,
+and `{"decision": "allow"}` for anything else,
+a payload with no tool call included,
+sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
 A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing;
@@ -50,9 +55,34 @@ The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
-denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, after gh's `-R` or `--repo=`, a commit message that names it included),
+or inside `sh -c` or `eval`,
+denies `gh pr merge` run anywhere in the command (after variable assignments,
+leading blanks,
+`;`,
+`&&`,
+`||`,
+`then`,
+`if`,
+`!`,
+`timeout`,
+`sudo`,
+`nohup`,
+`env`,
+`xargs` or `xargs -I{}`,
+as `find -exec`'s command,
+inside `bash -c`,
+`sh -c`,
+`eval`,
+`bash -c 'eval ...'` or `env -S`,
+after gh's `-R` or `--repo=` or `pr`'s `-R`),
+in a command substitution (`$(...)` bare or in double quotes, backticks, one whose quoted `)` does not close it, one in a heredoc whose word is unquoted),
 and lets `cat`,
-`git log --` and `echo` of the deploy names a `grep` of `mergePullRequest`,
+`git log --` and `echo` of the deploy names,
+a `grep` of `mergePullRequest`,
+a quoted argument that only names the merge or a deploy (`git commit -m`, `grep`, `rg`, `ledger say`, `ledger ask`, `gh pr comment --body`, `echo`, a `grep` of the `gh api` merge),
+text after a command substitution closes,
+a quoted heredoc's body (a substitution there included, and inside `$(...)` as Claude Code writes a commit message),
+an unquoted heredoc's body without a substitution,
 and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
 The guard denies a pattern kill with its own reason,
