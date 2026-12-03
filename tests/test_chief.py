@@ -49,6 +49,8 @@ if "inspect" in sys.argv:
 elif "split" in sys.argv:
     print(json.dumps({{"block_ids": ["block:side"]}}))
 """)
+        # cos from PATH, which a chief in Rex starts its doorbell with: never the installed one.
+        self.script("cos", '#!/bin/sh\necho "cos from PATH: $*"\n')
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -213,6 +215,19 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
 
+    def test_a_claude_chief_in_rex_starts_its_doorbell(self):
+        log, ledger = self.root / "ledger" / "doorbell.log", os.path.realpath(self.root / "ledger")
+        self.launched(self.cli("chief", "--report"))
+        self.wait_for(lambda: log.is_file() and "doorbell" in log.read_text())
+        pid = self.recorded()["procs"][0]["pid"]
+        self.assertEqual(log.read_text(), f"cos from PATH: doorbell {ledger} {pid} block:first session:chief-tests\n")
+        # Outside Rex, or --help first: none.
+        log.unlink()
+        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report")
+        time.sleep(0.5)
+        self.assertFalse(log.exists())
+
     def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
         args = self.launched(self.cli("chief", "--report"))
         split, = self.splits()
@@ -365,7 +380,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
         self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
         agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
-        self.assertEqual((agy["harness"], "asks" in agy), ("agy", False))
+        self.assertEqual((agy["harness"], "asks" in agy, "overdue" in agy), ("agy", False, False))
         done, _ = chief("myrepo")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cos-myrepo already has a live chief", done.stderr)
@@ -590,8 +605,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])
-        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side).
-        self.assertIs(rec["asks"], True)
+        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side),
+        # and its terms and PermissionRequest hook let it ask the overdue ones on a turn the human did not type.
+        self.assertEqual((rec["asks"], rec["overdue"]), (True, True))
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])

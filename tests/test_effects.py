@@ -439,7 +439,7 @@ class Guards(unittest.TestCase):
                          done.stderr)
 
 
-# Read at import, before any test can change the environment: make test sets BUMP to this.
+# Read at import, before any test can change the environment: scripts/test.py sets BUMP to this.
 UNDER_MAKE_TEST = os.environ.get("BUMP") == "leaked-bump"
 
 

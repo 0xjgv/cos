@@ -11,14 +11,6 @@ help:
 	    'make install                           Build dist/ and install it as the cos uv tool (honours UV_TOOL_DIR, UV_TOOL_BIN_DIR, COS_HOME, CLAUDE_CONFIG_DIR)' \
 	    'make release [BUMP=patch|minor|major]  Tag the next version on main and push it; CI publishes it (needs the GitHub remote)'
 
-test: export LEDGER_AS = leaked-ledger-as
-test: export LEDGER_DIR = /nonexistent/leaked-ledger-dir
-test: export COS_RESTATE_INGRESS = http://127.0.0.1:9
-test: export COS_RESTATE_ADMIN = http://127.0.0.1:9
-test: export BUMP = leaked-bump
-test: export COS_ROLE = leaked-cos-role
-test: export REASON_NETWORK = /nonexistent/leaked-reason-network
-test: export COS_INVOKED_AS =
 test:
 	$(PYTHON) scripts/reflow.py --check README.md AGENTS.md tests/*.md $(wildcard changes/*.md)
 	$(PYTHON) scripts/test.py $(UNITS)
