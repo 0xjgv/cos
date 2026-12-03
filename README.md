@@ -237,28 +237,12 @@ and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13)
 its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard reads the words of each command a command runs, not its text, so a quoted argument, a quoted heredoc's body or a grep pattern that only names `gh pr merge` runs.
-It refuses `gh pr merge` run anywhere: after `;`,
-`&&`,
-`|`,
-`sudo`,
-`env` or `xargs`,
-as `find -exec`'s command,
-inside `bash -c`,
-`eval` or `env -S`,
-and in a command substitution,
-in an argument (`gh -R $(...) pr merge`),
-in double quotes and in a heredoc's body when its word is unquoted,
-though not in single quotes.
-It reads the command string `watch` and `ssh host` run, but not one another program runs or a program named by a variable.
-Where a command runs a script the guard cannot read word by word,
-it refuses text that names `gh pr merge`,
-a `gh api` merge or a deploy anywhere in the command: a shell or `source` reading a pipe,
-a heredoc,
-`<<<` or `<(...)` (`echo 'gh pr merge 7' | bash`, `bash <<EOF`),
-or a `-c` or `eval` script that is a variable or a command substitution (`eval "$x"`).
-So `bash test.sh && git commit -m '...'` with a message that names `gh pr merge` is refused: run the two apart.
-It refuses a command it cannot read, one nested too deep say.
+The guard refuses a command whose text names `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too), a `gh api` merge (a PUT to `pulls/<n>/merge`, a `mergePullRequest` mutation) or a deploy script in run position, unless each command it runs is inert.
+The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
+Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, and a command substitution's commands count too.
+So a `git commit -m`, a `grep`, a `ledger say` or a quoted heredoc written by `cat` that only names a merge runs, while `gh pr comment --body '...'` that names one is refused, as is `bash test.sh && git commit -m '...'`: run the two apart.
+It refuses a command that names a merge and that it cannot read, one nested too deep say.
+It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run, and it reads quoting as Python's `shlex` does, so bash's `$'...'` or a `<<` inside quotes can hide a command from it.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

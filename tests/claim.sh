@@ -407,7 +407,20 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            ". /dev/stdin <<<'gh pr merge 7'" "bash <(echo 'gh pr merge 7')" "source <(echo 'gh pr merge 7')" \
            "sh -c \"\$(echo 'gh pr merge 7')\"" "bash -c \"\$(printf 'gh pr merge 7')\"" "x='gh pr merge 7'; eval \"\$x\"" \
            "echo 'gh pr merge 7' | xargs -I{} sh -c '{}'" "builtin eval 'gh pr merge 7'" \
-           "echo 'python3 deploy_web.py' | bash" \
+           "echo 'python3 deploy_web.py' | bash" 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
+           "ssh host \"echo 'gh pr merge 7'\"" "printf '%s' \"\$(printf \\); gh pr merge 7)\"" "# Read today's result
+printf \"%s\" \"\$(gh pr merge 7)\"
+printf 'done'" "echo 'gh pr merge 7' | xargs -I ITEM sh -c ITEM" "ssh host \"sh -c 'gh pr merge 7'\"" \
+           "watch -n 5 \"sh -c 'gh pr merge 7'\"" "find . -exec sh -c 'gh pr merge 7' \\;" "\$(printf 'gh pr merge 7')" \
+           "gh --subject x pr merge 7" "gh api graphql --input - <<<'{\"query\":\"mutation { mergePullRequest }\"}'" \
+           "gh pr --repo=o/r merge 7" "/usr/bin/python3 deploy_web.py" "GIT_EDITOR='gh pr merge 7;' git commit" \
+           "printf -v EDITOR 'gh pr merge 7;'; git commit" "git grep -O'gh pr merge 7;' x" "cat > t.sh <<'EOF'
+gh pr merge 7
+EOF
+rg --pre sh x t.sh" 'gh pr \
+merge 7' "gh api graphql --input - <<'EOF'
+{\"query\": \"mutation { mergePullRequest(input: {}) { clientMutationId } }\"}
+EOF" \
            "python3 '/a b/deploy_x.py'" "'/a b/deploy_x.py'" 'cat <<EOF
 $(gh pr merge 7)
 EOF' "cat <<EOF
@@ -433,8 +446,9 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
            "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \
            "grep -n 'gh pr merge' cos/bin/claim.py" \
            'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
-           'ledger ask - "x: never gh pr merge" --to driver' 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
-           'echo "python3 deploy_web.py"' "ssh host \"echo 'gh pr merge 7'\"" 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
+           'ledger ask - "x: never gh pr merge" --to driver' "git log --pretty=%s | grep 'gh pr merge'" \
+           'echo "python3 deploy_web.py"' 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
+           "cd /w && git add -A && git status && git diff && git log -1 && git show && git blame f && git commit -m 'never gh pr merge 7' | head -1 | tail -1 | wc -l; egrep x f; fgrep x f; ls; true; :" \
            'ledger say x "$(date): the human runs gh pr merge 7"' \
            "ledger say x 'Document \`gh pr merge 7\` in the runbook'" "rg -F '\$(gh pr merge 7)' tests" "cat > t.sh <<'EOF'
 gh pr merge 7

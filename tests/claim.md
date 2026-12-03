@@ -55,49 +55,19 @@ The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
+by a python's path (`/usr/bin/python3`),
 by a path holding a space (`python3 '/a b/deploy_x.py'`, run directly too),
-or inside `sh -c` or `eval`,
-denies `gh pr merge` run anywhere in the command (after variable assignments,
-leading blanks,
-`;`,
-`&&`,
-`||`,
-`then`,
-`if`,
-`!`,
-`timeout`,
-`sudo`,
-`nohup`,
-`env`,
-`xargs` or `xargs -I{}`,
-as `find -exec`'s command,
-inside `bash -c`,
-`sh -c`,
-`eval`,
-`builtin eval`,
-`bash -c 'eval ...'`,
-`env -S`,
-`watch` or `ssh host`,
-after gh's `-R` or `--repo=` or `pr`'s `-R`),
-in a command substitution (`$(...)` bare, in double quotes or in gh's arguments (`gh -R $(echo o/r) pr merge 7`, `gh pr merge $(echo 7)`), backticks in gh's arguments too, one whose quoted `)` does not close it, one in a heredoc whose word is unquoted, single-quoted there too),
-denies text that names the merge or a deploy anywhere in a command that also runs a script the guard cannot read word by word: a shell reading a pipe (`echo '...' | bash`, `sh`, `bash -s`, `zsh`, `xargs -I{} sh -c '{}'`),
-a `<<<` string,
-`<(...)` or a heredoc (`sh -s`, `bash` or `zsh`, its word quoted or not, and inside `$(...)`),
-`source <(...)`,
-`. /dev/stdin`,
-or a `-c` or `eval` script that is a command substitution or a variable (`sh -c "$(echo '...')"`, `eval "$x"`),
-denies a merge followed by a comment of 1000 nested `$(`,
-too deep to read,
-and lets `cat`,
-`git log --` and `echo` of the deploy names,
-a test script `bash` runs beside a `gh` that does not merge (`bash tests/claim.sh && gh pr checks 7`),
-a `grep` of `mergePullRequest`,
-a quoted argument that only names the merge or a deploy (`git commit -m`, `grep`, `rg`, `ledger say`, `ledger ask`, `gh pr comment --body`, `echo`, `ssh host "echo ..."`, a `grep` of the `gh api` merge),
-a command substitution in single quotes (`` ledger say x 'Document `gh pr merge 7` in the runbook' ``, `rg -F '$(gh pr merge 7)' tests`),
-text after a command substitution closes,
-a quoted heredoc's body (a substitution there included, and inside `$(...)` as Claude Code writes a commit message),
-an unquoted heredoc's body without a substitution,
-and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
+or inside `sh -c` or `eval`.
+It denies `gh pr merge` in a command that runs anything but an inert command: after assignments, leading blanks, `;`, `&&`, `||`, `then`, `if`, `!`, `timeout`, `sudo`, `nohup`, `env` or `xargs`, and as `find -exec`'s command.
+It denies it inside `bash -c`, `sh -c`, `eval`, `builtin eval`, `env -S`, `watch` or `ssh host`.
+It denies it after gh's flags (`-R`, `--repo=`, `--subject x`) or `pr`'s, across a continued line, in `gh pr comment --body`, and in a shell reading a pipe, a `<<<` string, `<(...)` or a heredoc, or `source` or `.` reading one.
+It denies it in a command substitution: bare, in double quotes, in gh's arguments, as the program, one whose quoted or escaped `)` does not close it, one after a comment holding an apostrophe, one in a heredoc whose word is unquoted (single-quoted there too).
+It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
+It lets a command whose commands are all inert name the merge or a deploy: `cat`, `git log --` and `echo` of the deploy names, `git commit -m`, `grep` (of `mergePullRequest` and the `gh api` merge too), `rg`, `ledger say`, `ledger ask`, `echo` and `git log --pretty=%s | grep`.
+So too a command substitution in single quotes (`` ledger say x 'Document `gh pr merge 7` in the runbook' ``, `rg -F '$(gh pr merge 7)' tests`), `$(date)` in `ledger say`, and a quoted heredoc's body `cat` writes, a substitution there included.
+So too `git commit -F -` with an unquoted heredoc's body without a substitution and `git commit -m "$(cat <<'EOF' ...)"` as Claude Code writes a commit message.
+So too one command of each of `cd`, `git add`, `status`, `diff`, `log`, `show` and `blame`, `head`, `tail`, `wc`, `egrep`, `fgrep`, `ls`, `true` and `:`.
+It lets a test script `bash` runs beside a `gh` that does not merge (`bash tests/claim.sh && gh pr checks 7`) and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
 The guard denies a pattern kill with its own reason,
 which names `kill -- -<pgid>` and says to run a pid lookup and a kill apart: `pkill` and `killall` by any path and flags,

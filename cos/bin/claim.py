@@ -50,29 +50,35 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# The guard reads the words of each command the text runs (commands()), not the text, so a quoted argument, a heredoc
-# body or a grep pattern that only names a merge or a deploy runs. Where a command runs a script cos cannot read word
-# by word (opaque()), the guard denies text that names a merge or a deploy anywhere (NAMES).
-# shortcut: a command string a program other than a shell, eval, env -S, watch or ssh runs, and a program named by a
-# variable or spliced from quotes (g=gh; $g pr merge 7, "g"h pr merge 7), are not read; read them when an agent
+# The guard denies a command whose text names a merge or a deploy (HUMAN_GATED) unless each command it runs, a command
+# substitution's included, is inert (INERT): a grep, a commit message or a ledger note that only names one runs.
+# shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing,
+# and a quote the reading gets wrong (bash's $'...', a << inside quotes) can hide a command; read them when an agent
 # merges that way.
+# A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
+# next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
+# closing quote's blank does not count (rg "x" deploy_web.py).
+STARTS = r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*|['\"])"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
-# A deploy script, from its command's program word on: run directly, by python or `uv run` (each with its flags; uv's
-# may take a value), or all_wave_deployments.sh by a shell.
-RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
-DEPLOYS = r"deploy_\w+|update_os|update_ssm|patch_reboot|asg_release"
-DEPLOY = re.compile(rf"{RUNNER}(?:\S*/)?(?:{DEPLOYS})\.py\b|(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b")
-# gh api's merges, in the words after api: a mergePullRequest mutation, or a PUT (-X PUT, -XPUT, --method=put) to
-# pulls/<n>/merge.
-API_MERGE = re.compile(r".*\bmergePullRequest\b|(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b",
-                       re.IGNORECASE | re.DOTALL)
-# Text that names a merge or a deploy anywhere: gh pr merge (gh's flags may come before pr merge; the scan stops at 300
-# characters, so a long command costs linear time), gh api's merge on one line, or a deploy script's name.
-NAMES = re.compile(rf"\bgh\b[^;&|\n]{{0,300}}?\bpr\s+merge\b|\bgh\s+api\b(?i:{API_MERGE.pattern})|"
-                   rf"\b(?:(?:{DEPLOYS})\.py|all_wave_deployments\.sh)")
-# Text a merge, a deploy or a pattern kill holds: a command without it skips the lex.
-GUARDED = re.compile(rf"gh|kill|{DEPLOYS}|all_wave_deployments")
+# A script in run position: run directly, or by python (by its path too) or `uv run`, each with its flags (uv's may
+# take a value), from a folder that may be quoted and hold a space.
+RUNNER = rf"(?:(?:(?:\S*/)?{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
+FOLDER = r"(?:\S*/|['\"][^'\"\n]*/)?"
+# A merge anywhere in the command, or a deploy script in run position. gh's flags may come before pr and pr's before
+# merge (gh -R o/r pr merge, gh pr -R o/r merge); the scan stops at 300 characters, so a long command costs linear
+# time, not quadratic. A mergePullRequest mutation counts in a heredoc's body too.
+HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s+)?)*merge\b"),
+               re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
+               re.compile(r"\bmergePullRequest\b"),
+               re.compile(STARTS + RUNNER + FOLDER + r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
+                          re.M),
+               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + r"all_wave_deployments\.sh\b", re.M))
 GATED_REASON = "the human merges: cos queue"
+# Commands that run no other program, by their first word or two. Not git grep, whose -O runs one, nor printf, whose -v
+# sets a variable a later command runs (EDITOR); rg runs one with an option RUNS_ONE matches.
+INERT = {"grep", "egrep", "fgrep", "rg", "ledger", "cat", "echo", "head", "tail", "wc", "date", "true", ":", "cd", "ls",
+         "git commit", "git log", "git show", "git diff", "git status", "git add", "git blame"}
+RUNS_ONE = re.compile(r"--pre\b|--hostname-bin")
 # A pattern kill, which the guard denies too: pkill, killall, a kill in a command that runs a pid lookup (pgrep,
 # pidof, ps), or a kill of pid -1 (every process the user owns) or 0 (the caller's group).
 KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
@@ -84,7 +90,7 @@ RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
                       "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
                       "--other-user"),
-             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (), "builtin": (),
+             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (),
              "timeout": ("-s", "-k", "--signal", "--kill-after"), "nice": ("-n", "--adjustment"), "setsid": (),
              "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "caffeinate": ("-t", "-w"),
              "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
@@ -100,11 +106,12 @@ FINDERS = {"pgrep", "pidof", "ps"}
 QUOTING = re.compile(r"[\"'\\]")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A command substitution's start, $( or a backtick, and what substitutions() reads on its way to one: a backslash and
-# the character it escapes, a single-quoted span, a lone quote. A substitution's close is the next backtick or the ) its
-# $( opened, past each quoted span whole, so a ( or ) in quotes does not count.
-SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]", re.S)
+# the character it escapes, a single-quoted span, a lone quote, a comment (a # that starts a word, to the line's end).
+# A substitution's close is the next backtick or the ) its $( opened, past each escaped character and quoted span
+# whole, so a \) or a ( or ) in quotes does not count.
+SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]|(?<![^\s;&|()<>])#[^\n]*", re.S)
 BACKTICK = re.compile(r"(?<!\\)`")
-PAREN = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"|[()]")
+PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|[()]")
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
 # What a chief's question says, before its tag, of when the PermissionRequest hook closes it (unanswered): an answer
@@ -413,9 +420,9 @@ def program(words):
 
 def script(words):
     """The script a command's words run, else None: a shell's first word past its options when they hold -c (one
-    holding o takes the next word: bash -o pipefail -c), eval's, watch's or ssh's words, or env -S's string and the words after it."""
-    name = os.path.basename(words[0])
-    if name in ("eval", "watch", "ssh"):  # watch's and ssh's options and host read as words, which do no harm
+    holding o takes the next word: bash -o pipefail -c), eval's words, or env -S's string and the words after it."""
+    name = os.path.basename(words[0]) if words else ""
+    if name == "eval":
         return " ".join(words[1:])
     if name == "env":
         return " ".join([re.sub(r"^(?:-S|--split-string=?)", "", words[1]), *words[2:]])
@@ -440,15 +447,15 @@ def everyone(args):
 def substitutions(text, quotes=True):
     """text with each command substitution in it, $(...) or `...` to its close (else to text's end), as the word $_
     (a value cos cannot know, as a variable's), and the script of each. A backslash escapes the next character. With
-    quotes, as bash reads a command (not a heredoc's body), a single-quoted span runs nothing, while a substitution in
-    double quotes runs; a quote that never closes is a character."""
+    quotes, as bash reads a command (not a heredoc's body), a single-quoted span or a comment runs nothing, while a
+    substitution in double quotes runs; a quote that never closes is a character."""
     outer, runs, start, i, double = [], [], 0, 0, False
     while True:
         m = SUBSTITUTION.search(text, i)
         if not m:
             return "".join(outer) + text[start:], runs
         i = m.end()
-        if m[0][0] == "'" and (double or not quotes):  # a ' is a character here: read on inside the span
+        if m[0][0] in "'#" and (double or not quotes):  # a ' or # is a character here: read on past it
             i = m.start() + 1
         elif m[0] == '"' and quotes:
             double = not double
@@ -465,11 +472,11 @@ def substitutions(text, quotes=True):
 
 
 def commands(text):
-    """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
-    body is text and left out, a command substitution is the word $_, and a command's script (script()) and a command
-    substitution's (substitutions(), in a heredoc's body too when bash expands it) are read the same way. Text that
-    does not lex whole is read a line at a time, and a line that does not lex alone with its quoting as blanks
-    (QUOTING)."""
+    """Each command text runs, as its words, variable assignments and wrappers (env, sudo) included: a quote spanning
+    lines stays one word, a heredoc's body is text and left out, a command substitution is the word $_, and a command's
+    script (script()) and a command substitution's (substitutions(), in a heredoc's body too when bash expands it) are
+    read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
+    its quoting as blanks (QUOTING)."""
     lines = CONTINUED.sub(r"\1", text).split("\n")
     inside = bodies(lines)
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
@@ -477,59 +484,36 @@ def commands(text):
     lexed = tokens(kept, BashLex) or [
         token for line in kept.split("\n")
         for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
-    found = []
-    for words in filter(None, map(program, simple(lexed))):
-        found.append(words)
-        run = script(words)
+    for words in filter(None, simple(lexed)):
+        yield words
+        run = script(program(words))
         if run:
-            found += commands(run)
+            yield from commands(run)
     for run in runs + substitutions("\n".join(lines[i] for i in inside if inside[i]), quotes=False)[1]:
-        found += commands(run)
-    return found
+        yield from commands(run)
 
 
-def subcommand(args):
-    """gh's next subcommand in args, past gh's flags (-R and --repo take a value), and the words after it."""
-    while args and args[0].startswith("-"):
-        args = args[2 if args[0] in ("-R", "--repo") else 1:]
-    return (args[0], args[1:]) if args else (None, [])
-
-
-def merges(words):
-    """Whether words merge a PR from a gh among them, their program or a word a wrapper runs (find -exec gh): gh pr
-    merge, or gh api's merge (API_MERGE)."""
-    for i, word in enumerate(words):
-        if os.path.basename(word) == "gh":
-            sub, args = subcommand(words[i + 1:i + 9])  # a window keeps many gh words linear
-            if sub == "pr" and subcommand(args)[0] == "merge" or sub == "api" and API_MERGE.match(" ".join(words[i:])):
-                return True
-    return False
-
-
-def deploys(words):
-    """Whether words run a deploy script (DEPLOY), each word's blanks read as _ so a path with a space stays one word."""
-    return bool(DEPLOY.match(" ".join(re.sub(r"\s", "_", word) for word in [os.path.basename(words[0]), *words[1:]])))
-
-
-def opaque(words):
-    """Whether words run a script cos cannot read word by word: a shell's with no -c script (from stdin, a pipe, a
-    heredoc or a file), source's or .'s, or a -c or eval script holding a variable, a command substitution ($_) or
-    xargs's {}."""
-    run = script(words)
-    return os.path.basename(words[0]) in (*SHELLS, "eval", "source", ".") and (
-        run is None or bool(re.search(r"[$`]|\{\}", run)))
+def inert(words):
+    """Whether words run a command INERT holds, as they stand (no assignment or wrapper first), with no option in
+    RUNS_ONE."""
+    return (words[0] in INERT or " ".join(words[:2]) in INERT) and not any(map(RUNS_ONE.match, words))
 
 
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
-    if not isinstance(command, str) or not GUARDED.search(command):
+    if not isinstance(command, str):
+        return None
+    text = CONTINUED.sub(r"\1", command)
+    named = any(p.search(text) for p in HUMAN_GATED)
+    if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
         return None
     try:
-        found = commands(command)
+        found = list(commands(command))
     except Exception:  # text it cannot read (nested too deep, say): deny, the safe side
         return GATED_REASON
-    if any(merges(words) or deploys(words) for words in found) or any(map(opaque, found)) and NAMES.search(command):
+    if named and not (found and all(map(inert, found))):
         return GATED_REASON
+    found = list(filter(None, map(program, found)))
     names = {os.path.basename(words[0]) for words in found}
     kills = [words[1:] for words in found if os.path.basename(words[0]) == "kill"]
     if names & {"pkill", "killall"} or kills and (names & FINDERS or any(map(everyone, kills))):

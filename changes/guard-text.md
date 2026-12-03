@@ -1,4 +1,3 @@
-`cos claim-hook`'s guard now reads a command's words, as its kill guard does, and refuses `gh pr merge`, a `gh api` merge or a deploy where the command runs one.
-A quoted argument, a quoted heredoc's body or a grep pattern that only names one now runs, so a `git commit -m`, `ledger say` or `rg` that names `gh pr merge`, in single-quoted backticks or `$(...)` too, is no longer refused.
-Where the command also runs a script the guard cannot read word by word (`echo ... | bash`, `bash <<EOF`, `source <(...)`, `eval "$x"`), it still refuses text that names a merge anywhere, and now a deploy script's name anywhere too.
-It now also refuses `gh pr -R o/r merge`, a merge inside `builtin eval`, a deploy inside `sh -c` or `eval`, `/usr/bin/python3 deploy_web.py`, a deploy script whose path holds a space, and a command nested too deep to read.
+`cos claim-hook`'s guard still refuses a command whose text names `gh pr merge`, a `gh api` merge or a deploy, but now lets it run when each command in it is inert: `grep`, `rg`, `ledger`, `cat`, `echo`, `git commit`, `git log` and a few more, with no variable assignment or wrapper before it.
+So a commit message, a grep or a ledger note that names a merge is no longer refused.
+It now also refuses `gh pr -R o/r merge` and other `pr` flags before `merge`, a `gh pr merge` split by a line continuation, a `mergePullRequest` mutation in a heredoc, `/usr/bin/python3 deploy_web.py`, a deploy script whose path holds a space, and a deploy inside `sh -c '...'` or after `eval`.
