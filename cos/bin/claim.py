@@ -53,8 +53,7 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # The guard denies a command whose text names a merge or a deploy (HUMAN_GATED) unless each command it runs, a command
 # substitution's included, is inert (INERT): a grep, a commit message or a ledger note that only names one runs.
 # shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing,
-# and a quote the reading gets wrong (bash's $'...', a << inside quotes) can hide a command; read them when an agent
-# merges that way.
+# and a quote the reading gets wrong (bash's $'...') can hide a command; read them when an agent merges that way.
 # A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
 # next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
 # closing quote's blank does not count (rg "x" deploy_web.py).
@@ -73,12 +72,14 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s
                re.compile(STARTS + RUNNER + FOLDER + r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + r"all_wave_deployments\.sh\b", re.M))
-GATED_REASON = "the human merges: cos queue"
 # Commands that run no other program, by their first word or two. Not git grep, whose -O runs one, nor printf, whose -v
 # sets a variable a later command runs (EDITOR); rg runs one with an option RUNS_ONE matches.
-INERT = {"grep", "egrep", "fgrep", "rg", "ledger", "cat", "echo", "head", "tail", "wc", "date", "true", ":", "cd", "ls",
-         "git commit", "git log", "git show", "git diff", "git status", "git add", "git blame"}
+INERT = ("grep", "egrep", "fgrep", "rg", "ledger", "cat", "echo", "head", "tail", "wc", "date", "true", ":", "cd", "ls",
+         "git commit", "git log", "git show", "git diff", "git status", "git add", "git blame")
 RUNS_ONE = re.compile(r"--pre\b|--hostname-bin")
+GATED_REASON = ("the human merges: cos queue (a command that only names a merge or deploy runs when every command in it "
+                "is one of {} or git {}: run it alone)".format(", ".join(w for w in INERT if " " not in w),
+                                                              "/".join(w[4:] for w in INERT if " " in w)))
 # A pattern kill, which the guard denies too: pkill, killall, a kill in a command that runs a pid lookup (pgrep,
 # pidof, ps), or a kill of pid -1 (every process the user owns) or 0 (the caller's group).
 KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
@@ -245,7 +246,8 @@ def bodies(lines):
     """The indexes of lines inside a heredoc, terminator included, each to whether bash expands it (an unquoted word):
     a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
     A `<< word` whose terminator never comes is not a heredoc (echo "a <<b"), so its lines stay.
-    shortcut: a quoted `<< word` whose terminator does come reads as one, which hides the lines between."""
+    shortcut: a quoted `<< word` whose terminator does come reads as one, which hides the lines between; commands()
+    reads such a << as a command, so the guard denies it."""
     inside, i = {}, 0
     while i < len(lines):
         line, i = lines[i], i + 1
@@ -476,7 +478,7 @@ def commands(text):
     lines stays one word, a heredoc's body is text and left out, a command substitution is the word $_, and a command's
     script (script()) and a command substitution's (substitutions(), in a heredoc's body too when bash expands it) are
     read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
-    its quoting as blanks (QUOTING)."""
+    its quoting as blanks (QUOTING). A << the lexing does not read as a redirection is the command ["<<"]."""
     lines = CONTINUED.sub(r"\1", text).split("\n")
     inside = bodies(lines)
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
@@ -484,6 +486,10 @@ def commands(text):
     lexed = tokens(kept, BashLex) or [
         token for line in kept.split("\n")
         for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
+    if len(HEREDOC.findall(kept)) != lexed.count("<<"):
+        # A << the lexing reads as text (in quotes): the lines bodies() took as its body may run. shortcut: a line read
+        # with its quoting as blanks lexes its quoted << as one; read it when an agent merges that way.
+        yield ["<<"]
     for words in filter(None, simple(lexed)):
         yield words
         run = script(program(words))

@@ -382,7 +382,7 @@ session "agy push from its folder with cd" \
 : >"$log"
 session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
 [[ ! -s $log ]] || fail "agy: a push named outside run_command sent $(cat "$log")"
-deny='{"decision": "deny", "reason": "the human merges: cos queue"}'
+deny='{"decision": "deny", "reason": "the human merges: cos queue (a command that only names a merge or deploy runs when every command in it is one of grep, egrep, fgrep, rg, ledger, cat, echo, head, tail, wc, date, true, :, cd, ls or git commit/log/show/diff/status/add/blame: run it alone)"}'
 allow='{"decision": "allow"}'
 for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
            "gh api -XPUT repos/o/r/pulls/7/merge" "gh api --method=put repos/o/r/pulls/7/merge" \
@@ -436,7 +436,22 @@ gh pr merge 7
 EOF' "x=\$(bash <<'EOF'
 gh pr merge 7
 EOF
-)"; do
+)" 'echo "a <<EOF"
+gh pr merge 7
+EOF' 'echo "a
+b <<EOF"
+gh pr merge 7
+EOF' 'echo "$(echo "<<EOF")"
+gh pr merge 7
+EOF' 'echo "a <<EOF"
+gh pr merge 7
+EOF
+cat <<EOF' 'cat <<EOF
+$(echo "<<X"
+gh pr merge 7
+X
+)
+EOF'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
