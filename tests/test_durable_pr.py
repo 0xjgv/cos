@@ -892,6 +892,37 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
+    def test_a_session_that_died_holding_a_wake_unacked_gets_it_again_when_resumed(self):
+        self.subscribe(231, 1)
+        s = self.observe(231)
+        armed = self.state(231)["pending"]
+        self.assertEqual((armed["to"], armed["phase"]), (conv(231, 1), "delivered"))
+        # Killed before it acked (a reboot sends no SessionEnd that lands): the PR still sees it holding the wake.
+        resume = {"conv": conv(231, 1), "live": True, "person": "me", "pane": "block:new", "cwd": "/w/231/1"}
+        got = self.call(231, "session", resume)
+        lines = got["packet"].split("\n")
+        self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #231 @ aaaaaaa"), lines[0])
+        self.assertEqual(lines[-3:], footer(231, "none"))
+        self.assertEqual(len(self.sends(231)), 1, "the hook prints it: no Reason send")
+        st = self.state(231)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"], st["delivered"][s["wake_key"]]),
+                         (conv(231, 1), conv(231, 1), "delivered", conv(231, 1)))
+        self.assertNotEqual(st["pending"]["gen"], armed["gen"])
+        wait_until(lambda: len(self.timeouts(231)) >= 2)
+        self.assertEqual(len(self.timeouts(231)), 2, "the new delivery arms its own timer")
+        # The same start's second hook (a chief's own settings carry it beside its --settings) prints nothing more.
+        self.assertEqual(self.call(231, "session", resume), {"changed": False, "packet": None})
+        self.h.wait_completed(self.h.send("PR", URL.format(231), "timeout", armed))
+        self.wait_undelayed(231)
+        self.assertEqual(self.state(231), st, "the first delivery's timer does nothing")
+        self.assertEqual(self.call(231, "ack", {"conv": conv(231, 1), "reason": "nothing to push", "ask": False}),
+                         {"acked": True, "key": s["wake_key"], "popped": None})
+        self.h.wait_completed(self.h.send("PR", URL.format(231), "timeout", st["pending"]))
+        self.wait_undelayed(231)
+        st = self.state(231)
+        self.assertEqual((st["owner"], "pending" in st, "missed" in st, self.statuses(231)),
+                         (conv(231, 1), False, False, [("1", "active", None)]), "acked: its timer does nothing")
+
     def test_a_resumed_session_records_its_new_pane_and_its_next_wake_goes_there(self):
         self.subscribe(216, 1)
         self.assertEqual(self.call(216, "session", {"conv": conv(216, 1), "live": True, "person": "me",
@@ -1101,6 +1132,10 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (conv(402, 1),) * 2 + ("delivered",))
         self.assertEqual(self.statuses(402), [("1", "active", None), ("2", "active", None)])
         self.assertEqual(self.owner(402, 1)["delivery"]["result"], "resumed")
+        # Its resume's SessionStart hook finds the wake it started with: printed too, it would come twice.
+        self.assertEqual(self.call(402, "session", {"conv": conv(402, 1), "live": True, "person": "me",
+                                                    "pane": "block:new", "cwd": "/w/402/1"}),
+                         {"changed": True, "packet": None})
 
     def test_a_failed_delivery_goes_to_the_next_candidate(self):
         self.subscribe(403, 1, 2)

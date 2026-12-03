@@ -43,6 +43,9 @@ class Pending(TypedDict):
     phase: Literal["offered", "delivered", "retry"]
     tried: list
     failover: NotRequired[bool]
+    # The wake reached its session as it started (deliver's resume, or PR.session's packet for its SessionStart
+    # hook), so the conversation holds it: a later resume of that session does not print it again.
+    started: NotRequired[bool]
 
 
 class EndNotice(TypedDict):
@@ -582,10 +585,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @pr.handler()
 async def report(ctx: restate.ObjectContext, arg: dict) -> None:
-    """An Owner's answer to an offer, {owner, key, gen, result, why, address}: delivered makes it the owner and arms
-    its ack timer; failed marks it offline with why and offers the wake to the next; unread (its machine replied
-    unknown, or not at all) leaves the wake to the next read, or, in a failover, to a retry timer. Or to an end
-    notice, {owner, end: true, ok}. A report for any other offer than the pending one changes nothing."""
+    """An Owner's answer to an offer, {owner, key, gen, result, why, address, started}: delivered makes it the owner
+    and arms its ack timer (started: its machine resumed it with the wake); failed marks it offline with why and
+    offers the wake to the next; unread (its machine replied unknown, or not at all) leaves the wake to the next
+    read, or, in a failover, to a retry timer. Or to an end notice, {owner, end: true, ok}. A report for any other
+    offer than the pending one changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
     if not isinstance(who, str) or not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
@@ -625,7 +629,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
         await forgive(ctx, who)
-        await assign(ctx, who, dict(pending, phase="delivered"))
+        started = {"started": True} if arg.get("started") is True else {}
+        await assign(ctx, who, dict(pending, phase="delivered", **started))
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(await ctx.time())))
         await back_off(ctx, key, who)
@@ -664,8 +669,9 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
 async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     """A session's hook, {conv, live}. live: false (SessionEnd) marks its entry offline and hands a wake it holds to
     the next candidate at once. live: true (SessionStart resume), with the session's person, pane and cwd, records
-    them, marks an offline entry active and, with missed and no owner, gives it the missed wake: the hook prints the
-    packet this returns, which is the delivery."""
+    them, marks an offline entry active and, with missed and no owner, gives it the missed wake, or gives it again a
+    wake it holds (held()) unacked that reached its last process while it ran, which may have died before it read
+    it: the hook prints the packet this returns, which is the delivery, and the ack timer starts over."""
     conv = arg.get("conv") if isinstance(arg, dict) else None
     live = arg.get("live") if isinstance(arg, dict) else None
     extra = set(arg) - {"conv", "live"} if isinstance(arg, dict) else set()
@@ -703,17 +709,23 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
         subs = mark(subs, me, status="active", offline=None, **at)
         ctx.set("subscribers", subs)
     missed = await ctx.get("missed", type_hint=dict)
-    if not missed or owner:
+    pending, wake = await ctx.get("pending", type_hint=dict), await ctx.get("wake", type_hint=dict)
+    again = bool(held({"owner": owner, "pending": pending, "subscribers": subs}, me)) and not pending.get("started") \
+        and bool(wake) and wake["key"] == pending["key"]
+    if not again and (not missed or owner):
         return {"changed": status == "offline" or moved, "packet": None}
     gen, nxt = ctx.request().id, footer_next(walk(subs, me, tried=[me]))
-    ctx.set("wake", missed)
-    resumed: Pending = {"key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": []}
+    wake = wake if again else missed
+    ctx.set("wake", wake)
+    resumed: Pending = dict(pending, at=now, gen=gen, started=True) if again else {
+        "key": missed["key"], "to": me, "at": now, "gen": gen, "phase": "delivered", "tried": [], "started": True}
+    # A new gen: the timer the earlier delivery armed no longer matches the pending wake, so it does nothing.
     await assign(ctx, me, resumed)
     from .owner import offer as owner_offer
-    ctx.object_send(owner_offer, key=me, arg={"pr": key, "key": missed["key"], "gen": gen, "packet": missed["packet"],
+    ctx.object_send(owner_offer, key=me, arg={"pr": key, "key": wake["key"], "gen": gen, "packet": wake["packet"],
                                               "next": nxt, "s": None, "delivered": True},
-                    idempotency_key=f"offer:{key}:{missed['key']}:{me}:{gen}:resumed")
-    return {"changed": True, "packet": wake_text(key, missed["packet"], nxt)}
+                    idempotency_key=f"offer:{key}:{wake['key']}:{me}:{gen}:resumed")
+    return {"changed": True, "packet": wake_text(key, wake["packet"], nxt)}
 
 
 @pr.handler(name="prune")
