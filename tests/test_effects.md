@@ -9,7 +9,7 @@ an unanswered comment and a conflict not ready) `wake_key` (the base's head,
 else `baseRefOid`,
 in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone,
 the PR fragment sent only with a PR and asking for the base branch's head);
-`prstate.keep_conflict` (a read `UNKNOWN` on the head the last read found conflicting gets its conflict in `FLAGS` order, its base, `wake_key` and `next`, the read passed in left as it was; a new head, no conflict before, a known `mergeable` or a closed PR returned as read);
+`prstate.keep_conflict` (a read `UNKNOWN` on the head the last read found conflicting gets its conflict in `FLAGS` order, its base, `wake_key` and `next`, the read passed in left as it was; a new head, another base branch, no conflict before, a known `mergeable` or a closed PR returned as read);
 `prstate.flags_since` (kept while one head stays flagged, more flags included; now at a new head, at flags new on a head, or for an earlier build's read with none; none with no flags) and `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,

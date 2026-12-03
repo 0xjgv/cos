@@ -277,6 +277,8 @@ class PrState(unittest.TestCase):
                                                prstate.derive(node(mergeable="CONFLICTING", **red)))["flags"],
                          ["conflict", "ci-failed"], "in FLAGS order")
         for why, s, prev in (("a new head", prstate.derive(node(mergeable="UNKNOWN", headRefOid="s2")), last),
+                             ("another base branch", prstate.derive(node(mergeable="UNKNOWN", baseRefName="release")),
+                              last),
                              ("no conflict on the last read", unknown, prstate.derive(node())),
                              ("GitHub answered", prstate.derive(node(mergeable="MERGEABLE", **moved)), last),
                              ("closed", prstate.derive(node(mergeable="UNKNOWN", state="CLOSED")), last)):

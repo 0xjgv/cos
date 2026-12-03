@@ -16,14 +16,17 @@ then the `cos ack` line (under 25 words) and `cos unwatch` last,
 a repeated `wake_key` sending nothing,
 a new one going to the same owner,
 a conflict read `mergeable` `UNKNOWN` on its head keeping its conflict (its base, `wake_key` and pending wake too, alone or beside `ci-failed`) and one WAKE over reads `CONFLICTING` then `UNKNOWN` then `CONFLICTING`,
+a wake whose delivery lands after a read back at an acked key recorded delivered (the session's push then answers it and a read of it on the old head sends nothing),
+and one whose send fails then offered to no other subscriber,
 a failed send marking the subscriber `offline` (`deliver failed`) and the second getting it one report later,
 a failed `who` read on the session's machine changing nothing,
 the last read's `flags_since` kept across reads of one flagged head,
 new at a new head and gone with the flags,
 no ack failing over to the next subscriber (`no ack`),
 a `no ack` subscriber not offered that wake again and offered the next wake key,
-its push of another head answering the missed wake (no second packet, `missed` gone, the pusher active and the owner, the next read of that head waking it),
+its push of another head after the wake went missed answering it (no second packet, `missed` gone, the pusher active and the owner, the next read of that head waking it),
 a declined subscriber's such push clearing `missed` and taking nothing,
+a push older than the missed wake answering nothing (the pusher gets the missed packet),
 the owner's push stopping that,
 another subscriber's push and a stale push not,
 a `via: ledger` subscribe (`cos watchdog`'s) changing nothing for a conversation the PR lists and adding one it does not,
@@ -92,6 +95,7 @@ printing that wake again with no Reason send (a new `gen` and timer, the earlier
 through the real `cos claim-hook`: the sole subscriber's unclean `SessionEnd` (reason `other`) leaving its PR as it was with no pop-up and its resume printing the wake again,
 where a clean one (`prompt_input_exit`) takes it `offline` (`session ended`) with the wake missed and one pop-up,
 a resume leaving a live owner its PR (one that took it while the wake was missed included),
+a delivered wake the reads left for an acked key not handed on at a `--take` or the session's end or resume,
 an ended session seen live at the next wake revived,
 a declined subscriber's end and resume changing nothing,
 a resume recording its new `person`,
@@ -121,9 +125,12 @@ all of that with `COS_SETTLE_MAX_MIN=0`,
 then at 6 s: a burst across two reads (a thread, then a comment, on one head) sending one WAKE that names both,
 a failed check with another still running held until it finishes and the packet naming every failure,
 a hung check held until the cap,
-a conflict alone sent at once,
+a conflict alone read `CONFLICTING` sent at once,
+one held through `UNKNOWN` (an acked `conflict+ci-failed`, the base moved and checks green) sent only once a read finds it `CONFLICTING`,
+an `UNKNOWN` read on another base branch holding no conflict (its packet `ci-failed` alone, its `base_sha` the new base's),
 a new key held to settle retiring the pending wake so its ack timer fails nobody over,
-a read back at a delivered key retiring a later key's pending wake (its ack timer then offers nothing) and a later key's missed one (a subscribe then gets nothing),
+a later key's wake left by a read back at a delivered key cleared by its ack timer and offered to nobody,
+a missed conflict wake given to no subscribe while a thread held to settle and to the next once a read is back at its key,
 and the read after a failed send due at once (the settle kept until delivery).
 Then with `COS_POLL_S` at an hour, so `COS_POLL_HOT_S`, the backoff base, is 60 s: an unreachable subscriber offered a wake once over five reads, again only once its backoff is due, then at 120 s, and at the hour cap, the human popped up once;
 an unread subscriber's wake waiting for it rather than skipping to the next;
@@ -133,5 +140,8 @@ a failed pop-up tried again at the next read with no offer;
 a failover reaching an unread target still backed off;
 2000 misses staying at the cap;
 with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time.
-`prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
+`prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read,
+another key held for its own confirming read on the first key's 10-minute clock,
+a pending check or rollup holding a seen key until 10 minutes,
+a conflict alone read `CONFLICTING` due at once and one held through `UNKNOWN` at its confirming read.
 The rest is skipped without `restate-server` on PATH.

@@ -317,10 +317,11 @@ def no_checks(s, prev, now):
 
 
 def keep_conflict(s, prev):
-    """s, or, when s reads an open PR's mergeable as UNKNOWN on the head prev (its PR object's last read) found
-    conflicting, s with prev's conflict and base_sha: GitHub answers UNKNOWN while it recomputes after the base moves."""
+    """s, or, when s reads an open PR's mergeable as UNKNOWN on the head and base branch prev (its PR object's last
+    read) found conflicting, s with prev's conflict and base_sha: GitHub answers UNKNOWN while it recomputes after the
+    base moves."""
     if s.get("state") != "OPEN" or s.get("mergeable") != "UNKNOWN" or s.get("sha") != prev.get("sha") \
-            or "conflict" not in (prev.get("flags") or []):
+            or s.get("base") != prev.get("base") or "conflict" not in (prev.get("flags") or []):
         return s
     s = dict(s, base_sha=prev["base_sha"], flags=[f for f in FLAGS if f == "conflict" or f in s["flags"]])
     settle(s, s["checks"]["rollup"] == "SUCCESS")
@@ -399,11 +400,13 @@ def wake_due(s, seen, now):
     """Whether s's wake_key is due at now (epoch seconds), and the settle record {"key", "first_seen"} to keep for
     the next read; seen is the record the last read kept while holding a wake, cleared once one goes out. One burst
     of activity can span two reads, so a key is due once a later read finds it again with no checks pending, or
-    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once."""
+    SETTLE_MAX_S after the hold began, however often the key changed since; a conflict alone is due at once when
+    GitHub reads it (mergeable CONFLICTING), and one held through UNKNOWN (keep_conflict) settles."""
     key = s["wake_key"]
     again = bool(seen) and seen["key"] == key
     record = {"key": key, "first_seen": seen["first_seen"] if seen else now}
-    due = s["flags"] == ["conflict"] or again and not pending(s) or now - record["first_seen"] >= SETTLE_MAX_S
+    due = s["flags"] == ["conflict"] and s.get("mergeable") == "CONFLICTING" or again and not pending(s) \
+        or now - record["first_seen"] >= SETTLE_MAX_S
     return due, record
 
 
