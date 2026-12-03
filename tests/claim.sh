@@ -241,8 +241,10 @@ requests "SessionEnd sends live false to each PR where the session (an earlier b
 ended=$COS_STATE/.sessions/ended/claude-code:s-1
 [[ $(cat "$ended" 2>/dev/null) == prompt_input_exit ]] || fail "SessionEnd records no clean end at $ended"
 rm "$ended"
+: >"$log"
 session "SessionEnd, hung up" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "other"}' ""
 [[ ! -e $ended ]] || fail "a hangup's SessionEnd (reason other) records a clean end"
+[[ ! -s $log ]] || fail "a hangup's SessionEnd (reason other) hands its wakes on: sent $(cat "$log")"
 session "SessionEnd" '{"hook_event_name": "SessionEnd", "session_id": "s-1", "reason": "prompt_input_exit"}' ""
 : >"$log"
 session "SessionStart resume" '{"hook_event_name": "SessionStart", "session_id": "s-1", "source": "resume", "cwd": "'"$tmp/resumed-in"'"}' \

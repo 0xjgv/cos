@@ -923,6 +923,29 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], "pending" in st, "missed" in st, self.statuses(231)),
                          (conv(231, 1), False, False, [("1", "active", None)]), "acked: its timer does nothing")
 
+    def test_a_session_ended_uncleanly_keeps_its_wake_and_one_that_exited_hands_it_on(self):
+        # A SIGTERM (a restart, pkill) or a closed pane ends a Claude Code session with reason other, and cos revive
+        # --auto resumes it: its hook hands nothing on, so nobody is popped up, and its resume prints the wake again.
+        self.subscribe(232, 1)
+        self.observe(232)
+        before = self.state(232)
+        self.assertEqual(hook_twice(self.h, "SessionEnd", 232, 1, reason="other"), ["", ""])
+        self.wait_undelayed(232)
+        self.assertEqual((self.state(232), self.popups(232)), (before, []))
+        first, second = hook_twice(self.h, "SessionStart", 232, 1, source="resume", cwd="/w/232/1")
+        self.assertEqual(first, "")
+        self.assertTrue(second.startswith(f"cos: a WAKE for {URL.format(232)} came while this session was closed:\nWAKE"),
+                        second)
+        self.assertEqual((self.state(232)["pending"]["to"], self.popups(232)), (conv(232, 1), []))
+        # /exit is a clean exit: the wake goes on at once, here to nobody, so the human is popped up.
+        self.subscribe(233, 1)
+        s = self.observe(233)
+        self.assertEqual(hook_twice(self.h, "SessionEnd", 233, 1, reason="prompt_input_exit"), ["", ""])
+        wait_until(lambda: "missed" in self.state(233))
+        self.wait_undelayed(233)
+        self.assertEqual((self.statuses(233), self.state(233)["missed"]["key"], len(self.popups(233))),
+                         ([("1", "offline", "session ended")], s["wake_key"], 1))
+
     def test_a_resumed_session_records_its_new_pane_and_its_next_wake_goes_there(self):
         self.subscribe(216, 1)
         self.assertEqual(self.call(216, "session", {"conv": conv(216, 1), "live": True, "person": "me",
