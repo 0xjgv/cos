@@ -1414,7 +1414,7 @@ A version and SHA the record holds runs no more, passed or failed; delete `resul
 `cos doctor` on the orchestrator prints the last pass for the installed version.
 A failure is a problem keyed `canary:<sha7>` that says what the triage found, so its reader need not open the log: a unit that fails alone is a defect, named with the `make test UNITS=<unit>` line that reproduces it, its rerun's log and the last 20 lines of its output;
 every unit passing alone is load or a flake, not a defect, with the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
-a unit not rerun leaves it open, and a failure with no `FAILED:` line names its log.
+a unit not rerun, or a check interrupted before it ran every unit, leaves it open, and a failure with no `FAILED:` line names its log.
 `--alert` files it once for the cos repo's chief, as Stuck PRs and a late Poller says, with `cos flag $COS_SRC` and the pass's log as evidence; no main fetched for an hour is filed the same way, keyed `canary:unfetched`.
 `cos machine --write --auto-canary off`, or `COS_AUTO_CANARY=0` in `cos serve`'s environment, stops it.
 

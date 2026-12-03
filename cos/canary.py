@@ -28,8 +28,10 @@ from .bin import profiles
 
 # The longest a pass runs, its git and ledger steps, the check and its reruns together.
 TIMEOUT_S = 3600
-# scripts/test.py's last line on a failed run, and a name it gives a unit: only such a name reaches make.
+# scripts/test.py's last line on a failed run, its summary of a run interrupted before every unit ran, and a name it
+# gives a unit: only such a name reaches make.
 FAILED = re.compile(r"^FAILED: (.+)$", re.M)
+INTERRUPTED = re.compile(r"^\d+ units \(interrupted\),", re.M)
 UNIT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
 # How long main goes unfetched before `cos doctor` reports it: a pass that clones or fetches nothing records no result.
 UNFETCHED_S = 3600

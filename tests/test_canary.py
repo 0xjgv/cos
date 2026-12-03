@@ -160,6 +160,18 @@ class CanaryTests(unittest.TestCase):
         for want in ("nothing to fix in cos", f"rm {self.state}/.canary/result.json"):
             self.assertIn(want, text)
 
+    def test_an_interrupted_check_whose_failed_units_pass_alone_may_still_be_a_defect(self):
+        """The 0.16.0 canary at b6f9bf5: interrupted after 33 of its units, so the rest never ran."""
+        sha = self.commit(RERUN.format(self.dir / "fails"))
+        self.exit, self.output = 2, ("33 units (interrupted), 11 failed, 0 tests skipped, 681.1s wall; slowest:\n"
+                                     "FAILED: test_durable_pr.StopGateTests claim.sh\nmake: *** [test] Error 130\n")
+        self.run_pass()
+        [text] = [t for _, t, _ in cli._canary_problems().values()]
+        self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 2 of its 2 failed "
+                               "units pass run alone, and the check was interrupted before it ran every unit, so it "
+                               f"may still be a defect; `rm {self.state}/.canary/result.json` reruns the pass; log "
+                               f"{canary.result()['log']}")
+
     def test_a_unit_that_fails_alone_is_a_defect_shown_with_its_output(self):
         (self.dir / "fails").touch()
         sha = self.commit(RERUN.format(self.dir / "fails"))
@@ -196,7 +208,8 @@ class CanaryTests(unittest.TestCase):
         [text] = [t for _, t, _ in cli._canary_problems().values()]
         self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 2 failed "
                                "units passes run alone, and test_board.Board was not rerun before the pass's limit, so "
-                               f"it may still be a defect; log {record['log']}")
+                               f"it may still be a defect; `rm {self.state}/.canary/result.json` reruns the pass; log "
+                               f"{record['log']}")
 
     def test_a_pass_is_no_problem_and_runs_again_only_for_a_new_main_or_version(self):
         first = self.commit()

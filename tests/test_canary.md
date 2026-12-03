@@ -12,6 +12,7 @@ today's canary replayed (its check's `FAILED:` line names the 25 units that fail
 with its load before it,
 its exit and its output in `.canary/logs/<version>-<sha7>.<unit>.log`;
 all of them passing alone makes `cos doctor`'s problem load or a flake and not a defect, naming the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
+today's interrupted canary at b6f9bf5 replayed, its failed units passing alone, saying it may still be a defect since the check was interrupted before it ran every unit;
 a unit that fails alone a defect, its problem naming it, the `make test UNITS=` line to reproduce it, both logs and the end of its rerun's output, filed once;
 a unit past the pass's deadline, or a name that is not a unit's (`-j9`, a `$(...)`, `a;b`), not rerun and never reaching make, and a problem with a unit not rerun saying it may still be a defect;
 a pass no problem and a plain line;

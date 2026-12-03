@@ -636,8 +636,9 @@ class DoctorTests(unittest.TestCase):
 
     def prs(self, objects):
         """Restate's state: each PR object, by its URL, holding its keys."""
-        self.replies["state"] = {"rows": [{"service_name": "PR", "service_key": url, "key": key, "value_utf8": json.dumps(v)}
-                                          for url, held in objects.items() for key, v in held.items()]}
+        self.replies["state"] = {"rows": [
+            {"service_name": "PR", "service_key": url, "key": key, "value_utf8": json.dumps(v)}
+            for url, held in objects.items() for key, v in held.items()]}
 
     def test_an_open_tasks_pr_unread_for_two_polls_is_one_problem_filed_once_for_the_cos_chief(self):
         """Today's replay: PR.last read 22 minutes ago, the Poller's reads 330 s apart (COS_POLL_S's default)."""

@@ -1578,7 +1578,8 @@ def _canary():
         return f"canary:{sha}", _canary_failure(record, sha), record.get("log")
     if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
         since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
-        return "canary:unfetched", f"the canary has not fetched main from {canary.src()} since {since}: {unfetched[1]}", None
+        return ("canary:unfetched", f"the canary has not fetched main from {canary.src()} since {since}: "
+                                    f"{unfetched[1]}", None)
     return (None, f"canary: the installed cos check ({__version__}) passes on main @ {sha}", record.get("log")) \
         if record else None
 
@@ -1601,17 +1602,22 @@ def _canary_failure(record, sha):
                 f"fail{'s' if len(alone) == 1 else ''} run alone too; reproduce it with "
                 f"`make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
                 f"{first['log']}, the pass's {log}; its rerun ends:" + "".join(f"\n  {line}" for line in tail))
-    if left:
+    if not reruns:
+        return f"{head}; log {log}"
+    rerun = f"`rm {canary.home() / 'result.json'}` reruns the pass; log {log}"
+    try:
+        interrupted = bool(canary.INTERRUPTED.search(Path(log).read_text(errors="replace")))
+    except (OSError, TypeError):
+        interrupted = False
+    if left or interrupted:
+        why = f"{', '.join(left)} {'was' if len(left) == 1 else 'were'} not rerun before the pass's limit" if left \
+            else "the check was interrupted before it ran every unit"
         return (f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
-                f"run alone, and {', '.join(left)} {'was' if len(left) == 1 else 'were'} not rerun before the pass's "
-                f"limit, so it may still be a defect; log {log}")
-    if passed:
-        return (f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
-                f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
-                f"{', '.join(str(e.get('load')) for e in passed)} before each rerun; nothing to fix in cos: if it "
-                "recurs, shed load (fewer leads or checks) on this machine; "
-                f"`rm {canary.home() / 'result.json'}` reruns the pass; log {log}")
-    return f"{head}; log {log}"
+                f"run alone, and {why}, so it may still be a defect; {rerun}")
+    return (f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
+            f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
+            f"{', '.join(str(e.get('load')) for e in passed)} before each rerun; nothing to fix in cos: if it recurs, "
+            f"shed load (fewer leads or checks) on this machine; {rerun}")
 
 
 def _canary_problems():
@@ -1634,8 +1640,9 @@ def _pr_problems():
     tasks = []
     for ledger in effects.ledgers()[1]:
         found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
-        tasks += [(ledger, t) for t, *_ in effects.open_rows(found) if prstate.pr_key((t.get("fields") or {}).get("pr"))] \
-            if found else []
+        for t, *_ in effects.open_rows(found) if found else []:
+            if prstate.pr_key((t.get("fields") or {}).get("pr")):
+                tasks.append((ledger, t))
     try:
         objects = board.read() if tasks else {}
     except board.ingress.Error:
@@ -1656,8 +1663,8 @@ def _poller_lag(reads, now):
     if not late:
         return {}
     url, at = min(late.items(), key=lambda read: read[1])
-    load, cores = os.getloadavg()[0], os.cpu_count() or 1
-    why = (f"the machine is overloaded (load {load:.1f} on {cores} cores): reads queue behind it; shed load (fewer "
+    load, cores = canary.load(), os.cpu_count() or 1
+    why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
            "leads or checks) first" if load >= cores else "the Poller is not reading: look for a paused or "
            "backing-off Poller invocation (`cos doctor`), then `cos install-launchd --refresh`")
     many = len(late) > 1
@@ -1704,7 +1711,8 @@ def _stuck(reads, objects, now):
         todo = "; ".join(prstate.todo(s))
         do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
             and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
-        measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else "and no `cos check` log"
+        measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else \
+            "and no `cos check` log"
         # shortcut: an item key holds 128 characters, so a PR of an owner and repo over ~80 characters is never filed
         # (one stderr line a run); key it by a hash of the URL, as the watchdog's orphan items are, if one shows up.
         found[f"stuck:{prstate.pr_key(url)}:{s['sha'][:7]}"] = (Path(ledger).name, (
@@ -1916,7 +1924,8 @@ def doctor(args):
     if args:
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs), **_sweep_problems(), **(_distill_problems() if orchestrator else {})},
+                       **_machine_problems(procs), **_sweep_problems(),
+                       **(_distill_problems() if orchestrator else {})},
                       {**_canary_problems(), **_pr_problems()} if orchestrator else {})
     problems = []
 
