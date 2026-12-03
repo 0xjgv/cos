@@ -4,3 +4,4 @@ Every test of the passing class runs once, the run exits 1, and the output of ea
 With one unit at a time, the `.sh` files and `test_durable*` classes start first, by name, then the other classes by their test count, most first.
 On SIGTERM the runner sends a running `.sh` unit SIGTERM, so the unit's EXIT trap runs, then prints the failures collected so far and exits 130.
 A SIGKILL of the runner's process group, as the canary sends past its limit, ends its units too.
+A unit's environment holds only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, the runner's junk values and a `HOME` of its own, removed when the unit ends: a real-looking `LEDGER_AS`, `LEDGER_DIR`, `REASON_NETWORK`, `COS_INVOKED_AS` or a new variable in the runner's environment never reaches it.

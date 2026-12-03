@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,6 +15,12 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# A unit's whole environment: these few from the runner's, then junk where a forgotten stub would reach real state
+# (a chief's ledger, this machine's restate-server, Reason's pop-ups), and HOME, a temp dir of its own.
+PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
+JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
+        "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
+        "BUMP": "leaked-bump", "COS_ROLE": "leaked-cos-role", "REASON_NETWORK": "/nonexistent/leaked-reason-network"}
 COLLECT = """
 import collections, contextlib, json, sys, unittest
 def ids(suite):
@@ -50,13 +57,15 @@ def run(todo, jobs, done):
         while todo or running:
             while todo and len(running) < jobs:
                 name, argv = todo.pop(0)
-                out = tempfile.TemporaryFile()
-                running.append((name, out, time.monotonic(), subprocess.Popen(
-                    argv, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)))
+                out, home = tempfile.TemporaryFile(), tempfile.mkdtemp(prefix="cos-test-home-")
+                env = {**{k: os.environ[k] for k in PASSED if k in os.environ}, **JUNK, "HOME": home}
+                running.append((name, out, home, time.monotonic(), subprocess.Popen(
+                    argv, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)))
             time.sleep(0.1)
-            for unit in [u for u in running if u[3].poll() is not None]:
+            for unit in [u for u in running if u[4].poll() is not None]:
                 running.remove(unit)
-                name, out, start, proc = unit
+                name, out, home, start, proc = unit
+                shutil.rmtree(home, ignore_errors=True)
                 secs = time.monotonic() - start
                 out.seek(0)
                 done.append((name, proc.returncode, secs, out.read().decode(errors="replace")))
@@ -65,11 +74,12 @@ def run(todo, jobs, done):
         for *_, proc in running:
             proc.terminate()
         end = time.monotonic() + 5
-        for *_, proc in running:
+        for _, _, home, _, proc in running:
             try:
                 proc.wait(max(end - time.monotonic(), 0))
             except subprocess.TimeoutExpired:
                 proc.kill()
+            shutil.rmtree(home, ignore_errors=True)
 
 
 def main():

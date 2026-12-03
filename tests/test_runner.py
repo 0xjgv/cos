@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import shutil
@@ -22,6 +23,12 @@ class PassTests(unittest.TestCase):
 class FailTests(unittest.TestCase):
     def test_fails(self):
         self.fail("the failing class's message")
+"""
+ENV_PROBE = """import json, os, unittest
+class EnvTests(unittest.TestCase):
+    def test_env(self):
+        with open("env.json", "w") as f:
+            json.dump(dict(os.environ), f)
 """
 # Its EXIT trap runs on SIGTERM, never on SIGKILL; a sleep a broken runner leaks ends in 30 s.
 SLEEPER = "trap 'kill $!; echo trapped >trapped.txt' EXIT\nsleep 30 &\necho $$ >sleeper.pid\nwait\n"
@@ -83,6 +90,24 @@ class RunnerTests(unittest.TestCase):
         self.assertIn("the failing class's message", run.stdout)
         self.assertIn("===== FAIL test_broken (exit 1)\n", run.stdout)
         self.assertIn("No module named 'no_such_module_here'", run.stdout)
+
+    def test_a_unit_sees_only_the_allowlist_the_junk_and_a_home_of_its_own(self):
+        root = self.tree({"test_env.py": ENV_PROBE})
+        real = Path.home() / ".local" / "state" / "cos"
+        env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "LEDGER_AS": "cos-real-lead",
+               "LEDGER_DIR": str(real / "cos-cos"), "REASON_NETWORK": str(Path.home() / ".local" / "bin" / "reason"),
+               "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real)}
+        run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
+                             timeout=60)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        seen = json.loads((root / "env.json").read_text())
+        self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
+                         ["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME", "LEDGER_AS",
+                          "LEDGER_DIR", "PATH", "REASON_NETWORK"])
+        self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),
+                         ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir", "/nonexistent/leaked-reason-network"))
+        self.assertNotIn(str(Path.home()), seen["HOME"])
+        self.assertFalse(Path(seen["HOME"]).exists(), "the unit's HOME outlived it")
 
     def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
         root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),
