@@ -13,8 +13,11 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import claim  # noqa: E402
 import doorbell  # noqa: E402
 import restart  # noqa: E402
+import review_queue  # noqa: E402
+from test_restart import Claude  # noqa: E402
 
 REAL_VIM = doorbell.vim
 
@@ -223,6 +226,157 @@ class Loop(Base):
         self.a.unread = 1
         self.run_loop(3, conv=None)
         self.assertEqual(self.a.keys, [])
+
+
+def ask(n, age_s, since=0.0):
+    """A cos queue ask item waiting age_s, in the queue from the test clock's since on."""
+    return {"id": f"cos-x:ask:#{n}", "kind": "ask", "ask": f"Port {n}?", "text": f"Port {n}?", "options": [],
+            "age_s": age_s, "since": since}
+
+
+class Decisions(unittest.TestCase):
+    """A Claude Code chief that asks the human its decisions (chief.json's asks), in a Rex pane: the doorbell rings it
+    when a decision is overdue, so its next turn's hook puts it to the human. Its registry, pane, the ledger's queue
+    (review_queue.waiting) and what waits on the chief (claim.owed) are faked; its question state is a real file."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.ledger = self.tmp / "cos-x"
+        self.ledger.mkdir()
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": [], "asks": True, "overdue": True}))
+        self.c = Claude(pid=77)
+        self.t = 1_000_000.0
+        self.items, self.owed, self.reads = [ask(1, 3600)], None, 0
+        advance = lambda s: setattr(self, "t", self.t + s)
+        patches = [
+            mock.patch.object(restart, "sleep", advance),
+            mock.patch.object(restart, "registry", lambda pid, config=None: self.c.registry() if pid == 77 else None),
+            mock.patch.object(restart, "screen", lambda pane: self.c.screen()),
+            mock.patch.object(restart, "vt", lambda pane: self.c.vt()),
+            mock.patch.object(restart, "rex_send", lambda pane, text: self.c.send(text)),
+            mock.patch.object(restart, "rex_key", lambda pane, key: self.c.key(key)),
+            mock.patch.object(restart, "vim", lambda pid, config=None: True),
+            mock.patch.object(doorbell, "now", lambda: self.t),
+            mock.patch.object(doorbell, "sleep", advance),
+            mock.patch.object(doorbell, "me", lambda conv: self.fail("a Claude Code chief's mail is Reason's to push")),
+            mock.patch.object(review_queue, "waiting", self.waiting),
+            mock.patch.object(claim, "owed", lambda ledger, conv: self.owed),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def waiting(self, ledger):
+        self.reads += 1
+        return [dict(i) for i in self.items if self.t >= i["since"]]
+
+    def run_loop(self, seconds):
+        left = iter(range(int(seconds / doorbell.STEP_S)))
+        with mock.patch.object(doorbell, "alive", lambda pid: next(left, None) is not None), \
+                redirect_stdout(io.StringIO()) as out:
+            doorbell.main(self.ledger, 77, {"session": "block:c", "block": "block:c"})
+        return out.getvalue()
+
+    def test_an_idle_chief_with_an_overdue_decision_gets_the_line_and_enter(self):
+        out = self.run_loop(10)
+        self.assertEqual(self.c.keys, [("send", doorbell.DECISION), ("key", "enter")])
+        self.assertEqual(self.c.entered, [doorbell.DECISION])
+        self.assertIn("cos-x: rang for cos-x:ask:#1", out)
+        # Not the human's prompt, so the hook files no request and offers the overdue decisions alone.
+        self.assertFalse(claim.typed(doorbell.DECISION))
+
+    def test_a_half_typed_prompt_an_open_question_a_held_gate_or_nothing_overdue_gets_no_key(self):
+        def stays_quiet(why):
+            self.run_loop(10)
+            self.assertEqual(self.c.keys, [], why)
+        self.c.composer = "half a thought"
+        stays_quiet("a draft in the prompt")
+        self.c.composer = ""
+        state = claim.asks_path(self.ledger, f"claude-code:{self.c.sid}")
+        state.parent.mkdir()
+        self.c.status = "waiting"  # a dialog shows, as Claude Code's registry reads while one does
+        stays_quiet("a question open")
+        self.c.status = "idle"
+        self.owed = "1 open item in ledger inbox"
+        stays_quiet("something waits on the chief")
+        self.owed, self.items = None, [ask(1, 60)]
+        stays_quiet("nothing overdue")
+        # Asked already this session (the state's asked): its next turn would offer nothing.
+        self.items = [ask(1, 3600)]
+        state.write_text(json.dumps({"cleared": [], "asked": review_queue.questions(self.items)}))
+        stays_quiet("asked")
+        # A chief started before it asked overdue decisions (chief.json's asks, no overdue): its turn would offer none.
+        state.unlink()
+        (self.ledger / "chief.json").write_text(json.dumps({"procs": [], "asks": True}))
+        stays_quiet("an older chief")
+
+    def test_it_rings_again_only_after_cos_bell_min_and_retries_a_failed_ring_each_minute(self):
+        self.run_loop(29 * 60)
+        self.assertEqual(self.c.entered, [doorbell.DECISION], "the turn asked nothing, but 30 minutes have not passed")
+        self.run_loop(31 * 60)
+        self.assertEqual(self.c.entered, [doorbell.DECISION] * 3)
+        # A ring a draft stopped is tried again at the next minute's read, not COS_BELL_MIN later.
+        self.c.composer = "half a thought"
+        real, tries = restart.type_command, []
+
+        def ring(*a, **k):
+            tries.append(1)
+            if len(tries) == 3:
+                self.c.composer = ""  # the human sent their draft
+            return real(*a, **k)
+        with mock.patch.object(restart, "type_command", ring):
+            self.run_loop(10 * 60)
+        self.assertEqual((len(tries), self.c.entered), (3, [doorbell.DECISION] * 4))
+
+    def test_it_rings_for_the_four_a_turn_offers_and_at_once_for_the_next(self):
+        self.items = [ask(n, 3600) for n in range(1, 6)]
+        state = claim.asks_path(self.ledger, f"claude-code:{self.c.sid}")
+        state.parent.mkdir()
+        real = restart.type_command
+
+        def ring(*a, **k):
+            got = real(*a, **k)
+            if not state.exists():  # that turn asked the first 4
+                state.write_text(json.dumps({"cleared": [], "asked": review_queue.questions(self.items[:4])}))
+            return got
+        with mock.patch.object(restart, "type_command", ring):
+            out = self.run_loop(3 * 60)
+        self.assertEqual(self.c.entered, [doorbell.DECISION] * 2)
+        self.assertIn("rang for cos-x:ask:#1, cos-x:ask:#2, cos-x:ask:#3, cos-x:ask:#4\n", out)
+        self.assertIn("rang for cos-x:ask:#5\n", out)
+
+    def test_a_ring_the_humans_draft_stops_logs_no_word_of_it(self):
+        self.c.composer = "private unsent draft 1234"
+        out = self.run_loop(10)
+        self.c.composer = ""
+        self.c.after_type = lambda c: setattr(c, "composer", c.composer + " private")
+        out += self.run_loop(10)
+        self.assertIn("no ring: its prompt holds other text\n", out)
+        self.assertIn("no ring: after typing cos: a decision waits on the human., its prompt reads\n", out)
+        self.assertNotIn("private", out)
+
+    def test_a_new_overdue_decision_rings_at_once(self):
+        self.items.append(ask(2, 3600, since=self.t + 300))
+        out = self.run_loop(10 * 60)
+        self.assertEqual(self.c.entered, [doorbell.DECISION] * 2)
+        self.assertIn("rang for cos-x:ask:#1, cos-x:ask:#2", out)
+
+    def test_a_failed_read_costs_a_minute_not_the_doorbell(self):
+        def waiting(ledger):
+            if not self.reads:
+                self.reads += 1
+                raise KeyError("kind")
+            return self.waiting(ledger)
+        with mock.patch.object(review_queue, "waiting", waiting):
+            out = self.run_loop(2 * 60)
+        self.assertIn("cos-x: no ring: KeyError: 'kind'", out)
+        self.assertEqual(self.c.entered, [doorbell.DECISION])
+
+    def test_the_decisions_are_read_once_a_minute(self):
+        self.items = [ask(1, 60)]
+        self.run_loop(10 * 60)
+        self.assertEqual(self.reads, 10)
 
 
 if __name__ == "__main__":
