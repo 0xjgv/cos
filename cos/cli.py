@@ -1641,7 +1641,9 @@ def _canary_failure(record, sha):
             else "the check was interrupted before it ran every unit"
         return "unknown", (
             f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
-            f"run alone, and {why}, so it may still be a defect; {rerun}")
+            f"run alone ({', '.join(str(e.get('unit')) for e in passed) or 'none'}), and {why}, so it may still be a "
+            f"defect; load {record.get('load')} on {os.cpu_count()} cores when the check started; {rerun}, and a unit "
+            f"that fails again run alone is the defect")
     return "load", (
         f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
         f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
@@ -1695,8 +1697,10 @@ def _poller_lag(reads, now):
     url, at = min(late.items(), key=lambda read: read[1])
     load, cores = canary.load(), os.cpu_count() or 1
     why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
-           "leads or checks) first" if load >= cores else "the Poller is not reading: look for a paused or "
-           "backing-off Poller invocation (`cos doctor`), then `cos install-launchd --refresh`")
+           "leads or checks) first; reads still behind once load is under the cores are the Poller's: look for a paused "
+           "or backing-off Poller invocation (`cos doctor`)" if load >= cores else "the Poller is not reading: look for a paused or "
+           "backing-off Poller invocation (`cos doctor`) and fix or kill it; with none, `cos install-launchd --refresh` "
+           f"restarts it (load {load} on {cores} cores)")
     many = len(late) > 1
     return {"poller-lag": ("cos", (
         f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
@@ -1757,13 +1761,12 @@ def _stuck_key(url, sha):
 
 
 def _flag(target, text, key, evidence):
-    """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor from no ledger, run in / so
-    target names a ledger, never a directory in this cwd (the cos repo holds cos/): None once the item is filed or
-    found open, else why not."""
-    env = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
+    """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor, run in / so target names a
+    ledger, never a directory in this cwd (the cos repo holds cos/); LEDGER_DIR stays, so flag finds ledgers under the
+    state root doctor read them from: None once the item is filed or found open, else why not."""
     argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key, *(("--evidence", evidence) if evidence else ())]
     try:
-        done = subprocess.run(argv, env=dict(env, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
+        done = subprocess.run(argv, env=dict(os.environ, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=120, cwd="/")
     except (OSError, subprocess.TimeoutExpired) as e:
         return str(e)

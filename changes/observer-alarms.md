@@ -10,5 +10,5 @@ On the orchestrator, open tasks' PRs the Poller has not read for two of its read
 Before, `cos board` printed `oldest PR read 22m ago` and nothing alerted.
 A PR read on time whose flags have stood with no push past two of the Poller's reads plus its task's measured `cos check` time is one `stuck:<hash of the PR and head>` item in its task's ledger, naming the flags, the age, the bound, the lead's pane and what to do;
 `PR.last` gains `flags_since`, set from the next read after the update.
-Before, #212 sat conflicting for half an hour while its lead fought a 26-minute check, and only its one WAKE said so.
+Before, #212 sat conflicting with no push for two hours, and only its one WAKE said so.
 `scripts/test.py` runs a filter that names a unit as that unit alone, so `claim.sh` no longer also runs every `*claim.sh`, and `make test UNITS=<unit>` passes units to it.

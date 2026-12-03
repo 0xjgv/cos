@@ -677,9 +677,11 @@ class DoctorTests(unittest.TestCase):
         self.task("cos-b", "t212", pr=PR212)
         self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
         for load, why in ((84.0, "the machine is overloaded (load 84.0 on 12 cores): reads queue behind it; shed load "
-                                 "(fewer leads or checks) first"),
+                                 "(fewer leads or checks) first; reads still behind once load is under the cores are the "
+                                 "Poller's: look for a paused or backing-off Poller invocation (`cos doctor`)"),
                           (3.0, "the Poller is not reading: look for a paused or backing-off Poller invocation (`cos "
-                                "doctor`), then `cos install-launchd --refresh`")):
+                                "doctor`) and fix or kill it; with none, `cos install-launchd --refresh` restarts it "
+                                "(load 3.0 on 12 cores)")):
             with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
                     mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
                 [(key, (target, text, evidence))] = cli._pr_problems().items()
@@ -687,7 +689,7 @@ class DoctorTests(unittest.TestCase):
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
     def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):
-        """#212: CONFLICTING from main's merge on, while its lead fought a 1587 s cos check."""
+        """A #212-like PR: CONFLICTING with no push, its task's newest cos check 1587 s."""
         self.real_ledger()
         wt = self.dir / "wt212"
         (wt / ".cos/check").mkdir(parents=True)

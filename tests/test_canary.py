@@ -170,9 +170,11 @@ class CanaryTests(unittest.TestCase):
         self.run_pass()
         [text] = [t for _, t, _ in cli._canary_problems().values()]
         self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 2 of its 2 failed "
-                               "units pass run alone, and the check was interrupted before it ran every unit, so it "
-                               f"may still be a defect; `rm {self.state}/.canary/result.json` reruns the pass; log "
-                               f"{canary.result()['log']}")
+                               "units pass run alone (test_durable_pr.StopGateTests, claim.sh), and the check was interrupted before it ran "
+                               f"every unit, so it may still be a defect; load {canary.result()['load']} on "
+                               f"{os.cpu_count()} cores when the check started; `rm {self.state}/.canary/result.json` "
+                               f"reruns the pass; log {canary.result()['log']}, and a unit that fails again run alone "
+                               "is the defect")
 
     def test_a_unit_that_fails_alone_is_a_defect_shown_with_its_output(self):
         (self.dir / "fails").touch()
@@ -205,9 +207,11 @@ class CanaryTests(unittest.TestCase):
         [(key, (_, text, _))] = cli._canary_problems().items()
         self.assertEqual(key, f"canary:{sha[:7]}:unknown")
         self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 3 failed "
-                               "units passes run alone, and claim.sh, test_board.Board were not rerun before the "
-                               f"pass's limit, so it may still be a defect; `rm {self.state}/.canary/result.json` "
-                               f"reruns the pass; log {canary.result()['log']}")
+                               "units passes run alone (test_queue.Queue), and claim.sh, test_board.Board were not "
+                               "rerun before the pass's limit, so it may still be a defect; load "
+                               f"{canary.result()['load']} on {os.cpu_count()} cores when the check started; `rm "
+                               f"{self.state}/.canary/result.json` reruns the pass; log {canary.result()['log']}, and "
+                               "a unit that fails again run alone is the defect")
 
     def test_a_new_verdict_at_the_same_sha_is_filed_again(self):
         """Load or a flake, then the pass rerun (`rm result.json`) at the same SHA finds a defect: a second item."""
@@ -239,9 +243,10 @@ class CanaryTests(unittest.TestCase):
         (self.state / ".canary/result.json").write_text(json.dumps(record))
         [text] = [t for _, t, _ in cli._canary_problems().values()]
         self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 2 failed "
-                               "units passes run alone, and test_board.Board was not rerun before the pass's limit, so "
-                               f"it may still be a defect; `rm {self.state}/.canary/result.json` reruns the pass; log "
-                               f"{record['log']}")
+                               "units passes run alone (claim.sh), and test_board.Board was not rerun before the pass's "
+                               f"limit, so it may still be a defect; load {record['load']} on {os.cpu_count()} cores "
+                               f"when the check started; `rm {self.state}/.canary/result.json` reruns the pass; log "
+                               f"{record['log']}, and a unit that fails again run alone is the defect")
 
     def test_a_pass_is_no_problem_and_runs_again_only_for_a_new_main_or_version(self):
         first = self.commit()
