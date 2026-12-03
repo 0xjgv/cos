@@ -60,6 +60,11 @@ class RepoTest(StateTest):
         subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True,
                        capture_output=True)
 
+    def assert_grants(self, args, paths, msg=None):
+        """What a codex argv's fence grants each of paths is the read, write or deny paths gives it."""
+        fs = filesystem(args)
+        self.assertEqual({str(p): access(fs, str(p)) for p in paths}, {str(p): v for p, v in paths.items()}, msg)
+
     def setUp(self):
         super().setUp()
         self.repo = self.tmp / "repo"
@@ -178,6 +183,18 @@ AGY_RUN = mock.Mock(returncode=0, stderr="", stdout=json.dumps(
 SECRET_FILES = (".credentials.json", "auth.json", ".env*", "*.pem", "*.key")
 
 
+def harnesses(runs, result=None, during=lambda command: None):
+    """A subprocess.run that runs git for real and stubs each harness: it adds (argv, kwargs) to runs, calls
+    during(argv), then returns result, else that harness's canned run."""
+    def run(command, **kwargs):
+        if command[0] == "git":
+            return REAL_RUN(command, **kwargs)
+        runs.append((command, kwargs))
+        during(command)
+        return result or {"claude": OK_RUN, "codex": CODEX_RUN, "agy": AGY_RUN}[command[0]]
+    return run
+
+
 def codex_config(args):
     """Each -c value of a codex argv, read as TOML as codex reads it."""
     config = {}
@@ -239,14 +256,7 @@ class OtherHarnessTest(RepoTest):
         """answer on spec, git run for real and the harness stubbed (during(argv) as it runs): what answer returned,
         then the harness's argv and kwargs."""
         runs = []
-
-        def run(command, **kwargs):
-            if command[0] == "git":
-                return REAL_RUN(command, **kwargs)
-            runs.append((command, kwargs))
-            during(command)
-            return result
-        with mock.patch.object(teammate.subprocess, "run", side_effect=run):
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result, during)):
             got = teammate.answer(self.home, "CONTRACT\n\nROLE", teammate.parse_harness(spec), "me/cos", "how many?",
                                   resume)
         return got, *runs[-1]
@@ -324,8 +334,7 @@ class OtherHarnessTest(RepoTest):
                 (snapshot, _), = copies(args).items()
                 paths = {git_dir / "HEAD": "deny", git_dir / "objects/ab/cd": "deny",
                          Path(snapshot) / "FACT.txt": "read", self.home / "PROFILE.md": "read"}
-                self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths},
-                                 {str(p): v for p, v in paths.items()})
+                self.assert_grants(args, paths)
 
     def test_a_codex_teammate_is_denied_each_object_store_its_repo_borrows_wherever_it_lies(self):
         # A --shared or --reference clone reads its objects from another repo's store, so each commit there, a .env
@@ -342,8 +351,7 @@ class OtherHarnessTest(RepoTest):
         (snapshot, _), = copies(args).items()
         paths = {**{store / ".git/objects/ab/cd": "deny" for store in (shared, self.repo, lib, third, accented)},
                  Path(snapshot) / "FACT.txt": "read", Path(snapshot) / ".git/objects/ab/cd": "read"}
-        self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths},
-                         {str(p): v for p, v in paths.items()})
+        self.assert_grants(args, paths)
 
     def test_a_codex_teammate_is_refused_before_it_runs_when_a_path_its_fence_denies_holds_a_char_codex_ignores(self):
         # codex's sandbox ignores a rule on a path with a control or glob character in it (measured on codex-cli
@@ -379,14 +387,13 @@ class OtherHarnessTest(RepoTest):
             with mock.patch.dict(os.environ, HOME=str(home)):
                 _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
             paths = {**dict.fromkeys(later, "deny"), **own}
-            self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths},
-                             {str(p): v for p, v in paths.items()}, home)
+            self.assert_grants(args, paths, home)
         with mock.patch.dict(os.environ, COS_STATE=str(self.repo / ".state")):
             _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
         (snapshot, _), = copies(args).items()
         paths = {self.repo: "read", Path(snapshot) / "FACT.txt": "read", self.repo / "FACT.txt": "deny",
                  self.repo / ".git/HEAD": "deny", **own}
-        self.assertEqual({str(p): access(filesystem(args), str(p)) for p in paths}, {str(p): v for p, v in paths.items()})
+        self.assert_grants(args, paths)
 
     def test_a_codex_teammate_is_denied_each_mounted_volume_but_the_way_to_what_it_reads(self):
         # Another repo on a mounted volume reads under the fence's `/` read. A link there (/Volumes/Macintosh HD -> /)
@@ -398,12 +405,11 @@ class OtherHarnessTest(RepoTest):
             (root / "Macintosh HD").symlink_to("/")
             with mock.patch.object(teammate, "VOLUMES", root):
                 _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
-            fs = filesystem(args)
             (snapshot, _), = copies(args).items()
-            paths = {volumes / "shared/project-b/report.txt": "deny", Path(snapshot) / "FACT.txt": "read",
-                     self.home / "PROFILE.md": "read", self.home / "memory/x.md": "write"}
-            self.assertEqual({str(p): access(fs, str(p)) for p in paths}, {str(p): v for p, v in paths.items()}, root)
-            self.assertNotIn(str(root / "Macintosh HD"), fs, root)
+            self.assert_grants(args, {volumes / "shared/project-b/report.txt": "deny",
+                                      Path(snapshot) / "FACT.txt": "read", self.home / "PROFILE.md": "read",
+                                      self.home / "memory/x.md": "write"}, root)
+            self.assertNotIn(str(root / "Macintosh HD"), filesystem(args), root)
             (root / "Macintosh HD").unlink()
 
     def test_a_codex_teammate_is_refused_when_codex_system_config_gives_it_an_mcp_server(self):
@@ -478,24 +484,20 @@ class OtherHarnessTest(RepoTest):
         codex.chmod(0o755)
         with mock.patch.dict(os.environ, HOME=str(self.tmp), PATH=f"{codex.parent}:{os.environ['PATH']}"):
             _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)  # the repo and the teammate under ~
-        fs = filesystem(args)
         denies += [self.repo, self.repo / "FACT.txt", self.repo / ".git/HEAD"]  # the repo the snapshot copies
         # ~ stays readable: git stats each dir above the snapshot, and a ~ deny would stop it.
         reads = [Path(*copies(args)) / "FACT.txt", self.home / "PROFILE.md", self.tmp / ".codex/AGENTS.md",
                  Path("/usr/bin/git"), self.tmp, codex]
-        self.assertEqual({str(p): access(fs, str(p)) for p in reads + denies},
-                         {**dict.fromkeys(map(str, reads), "read"), **dict.fromkeys(map(str, denies), "deny")})
-        self.assertEqual(access(fs, str(self.home / "memory/note.md")), "write")
+        self.assert_grants(args, {**dict.fromkeys(reads, "read"), **dict.fromkeys(denies, "deny"),
+                                  self.home / "memory/note.md": "write"})
 
     def test_a_codex_teammate_runs_codex_itself_and_reads_agents_md_but_nothing_else_in_codex_home(self):
         _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
-        fs = filesystem(args)
         codex = Path.home() / ".codex"
         reads = ("packages/standalone/current/bin/codex", "AGENTS.md")
         denies = ("auth.json", ".credentials.json", "sessions/2026/12/02/rollout.jsonl", "archived_sessions/r.jsonl",
                   "history.jsonl", "config.toml", "state_5.sqlite", "shell_snapshots/s.sh", "a_file_codex_adds_later")
-        self.assertEqual({p: access(fs, str(codex / p)) for p in reads + denies},
-                         {**dict.fromkeys(reads, "read"), **dict.fromkeys(denies, "deny")})
+        self.assert_grants(args, {**{codex / p: "read" for p in reads}, **{codex / p: "deny" for p in denies}})
 
     def test_a_codex_thread_resumes_after_the_options_and_a_failed_turn_raises(self):
         got, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, "t-0")
@@ -536,10 +538,9 @@ class OtherHarnessTest(RepoTest):
             self.assertEqual((seen["commits"], seen["older"], got[0]), ("1\n", 128, f"See {self.repo}/FACT.txt."), home)
             self.assertEqual({p: v for p, v in fs.items() if v != "deny" and Path(p).is_relative_to(self.repo)},
                              {str(self.home): "read", str(self.home / "memory"): "write"}, home)
-            paths = {self.repo / ".git/HEAD": "deny", self.repo / ".git/objects/ab/cd": "deny",
-                     self.repo / "FACT.txt": "deny", seen["snapshot"] / "FACT.txt": "read",
-                     seen["snapshot"] / ".git/objects/ab/cd": "read"}
-            self.assertEqual({str(p): access(fs, str(p)) for p in paths}, {str(p): v for p, v in paths.items()}, home)
+            self.assert_grants(args, {self.repo / ".git/HEAD": "deny", self.repo / ".git/objects/ab/cd": "deny",
+                                      self.repo / "FACT.txt": "deny", seen["snapshot"] / "FACT.txt": "read",
+                                      seen["snapshot"] / ".git/objects/ab/cd": "read"}, home)
 
     def test_a_global_codex_teammate_reads_its_own_folder_and_no_other_config(self):
         home = self.tmp / "home"
@@ -643,8 +644,7 @@ class OtherHarnessTest(RepoTest):
             said = set()
             for spec in ("codex:gpt-6.2-astra:high", "agy:gemini-4-neon-xhigh"):
                 runs = []
-                harness = lambda c, **k: REAL_RUN(c, **k) if c[0] == "git" else runs.append(c)
-                with mock.patch.object(teammate.subprocess, "run", side_effect=harness), \
+                with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs)), \
                         self.assertRaises(profiles.Error) as caught:
                     teammate.answer(home, "T", teammate.parse_harness(spec), "me/cos", "q")
                 self.assertEqual(runs, [], spec)
@@ -1111,18 +1111,13 @@ class AskTest(RepoTest):
         self.log = self.tmp / "state/teammates/echo/requests.jsonl"
 
     def ask(self, question, thread=None, result=OK_RUN):
-        claude = []
-
-        def run(command, **kwargs):
-            if command[0] == "git":
-                return REAL_RUN(command, **kwargs)
-            claude.append(command)
-            return result
-        with mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stdout") as out, \
-                mock.patch("sys.stderr") as err, mock.patch.dict(os.environ, LEDGER_AS="lead-x"):
+        runs = []
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs, result)), \
+                mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err, \
+                mock.patch.dict(os.environ, LEDGER_AS="lead-x"):
             rc = teammate.ask("echo", question, thread)
         printed = lambda stream: "".join(c.args[0] for c in stream.write.call_args_list)
-        return rc, printed(out), printed(err), claude
+        return rc, printed(out), printed(err), [argv for argv, _ in runs]
 
     def entries(self):
         return teammate.entries(self.log)
@@ -1221,15 +1216,9 @@ class GlobalAskTest(RepoTest):
     def run_quietly(self, call):
         """call() with each harness stubbed (git runs for real); its rc and the harness argv it ran last."""
         runs = []
-
-        def run(command, **kwargs):
-            if command[0] == "git":
-                return REAL_RUN(command, **kwargs)
-            runs.append(command)
-            return {"claude": OK_RUN, "codex": CODEX_RUN, "agy": AGY_RUN}[command[0]]
-        with mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stdout"), \
+        with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs)), mock.patch("sys.stdout"), \
                 mock.patch("sys.stderr"):
-            return call(), runs[-1] if runs else None
+            return call(), runs[-1][0] if runs else None
 
     def ask(self, spec):
         write_profile(self.home / "PROFILE.md", f"description: d\nharness: {spec}\n")
@@ -1272,8 +1261,8 @@ class GlobalAskTest(RepoTest):
                      self.wt / "sub/x.py": "deny", self.wt / "made-during-the-run.txt": "deny",
                      self.repo / "x.py": "deny", sibling / "x.py": "deny",
                      Path(snapshot) / "sub/x.py": "read"}
-            self.assertEqual((repo, {str(p): access(filesystem(args), str(p)) for p in paths}),
-                             (str(self.wt), {str(p): v for p, v in paths.items()}), home)
+            self.assertEqual(repo, str(self.wt), home)
+            self.assert_grants(args, paths, home)
 
     def lessons_from(self, *cwds):
         """A `lesson:` asked from each cwd in turn; the dir each one's log entry records."""
@@ -1331,19 +1320,14 @@ class GlobalAskTest(RepoTest):
             write_profile(self.home / "PROFILE.md", f"description: d\nharness: {spec}\n")
             (self.tmp / "state/teammates/g/tidy.json").unlink(missing_ok=True)
             runs = []
-
-            def run(command, **kwargs):
-                if command[0] == "git":
-                    return REAL_RUN(command, **kwargs)
-                runs.append(command)
-                return {"codex": CODEX_RUN, "agy": AGY_RUN}[command[0]]
-            with mock.patch.object(teammate.subprocess, "run", side_effect=run), mock.patch("sys.stdout") as out, \
-                    mock.patch("sys.stderr") as err:
+            with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses(runs)), \
+                    mock.patch("sys.stdout") as out, mock.patch("sys.stderr") as err:
                 rc = teammate.tidy("g")
             printed = lambda stream: "".join(c.args[0] for c in stream.write.call_args_list)
             self.assertEqual((rc, len(runs), printed(out)), (0, 1, "ANSWER: 7\n"), (spec, printed(err)))
-            self.assertEqual(list(copies(runs[0]).values()), [str(self.wt)], spec)
-            prompt = runs[0][-1] if spec.startswith("codex") else runs[0][runs[0].index("-p") + 1]
+            (args, _), = runs
+            self.assertEqual(list(copies(args).values()), [str(self.wt)], spec)
+            prompt = args[-1] if spec.startswith("codex") else args[args.index("-p") + 1]
             self.assertIn(json.dumps(str(self.wt)), prompt, spec)
             self.assertNotIn(json.dumps(str(bad)), prompt, spec)
             self.assertEqual(printed(err).count("\n"), 1, spec)

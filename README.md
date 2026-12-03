@@ -544,59 +544,18 @@ The asker decides whether a question continues an earlier answer's thread; any o
   On claude it runs one `claude -p`, with `--add-dir` that repo, the profile's model and effort, `cos/agents/teammate.md` then the role as its appended system prompt, its auto-memory in `memory/`, `dontAsk` permissions and credential files denied.
   The teammate's own `.claude/settings.json` rides `--settings`, its grants added to those, because Claude Code ignores a project's settings in a dir nobody trusted, as a global teammate's is.
   The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
-  On codex it runs one `codex exec` with no user config, rules, apps, hooks or web search (`--ignore-user-config --ignore-rules --disable apps --disable hooks`, `web_search` disabled) and `approval_policy` never; an allow rule in `~/.codex/rules` would run its command outside the sandbox.
-  Its `developer_instructions` are the contract, the role and its memory (where notes go, then `memory/MEMORY.md`, which cos reads outside the sandbox and so never through a link), as agy's agent body is.
-  It reads a snapshot of the repo, as agy does (below), never the repo itself: git reads each commit in the repo's `.git`, so a credential an older commit holds would reach it past any deny (`git cat-file -p HEAD~1:.env`).
-  So its git holds HEAD's commit alone, and `git diff <base>...HEAD` finds no base: give it the diff of committed work.
-  Its permissions profile writes only `memory/` and its own temp dir (`workspace-write` would open the teammate's directory) and reads the disk but the credentials (the same list as paths, the file globs under the snapshot, the repo and the teammate's directory) and each worktree of the repo.
-  So the main checkout and each sibling worktree, which hold other branches and untracked files, are denied too.
-  The temp dir is `${COS_STATE:-~/.local/state/cos}/teammates/<name>/tmp/`, emptied at each run, and is its shell's `TMPDIR` with zsh's `TMPPREFIX` in it.
-  The asker's `$TMPDIR` may be unset, as on Linux, where codex grants no temp dir, or inside a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.
-  Of your home, as a claude teammate reads only its working dirs, it reads only the snapshot, the teammate's directory and codex's own files.
-  Each other entry on the way down to them, under your home and under the repo, is denied as the run starts: a deny of the home or the repo itself would deny the stat of the dirs above the teammate's directory, which git needs.
-  Each git dir and object store the repo reads is denied too, wherever it lies: the `.git` a worktree shares with its main checkout, a `--separate-git-dir` checkout's even inside the teammate's directory, and each store a `--shared` or `--reference` clone borrows (`git count-objects -v`).
-  codex's sandbox ignores a rule on a path with a control or glob character in it (a newline, `*`, `?`, `[`, `]`; measured on codex-cli 0.173.0), so a path to deny with one refuses the run before codex starts.
-  git runs with no global config (`GIT_CONFIG_GLOBAL=/dev/null`), since it dies on one it cannot read.
-  Under the `~/.codex` deny it reads back only `~/.codex/packages/`, where `~/.local/bin/codex` links and whose binary its sandbox runs again to load `AGENTS.md`, and `~/.codex/AGENTS.md`, since the most specific rule wins; it reads the `codex` on `PATH` too, the path that run names.
-  `--thread` resumes with `codex exec <options> resume <id>`, so the options still apply.
-  On agy it runs one `agy -p --sandbox` as the agent `cos-teammate`, written at each run into `${COS_STATE:-~/.local/state/cos}/teammates/<name>/agy/` with the contract, the role and its memory as its body.
-  agy reads a file that a `read_file` deny glob names (measured on agy 1.5.22), so it never reads the repo itself, whose untracked `.env` it could not be kept from.
-  It reads a snapshot: a clone of the repo's HEAD alone (`git clone --depth 1 --no-tags file://<repo>`) in `teammates/<name>/snapshots/` beside that folder, its remote removed, then the repo's uncommitted changes to tracked files copied in.
-  So the snapshot holds no older commit, stash, tag, remote URL or untracked file, `git log` there shows HEAD's commit alone, and the teammate reads nothing of the repo's own `.git`.
-  cos runs git for it with hooks off and without the variables that point git at a repo or an index (`git rev-parse --local-env-vars`, and `GIT_NAMESPACE`): a clone run under a hook's `GIT_INDEX_FILE` empties that index.
-  It reads the changes with `git diff-index`, which never rewrites the repo's index, copies a changed path only when git still tracks it and no dir above it is a link, and writes nothing in the snapshot through a link.
-  The prompt names each snapshot and the repo it copies, the answer names the repo's paths in place of the snapshot's, and the snapshot is removed after the run (those a killed run left, at the next); a snapshot of the cos repo takes about 0.25 s, most of it the clone.
-  Before codex or agy starts,
-  cos refuses,
-  with one line and an `error` in the log,
-  a repo whose HEAD or tracked changes hold a credential by its name (`.env*`,
-  `*.pem`,
-  `*.key`,
-  `auth.json`,
-  `.credentials.json`,
-  `.netrc`,
-  `.claude.json`,
-  in any dir but `.git`,
-  `node_modules` and `venv` included,
-  but not `.env.example`,
-  `.env.sample` or `.env.template`) or by its path in the repo (`.ssh/`,
-  `.aws/`,
-  `.config/` and the other dirs of your home that the claude denies name,
-  as a dotfiles repo holds them),
-  even one deleted but not committed,
-  since their git reads HEAD past any deny,
-  such a file in the teammate's own folder,
-  a repo whose HEAD moved between that check and its snapshot,
-  and a dir that is not the top of a git work tree: run that teammate on claude.
-  cos refuses a codex teammate too while `/etc/codex/config.toml` or `/etc/codex/managed_config.toml` defines `mcp_servers`,
-  which codex loads despite `--ignore-user-config` and no `-c` override drops,
-  and its fence denies each disk mounted under `/Volumes` but the way to what it reads (a link there, as `Macintosh HD` to `/`, stays open, since codex aborts on its deny).
-  Its `--settings` allow reading the snapshots and writing `memory/`, deny MCP tools, `PROFILE.md`, that folder and the credential paths under your home, and run shell commands in the terminal sandbox;
-  never `--dangerously-skip-permissions` or a `command(...)` allow, either of which runs a command outside it.
-  Measured on agy 1.5.22, its shell and file tools write only `memory/`, reach no network, and read neither the repo nor the rest of your home; a file-tool read that no rule allows ends the run with no answer.
-  git runs with no global config (`GIT_CONFIG_GLOBAL=/dev/null`), as on codex.
-  `--thread` resumes with `--conversation <id>`.
-  Codex and agy print no cost, so the log's `cost_usd` is null.
+  On codex it runs one `codex exec` with no user config, rules, apps, hooks or web search, and on agy one `agy -p --sandbox` as the agent `cos-teammate`, with no MCP tool, `command(...)` allow or `--dangerously-skip-permissions`.
+  Each gets the contract, the role and its memory (where notes go, then `memory/MEMORY.md`), and writes only `memory/`.
+  Neither reads the repo itself: each reads a snapshot, a shallow clone of HEAD with the uncommitted changes to tracked files copied in and no remote, under `${COS_STATE:-~/.local/state/cos}/teammates/<name>/snapshots/` and removed after the run.
+  So it holds no older commit, stash, tag, remote URL or untracked file, and `git diff <base>...HEAD` there finds no base: give the teammate the diff of committed work.
+  The prompt names each snapshot and the repo it copies, and the answer names the repo's paths; `snapshots` in `cos/teammate.py` says why.
+  codex's fence (`codex_argv`) reads `/` but the credentials, each worktree, git dir and object store of the repo and each disk under `/Volumes`, and of your home only the snapshot, the teammate's folder and codex's own files.
+  It writes only `memory/` and its own `tmp/`, its shell's `TMPDIR`.
+  agy's settings (`agy_argv`) allow reading the snapshots and writing `memory/` and deny the credential paths; measured on agy 1.5.22, its tools write only `memory/`, reach no network and read neither the repo nor the rest of your home.
+  Before either starts, cos refuses, with one line and an `error` in the log, a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path (`.ssh/`, `.aws/`, `.config/`).
+  It refuses a credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
+  On codex it refuses a path its fence cannot deny (one with a control or glob character) and an `mcp_servers` in `/etc/codex/config.toml` or `managed_config.toml`, which `--ignore-user-config` keeps.
+  git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.

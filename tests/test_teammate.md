@@ -1,168 +1,68 @@
-`tests/test_teammate.py`: `cos/teammate.py`: a teammate with `machine:` asked on another machine through a stub `reason-network` (the question,
-thread and asker sent to that machine's `teammates` session from a fresh reply session,
-its reply's stdout,
-stderr and rc printed,
-nothing run or logged here;
-refused with one line and rc 1, never run here, when the machine is not on the team, `reason-network team` fails, the send fails or no reply comes;
-on its own machine answered here, and a teammate with no machine never asking Reason),
-`cos teammate host` (one request answered as the teammate and replied to its sender with `--reply-to` and logged `from` the asker via its address, a teammate that lives elsewhere or is unknown replied rc 1 with nothing run, a stray message answered with a note),
-`cos teammate ask` (the answer, then `thread: <id>`, printed and logged with `from` (the asker's `LEDGER_AS`), the role's hash, cost, session and `thread`, and `profile.json` written;
-`--thread` resuming a session answered here within a day, an unknown or day-old id answering fresh with one stderr note;
-a `lesson:` logged against its thread with no run;
-a failed run one stderr line, rc 1 and an `error` entry;
-no such teammate one line and nothing logged;
-a name logged for another profile that still exists refused with nothing run, and re-pointed once that profile is gone),
-the `claude -p` run (the profile's model and effort,
-the contract then the role as its system prompt,
-only the teammate's `.mcp.json`,
-memory in `memory/`,
-credentials denied,
-the asker's agent session variables and the lead's `cos/shims` on `PATH` (on every harness) dropped and the rest of its environment kept,
-the asker's stdin passed through,
-the teammate's own `.claude/settings.json` merged into `--settings` (its grants after cos's, its denies after the credential denies),
-cwd the teammate's directory with its repo as `--add-dir`,
-the session returned,
-`--resume` for a thread and one fresh answer when it fails,
-a 30-minute timeout,
-a run waiting on `run.lock`),
-the `codex exec` run (the profile's model and effort as TOML `-c` values,
-no user config,
-rules,
-apps,
-hooks or web search,
-`GIT_CONFIG_GLOBAL=/dev/null` for its shell,
-and `TMPDIR` a `tmp/` in the teammate's state folder,
-emptied at each run,
-with `TMPPREFIX` in it,
-the one temp dir its fence writes (not the asker's `$TMPDIR`, set, unset or inside the repo),
-so a zsh here-doc into `memory/` no longer empties its note,
-the contract,
-the role,
-where memory goes and `memory/MEMORY.md` as `developer_instructions` (no index when it or `memory/` is a link, on agy too),
-a permissions profile that reads `/`,
-of the home dir only a snapshot of the repo,
-the teammate's folder,
-codex's own files and the codex on `PATH` (each other entry of the home dir denied, the dirs above them still read, since git stats them),
-writes only `memory/` (made on a new teammate's first codex or agy run, since their fence writes only a folder that exists) and that temp dir and denies the credentials as paths,
-the file globs under the snapshot,
-the repo and the teammate's folder,
-and the repo itself whole,
-its `.git` and a file made in it during the run included,
-its folder read inside it,
-with the repo outside the home dir or under it,
-and entry by entry beside the snapshot in a repo that holds it,
-since git stats the dirs above the snapshot,
-the git dir of a `--separate-git-dir` checkout or a submodule wherever it lies (inside the teammate's own folder too),
-and each object store the repo's alternates name (relative, chained or quoted by git),
-so that a `.env` only an older commit holds stays out of reach (the snapshot's git has one commit and no `HEAD~1`, and the answer names the repo's paths),
-while a `.env` in HEAD is refused before codex starts,
-as is a path its fence denies with a control or glob character in it,
-which codex's sandbox ignores (a git dir or an object store with a newline in its name, a worktree with a `[`),
-each disk mounted under `/Volumes` denied but the way to what it reads (a link there, to `/`, left out),
-refused while codex's system or managed config defines `mcp_servers`,
-and of `~/.codex` reads codex's own install and `AGENTS.md` but no credential,
-transcript,
-config or file added later,
-`-C` and cwd the teammate's folder with nothing on stdin,
-the last agent message and the thread parsed from `--json` with no cost,
-`resume <id>` after the options,
-a `turn.failed` raising at exit 0 or 1;
-a global teammate denied each other entry under `~/.config` but not its own folder),
-the `agy -p` run (the `cos-teammate` agent written into the teammate's state folder with its frontmatter and the contract,
-role and memory as its body,
-`--sandbox` and settings that allow reading a snapshot of the repo,
-nothing else of it,
-and writing `memory/` and deny MCP tools,
-`PROFILE.md`,
-that folder and the credential paths (no deny glob, which agy ignores),
-with no `command(...)` allow and no `--dangerously-skip-permissions`,
-the snapshot a clone of HEAD in the teammate's state folder holding the uncommitted changes to tracked files (a changed, a staged and a deleted file) and no untracked file or `.env`,
-made with a global `post-checkout` hook off,
-its git log HEAD's commit alone,
-with no older blob,
-stash,
-tag,
-remote or remote URL,
-and never a worktree of the repo,
-made under a hook's `GIT_DIR` and `GIT_INDEX_FILE` with the repo's staged change and remote left alone,
-without a file taken out of the index but kept on disk,
-a file under a tracked dir replaced by a link to outside the repo,
-or a write through a link (a staged link that replaces a dir, a dir that replaces a link HEAD has),
-named in the prompt as a copy of the repo,
-its path in the answer rewritten to the repo's,
-and it removed after the run,
-a failed run or a timeout,
-and one a killed run left removed at the next;
-`GIT_CONFIG_GLOBAL=/dev/null` in its environment (not on claude or codex);
-refused,
-with one message,
-before codex or agy starts when HEAD or a tracked change holds a file named as a credential (named by its repo path, one under `venv` too, and one deleted but not committed;
-an untracked `.env` and a tracked `.env.example` do not count) or at a path a home-dir deny names (`.netrc` at the top or in a subdir, `.ssh/id_ed25519`, a staged `.aws/credentials`),
-when HEAD moved between that check and the clone,
-when the teammate's folder holds one,
-for a dir that is not the top of a git work tree,
-and for a repo with no commit yet,
-and through `ask` on either one line,
-an `error` entry and no run;
-`--effort` only for a three-part spec, `--print-timeout` a minute or more under the run's timeout, `--conversation` for a thread, the response and conversation parsed with no cost, a status other than `SUCCESS` raising with an error string or object),
-`cos teammate tidy` (from any cwd: `nothing to tidy` and no run until a lesson waits or `MEMORY.md` passes 200 lines;
-the pending lessons as JSON after the tidy prompt in one run with the contract and role in the teammate's directory;
-a failed run one stderr line with the cursor kept;
-the cursor at the count read before the run, so a lesson logged during it waits;
-a `tidy` entry with its cost;
-a tidy started during another waits and runs nothing;
-a teammate that never answered here refused;
-on codex or agy a lesson whose repo tracks `cert.pem` skipped with one stderr line while the other lesson is tidied and the cursor passes both;
-a scoped teammate's answer and tidy reading its repo alone, given an asker's dir or a lesson's `dir`),
-a global teammate run with no `--add-dir` and reading its own folder but no other config,
-a global teammate asked here reading the asker's worktree (its toplevel from a subdir, none outside a git repo) on claude (`--add-dir`),
-codex (a snapshot of it,
-its file globs denied under the snapshot and the worktree,
-and the worktree,
-a file made there during the run included,
-the main checkout,
-a sibling worktree,
-and the `.git` they share denied,
-outside the home dir or under it) and agy (a snapshot of it,
-with no grant on the main checkout's `.git`;
-none outside a git repo),
-and none when `cos teammate host` answers for it (a lesson through the host logs no `dir`),
-a lesson asked here logging the asker's worktree as `dir` (none outside a git repo),
-and no `repo` from a bare repo's worktree (the bare repo in a plain dir, inside another work tree, at its top or named `.git`),
-and its tidy reading each `dir` of its pending lessons that remains,
-else the lesson's `repo`,
-the main checkout of a worktree since removed,
-once each,
-on claude (`--add-dir` each, the `dir` in the prompt),
-codex (a snapshot of each, file globs denied under each snapshot and each dir) and agy (a snapshot of each, with no grant on any `.git`),
-and none for lessons logged without one,
-`locate` refusing a bad name,
-a missing description,
-an unknown harness kind (`antigravity` included),
-a codex or agy teammate with `.mcp.json` or `.claude/settings.json` beside it (a claude one keeps them),
-and a harness over the human's limits (astra at max allowed under the packaged caps and refused under a human's file of `*:xhigh`,
-astra at ultra and fable at xhigh refused,
-an agy model ID's trailing level checked and a spec that names an effort beside it refused,
-the refusal naming the limits file and no `ledger ask`),
-resolving codex and agy teammates,
-resolving a worktree to the main checkout's teammate,
-the nearest `teammates/<name>` at or above the repo or dir winning over a global one,
-and a nested repo reaching its parent dir's teammate,
-`cos teammate new` (from a worktree, only `PROFILE.md` in the main checkout, its description read back as given and its harness;
-`--global` from outside a repo writing only the global `PROFILE.md`, and without it the cwd's `teammates/`;
-a codex harness accepted;
-with no `--description` and no limits file each packaged role written as packaged, `reviewer` on `codex:gpt-6.2-astra:max` refused under a human's limits file of `*:xhigh` with nothing written, `--harness` replacing the role's harness line, and `--description` writing the template as before;
-each refusal one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind;
-bad usage),
-`cos teammates` (what `ask` reaches from each cwd: nested repos at any depth, an outside worktree, a sibling and a prefix sibling out, a dir above out;
-nearest first,
-a name once,
-the global ones last,
-an unreadable profile reported with exit 1,
-`--json`,
-the scope line,
-`--all` from anywhere,
-bad usage) and `--report` (the window's counts, cost with tidy runs, median turnaround, memory lines, counts per `role` version, each lesson with the role of its thread's latest answer before it, even one before the window and not a later resumed answer's, and never its `dir`;
-a teammate with no log;
-all entries without `--since`;
-bad usage).
+`tests/test_teammate.py` covers `cos/teammate.py`.
+A teammate with `machine:` asked on another machine through a stub `reason-network` sends the question, thread and asker to that machine's `teammates` session from a fresh reply session, and prints the reply's stdout, stderr and rc, with nothing run or logged here.
+It is refused with one line and rc 1, never run here, when the machine is not on the team, `reason-network team` fails, the send fails or no reply comes.
+On its own machine it answers here, and a teammate with no machine never asks Reason.
+`cos teammate host` answers one request as the teammate, replies to its sender with `--reply-to` and logs `from` the asker via its address.
+It replies rc 1 with nothing run for a teammate that lives elsewhere or is unknown, and answers a stray message with a note.
+`cos teammate ask` prints the answer, then `thread: <id>`, logs `from` (the asker's `LEDGER_AS`), the role's hash, cost, session and `thread`, and writes `profile.json`.
+`--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
+A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
+A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
+The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, memory in `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
+Its cwd is the teammate's directory, with its repo as `--add-dir`, and the teammate's own `.claude/settings.json` merges into `--settings`, its grants after cos's and its denies after the credential denies.
+It returns the session, resumes a thread with `--resume`, answers fresh once when that fails, and waits on `run.lock`.
+Every harness drops the asker's agent session variables and the lead's `cos/shims` from `PATH` and keeps the rest of the environment.
+The `codex exec` run gets the model and effort as TOML `-c` values, no user config, rules, apps, hooks or web search, `-C` and cwd the teammate's folder, nothing on stdin, and `resume <id>` after the options.
+Its `developer_instructions` hold the contract, the role, where memory goes and `memory/MEMORY.md`, with no index when it or `memory/` is a link (on agy too).
+Its shell gets `GIT_CONFIG_GLOBAL=/dev/null`, and as `TMPDIR` a `tmp/` in the state folder, emptied at each run, with `TMPPREFIX` in it, whatever the asker's `$TMPDIR` (set, unset or inside the repo).
+Its fence reads `/`, writes only `memory/` (made on a new teammate's first codex or agy run) and that `tmp/`, and denies the credentials as paths and as file globs under the snapshot, the repo and the teammate's folder.
+Of the home dir it reads only the snapshot, the teammate's folder, codex's install, `~/.codex/AGENTS.md` and the codex on `PATH`, each other entry denied and the dirs above them still read.
+Of `~/.codex` no credential, transcript, config or file added later reads.
+It denies the repo whole, a file made there during the run included, outside the home dir or under it, and entry by entry beside the snapshot in a repo that holds it, its folder still read.
+It denies each git dir and object store the repo reads wherever it lies: a `--separate-git-dir` checkout's or a submodule's (inside the teammate's folder too) and each alternates store, relative, chained or quoted by git.
+So a `.env` only an older commit holds stays out of reach: the snapshot's git has one commit and no `HEAD~1`, and the answer names the repo's paths.
+It denies each disk under `/Volumes` but the way to what it reads, and leaves a link there to `/` out.
+It is refused before codex starts for a path to deny with a control or glob character in it (a git dir or store with a newline, a worktree with a `[`), and while codex's system or managed config defines `mcp_servers`.
+It parses the last agent message and the thread from `--json` with no cost, and a `turn.failed` raises at exit 0 or 1.
+A global codex teammate is denied each other entry under `~/.config` but not its own folder.
+The `agy -p` run writes the `cos-teammate` agent into the state folder, its frontmatter then the contract, role and memory as its body, and runs it with `--sandbox` and `GIT_CONFIG_GLOBAL=/dev/null` in its environment.
+Its settings allow reading the snapshot, nothing else of the repo, and writing `memory/`, and deny MCP tools, `PROFILE.md`, that folder and the credential paths, with no deny glob, no `command(...)` allow and no `--dangerously-skip-permissions`.
+It gets `--effort` only for a three-part spec, `--print-timeout` a minute or more under the run's timeout and `--conversation` for a thread.
+It parses the response and conversation with no cost, and a status other than `SUCCESS` raises with an error string or object.
+The snapshot both read is a clone of HEAD in the state folder with the uncommitted changes to tracked files (changed, staged and deleted) and no untracked file or `.env`, made with a global `post-checkout` hook off.
+Its git log is HEAD's commit alone, with no older blob, stash, tag, remote or remote URL, and it is never a worktree of the repo.
+Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged change and remote alone.
+It holds no file taken out of the index but kept on disk and no file under a tracked dir replaced by a link to outside the repo.
+It writes nothing through a link: a staged link that replaces a dir, or a dir that replaces a link HEAD has.
+The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's, and it is removed after the run, a failed run or a timeout, and one a killed run left at the next.
+Before codex or agy starts, one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/id_ed25519`, a staged `.aws/credentials`).
+An untracked `.env` and a tracked `.env.example` do not count.
+A credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
+`cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
+It hands the pending lessons as JSON after the tidy prompt to one run with the contract and role in the teammate's directory, and logs a `tidy` entry with its cost.
+A failed run is one stderr line with the cursor kept, and the cursor moves to the count read before the run, so a lesson logged during it waits.
+A tidy started during another waits and runs nothing, and a teammate that never answered here is refused.
+On codex or agy a lesson whose repo tracks `cert.pem` is skipped with one stderr line, while the other lesson is tidied and the cursor passes both.
+A scoped teammate's answer and tidy read its repo alone, given an asker's dir or a lesson's `dir`.
+A global teammate run with no asker reads no repo, and of `~/.config` its own folder alone.
+A global teammate asked here reads the asker's worktree, its toplevel from a subdir: on claude as `--add-dir`, on codex and agy as a snapshot, its file globs denied under the snapshot and the worktree and no grant on the shared `.git`.
+On codex the worktree, a file made there during the run, the main checkout, a sibling worktree and the `.git` they share are denied, outside the home dir or under it.
+It reads none outside a git repo, nor when `cos teammate host` answers for it, and a lesson through the host logs no `dir`.
+A lesson asked here logs the asker's worktree as `dir` (none outside a git repo) and, from a linked worktree, its main checkout as `repo`.
+A bare repo's worktree logs no `repo`, with the bare repo in a plain dir, inside another work tree, at its top or named `.git`.
+Its tidy reads each `dir` of its pending lessons that remains, else the lesson's `repo`, once each: on claude a `--add-dir` each with the `dir` in the prompt, on codex and agy a snapshot of each with file globs denied under each.
+It reads none for lessons logged without a `dir`.
+`locate` refuses a bad name, a missing description, an unknown harness kind (`antigravity` included) and a codex or agy teammate with `.mcp.json` or `.claude/settings.json` beside it (a claude one keeps them).
+It refuses a harness over the human's limits, naming the limits file and no `ledger ask`.
+Astra at max passes the packaged caps and fails a human's `*:xhigh` file, astra at ultra and fable at xhigh fail, an agy model ID's trailing level counts, and a spec that names an effort beside that level is refused.
+It resolves codex and agy teammates, a worktree to the main checkout's teammate, the nearest `teammates/<name>` at or above the repo or dir over a global one, and a nested repo to its parent dir's teammate.
+`cos teammate new` from a worktree writes only `PROFILE.md` in the main checkout, its description read back as given and its harness, and accepts a codex harness.
+`--global` from outside a repo writes only the global `PROFILE.md`, and without it the cwd's `teammates/`.
+With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
+`--harness` replaces the role's harness line, and `--description` writes the template as before.
+Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.
+`cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.
+It lists them nearest first, a name once, the global ones last, with `--json`, the scope line and `--all` from anywhere, and exits 1 on an unreadable profile and 2 on bad usage.
+`--report` gives the window's counts, cost with tidy runs, median turnaround, memory lines and counts per `role` version.
+Each lesson takes the role of its thread's latest answer before it, even one before the window and not a later resumed answer's, and never shows its `dir`.
+It covers a teammate with no log, all entries without `--since`, and bad usage (exit 2).

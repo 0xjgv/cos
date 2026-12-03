@@ -183,10 +183,10 @@ def lesson_dirs(asker_dir):
     (named .git or not) is no checkout of it, even inside another work tree."""
     if not asker_dir:
         return {}
-    repo = main_checkout(asker_dir)
-    outside = repo and [d for d in git_dirs(asker_dir) if not d.is_relative_to(Path(asker_dir).resolve())]
-    checkout = repo and repo / ".git" in outside and worktree(repo) == repo
-    return {"dir": str(asker_dir), **({"repo": str(repo)} if checkout else {})}
+    common = Path(git(asker_dir, "rev-parse", "--path-format=absolute", "--git-common-dir").removesuffix("\n")).resolve()
+    repo = common.parent
+    linked = common.name == ".git" and repo != Path(asker_dir).resolve() and worktree(repo) == repo
+    return {"dir": str(asker_dir), **({"repo": str(repo)} if linked else {})}
 
 
 def global_root():
@@ -393,22 +393,12 @@ def claude_reply(done):
 
 
 def codex_argv(home, terms, harness, prompt, resume, copies):
-    """codex exec with no user config, rules (a ~/.codex/rules allow runs its command outside the sandbox), apps, hooks
-    or web search. Its permissions profile writes only memory/ and a temp dir of its own (workspace-write would open
-    the cwd) and reads the disk but the secrets, each worktree of the repos the snapshots copy (another branch's files
-    and untracked ones), and each git dir and object store those repos read wherever it lies (git_dirs), which hold
-    each commit, a credential HEAD dropped included, and each mounted volume (VOLUMES) but the way to what it reads;
-    of ~, as a claude teammate reads only its working dirs, it reads
-    the snapshots, its own folder, CODEX_READS and the codex on PATH. The most specific rule wins, so a worktree is
-    denied whole and the teammate's folder in it still reads. Under ~, and under a worktree that holds a snapshot or
-    codex's own files, each other entry on the way down to them is denied instead, since a deny of a dir above a
-    snapshot denies its stat, which git needs; the secret globs stay denied under each repo too, for a .env made there
-    during the run. A path to deny with a control or glob character in it, which codex ignores, refuses the run. git
-    gets no global config, since it dies on one it cannot read. The shell's TMPDIR is tmp/ in the teammate's state
-    folder, emptied at each run, and zsh makes a here-doc's temp file there, not at /tmp/zsh, where the redirect empties
-    its file and then fails: codex's own temp dir is the asker's $TMPDIR, which may be unset (codex then grants none) or
-    in a repo. Each -c value is TOML; a JSON string is one. A thread resumes with `resume <id>` after the options, which
-    then still apply."""
+    """codex exec with no user config, rules (an allow there runs outside the sandbox), apps, hooks or web search,
+    refused while CODEX_SYSTEM gives it an MCP server. It writes only memory/ and a fresh tmp/, and reads / but the
+    secrets, each worktree and git dir (git_dirs) of the repos the snapshots copy, which hold other branches and every
+    commit, and each mounted volume; of ~ only the snapshots, its folder, CODEX_READS and the codex on PATH. The most
+    specific rule wins, so a dir above what it reads is denied entry by entry (beside), since git stats it, and a path
+    codex cannot fence refuses the run. Each -c value is TOML; a thread resumes with `resume <id>` after the options."""
     for path in CODEX_SYSTEM:
         if path.exists() and "mcp_servers" in tomllib.loads(path.read_text()):
             raise profiles.Error(f"{path} gives codex an MCP server, which a codex teammate would keep, since no flag "
@@ -438,6 +428,8 @@ def codex_argv(home, terms, harness, prompt, resume, copies):
                   **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), str(tmp): "write",
                   str(home / "memory"): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
+    # git dies on a global config it cannot read. codex's own temp dir is the asker's $TMPDIR, which may be unset or in
+    # a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.
     shell = {"GIT_CONFIG_GLOBAL": "/dev/null", "TMPDIR": str(tmp), "TMPPREFIX": f"{tmp}/zsh"}
     env = ",".join(f"{name}={toml(value)}" for name, value in shell.items())
     return ["codex", "exec", "-m", harness["model"], "-c", f"model_reasoning_effort={toml(harness['effort'])}",
@@ -482,11 +474,6 @@ def agy_reply(done):
     result = json.loads(done.stdout) if done.stdout.strip().startswith("{") else {}
     return (result.get("response") if result.get("status") == "SUCCESS" else None), None, \
         result.get("conversation_id"), result.get("error") or done.stderr or str(result)
-
-
-def in_place(home, repos):
-    """The repos themselves, each standing for itself: a claude teammate reads them, its secrets denied."""
-    return contextlib.nullcontext(dict(zip(repos, repos)))
 
 
 @contextlib.contextmanager
@@ -593,14 +580,10 @@ def tracked(repo):
     return head, changed
 
 
-# Each harness a teammate runs on: its command's name in a failure, its argv (home, terms, harness, prompt, resume,
-# copies: what it reads for the repos, last below, which claude and agy take as the dirs it reads), its reply (the
-# finished run -> answer or None, cost or None,
-# session, why it failed), its stdin (claude -p reads the asker's, what is piped to ask; codex exec needs
-# /dev/null, and agy -p gets it too), what it adds to the run's environment (agy's shell cannot read ~/.gitconfig,
-# and git dies on a global config it cannot read; codex sets that in its own config) and what it reads for the
-# repos, as a context for the run: {each dir it reads: the repo that dir stands for}.
-RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {}, in_place),
+# Each harness: its name in a failure, argv(home, terms, harness, prompt, resume, copies), reply(done) -> (answer, cost,
+# session, why), stdin (claude -p reads what is piped to ask), env it adds, and a context of {dir it reads: its repo}.
+RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {},
+                      lambda home, repos: contextlib.nullcontext(dict(zip(repos, repos)))),
            "codex": ("codex exec", codex_argv, codex_reply, subprocess.DEVNULL, {}, snapshots),
            "agy": ("agy -p", agy_argv, agy_reply, subprocess.DEVNULL, {"GIT_CONFIG_GLOBAL": "/dev/null"}, snapshots)}
 
