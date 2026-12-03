@@ -17,3 +17,4 @@ as `cos revive` does: rex-agents refuses to resume a worker any pane is labelled
 and Rex restores a lead's pane after a reboot as a bare shell that keeps that label,
 so that resume failed and the WAKE went on to the next session.
 A resume that fails while the lead's pane runs lost to another resume: `cos revive` reports the lead live and `deliver` answers `unknown`, so its WAKE is offered again rather than handed on.
+`cos start` sets a new task `active` once its launch succeeded, not the lead at its first `ledger set`: a lead killed before that call stayed `todo`, which `cos revive --auto` never resumes, after a boot either.

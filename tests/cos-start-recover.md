@@ -4,7 +4,7 @@ and, for a lead with a rex-agents record, one that exited cleanly or runs elsewh
 It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;
 the terms go in a new terms file, and a foreign one there refuses;
-a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it and makes no worktree;
+a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it, sets no state and makes no worktree;
 a second recovery nests none of the first.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a recovered lead's brief or terms.
 Once the test repo has an origin, the terms' repo memory is its `<owner>-<repo>` folder.

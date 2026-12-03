@@ -158,6 +158,7 @@ grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permi
 [[ $(jq -r .fields.profile "$tmp/tasks/r.json") == lead ]] || fail "recover rerun: profile not recorded: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
+grep -qE '^ledger set r( .*)? state=' "$tmp/log" && fail "recover: set the task's state: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
 : >"$tmp/workers"

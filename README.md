@@ -1009,6 +1009,7 @@ A gone lead stays gone until there is work for it (see Revive on demand), or the
 
 **Revive on demand.** A dead session comes back only when there is work for it, never after a clean exit, and never as a lead whose PR is merged or closed.
 A lead whose task is still active, in review or blocked comes back once it died uncleanly (`cos revive --auto`, below), and a lead with an open PR on its PR's next WAKE too (`deliver`'s resume).
+`cos start` sets a new task `active` once its launch succeeded, so a lead killed before its own first `ledger set` comes back too.
 Every resume path,
 `deliver`,
 `cos revive` (`--auto` too),
