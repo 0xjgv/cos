@@ -39,4 +39,32 @@ output under `COS_STATE` and lessons read from every ledger under it even with a
 50 flagged and 50 unflagged turns shuffled, the sample showing no miner answer or stratum and its key holding them with the stratum sizes;
 no labels exit 1, a second sample refused, a key left behind when only the labels moved surviving a new sample byte for byte, a labeled file with no final newline read whole, a line that is no JSON object named;
 precision and the weighted recall, provisional until 50 labels per stratum, recall 399/499 failing the 80% gate unrounded, and exactly 0.8 both ways (which floating point puts at 0.7999999999999999) passing.
-Bad usage.
+Bad usage, `decisions` included.
+`decisions` (the `Decisions` class),
+on ledgers in a temp `COS_STATE`: each class rule as a subtest (a ready PR merged or sent back,
+an ask rejected,
+an ask with no options unclear whether approved bare or in words or rejected,
+the first option by id or whole,
+another option,
+an option id two options share unclear and a shared id's whole option another,
+an option ask approved with no reason,
+a reason no option names,
+an ask not in the ledger,
+an older decision with no `n` found by its item id);
+options matched as cos queue shows them, one line each with empty ones dropped;
+a note, a stalled PR and a decision not the human's no rows;
+one row per item and head, a new head its own row, one per key for a keyed ask with a later answer of another class or another option of the same class marking it reversed and an alike one not, the same key in another ledger its own row;
+`later_lesson` only for a `lesson:` said on the same task after the decision;
+the week files for the last n weeks with the current one partial,
+a group's counts with unclear outside the agreement and the Wilson interval of 4/5 and 2/2,
+a merge protected with no saved,
+the printed lines,
+an empty state printing no decisions,
+the directories 0700 and the files 0600 under umask 022 with no tmp file left;
+the holdout's one chronological split across ledgers (30 rows, 24 train, 6 test, the unclear row in neither) with the baseline's and the bucket predictor's counts,
+the bucket deferring on a ledger it saw disagree 5 times though every ask together passes and backing off to every ask for a ledger with 1 row;
+the shadow file holding every row once, its first guesses learned only from the rows before them, a rerun appending nothing and a new decision appending one;
+two asks of one dialog both guessed from the rows decided before they were asked, the second not learning from the first's answer;
+a recorded guess kept byte for byte by later runs though this version would now guess otherwise;
+another predictor version's row neither stopping this version's guess nor counting in its summary;
+a second run waiting while another holds the lock, writing nothing until it is released.

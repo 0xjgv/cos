@@ -16,6 +16,7 @@ the doctor,
 `cos watchdog --auto`,
 `cos failover --auto`,
 `cos promises --auto`,
+`cos improve decisions`,
 distill and the canary (`COS_AUTO_RESTART=0`),
 stamping the day in `.distill-ran`,
 and exiting 1 when the endpoint returns;
@@ -23,6 +24,7 @@ one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off
 one pass of the canary loop, its pass patched, run by default and stopped by `machine.json`'s `auto_canary` `off`, stamping `.sweeps/canary` with twice 900 s plus the pass's limit, 5400;
 each loop stamping before its first wait, with no command run yet;
 a stamp that cannot be written printing one line each time while the loop goes on;
+the weekly `cos improve decisions` running before distill on a stubbed clock (none on Friday, Saturday 10:00 once);
 distill's schedule on a fixed clock (Saturday and Sunday from 10:00, once a day; a failed day again an hour after its last attempt, 3 attempts in all, and a new day from its first);
 the distill loop, its `cos` and `distill_due` patched, stamping `.distill-ran` and clearing `.distill-failed` only on exit 0, a failure writing its day and attempt there, counted from 1 on a new day;
 bad usage refused.
