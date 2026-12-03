@@ -386,6 +386,19 @@ def conversation_address(conv, timeout=60):
     return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
 
 
+def send(conv, text):
+    """delivered when Reason took text for conv's live address; unreachable with no live address, or queued for one
+    offline (Reason's `queued:` receipt: the session went offline since `who`); unknown when Reason cannot be read or
+    its send fails."""
+    address = conversation_address(conv)
+    if address is READ_FAILED:
+        return "unknown"
+    if not isinstance(address, str) or not address:
+        return "unreachable"
+    ok, out, _ = run(REASON, "send", address, text, timeout=60)
+    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
+
+
 def packet(s, ci=None):
     k = ci["round"] if ci else 0
     try:
