@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import flags_since, keep_conflict, no_checks, pr_key, wake_due
+from ..bin.prstate import flags_since, no_checks, pr_key, unsure, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -552,12 +552,13 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
+    last = await ctx.get("last", type_hint=dict) or {}
+    # A read GitHub has yet to answer changes nothing: the next is weighed against the last.
+    if unsure(s, last):
+        return
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
-    last = await ctx.get("last", type_hint=dict) or {}
-    kept = keep_conflict(s, last)
-    unconfirmed, s = kept is not s and kept["flags"] == ["conflict"], kept
     since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
@@ -587,12 +588,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     pending = await ctx.get("pending", type_hint=dict)
     same = pending is not None and pending["key"] == wake_key
-    # A conflict alone held through UNKNOWN (keep_conflict) wakes nobody: GitHub has yet to confirm it. A pending wake
-    # of another key gives way, as at any new key.
-    if unconfirmed:
-        if not same:
-            ctx.clear("pending")
-        return
     # shortcut: an offer an earlier build's lead Owner (<ledger>/<task>) held is never answered, so it is made
     # again; delete it once `cos durable status` on the orchestrator counts no `pending to`.
     if same and pending.get("phase") == "offered" and conversation(pending["to"]):

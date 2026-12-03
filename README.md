@@ -768,7 +768,7 @@ Other tools read it through the admin SQL API:
 |---|---|
 | `state` | `OPEN`, `MERGED` or `CLOSED` |
 | `number`, `title`, `url`, `branch`, `sha` | The PR and its full head SHA |
-| `base`, `base_sha` | The base branch and its head's SHA (the PR's `baseRefOid` once the branch is deleted; while a conflict holds through an `UNKNOWN` read, the SHA the conflict was read against) |
+| `base`, `base_sha` | The base branch and its head's SHA (the PR's `baseRefOid` once the branch is deleted) |
 | `mergeable`, `merge_state`, `review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `requested` | Logins and team slugs with a pending review request |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
@@ -837,7 +837,11 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `cleared`, `still` | The wake's flags no longer set (not flagged, not proven fixed) and still set |
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
-**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING, or UNKNOWN on a head and base branch the last read found conflicting, as GitHub answers while it recomputes after the base moves: such a read keeps the conflict, and wakes nobody when the conflict is its only flag),
+**Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING: a read of mergeable UNKNOWN on a head and base branch the last read found conflicting,
+as GitHub answers while it recomputes after the base moves,
+changes nothing,
+`last` included,
+so the next read is weighed against the one before it),
 `ci-failed`,
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
@@ -892,7 +896,7 @@ The ack clears the pending wake, so the ack timer fails nobody over and pops nob
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
 A push of another head than the missed wake's, from the session it was delivered to, as `cos claim-hook` sends it through the branch, answers it too: `missed` and any offer of that wake to another subscriber are cleared, and that session, unless it declined the PR, is the owner again.
-A push `Branch.promote` carries answers nothing: it may predate the wake.
+A push `Branch.promote` carries does not answer a missed wake: it may predate the wake.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.

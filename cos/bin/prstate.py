@@ -316,17 +316,11 @@ def no_checks(s, prev, now):
         settle(s, True)
 
 
-def keep_conflict(s, prev):
-    """s, or, when s reads an open PR's mergeable as UNKNOWN on the head and base branch prev (its PR object's last
-    read) found conflicting, s with prev's conflict and base_sha: GitHub answers UNKNOWN while it recomputes after the
-    base moves."""
-    if s.get("state") != "OPEN" or s.get("mergeable") != "UNKNOWN" or s.get("sha") != prev.get("sha") \
-            or s.get("base") != prev.get("base") or "conflict" not in (prev.get("flags") or []):
-        return s
-    s = dict(s, base_sha=prev["base_sha"], flags=[f for f in FLAGS if f == "conflict" or f in s["flags"]])
-    settle(s, s["checks"]["rollup"] == "SUCCESS")
-    s["wake_key"] = wake_key(s)
-    return s
+def unsure(s, prev):
+    """Whether s reads an open PR's mergeable as UNKNOWN on the head and base branch prev (its PR object's last read)
+    found conflicting: GitHub answers UNKNOWN while it recomputes after the base moves, so s tells nothing yet."""
+    return s.get("state") == "OPEN" and s.get("mergeable") == "UNKNOWN" and s.get("sha") == prev.get("sha") \
+        and s.get("base") == prev.get("base") and "conflict" in (prev.get("flags") or [])
 
 
 def flags_since(s, prev, now):

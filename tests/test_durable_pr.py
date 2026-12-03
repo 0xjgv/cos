@@ -361,19 +361,17 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertGreater(tried, 0)
         self.assertEqual(len(self.gh_posts(131)), tried)
 
-    def test_a_conflict_read_mergeable_unknown_on_its_head_keeps_its_conflict_and_wakes_once(self):
-        for n, flags, rollup in ((191, ("conflict",), "SUCCESS"), (192, ("conflict", "ci-failed"), "FAILURE")):
+    def test_a_conflict_read_mergeable_unknown_on_its_head_and_base_changes_nothing_and_wakes_once(self):
+        for n, flags, ci in ((191, ("conflict",), GREEN), (192, ("conflict", "ci-failed"), RED)):
             with self.subTest(flags=flags):
-                read = {"review": "NONE", "checks": {"rollup": rollup, "failed": [UNIT] if rollup == "FAILURE" else [],
-                                                     "pending": [], "pass": 0}}
                 self.subscribe(n, 1)
-                s = self.observe(n, "c1", flags=flags, mergeable="CONFLICTING", **read)
-                self.observe(n, "c2", flags=flags[1:], mergeable="UNKNOWN", **read)
-                st = self.state(n)
-                self.assertEqual((st["last"]["flags"], st["last"]["wake_key"], st["pending"]["key"]),
-                                 (list(flags), s["wake_key"], s["wake_key"]))
-                self.observe(n, "c3", flags=flags, mergeable="CONFLICTING", **read)
-                self.assertEqual(len(self.sends(n)), 1)
+                self.observe(n, "c1", flags=flags, mergeable="CONFLICTING", **ci)
+                wait_until(lambda: (self.state(n).get("pending") or {}).get("phase") == "delivered")
+                before = self.state(n)
+                self.observe(n, "c2", flags=flags[1:], mergeable="UNKNOWN", **ci)
+                self.assertEqual(self.state(n), before)
+                self.observe(n, "c3", flags=flags, mergeable="CONFLICTING", **ci)
+                self.assertEqual([e.split(" · ")[0] for e in self.sends(n)], [f"send a{n}/s1 WAKE {'+'.join(flags)}"])
 
     def test_a_pr_with_no_flags_sends_nothing(self):
         self.subscribe(116, 1)
@@ -809,6 +807,15 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual(([e.split()[1] for e in self.woken(181)[:3]], self.statuses(181)[1]),
                          (["a181/s1", "a181/s2", "a181/s1"], ("2", "offline", "no ack")))
 
+    def test_a_missed_conflict_read_mergeable_unknown_is_still_the_resumes_packet(self):
+        self.subscribe(184, 1)
+        self.observe(184, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
+        self.settled(184, 1)
+        wait_until(lambda: "missed" in self.state(184))
+        self.observe(184, "c2", flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
+        got = self.call(184, "session", {"conv": conv(184, 1), "live": True})
+        self.assertTrue((got["packet"] or "").startswith("WAKE conflict+ci-failed · PR #184"), got)
+
     def test_a_declined_sessions_push_answers_the_missed_wake_it_got_and_takes_nothing(self):
         self.missed(180, 1)
         self.call(180, "decline", {"conv": conv(180, 1)})
@@ -1029,20 +1036,6 @@ class SessionTests(Wakes, unittest.TestCase):
         st = self.state(231)
         self.assertEqual((st["owner"], "pending" in st, "missed" in st, self.statuses(231)),
                          (conv(231, 1), False, False, [("1", "active", None)]), "acked: its timer does nothing")
-
-    def test_a_late_report_of_a_wake_an_unknown_read_retired_prints_nothing_at_resume(self):
-        url = URL.format(234)
-        self.subscribe(234, 1)
-        self.flag("slow-a234_s1")
-        conflicted = pr_state(234, flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
-        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": conflicted, "cycle": "c1"}, f"observe:{url}:c1"))
-        wait_until(lambda: len(self.sends(234)) == 1)
-        # Its session pushes and the base moves, all before its delivery's report lands.
-        self.h.call("PR", url, "subscribe", {"sub": sub(234, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
-                                             "take": False, "branch": True})
-        self.observe(234, "c2", flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        self.assertEqual((self.session(234, 1, True)["packet"], len(self.sends(234))), (None, 1))
-        self.assertEqual(self.state(234)["last"]["flags"], ["conflict"])
 
     def test_a_session_ended_uncleanly_keeps_its_wake_and_one_that_exited_hands_it_on(self):
         # A SIGTERM (a restart, pkill) or a closed pane ends a Claude Code session with reason other, and cos revive
@@ -1581,28 +1574,37 @@ class SettleTests(Wakes, unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
 
-    def test_an_acked_conflict_held_through_unknown_reads_wakes_nobody(self):
+    def test_an_acked_conflict_read_mergeable_unknown_with_ci_green_wakes_nobody_and_stays_the_last_read(self):
         self.subscribe(219, 1)
         for cycle in ("c1", "c2"):
             self.observe(219, cycle, flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
         self.assertTrue(self.ack(219, 1)["acked"])
+        last = self.state(219)["last"]
         for cycle in ("c3", "c4"):
             self.observe(219, cycle, flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
-        self.assertEqual(self.state(219)["last"]["flags"], ["conflict"])
-        self.assertEqual(len(self.sends(219)), 1, "the base moved and CI went green: GitHub has not answered yet")
+        self.assertEqual((self.state(219)["last"], len(self.sends(219))), (last, 1))
 
-    def test_a_ci_failure_read_beside_a_conflict_held_through_unknown_reads_settles_and_wakes(self):
+    def test_reads_mergeable_unknown_count_for_no_ci_failure(self):
+        self.subscribe(223, 1)
+        self.observe(223, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)
+        self.observe(223, "c2", flags=(), mergeable="UNKNOWN", base_sha="d" * 40, **GREEN)
+        self.observe(223, "c3", flags=("ci-failed",), mergeable="UNKNOWN", base_sha="d" * 40, **RED)
+        self.observe(223, "c4", flags=(), mergeable="MERGEABLE", base_sha="d" * 40, **GREEN)
+        self.assertEqual(self.sends(223), [])
+
+    def test_a_ci_failure_read_beside_mergeable_unknown_wakes_once_two_later_reads_find_it(self):
         self.subscribe(222, 1)
         self.observe(222, "c1", flags=("conflict",), mergeable="CONFLICTING", **GREEN)
         self.assertTrue(self.ack(222, 1)["acked"])
         for cycle in ("c2", "c3"):
             self.observe(222, cycle, flags=("ci-failed",), mergeable="UNKNOWN", base_sha="d" * 40, **RED)
         self.observe(222, "c4", flags=("ci-failed",), mergeable="MERGEABLE", base_sha="d" * 40, **RED)
-        self.observe(222, "c5", flags=(), mergeable="MERGEABLE", base_sha="d" * 40, **GREEN)
+        self.assertEqual(len(self.sends(222)), 1, "one read GitHub answered is not settled")
+        self.observe(222, "c5", flags=("ci-failed",), mergeable="MERGEABLE", base_sha="d" * 40, **RED)
         self.assertEqual([e.split(" · ")[0] for e in self.sends(222)],
-                         ["send a222/s1 WAKE conflict", "send a222/s1 WAKE conflict+ci-failed"])
+                         ["send a222/s1 WAKE conflict", "send a222/s1 WAKE ci-failed"])
 
-    def test_an_unknown_read_on_another_base_branch_holds_no_conflict(self):
+    def test_an_unknown_read_on_another_base_branch_is_read_as_any_read(self):
         retargeted = {"flags": ("ci-failed",), "mergeable": "UNKNOWN", "base": "release", "base_sha": "d" * 40, **RED}
         self.subscribe(221, 1)
         self.observe(221, "c1", flags=("conflict", "ci-failed"), mergeable="CONFLICTING", **RED)

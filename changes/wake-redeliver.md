@@ -5,8 +5,12 @@ clears `missed` and any offer of that wake to another subscriber,
 and makes that session,
 unless it declined the PR,
 the owner.
-A push `Branch.promote` carries answers nothing: it may predate the wake.
+A push `Branch.promote` carries does not answer a missed wake: it may predate the wake.
 A delivered wake's ack timer waits while the PR's last read has another wake key, firing again an ack delay later, so a read back at an earlier, delivered key no longer marks the session `no ack` and hands the later wake to the next subscriber;
 its holder can still ack it, and once the reads come back to its key the timer hands it on as before.
-While GitHub reads a conflicting PR's `mergeable` as `UNKNOWN` on the same head and base branch, as it does while it recomputes after the base moves, the PR keeps the conflict and the SHA it was read against, and such a read wakes nobody when the conflict is its only flag;
-one with another flag too, a red CI say, settles and wakes as any read does.
+A read of a conflicting PR's `mergeable` as `UNKNOWN` on the same head and base branch,
+as GitHub answers while it recomputes after the base moves,
+now changes nothing,
+so the PR keeps its conflict,
+a session woken for `conflict+ci-failed` is not woken again for `ci-failed` alone,
+and the next read is weighed against the one before it.
