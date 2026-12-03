@@ -2,6 +2,37 @@
 
 ## Unreleased
 
+## 0.16.0
+
+- Every open PR a ledger task holds is read, and a wake no live session takes reaches the ledger's chief.
+  `cos watchdog --auto` now reads each open PR task's `PR` object once a pass through the ingress (`PR.get`),
+  on every machine,
+  and subscribes a PR task's lead when its `PR` object lists no entry for the lead's conversation (`via: ledger`, which `PR.subscribe` takes only for a conversation it lists no entry for),
+  unless a read found the PR merged or closed.
+  Before, a lead that ran `git push` in the background got its `cos claim-hook` before the push landed, so nothing subscribed it and its PR was never read (thumper-v0 #117 and #119, one of which went conflicting unseen).
+  A PR read open whose wake is `missed`, or flagged or ready to merge while its lead has no live pane and no other active subscriber owns it, files one inbox item to the driver per wake key and rings the chief until Reason delivers it or finds no live chief, unless the item is answered first;
+  before, only the human's pop-up heard of it, and a wake delivered to a lead that then died never set `missed` at all.
+  A subscriber the ack timer marked `no ack` is offered the PR's next wake key again; before, a live lead that missed one ack timer got no wake until it pushed, acked or resumed (cos#205).
+  `cos watches` flags an open PR row that a ledger task or a subscriber that has not declined follows, when its last read is missing (`never read`) or two polls old (`not read <age>`).
+  It no longer flags a pushed branch with no PR, or a PR an earlier build's lifecycle-only read found merged or closed, for its gone owner.
+  `cos board`'s first line names each open task whose PR was never read or not read in two polls; before, a never-read PR was left out of the oldest read.
+- Four retired design notes are gone from `docs/` (`heartbeat-daemon.md`, `protocol-loop-design.md`, `reason-network-hatchet-parity.md`, `one-owner.md`); git history keeps them.
+  A Claude Code account has one definition,
+  `actions.accounts()`: a `~/.claude-<name>` directory holding `.claude.json`,
+  which `cos failover`,
+  `cos doctor`,
+  `cos start --account`'s refusal and the transcript homes all read,
+  so a `~/.claude-<name>` without `.claude.json` is no longer searched for transcripts.
+  The ps start read behind chief liveness is one helper (`identities.lstart`), and `cos restart-stale`, `cos watchdog` and `cos failover` share `revive.now`.
+  README's command table is one line per command, and `cos help <command>` holds every detail its rows held.
+- `make test` runs each `tests/*.sh` and each unittest class as its own process, one per core, through `scripts/test.py` (`-j N` sets how many; arguments pick units by name, as in `scripts/test.py durable claim.sh`), and prints each failed unit's output at the end.
+  `tests/cos-start.sh` is five files that share `tests/cos-start.bash`, and the tests' stub servers, doorbell clock and side-pane grace no longer wait on real time.
+  Ten tests and ten shell cases that repeated another test are gone; the PR's report lists each with the test that covers it.
+- A Claude Code chief's question dialog no longer leaves it stuck.
+  Its `UserPromptSubmit` hook hands no question while an open item in the chief's ledger inbox from anyone else (a lead's message, a flag, a heartbeat alert) or a lead's relayed permission prompt waits on it, and says so; the questions come with the human's next prompt.
+  A new `PermissionRequest` hook on the chief's `AskUserQuestion` closes a dialog left unanswered for `COS_ASK_MIN` minutes (10) with a deny, which records nothing, so the items stay in `cos queue`.
+  A chief started before this build gets the hook at its next `cos chief`.
+
 ## 0.15.0
 
 - New `cos flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]`: any agent on this machine files a defect it found in another repo's code,

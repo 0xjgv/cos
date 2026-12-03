@@ -13,4 +13,4 @@ Lead with the answer in one or two sentences. Then the evidence: file:line, comm
 Read before you answer. Prefer what the repo records over what you recall.
 
 ## Memory
-Save in `memory/` what will make the next answer faster or more correct: where things live, shapes that worked, traps. Never a person's data, a secret, or one task's details.
+Save in `memory/` what will make the next answer faster or more correct: where things live, shapes that worked, traps.

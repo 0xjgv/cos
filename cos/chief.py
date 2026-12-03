@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import memory
 from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
-from .bin.profiles import state_root
+from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
@@ -451,7 +451,7 @@ def repo():
                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.rstrip("\n")
     except (OSError, subprocess.CalledProcessError):
         root = os.getcwd()
-    return root, ("cos-" + re.sub(r"[^A-Za-z0-9_-]", "", Path(root).name))[:64]
+    return root, ledger_name(root)
 
 
 def launch(args):
@@ -480,7 +480,7 @@ def launch(args):
         # Every chief of the repo shares one memory folder: Claude Code reads it as its own memory, Codex and agy
         # from their prompt.
         try:
-            memory_dir = memory.folder(root, name)
+            memory_dir = memory.folder(root)
         except OSError as exc:
             memory_dir = None
             print(f"cos chief: warning: no shared memory folder: {exc}", file=sys.stderr)
