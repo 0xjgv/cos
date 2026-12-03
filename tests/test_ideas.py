@@ -110,6 +110,12 @@ class IdeasTests(unittest.TestCase):
         """What the session's causes line records for idea seq."""
         self.outcomes({"kind": "idea", "ledger": "cos-x", "seq": seq, "cause": cause})
 
+    def filed_at(self, at):
+        """Every event in cos-x's ledger so far, ideas included, dated at."""
+        events = self.state / "cos-x/events.jsonl"
+        events.write_text("".join(json.dumps(dict(json.loads(line), at=at)) + "\n"
+                                  for line in events.read_text().splitlines()))
+
     def queue(self, items, exit_code=0):
         (self.tmp / "queue.json").write_text(json.dumps([{"id": f"q{n}"} for n in range(items)]))
         (self.tmp / "queue-exit").write_text(str(exit_code))
@@ -156,6 +162,14 @@ class IdeasTests(unittest.TestCase):
         self.assertTrue(self.distill().startswith("distill: no closed tasks since "))
         self.assertEqual((len(self.asks()), (self.tmp / "claude.log").read_text()), (2, "ran\n"))
 
+    def test_an_idea_with_no_cause_filed_before_the_window_starts_no_session(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.filed_at("2020-01-01T00:00:00Z")
+        self.assertTrue(self.distill().startswith("distill: no closed tasks since "))
+        self.assertFalse((self.tmp / "claude.log").exists())
+        # The triage still reads it, a row of its own.
+        self.assertEqual(list(self.asks()), [f"idea-ask:cos-x:idea-{n}"])
+
     def test_distill_records_an_ideas_cause_and_refuses_a_line_naming_no_idea(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
         flagged = json.loads(self.ledger("cos-x", "ask", "-", "FLAG from cos-a/lead-1 (-) in /r @ - -: it breaks",
@@ -179,9 +193,7 @@ class IdeasTests(unittest.TestCase):
         for seq, cause in ((old, "zz"), (b1, "bb"), (b2, "bb"), (new, "cc"), (lessons, "dd")):
             self.cause(seq, cause)
         # All filed in one second: the order they were filed in still ranks zz before cc.
-        events = self.state / "cos-x/events.jsonl"
-        events.write_text("".join(json.dumps(dict(json.loads(line), at="2026-12-01T00:00:00Z")) + "\n"
-                                  for line in events.read_text().splitlines()))
+        self.filed_at("2026-12-01T00:00:00Z")
         self.outcomes(*({"kind": "lesson", "ledger": "cos-a", "seq": s, "task": t, "cause": "dd"}
                         for s, t in ((1, "t1"), (2, "t2"), (3, "t2"))))
         self.distill()

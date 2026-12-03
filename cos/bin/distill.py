@@ -534,9 +534,11 @@ class Distill:
                 print(" ".join(raw(t.get(k)) for k in ("ledger", "task", "outcome", "title")))
         # A teammate's lessons do not wait on tasks closing: tidy them in an empty week too.
         teammate_notes = self.teammate_runs()
-        # Nor do ideas: an open one with no cause starts the session in an empty week too, to name its cause.
+        # Nor do ideas: an open one with no cause filed in the window starts the session in an empty week too, to name
+        # its cause; one the session skipped or whose line was refused waits in the ideas file of later sessions.
         box = ideas.items(self.state, self.outcome_rows("idea"))
-        if not nonempty(self.records) and not any(i["status"] == "open" and not i["cause"] for i in box):
+        if not nonempty(self.records) and \
+                not any(i["status"] == "open" and not i["cause"] and i["at"] >= self.since for i in box):
             if not self.dry:
                 self.triage()
                 self.write_cursor()

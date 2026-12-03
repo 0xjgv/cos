@@ -1541,7 +1541,8 @@ It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas 
 The same idea from another `<ledger>/<task>` is an item of its own.
 An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
 Each `cos distill` run, an empty week included, triages the box (`cos/bin/ideas.py`).
-The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`; an open idea with no cause starts the session in a week with no closed task.
+The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`;
+an open idea with no cause filed since the window's start starts the session in a week with no closed task, so one the session skips starts at most one such session.
 Ideas fold into one row per ledger and cause, an idea with none a row of its own, ranked by their distinct sources (the `<ledger>/<task>` that filed each) plus the distinct tasks whose lessons carry the cause, then oldest first.
 A row's status is never stored: it comes from your latest ask on it, keyed `idea-ask:<ledger>:<cause>`: proposed (none), asked (open), or as you answered it in `cos queue`, building, later or dropped (a reject drops it, its reason kept);
 an answer that is not yours, or no option of the three, reads as later with a note.
