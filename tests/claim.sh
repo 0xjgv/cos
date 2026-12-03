@@ -402,6 +402,12 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "nohup gh pr merge 7 &" "find . -exec gh pr merge 7 \\;" "bash -c 'eval \"gh pr merge 7\"'" \
            'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' "echo \"\$(echo ')'; gh pr merge 7)\"" \
            'gh -R $(echo o/r) pr merge 7' 'gh pr merge $(echo 7)' 'gh -R `echo o/r` pr merge 7' \
+           "echo 'gh pr merge 7' | bash" "echo 'gh pr merge 7' | sh" "echo 'gh pr merge 7' | bash -s" \
+           "printf '%s\\n' 'gh pr merge 7' | zsh" "bash <<<'gh pr merge 7'" 'bash -s <<< "gh pr merge 7"' \
+           ". /dev/stdin <<<'gh pr merge 7'" "bash <(echo 'gh pr merge 7')" "source <(echo 'gh pr merge 7')" \
+           "sh -c \"\$(echo 'gh pr merge 7')\"" "bash -c \"\$(printf 'gh pr merge 7')\"" "x='gh pr merge 7'; eval \"\$x\"" \
+           "echo 'gh pr merge 7' | xargs -I{} sh -c '{}'" "builtin eval 'gh pr merge 7'" \
+           "echo 'python3 deploy_web.py' | bash" \
            "python3 '/a b/deploy_x.py'" "'/a b/deploy_x.py'" 'cat <<EOF
 $(gh pr merge 7)
 EOF' "cat <<EOF
@@ -420,9 +426,12 @@ EOF
 )"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
+session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
+  "$(agy PreToolUse g-1 /w run_command "gh pr merge 7  # $(printf '$(%.0s' {1..1000})")" "$deny"
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
-           "cos decide 3 approve" "git commit -m 'never gh pr merge'" "grep -n 'gh pr merge' cos/bin/claim.py" \
+           "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \
+           "grep -n 'gh pr merge' cos/bin/claim.py" \
            'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
            'ledger ask - "x: never gh pr merge" --to driver' 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
            'echo "python3 deploy_web.py"' "ssh host \"echo 'gh pr merge 7'\"" 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \

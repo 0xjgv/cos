@@ -246,12 +246,19 @@ It refuses `gh pr merge` run anywhere: after `;`,
 as `find -exec`'s command,
 inside `bash -c`,
 `eval` or `env -S`,
-in a heredoc's body where a shell with no `-c` runs (`bash <<EOF`),
 and in a command substitution,
 in an argument (`gh -R $(...) pr merge`),
 in double quotes and in a heredoc's body when its word is unquoted,
 though not in single quotes.
 It reads the command string `watch` and `ssh host` run, but not one another program runs or a program named by a variable.
+Where a command runs a script the guard cannot read word by word,
+it refuses text that names `gh pr merge`,
+a `gh api` merge or a deploy anywhere in the command: a shell or `source` reading a pipe,
+a heredoc,
+`<<<` or `<(...)` (`echo 'gh pr merge 7' | bash`, `bash <<EOF`),
+or a `-c` or `eval` script that is a variable or a command substitution (`eval "$x"`).
+So `bash test.sh && git commit -m '...'` with a message that names `gh pr merge` is refused: run the two apart.
+It refuses a command nested too deep to read.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

@@ -51,7 +51,8 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
 # The guard reads the words of each command the text runs (commands()), not the text, so a quoted argument, a heredoc
-# body or a grep pattern that only names a merge or a deploy runs.
+# body or a grep pattern that only names a merge or a deploy runs. Where a command runs a script cos cannot read word
+# by word (opaque()), the guard denies text that names a merge or a deploy anywhere (NAMES).
 # shortcut: a command string a program other than a shell, eval, env -S, watch or ssh runs, and a program named by a
 # variable or spliced from quotes (g=gh; $g pr merge 7, "g"h pr merge 7), are not read; read them when an agent
 # merges that way.
@@ -65,6 +66,10 @@ DEPLOY = re.compile(rf"{RUNNER}(?:\S*/)?(?:{DEPLOYS})\.py\b|(?:(?:ba|z)?sh\s+)?(
 # pulls/<n>/merge.
 API_MERGE = re.compile(r".*\bmergePullRequest\b|(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b",
                        re.IGNORECASE | re.DOTALL)
+# Text that names a merge or a deploy anywhere: gh pr merge (gh's flags may come before pr merge; the scan stops at 300
+# characters, so a long command costs linear time), gh api's merge on one line, or a deploy script's name.
+NAMES = re.compile(rf"\bgh\b[^;&|\n]{{0,300}}?\bpr\s+merge\b|\bgh\s+api\b(?i:{API_MERGE.pattern})|"
+                   rf"\b(?:(?:{DEPLOYS})\.py|all_wave_deployments\.sh)")
 # Text a merge, a deploy or a pattern kill holds: a command without it skips the lex.
 GUARDED = re.compile(rf"gh|kill|{DEPLOYS}|all_wave_deployments")
 GATED_REASON = "the human merges: cos queue"
@@ -79,7 +84,7 @@ RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
                       "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
                       "--other-user"),
-             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (),
+             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (), "builtin": (),
              "timeout": ("-s", "-k", "--signal", "--kill-after"), "nice": ("-n", "--adjustment"), "setsid": (),
              "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "caffeinate": ("-t", "-w"),
              "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
@@ -433,10 +438,10 @@ def everyone(args):
 
 
 def substitutions(text, quotes=True):
-    """text with each command substitution in it, $(...) or `...` to its close (else to text's end), as the word _,
-    and the script of each. A backslash escapes the next character. With quotes, as bash reads a command (not a
-    heredoc's body), a single-quoted span runs nothing, while a substitution in double quotes runs; a quote that never
-    closes is a character."""
+    """text with each command substitution in it, $(...) or `...` to its close (else to text's end), as the word $_
+    (a value cos cannot know, as a variable's), and the script of each. A backslash escapes the next character. With
+    quotes, as bash reads a command (not a heredoc's body), a single-quoted span runs nothing, while a substitution in
+    double quotes runs; a quote that never closes is a character."""
     outer, runs, start, i, double = [], [], 0, 0, False
     while True:
         m = SUBSTITUTION.search(text, i)
@@ -455,16 +460,15 @@ def substitutions(text, quotes=True):
                     end = p.start()
                     break
             runs.append(text[i:end])
-            outer += [text[start:m.start()], "_"]
+            outer += [text[start:m.start()], "$_"]
             start = i = end + 1
 
 
 def commands(text):
     """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
-    body is text and left out, a command substitution is the word _, and a command's script (script()) and a command
-    substitution's (substitutions(), in a heredoc's body too when bash expands it) are read the same way. A shell
-    with no -c script reads its stdin, so where one runs every heredoc body in text is read as commands too. Text
-    that does not lex whole is read a line at a time, and a line that does not lex alone with its quoting as blanks
+    body is text and left out, a command substitution is the word $_, and a command's script (script()) and a command
+    substitution's (substitutions(), in a heredoc's body too when bash expands it) are read the same way. Text that
+    does not lex whole is read a line at a time, and a line that does not lex alone with its quoting as blanks
     (QUOTING)."""
     lines = CONTINUED.sub(r"\1", text).split("\n")
     inside = bodies(lines)
@@ -481,8 +485,6 @@ def commands(text):
             found += commands(run)
     for run in runs + substitutions("\n".join(lines[i] for i in inside if inside[i]), quotes=False)[1]:
         found += commands(run)
-    if any(os.path.basename(words[0]) in SHELLS and script(words) is None for words in found):
-        found += commands("\n".join(lines[i] for i in inside))
     return found
 
 
@@ -509,12 +511,24 @@ def deploys(words):
     return bool(DEPLOY.match(" ".join(re.sub(r"\s", "_", word) for word in [os.path.basename(words[0]), *words[1:]])))
 
 
+def opaque(words):
+    """Whether words run a script cos cannot read word by word: a shell's with no -c script (from stdin, a pipe, a
+    heredoc or a file), source's or .'s, or a -c or eval script holding a variable, a command substitution ($_) or
+    xargs's {}."""
+    run = script(words)
+    return os.path.basename(words[0]) in (*SHELLS, "eval", "source", ".") and (
+        run is None or bool(re.search(r"[$`]|\{\}", run)))
+
+
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str) or not GUARDED.search(command):
         return None
-    found = commands(command)
-    if any(merges(words) or deploys(words) for words in found):
+    try:
+        found = commands(command)
+    except RecursionError:  # nested too deep to read: deny, the safe side
+        return GATED_REASON
+    if any(merges(words) or deploys(words) for words in found) or any(map(opaque, found)) and NAMES.search(command):
         return GATED_REASON
     names = {os.path.basename(words[0]) for words in found}
     kills = [words[1:] for words in found if os.path.basename(words[0]) == "kill"]
