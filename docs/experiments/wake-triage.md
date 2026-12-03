@@ -72,7 +72,8 @@ True `nothing` wakes are 18 of 322, and 11 of them are redeliveries.
 17 wakes were a key already delivered to the same session 1 to 100 minutes earlier (median 32).
 Every first delivery was labelled `change`, so each redelivery named a head the session had already pushed past.
 They cost 7.7M units, about 13.7M per week over the 3.94 days of data.
-The held-out rule row saves more per week (21.7M) because held-out days carried more than twice the review wakes per day of train days.
+The held-out rule row saves more per week (21.7M) because redeliveries bunch there: 15 of the 17 fall in the 1.54 held-out days and 2 in the 2.39 train days.
+That bunching suggests a recent change in the wake path, not a steady rate; it is unproven.
 
 ## Limits
 
