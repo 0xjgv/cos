@@ -1004,7 +1004,7 @@ Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
 The hook gives up on restate-server 5 s after it starts; an error costs one `hook.log` line, and the stop stands.
-A wake that `Owner.stop` named for a hook that gave up first is not named again: the late answer still counts.
+A wake that `Owner.stop` named for a hook that gave up first is not named again: `Owner.stop` still marks it.
 
 **Re-request.** When a reviewer's latest review commented or requested changes on an older head,
 they have not approved,
