@@ -691,7 +691,8 @@ The chief runs `cos evidence` by hand, `cos revive` for what `--auto` leaves, an
 Each session's `Owner` keeps its marks per PR in `prs[<url>]`: the offer in flight, the wake, the CI round, re-requests and ready pop-ups.
 Each of its effects runs in a named journaled step, so a replay does not repeat it; a send whose process dies after delivery and before its journal entry repeats once.
 
-**Board.** `LEDGER_DIR=<ledger> cos board` reads each PR as its `PR` object last read it, in one admin SQL query, and each lead's pane from Rex, with no GitHub call; its first line gives the oldest PR read.
+**Board.** `LEDGER_DIR=<ledger> cos board` reads each PR as its `PR` object last read it, in one admin SQL query, and each lead's pane from Rex, with no GitHub call;
+its first line gives the oldest PR read, then each open task whose PR was never read or not in two polls (`COS_POLL_S`, 330 s): `; <task> never read`, `; <task> not read <age>`.
 It groups each open task under needs the human (ready to merge, held by `after=`, or waiting on review with the head's age, or a lead waiting on a prompt, its row ending `prompt: <text>`),
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, read failed, or a PR that ended, `next: close`),
@@ -1062,7 +1063,7 @@ Each try is written to `<state root>/.sessions/restarts.json` before any key is 
 A session gets at most 3 tries per installed version, 10 minutes apart, then the pass names it each minute for a restart by hand; its record goes once it is current or gone.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
-Known limit: that timeout also marks the restarted lead, still running, offline (`no ack`), so it gets no further wakes until it pushes or acks, and the pop-up asks you to reopen a session that is live.
+That timeout also marks the restarted lead, still running, offline (`no ack`), so the pop-up asks you to reopen a session that is live; the PR's next wake key reaches it again.
 
 **Terms reload.** A restart keeps the appended system prompt the session launched with, as `/compact` does, so on its own it picks up no new lead terms, profile terms or plugin path they name.
 `cos chief` on Claude Code and `cos start` for a Claude lead with a terms file set `COS_TERMS`, the digest of the terms they launch with, and run `cos terms --hook || true` on each `SessionStart`.
@@ -1143,12 +1144,27 @@ Progress, the condition gone, clears the incident.
 A lead gets one nudge per conversation: when it goes idle again after its nudge, its chief hears first.
 A new conversation for the task starts over, and a pane or registry that cannot be read, or that runs another session than the task names (after a `/clear`, or a fresh `claude` in that pane), decides nothing and keeps the incident as it was.
 A lead whose check raises an error is skipped with one line naming its task, its record as it was, and the rest of its ledger still runs.
-`cos watchdog` alone prints each watched lead's state, for how long, and what `--auto` would do; it writes and sends nothing.
-`<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, and its open incident; a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended, or whose ledger is gone, drops its record.
+`cos watchdog` alone prints each watched lead's state, for how long, and what `--auto` would do, then the subscribe or item each PR task would get; it writes and sends nothing.
+`<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, its open incident, and the last orphan item (see PR tasks) whose ring went out;
+a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended, or whose ledger is gone, drops its record.
 The thresholds come from one measured Claude Code 2.1.333 session: its registry read `busy` while a background subagent ran and `shell` while a background shell ran, never `idle`, so idle is real idle;
 its status time and transcript stayed frozen for minutes in every state, so neither alone means stuck;
 and Claude Code moved a foreground Bash call to the background at 180 s, freezing the transcript no longer (measured in a subagent, inferred for the main thread), so only a background shell or subagent should freeze it for 30 minutes.
 Known gaps: that was one session on one model with a small context, so a long compaction on a large context is unmeasured, and a lead whose Claude Code runs from outside its native install root (`.../claude/versions/`) is not read.
+
+**PR tasks.** Each `cos watchdog` pass, after its leads, reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`;
+a task whose read fails gets one line and the pass goes on to the next.
+It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
+When that object lists no entry for the task's lead conversation, in any status, it subscribes the lead (`PR.subscribe`, `via: ledger`, after any session there), as `cos watch` would: its Reason address, worktree, this machine's person, its pane and its real cwd.
+`PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
+That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
+A lead that declined the PR stays declined.
+A PR read open whose wake no live session takes is `missed` (no subscriber could take it), or flagged or ready to merge while the lead has no live pane (a wake delivered before the lead died stays delivered and never sets `missed`, and a ready head is no wake);
+one that another active subscriber owns is not, since that session holds the wake.
+For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
+The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
+A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
+A new wake key is told again.
 
 **Account failover.** When a running lead or chief hits its Claude account's usage cap, `cos failover --auto` moves it to your next Claude account and it carries on in the same conversation, with no one typing.
 An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/.claude.json`) or each `~/.claude-*` directory holding a `.claude.json`, such as `~/.claude-work`; `CLAUDE_CONFIG_DIR=~/.claude` is another, unconfigured account, so cos never sets it.

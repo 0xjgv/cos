@@ -551,7 +551,8 @@ HELP = (
             "a row is flagged when a session woken for its PR, open or unread, is gone or unknown, or is a lead whose "
             "pane is live with no Reason session, and `never read` or `not read <age>` when a ledger task or a "
             "subscriber that has not declined follows it and its PR object's last read is missing or two polls "
-            "(COS_POLL_S, 330 s) old (an earlier build's lifecycle-only read that found it merged or closed ends it); "
+            "(COS_POLL_S, 330 s) old (an earlier build's lifecycle-only read that found it merged or closed ends "
+            "it, as any read does); "
             "a pushed branch with no PR wakes no one, so its row is never flagged; a PR Restate holds ended is left "
             "out; no gh call, no write",
             "claim files, the heartbeat's old watch: marks and its old .sessions/pr-state.json and "
@@ -797,7 +798,7 @@ HELP = (
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
             "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
             "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
-            "it until Reason delivers it or finds no live chief",
+            "it until Reason delivers it or finds no live chief (README's PR tasks)",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
