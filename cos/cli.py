@@ -1611,6 +1611,95 @@ def _canary_problems():
     return {key: (canary.src(), text, log if log and os.path.isfile(log) else None)}
 
 
+def _pr_problems():
+    """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
+    here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos repo's
+    chief) and each PR whose flags stand with no push past its bound (stuck:<url>:<sha7>, for its task's chief).
+    Restate not answering is none here: _restate_problems names it."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import board
+    import effects
+    tasks = []
+    for ledger in effects.ledgers()[1]:
+        found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        tasks += [(ledger, t) for t, *_ in effects.open_rows(found) if prstate.pr_key((t.get("fields") or {}).get("pr"))] \
+            if found else []
+    try:
+        objects = board.read() if tasks else {}
+    except board.ingress.Error:
+        return {}
+    reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
+    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}
+
+
+def _poller_lag(reads, now):
+    """The Poller behind, as one problem for the cos repo's chief: each open task's PR read in full but not for two
+    of the Poller's reads (prstate.stale), the stalest named, and why by the load: over the cores, the machine; else
+    the Poller. A PR never read in full is not counted: no one has subscribed it yet."""
+    late = {}
+    for _, t, s in reads:
+        at = prstate.epoch((s or {}).get("read_at") or "")
+        if at is not None and prstate.stale(s, now):
+            late[prstate.pr_key(t["fields"]["pr"])] = at
+    if not late:
+        return {}
+    url, at = min(late.items(), key=lambda read: read[1])
+    load, cores = os.getloadavg()[0], os.cpu_count() or 1
+    why = (f"the machine is overloaded (load {load:.1f} on {cores} cores): reads queue behind it; shed load (fewer "
+           "leads or checks) first" if load >= cores else "the Poller is not reading: look for a paused or "
+           "backing-off Poller invocation (`cos doctor`), then `cos install-launchd --refresh`")
+    many = len(late) > 1
+    return {"poller-lag": (canary.src(), (
+        f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
+        f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
+        f"read {prstate.ago(now - at)} ago; {why}"), None)}
+
+
+def _check_seconds(worktree):
+    """The wall seconds of the newest `cos check` log in worktree (its `# exit: N wall_seconds: W` line), else 0."""
+    try:
+        logs = sorted(Path(worktree).glob(".cos/check/*.log"), key=lambda p: p.stat().st_mtime) if worktree else []
+        found = re.findall(r"^# exit: \S+ wall_seconds: (\d+)$", logs[-1].read_text(errors="replace"), re.M) \
+            if logs else []
+    except OSError:
+        return 0
+    return int(found[-1]) if found else 0
+
+
+def _stuck(reads, objects, now):
+    """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
+    the Poller's reads plus the task's measured `cos check` time, as a problem for its ledger's chief naming the lead's
+    pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do."""
+    import board
+    import effects
+    found, workers = {}, False
+    for ledger, t, s in reads:
+        since = prstate.epoch((s or {}).get("flags_since") or "")
+        if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None:
+            continue
+        url, f = t["fields"]["pr"], t["fields"]
+        pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.pr_key(url))) or {})
+                  if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
+        check = _check_seconds(f.get("worktree"))
+        age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
+        if age <= bound:
+            continue
+        workers = effects.live_workers() if workers is False else workers
+        _, mine = effects.lead_panes(t, workers or [])
+        records = effects.pane_records(mine[0]) if len(mine) == 1 else None
+        pane = "unknown (Rex did not answer)" if workers is None else "gone (no Rex pane)" if not mine else \
+            "up, its state unread" if records is None else board.pane_line(effects.classify(records, now))
+        todo = "; ".join(prstate.todo(s))
+        do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
+            and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
+        measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else "and no `cos check` log"
+        found[f"stuck:{prstate.pr_key(url)}:{s['sha'][:7]}"] = (Path(ledger).name, (
+            f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
+            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
+            f"{t.get('lead') or t['id']}'s pane: {pane}; do: {do}"), None)
+    return found
+
+
 def _flag(target, text, key, evidence):
     """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor from no ledger: None once the
     item is filed or found open, else why not."""
@@ -1814,7 +1903,7 @@ def doctor(args):
         procs = _processes()
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
                        **_machine_problems(procs), **_sweep_problems(), **(_distill_problems() if orchestrator else {})},
-                      _canary_problems() if orchestrator else {})
+                      {**_canary_problems(), **_pr_problems()} if orchestrator else {})
     problems = []
 
     def line(text, problem=False):
@@ -1914,6 +2003,8 @@ def doctor(args):
         line(text, problem)
     for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
                  **(_distill_problems() if orchestrator else {})}.values():
+        line(text, problem=True)
+    for _, text, _ in (_pr_problems() if orchestrator else {}).values():
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

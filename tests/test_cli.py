@@ -506,6 +506,17 @@ class DoctorAdmin(Admin):
         self.reply(self.server.replies.get(re.search(r"FROM (\w+)", sql).group(1), {"rows": []}))
 
 
+def iso(ago_s):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago_s))
+
+
+def pr_read(url, ago_s, **more):
+    """A PR object's last read, ago_s seconds ago: open at head c*40, with no flags."""
+    return {"url": url, "state": "OPEN", "number": int(url.rsplit("/", 1)[1]), "sha": "c" * 40, "base": "main",
+            "flags": [], "read_at": iso(ago_s), **more}
+
+
+PR212 = "https://github.com/0xjgv/cos/pull/212"
 DOCTOR_JOB = "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos serve is seen"
 MINI = '{"reason": "mini", "person": "mini-person", "orchestrator": "mini-person"}'
 LAPTOP = '{"reason": "laptop", "person": "laptop-person", "orchestrator": "mini-person"}'
@@ -615,6 +626,96 @@ class DoctorTests(unittest.TestCase):
     def inbox(self, ledger="cos-a"):
         got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
         return json.loads(got.stdout)
+
+    def task(self, ledger, task, **fields):
+        """An open task in ledger holding fields, written by the real ledger."""
+        env = dict(self.env, LEDGER_DIR=str(self.state / ledger))
+        for args in (["new", task, f"Task {task}"], ["set", task, *(f"{k}={v}" for k, v in fields.items())]):
+            got = cos(["ledger", *args], env=env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+
+    def prs(self, objects):
+        """Restate's state: each PR object, by its URL, holding its keys."""
+        self.replies["state"] = {"rows": [{"service_name": "PR", "service_key": url, "key": key, "value_utf8": json.dumps(v)}
+                                          for url, held in objects.items() for key, v in held.items()]}
+
+    def test_an_open_tasks_pr_unread_for_two_polls_is_one_problem_filed_once_for_the_cos_chief(self):
+        """Today's replay: PR.last read 22 minutes ago, the Poller's reads 330 s apart (COS_POLL_S's default)."""
+        self.cos_chief()
+        seven, never = "https://github.com/o/r/pull/7", "https://github.com/o/r/pull/9"
+        self.task("cos-b", "t212", pr=PR212)
+        self.task("cos-b", "t7", pr=seven)
+        self.task("cos-a", "t9", pr=never)  # no PR object: not subscribed yet, which is no lag
+        self.prs({PR212: {"last": pr_read(PR212, 5 * 60)}, seven: {"last": pr_read(seven, 60)}})
+        self.assertEqual(self.doctor("--alert").stdout, "", "read 5 minutes ago: within two polls")
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}, seven: {"last": pr_read(seven, 12 * 60)}})
+        lines = []
+        for _ in range(2):  # the load in the line moves between runs; the key does not
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stderr), (1, ""))
+            lines += got.stdout.splitlines()
+        lag = (rf"^PROBLEM the Poller is behind: 2 open PRs unread for two of its reads \(11m: 2 × COS_POLL_S 330 s\) "
+               rf"or more; the stalest, {re.escape(PR212)}, was read 22m ago; "
+               r"(the machine is overloaded \(load [\d.]+ on \d+ cores\)|the Poller is not reading)")
+        self.assertEqual(len(lines), 2)
+        for line in lines + self.problems(self.doctor()):
+            self.assertRegex(line, lag)
+        [item] = self.inbox("cos-a")
+        self.assertEqual((item["key"], item["status"]), ("poller-lag", "open"))
+        self.assertTrue(item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
+        self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]))
+        (self.state / "machine.json").write_text(LAPTOP)
+        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator reads Restate's PRs")
+
+    def test_the_poller_lag_problem_says_whether_the_load_explains_it(self):
+        self.real_ledger()
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
+        self.env["COS_SRC"] = str(self.dir / "cos-src")
+        for load, why in ((84.0, "the machine is overloaded (load 84.0 on 12 cores): reads queue behind it; shed load "
+                                 "(fewer leads or checks) first"),
+                          (3.0, "the Poller is not reading: look for a paused or backing-off Poller invocation (`cos "
+                                "doctor`), then `cos install-launchd --refresh`")):
+            with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
+                    mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
+                [(key, (target, text, evidence))] = cli._pr_problems().items()
+            self.assertEqual((key, target, evidence), ("poller-lag", self.env["COS_SRC"], None))
+            self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
+
+    def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):
+        """#212: CONFLICTING from main's merge on, while its lead fought a 1587 s cos check."""
+        self.real_ledger()
+        wt = self.dir / "wt212"
+        (wt / ".cos/check").mkdir(parents=True)
+        (wt / ".cos/check/old.log").write_text("# exit: 0 wall_seconds: 9\n")
+        os.utime(wt / ".cos/check/old.log", (0, 0))
+        (wt / ".cos/check/new.log").write_text("# sha: c\nmake test\n# exit: 2 wall_seconds: 1587\n")
+        self.task("cos-b", "t212", pr=PR212, worktree=str(wt), owner="claude-code:lead212")
+        stub(self.bin, "rex-agents", f'echo "$*" >>"{self.logs}/rex-agents.log"\ncase $1 in status) '
+                                     """echo '{"workers": []}';; *) echo "  --settings <json>  """
+                                     '--append-system-prompt-file <file>";; esac')
+
+        def flagged(since_s, pushed_s=50 * 60):
+            self.prs({PR212: {"last": pr_read(PR212, 60, flags=["conflict"], flags_since=iso(since_s)),
+                              "subscribers": [{"conv": "claude-code:lead212",
+                                               "push": {"sha": "c" * 40, "at": int(time.time()) - pushed_s}}]}})
+        flagged(33 * 60)
+        self.assertEqual(self.doctor("--alert").stdout, "", "33 minutes is within 2 × 330 s + 1587 s")
+        flagged(40 * 60, pushed_s=10 * 60)
+        self.assertEqual(self.doctor("--alert").stdout, "", "a push 10 minutes ago")
+        flagged(40 * 60)
+        want = (f"PROBLEM PR {PR212} (t212) is flagged conflict with no push for 40m, past its bound of 37m (2 Poller "
+                f"reads of 330 s plus 1587 s, the newest `cos check` in {wt}); lead t212's pane: gone (no Rex pane); "
+                "do: resume the lead (`cos revive`) or reassign t212, then have it merge main in and resolve the "
+                "conflicts")
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, want + "\n", ""))
+        [item] = self.inbox("cos-b")
+        self.assertEqual((item["key"], item["status"]), (f"stuck:{PR212}:ccccccc", "open"))
+        self.assertTrue(item["text"].endswith(": " + want.removeprefix("PROBLEM ")), item["text"])
+        self.assertEqual((self.pops(), self.alerted()), ([], [f"stuck:{PR212}:ccccccc"]))
+        self.assertIn(want, self.problems(self.doctor()))
 
     def test_healthy(self):
         pkg = cli.PKG / "bin"
