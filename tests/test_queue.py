@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -1103,6 +1104,16 @@ class Questions(unittest.TestCase):
         item = ask(6, "a: one", "a: two")
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+
+    def test_next_records_the_option_picked_when_two_options_share_an_id(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        item = {"id": "cos-x:ask:#6", "kind": "ask", "sha": "", "ask": "Which?", "options": ["a: first", "a: second"]}
+        for key, want in (("1", 'option "a: first"'), ("2", 'option "a: second"')):
+            with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
+                self.assertEqual(review_queue.press(item, key, {"passed": set(), "typed": ""})[0], "next")
+            verdict, reason = decide.call_args.args[1:3]
             self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
 
 

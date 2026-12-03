@@ -80,5 +80,6 @@ picked,
 delivering that option,
 not the first with its id,
 and a ready PR's Merge and Hold.
+`--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
