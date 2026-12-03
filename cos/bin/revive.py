@@ -362,17 +362,21 @@ def auto_ledger(ledger, live, recs, save, boot):
         what, pane = look(t, live)
         if what in ("skipped", "failed"):
             continue
-        address = None if what == "live" else effects.conversation_address(conv)
-        if address is effects.READ_FAILED:
-            continue
-        running = effects.running(OWNER.fullmatch(conv)[2]) if what != "live" and not address else True
-        if running is None:  # ps unread: no decision, and the record stays
-            continue
-        if what == "live" or address or running:  # live here, or elsewhere
+        if what == "live":
             alive(recs, conv)
             continue
+        # Reason and ps are read only for a lead --auto may resume, or one it stopped resuming.
         last = tracked(conv)
         if not (recs.get(conv) or {}).get("stopped") and not last:
+            continue
+        address = effects.conversation_address(conv)
+        if address is effects.READ_FAILED:
+            continue
+        running = effects.running(OWNER.fullmatch(conv)[2]) if not address else True
+        if running is None:  # ps unread: no decision, and the record stays
+            continue
+        if running:  # live elsewhere
+            alive(recs, conv)
             continue
         rebooted = bool(boot and last and last < boot)  # it died with the machine: at once, and told so
         text = BOOT_TEXT if rebooted else TEXT

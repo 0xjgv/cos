@@ -9,7 +9,7 @@ a hand-run `cos revive` (`forget`) lifts the stop;
 an unreadable pane, Reason or process table keeps the backoff and the stop;
 a ledger that raises is one line, and the tries other ledgers made in that pass are kept;
 every death waits the grace period, a later one after a resume too;
-an untracked session is never resumed;
+an untracked session is never resumed, and a dead one costs no Reason or `ps` read, while one cos stopped resuming is still looked at: seen live elsewhere on Reason, it starts over;
 a PR that merges after the third resume stops nothing and pops up nobody;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;

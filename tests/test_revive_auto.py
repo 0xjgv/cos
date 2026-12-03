@@ -219,6 +219,26 @@ class Auto(World):
             self.tick(1)
         self.assertEqual(self.reopened, [])
 
+    def test_an_untracked_dead_lead_costs_no_reason_or_ps_read_and_a_stopped_one_is_still_looked_at(self):
+        self.untracked, asked = {LEAD}, []
+        with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: asked.append(conv)), \
+                mock.patch.object(effects, "running", lambda native: asked.append(native)):
+            for _ in range(5):
+                self.tick(1)
+        self.assertEqual((asked, self.reopened), ([], []))
+        # Stopped while tracked, then untracked: seen live elsewhere on Reason, it starts over.
+        self.untracked = set()
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        self.untracked, self.address = {LEAD}, "lp/s-1"
+        self.tick(1)
+        self.untracked, self.address = set(), None
+        self.tick(1)
+        self.tick(3)
+        self.assertEqual(len(self.reopened), 4)
+
     def test_a_session_whose_process_runs_is_live_however_rex_and_reason_read(self):
         self.running = {LEAD}
         for _ in range(10):
