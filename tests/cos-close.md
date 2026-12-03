@@ -7,6 +7,7 @@ one whose registry cwd is in the removed worktree, sparing one in a folder that 
 a PPID-1 process whose command line names the lead's scratchpad, sparing another session's and a pid whose entry is older than its process;
 never the shell running close, even when a registry entry names it;
 with nothing left, or no conversation or worktree recorded, it says so and exits 0;
+when ps cannot list processes it refuses;
 a worktree field naming the repository's main checkout stops nothing working there;
 and a worktree still there stops nothing working in it, neither a process whose cwd is there (an editor) nor a lead of another conversation whose registry cwd is there.
 A pid in the snapshot `cos close` reads before the pane closes gets no signal once ps shows it with another start (`restart.close stop`).

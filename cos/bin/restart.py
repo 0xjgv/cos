@@ -186,11 +186,11 @@ def close(verb, conv, worktree, kept):
     leftovers prints them as that JSON, a later call's kept. stop sends each TERM, and what still runs 3 s later KILL,
     each only to a pid that ps, read just before, shows with the start it was found with, so a pid the system gave to
     another process since gets none; it prints how many it stopped, or the pids still running after the KILL and
-    returns 3. 1 when ps or lsof cannot be read."""
+    returns 3. 2 when ps or lsof cannot be read."""
     kept = {int(p): start for p, start in json.loads(kept).items()}
     found = leftovers(conv, worktree, kept)
     if found is None:
-        return 1
+        return 2
     if verb == "leftovers":
         print(json.dumps(found))
         return 0
@@ -212,13 +212,13 @@ def close(verb, conv, worktree, kept):
         sleep(0.2)
         left = leftovers(conv, worktree, kept)
         if left is None:
-            return 1
+            return 2
     if left:
         kill(left, signal.SIGKILL)
         sleep(0.2)
         left = leftovers(conv, worktree, kept)
         if left is None:
-            return 1
+            return 2
     print(" ".join(map(str, left)) if left else len(found))
     return 3 if left else 0
 

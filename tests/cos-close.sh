@@ -58,10 +58,12 @@ echo "wt-impl $* in $PWD" >>"$STUB/log"
 SH
 cat >"$tmp/bin/ps" <<'SH'
 #!/bin/sh
-# The real ps; while $STUB/ps-reused names a pid, every full listing after the first shows that pid with another start.
+# The real ps, but for a full listing: it fails while $STUB/ps-down exists, and while $STUB/ps-reused names a pid,
+# each after the first shows that pid with another start.
 PATH=${PATH#"$STUB/bin:"}
-pid=$(cat "$STUB/ps-reused" 2>/dev/null) || exec ps "$@"
 case " $* " in *" -A "*lstart=*) ;; *) exec ps "$@" ;; esac
+[ ! -e "$STUB/ps-down" ] || exit 1
+pid=$(cat "$STUB/ps-reused" 2>/dev/null) || exec ps "$@"
 [ -e "$STUB/ps-listed" ] || { touch "$STUB/ps-listed"; exec ps "$@"; }
 ps "$@" | awk -v p="$pid" '$1 != p'
 printf '%s 1 S Thu Jan  1 00:00:00 1970 sleep 300\n' "$pid"
@@ -281,6 +283,9 @@ caller=$(bash -c 'printf "{\"pid\": %s, \"sessionId\": \"%s\", \"startedAt\": %s
 survived" ]] || fail "the caller: got '$caller'"
 task dropped 'del(.fields.worktree)'
 ends "dropped, nothing recorded" "a is already dropped; no process of its lead runs"
+touch "$tmp/ps-down"
+refuses "ps fails" "cos-close: a: ps or lsof could not list processes"
+rm "$tmp/ps-down"
 (cd "$repo" && exec sleep 300) </dev/null >/dev/null 2>&1 & checkout=$!
 pids+=("$checkout")
 disown -a

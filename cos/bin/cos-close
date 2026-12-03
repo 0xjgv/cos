@@ -33,8 +33,9 @@ processes() {
   out=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
 import restart
 sys.exit(restart.close(*sys.argv[2:]))' "$(dirname "$(realpath "$0")")" "$1" "$conv" "$wt" "$kept") || status=$?
-  ((status != 1)) || die "$id: ps or lsof could not list processes$2"
-  ((status == 0)) || die "$id: processes $out still run after a KILL$2"
+  ((status != 2)) || die "$id: ps or lsof could not list processes$2"
+  ((status != 3)) || die "$id: processes $out still run after a KILL$2"
+  ((status == 0)) || die "$id: restart.close $1 failed (exit $status)$2"
   if [[ $1 == leftovers ]]; then
     kept=$out
   elif [[ $out != 0 ]]; then
