@@ -22,7 +22,7 @@ back since the boot, its next death waits the grace period with the usual text;
 a `revives.json` record from before the boot, stopped and popped after three tries, holds back nothing, and the boot's resume is its only try;
 a record seen dead before the boot does not skip the grace period of a death after it;
 `running` matches the id as a whole argument, not inside a path, and is unknown when `ps` fails;
-`tracked()` on its own: when a Claude transcript written since `revive-since`, which a first pass with nothing dead makes, under a config with the SessionEnd hook, was last written, else none, never Codex;
+`tracked()` on its own: when a Claude transcript written since `revive-all-leads-since`, which a first pass with nothing dead makes (an older `--auto`'s `revive-since`, from before the transcript, counts for nothing), under a config with the SessionEnd hook, was last written, else none, never Codex;
 `effects.live_workers` against a stub `rex-agents` says why it read nothing: its exit status and one-line stderr, no worker list (what it printed), or the time it waited, and reads a list with nothing on stderr;
 `booted()` is the boot time the OS reports (`sysctl kern.boottime`, or now less `/proc/uptime`) within 2 s, and none when it cannot be read;
 `popup` notifies this machine's person and reports a failed send.

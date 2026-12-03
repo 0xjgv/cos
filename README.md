@@ -1033,7 +1033,8 @@ A lead that died uncleanly is one whose pane is gone or a bare shell,
 with no live Reason session elsewhere,
 no process on the machine running its id as a whole argument,
 and no clean end recorded (`cos claim-hook`'s `SessionEnd` with any reason but `other`, which a hangup gives, cleared by its next `SessionStart`).
-Only a Claude Code session whose config runs `cos claim-hook` on `SessionEnd` and whose transcript was written since `--auto` first ran on the machine (`.sessions/revive-since`) is resumed: one that ended before then,
+Only a Claude Code session whose config runs `cos claim-hook` on `SessionEnd` and whose transcript was written since this `--auto` first ran on the machine (`.sessions/revive-all-leads-since`;
+an earlier `--auto`, which resumed only active no-PR leads, made `revive-since`, which counts for nothing, so a lead that died before the upgrade stays down) is resumed: one that ended before then,
 or under a config with no hook,
 may have exited cleanly with no record,
 and a Codex session,

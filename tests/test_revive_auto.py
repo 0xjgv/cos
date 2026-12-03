@@ -594,7 +594,7 @@ class Boot(ChiefWorld):
 
 
 class Tracked(unittest.TestCase):
-    def test_only_a_claude_session_written_since_auto_first_ran_is_tracked(self):
+    def test_only_a_claude_session_written_since_this_auto_first_ran_is_tracked(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         native = LEAD.split(":")[1]
@@ -602,6 +602,12 @@ class Tracked(unittest.TestCase):
         transcript.parent.mkdir(parents=True)
         transcript.write_text("{}\n")
         os.utime(transcript, (1000, 1000))
+        # The marker of an --auto that resumed only active no-PR leads, from before the transcript: an upgrade starts
+        # the clock again, so a lead in review, blocked or with a PR that died since then is not resumed now.
+        old = tmp / ".sessions" / "revive-since"
+        old.parent.mkdir(parents=True)
+        old.touch()
+        os.utime(old, (500, 500))
         with mock.patch.dict(os.environ, {"COS_STATE": str(tmp)}), \
                 mock.patch.object(deliver, "transcript_home", lambda n: str(tmp / "home")):
             os.environ.pop("LEDGER_DIR", None)
@@ -609,8 +615,8 @@ class Tracked(unittest.TestCase):
                 {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
             with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):
                 self.assertEqual(revive.main(["--auto"]), 0)
-            self.assertIsNone(revive.tracked(LEAD), "ended before --auto first ran")
-            self.assertTrue((tmp / ".sessions" / "revive-since").exists())
+            self.assertIsNone(revive.tracked(LEAD), "ended before this --auto first ran")
+            self.assertTrue((tmp / ".sessions" / "revive-all-leads-since").exists())
             transcript.touch()
             self.assertEqual(revive.tracked(LEAD), transcript.stat().st_mtime,
                              "written after the first pass, then died: when it last wrote")

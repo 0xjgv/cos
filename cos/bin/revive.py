@@ -248,8 +248,10 @@ def forget(conv):
 
 
 def since():
-    """The file whose time is when --auto first ran here, made then."""
-    path = Path(state_root()) / ".sessions" / "revive-since"
+    """The file whose time is when this --auto, which resumes the lead of any task in LEADING, with a PR or not, first
+    ran here, made then. Its name is new with it: an upgrade from one that resumed only active no-PR leads starts the
+    clock again, so a lead in review, blocked or with a PR that died before the upgrade stays down."""
+    path = Path(state_root()) / ".sessions" / "revive-all-leads-since"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
@@ -267,8 +269,8 @@ def hooked(home):
 
 def tracked(conv):
     """When conv last wrote its transcript, if cos tracks its exits, else None: tracked is a Claude Code session whose
-    config runs the SessionEnd hook and whose transcript was written since --auto first ran. One that ended before
-    then may have exited cleanly with no record of it. A Codex session records its clean exits (any SessionEnd) but is
+    config runs the SessionEnd hook and whose transcript was written since this --auto first ran (since()). One that
+    ended before then may have exited cleanly with no record of it. A Codex session records its clean exits (any SessionEnd) but is
     not tracked here: its transcript is not read, so --auto leaves it to cos revive."""
     kind, native = OWNER.fullmatch(conv).groups()
     home = deliver.transcript_home(native) if kind == "claude-code" else None
