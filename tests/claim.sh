@@ -477,7 +477,13 @@ true' \
            "git add --patch && git commit -m 'never gh pr merge 7'" "git add -i && git commit -m 'never gh pr merge 7'" \
            "git add --interactive && git commit -m 'never gh pr merge 7'" "git -C . log -1 --grep='gh pr merge 7'" \
            "git --no-pager -c core.pager=sh log -1 --grep='gh pr merge 7'" "rg --pre=sh 'gh pr merge 7' t.sh" \
-           "if grep -q x f; then gh pr merge 7; fi" "while true; do gh pr merge 7; done"; do
+           "if grep -q x f; then gh pr merge 7; fi" "while true; do gh pr merge 7; done" \
+           "printf 'a\\
+gh pr merge 7\\n' | tail -n1 | sh" "printf 'a\\
+gh pr merge 7\\n' | grep gh | sh" "cat <<'EOF' | tail -n1 | sh
+a\\
+gh pr merge 7
+EOF"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
 session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \

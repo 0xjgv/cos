@@ -557,7 +557,7 @@ def gated(command):
     if not isinstance(command, str):
         return None
     text = joined(command)
-    named = any(p.search(text) for p in HUMAN_GATED)
+    named = any(p.search(command) or p.search(text) for p in HUMAN_GATED)  # bash keeps a \ newline in quotes
     if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
         return None
     try:

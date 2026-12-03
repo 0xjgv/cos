@@ -61,7 +61,14 @@ by a path holding a space (`python3 '/a b/deploy_x.py'`, run directly too),
 or inside `sh -c` or `eval`.
 It denies `gh pr merge` in a command that runs anything but an inert command: after assignments, leading blanks, `;`, `&&`, `||`, `then`, `if`, `!`, `timeout`, `sudo`, `nohup`, `env` or `xargs`, and as `find -exec`'s command.
 It denies it inside `bash -c`, `sh -c`, `eval`, `builtin eval`, `env -S`, `watch` or `ssh host`.
-It denies it after gh's flags (`-R`, `--repo=`, `--subject x`) or `pr`'s, across a continued line, in `gh pr comment --body`, and in a shell reading a pipe, a `<<<` string, `<(...)` or a heredoc, or `source` or `.` reading one.
+It denies it after gh's flags (`-R`, `--repo=`, `--subject x`) or `pr`'s,
+across a continued line,
+in `gh pr comment --body`,
+and in a shell reading a pipe,
+a `<<<` string,
+`<(...)` or a heredoc,
+or `source` or `.` reading one,
+a quoted backslash-newline before it included (bash keeps it in quotes, so a later shell runs the next line).
 It denies it in a command substitution: bare, in double quotes, in gh's arguments, as the program, one whose quoted or escaped `)` does not close it, one after a comment holding an apostrophe, one in a heredoc whose word is unquoted (single-quoted there too).
 It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
 It denies a merge after a `<<` in single or double quotes (beside a quoted lone `<<`, in a double quote across lines that closes before the merge, in bash's `$'...'`, in a command substitution, or in an unquoted heredoc's substitution) whose word ends a later line, a heredoc after it included.
