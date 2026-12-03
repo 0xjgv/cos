@@ -592,13 +592,13 @@ class Chief(Base):
             p.start()
             self.addCleanup(p.stop)
 
-    def record(self, pane="block:b", config=None):
+    def record(self, pane="block:b", config=None, args=None):
         """chief.json as cos chief writes it, with the flags it launched with."""
         config = config or self.config
         (self.ledger / "chief.json").write_text(json.dumps({
             "procs": [{"pid": self.c.pid, "start": "s", "pane": pane, "session": None, "config": config}],
             "conv": self.c.sid, "pane": pane, "session": None, "cwd": str(self.tmp / "my repo"), "config": config,
-            "args": ["--session-id", self.c.sid, "--model", "opus"], "asks": True}))
+            "args": args or ["--session-id", self.c.sid, "--model", "opus"], "asks": True}))
 
     def line(self, text, env=None):
         return f"cd {shlex.quote(str(self.tmp / 'my repo'))} && " + shlex.join(
@@ -658,6 +658,22 @@ class Chief(Base):
         self.assertEqual((self.c.keys, self.popped), ([], []))
         self.run_main("--auto")
         self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
+
+    def test_a_second_reopen_replays_neither_the_first_ones_note_nor_its_resume(self):
+        self.run_main("--auto")
+        argv = shlex.split(self.c.typed[0].split(" && ", 1)[1])
+        self.record(args=argv[argv.index("chief") + 1:])  # what cos chief records from the line that started it
+        self.t += restart.RETRY_S
+        with mock.patch.object(restart, "installed", lambda: "2.1.334"):
+            self.run_main("--auto")
+        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}."), self.line("cos: restarted onto 2.1.334.")])
+
+    def test_a_prompt_and_what_follows_a_double_dash_are_no_flags_to_launch_it_with(self):
+        self.record(args=["--chrome", "a prompt after a flag that takes none", "--model", "opus", "--", "--resume", "x"])
+        self.run_main("--auto")
+        argv = shlex.split(self.c.typed[0].split(" && ", 1)[1])
+        self.assertEqual(argv[argv.index("chief") + 1:], ["--chrome", "--model", "opus", "--resume", self.c.sid,
+                                                          f"cos: restarted onto {NEW}."])
 
     def test_a_chief_back_on_its_conversation_on_another_version_landed_and_says_so(self):
         # The installed claude flipped while it resumed: it is back, on the version cos chief found.

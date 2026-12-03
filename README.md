@@ -1204,7 +1204,7 @@ At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos t
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
 A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> LEDGER_DIR=<ledger> cos chief <its flags> --resume <id> "<why>"` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
 its flags (`--model`, `--settings`, ...)
-are those `chief.json` records, less the ones that name its conversation; a chief launched before cos recorded them gets none.
+are the options `chief.json` records and their values, less the ones that name its conversation, a prompt (a word no option takes, such as an earlier resume's note) and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
 A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
 A session that does not exit, a transcript copy that fails, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.

@@ -72,6 +72,14 @@ FINAL = {UNKNOWN: CANNOT, PINNED: FLAGS}  # the replies no retry changes, and th
 # Why a worker gets no key: /restart refuses a session with Remote Control connected, and cos starts leads without it.
 REMOTE = ("Remote Control is connected, which /restart refuses; disconnect it with /remote-control in its pane, or "
           "restart it by hand")
+# Claude Code 2.1.335's options that take no value (claude --help), and the ones that name the conversation to run.
+NO_VALUE = {"--allow-dangerously-skip-permissions", "--ax-screen-reader", "--bg", "--background", "--bare", "--brief",
+            "--chrome", "-c", "--continue", "--dangerously-skip-permissions", "--desktop", "--disable-slash-commands",
+            "--exclude-dynamic-system-prompt-sections", "--fork-session", "--forward-subagent-text", "-h", "--help",
+            "--ide", "--include-hook-events", "--include-partial-messages", "--no-chrome", "--no-session-persistence",
+            "-p", "--print", "--replay-user-messages", "--restricted", "--safe-mode", "--strict-mcp-config", "--tmux",
+            "--verbose", "-v", "--version"}
+CONVERSATION = {"--resume", "-r", "--session-id", "--continue", "-c", "--fork-session"}
 # A restart-me request, one file per conversation: its Claude Code pid, the registry's startedAt (ms) when it asked,
 # its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries and
 # the last failed one's why. Read with a default, since a request from before them has none: config, its Claude Code
@@ -516,18 +524,19 @@ def restart(s, landed, goal):
 
 
 def flags(args):
-    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which its resume gives as --resume; [] for a record from before cos kept them."""
+    """The chief's own launch options from chief.json (--model opus, an inline --settings, --chrome, ...) to launch it
+    with again, less the ones that name its conversation, which its resume gives as --resume; a word no option takes
+    is a prompt (an earlier reopen's note), and `--` ends the options, so neither is kept; [] for a record from before
+    cos kept them. shortcut: the word after a flag missing from NO_VALUE reads as its value; add one a chief runs."""
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         return []
-    out, skip = [], False
-    for a in args:
-        if skip and not a.startswith("-"):
-            skip = False
-        elif a in ("--resume", "-r", "--session-id"):
-            skip = True
-        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
-            skip = False
+    out, takes = [], None  # takes: the option the next word is the value of
+    for a in args[:args.index("--")] if "--" in args else args:
+        if a.startswith("-"):
+            keep, takes = a.split("=", 1)[0] not in CONVERSATION, None if "=" in a or a in NO_VALUE else a
+        else:
+            keep, takes = bool(takes) and takes not in CONVERSATION, None
+        if keep:
             out.append(a)
     return out
 

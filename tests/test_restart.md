@@ -48,6 +48,8 @@ with no Reason line,
 alert or pop-up,
 and nothing typed on the next pass;
 a chief on the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
+a second reopen, from the flags `cos chief` recorded off the first one's line, types neither the first one's note nor a second `--resume`;
+a prompt after a flag that takes no value (`--chrome`) and `--` with what follows it are not passed again;
 a chief with Remote Control connected keeps it and never gets `/remote-control`;
 a chief back on its conversation on another version than the installed one (a flip while it started) counts as restarted, its output naming both, with no pop-up;
 a Claude Code on another conversation in its pane is not it coming back: the human gets the by-hand pop-up;
