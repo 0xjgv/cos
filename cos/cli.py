@@ -285,8 +285,11 @@ HELP = (
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
             "with no conversation named, a Claude Code or Codex chief that exited uncleanly (a crash, a killed or "
-            "closed pane: no clean SessionEnd) is resumed, on the Claude account it ran on; `--fresh` starts a new "
-            "conversation instead",
+            "closed pane: no clean SessionEnd) is resumed, on the Claude account it ran on, saying so when that is "
+            "not the caller's; `--fresh` starts a new conversation instead; an agy chief, or one recorded by a cos "
+            "before 0.15.0, starts anew",
+            "the chief's SessionStart hook keeps chief.json's conversation current after a /clear or /resume; a "
+            "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
             "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "
             "this one takes cos-<repo dir>.<harness> (README's Two chiefs for one repo)",
             "arguments go to claude: `cos chief --resume <id>` reopens a chief",
@@ -660,6 +663,8 @@ HELP = (
             "then rings the ledger's live chief at its current Reason address, as `cos flag` does, so a chief that "
             "restarted under a new address still gets it, and Reason names the lead as the sender; with none it "
             "waits in the inbox, which the chief reads at its next start",
+            "prints `no live chief reached` when no chief took it, a send Reason only queued for an offline chief "
+            "included; the lead terms then also send it to the human",
             "exits 1 when the ledger refuses the item, 2 with no message or no LEDGER_DIR and LEDGER_AS")),
         ("claim-hook", "[--harness <kind>]", "subscribe this session to each branch it pushes", "w",
          ("claim-hook [--harness claude-code|codex|antigravity]",), (
@@ -762,7 +767,8 @@ HELP = (
             "no-PR lead that died uncleanly, with backoff, a cap and one pop-up; <state root>/.sessions/revives.json "
             "is its record",
             "`--auto` also reopens a ledger's Claude Code chief that died uncleanly once a lead wrote to it since, in "
-            "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`")),
+            "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`; "
+            "<state root>/.sessions/chief-revives.json is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is not the version ~/.local/bin/claude links to, and idle 120 s, "
