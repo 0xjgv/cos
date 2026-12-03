@@ -984,11 +984,11 @@ class Queue(unittest.TestCase):
 
     def test_a_decision_waiting_past_the_threshold_is_asked_on_any_turn_and_recorded_as_the_humans(self):
         env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
-        # A lead's message: the decisions 2 hours old or more (ask #13 at 3 h, the ready PRs at 4 and 5 h), not
-        # ask #15 at 1 h, which waits for the human's own prompt.
+        # A lead's message: the decisions 2 hours old or more (ask #13 at 3 h, the ready PRs at 4 and 5 h, after= PR h
+        # at 3 h), not ask #15 at 1 h, which waits for the human's own prompt.
         qs = self.asked("p1", env, prompt=LEAD)
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs],
-                         ["cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]"])
+                         ["cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]", "cos-x:ready:h]"])
         self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
         said = self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"})["hookSpecificOutput"]
         self.assertIn("answered inbox item #13: approve: use 9090", said["additionalContext"])
@@ -1081,8 +1081,10 @@ class Queue(unittest.TestCase):
         self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p3"))
         self.ask("PostToolUse", qs, "t3", prompt_id="p3")
         # Asked: the human's next prompt, its close time another, asks none of it again.
-        said = self.hook("UserPromptSubmit", dict(self.chief_env(), COS_ASK_MIN="3"), prompt="and now?", prompt_id="p4")
-        self.assertNotIn("AskUserQuestion", json.dumps(said))
+        said = json.dumps(self.hook("UserPromptSubmit", dict(self.chief_env(), COS_ASK_MIN="3"), prompt="and now?",
+                                    prompt_id="p4"))
+        for q in qs:
+            self.assertNotIn(q["question"].rsplit(" [cos ", 1)[1], said)
 
     def test_the_chiefs_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
         qs = self.asked("p1")
