@@ -87,3 +87,4 @@ while that pane runs and the asker has not recorded itself, the next pass reuses
 a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with no `CLAUDE_CONFIG_DIR`.
 Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.
 An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.
+A stop from before the machine booted is lifted: the asker, first seen down since the boot, waits the grace again, then reopens.

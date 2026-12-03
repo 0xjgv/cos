@@ -568,6 +568,7 @@ def main(argv):
                     except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
                         print(f"{Path(ledger).name} chief: cos revive --auto failed: {type(exc).__name__}: {exc}")
         with records("asker-revives.json") as (recs, save):
+            since_boot(recs, boot)
             for ledger in effects.ledgers()[1]:
                 try:
                     auto_asker(ledger, recs, save)

@@ -790,6 +790,20 @@ class Asker(World):
         self.asker_ps = None
         self.never()
 
+    def test_a_stop_from_before_the_machine_booted_is_lifted_and_the_grace_counted_from_the_boot(self):
+        self.tick()
+        for _ in range(60):
+            self.close_asker()
+            self.tick(1)
+        self.assertEqual((len(self.rex("split")), len(self.popups)), (3, 1))
+        self.close_asker()
+        self.tick(10)
+        self.boot = self.t - 5
+        self.tick()
+        self.assertEqual(len(self.rex("split")), 3, "first seen down since the boot: the grace runs again")
+        self.tick(1)
+        self.assertEqual((len(self.rex("split")), len(self.popups)), (4, 1))
+
     def test_an_asker_that_keeps_closing_gets_3_reopens_in_an_hour_then_one_pop_up_then_starts_over_once_it_runs(self):
         self.tick()
         for _ in range(60):
