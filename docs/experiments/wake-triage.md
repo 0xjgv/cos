@@ -18,7 +18,7 @@ A hand check of 10 random wakes agreed on 10.
 
 ## Data
 
-457 WAKE deliveries reached 83 sessions from 2026-11-29 to 2026-12-03; 322 were review wakes, on 233 heads.
+457 WAKE deliveries arrived from 2026-11-29 to 2026-12-03; 322 were review wakes, to 84 sessions, on 233 heads.
 No Codex or Antigravity session received one.
 31 review wakes also carried `ci-failed` or `conflict`, so no triage could skip them.
 
@@ -67,7 +67,6 @@ True `nothing` wakes are 18 of 322, and 11 of them are redeliveries.
 17 wakes were a key already delivered to the same session 1 to 100 minutes earlier (median 32).
 Every first delivery was labelled `change`, so each redelivery named a head the session had already pushed past.
 They cost 7.7M units, about 13.7M per week.
-This matches the stale re-offer after a push inferred in the observer-alarms conflict-latency study.
 
 ## Limits
 
@@ -75,3 +74,4 @@ This matches the stale re-offer after a push inferred in the observer-alarms con
 - GitHub's activity API returns 404 on two Corgea repos, so their pushes rest on the commit check alone.
 - A GraphQL thread reply cannot be mapped to its thread, so item labels on wakes with several threads are coarser than wake labels.
 - Codex P3 threads never occurred, so a P3 rule is untested.
+- Wakes whose window was still open when the rows were frozen are labelled on part of it: a later rebuild turned one mixed `nothing` wake into `change`, which would make true `nothing` wakes 17 and the redeliveries' cost 8.7M units.

@@ -8,7 +8,7 @@
 (default actions.homes()) and its subagent transcripts, and writes one JSON line per wake whose flags hold
 review-threads, pr-comments or changes-requested (default out: .cos/wake-triage/wakes.jsonl in this checkout).
 A wake is a prompt whose <reason-message id=...> body starts with the WAKE header, or a prompt that starts with it;
-each message id counts once (a forked transcript copies its parent's records), its copy with the longest window kept.
+each message id counts once (a forked transcript copies its parent's records), its copy with the most calls kept.
 Row:
 
   {id, conv, at, start_at, repo, pr, sha7, flags[], mixed, branch, cwd, more_threads,
@@ -24,23 +24,22 @@ Row:
 uses), each message id once and a subagent's by time, in units (input 1, cache write 1.25, cache read 0.1, output 5).
 The label window runs on to the next WAKE or human prompt, or a peer prompt once the wake is settled (answered, with
 no unpushed edit or commit), at most a day. `label` is change for a push after an edit or a commit in it, or for an
-edit or commit there whose push to the wake's branch came later the same day (a lead holds a push to ask its chief);
-answer for a reply, a resolved thread or a `cos ack`; nothing for neither. A thread item is changed when its wake is
-and the window edited its path or a reply to it says fixed in a sha; another item takes the wake's label when the
-wake holds no thread, else shared. `mixed` marks a wake whose flags hold ci-failed or conflict too: no triage may
-skip it.
+edit or commit there whose push to the wake's branch came within a day of its start; answer for a reply, a resolved
+thread or a `cos ack`; nothing for neither. A thread item is changed when its wake is and the window edited its path
+or a reply to it says fixed in a sha, else answered unless its wake is nothing; another item takes the wake's label
+when the wake holds no thread, else shared. `mixed` marks a wake whose flags hold ci-failed or conflict too: no
+triage may skip it.
 
 `score` prints the counts, the base rates per item class and each rule in RULES on the chosen set (wakes before
---split are train, the rest held-out); --github adds, per rule, the skipped wakes whose PR got a commit dated in the
-window (a validation file of per-wake `commits_in_window`). Read-only on everything but its out file; stdlib only.
+--split are train, the rest held-out); --github adds, per rule, the skipped wakes not labelled change whose PR got
+a commit dated in the window (a validation file of per-wake `commits_in_window`). Read-only on everything but its out
+file; stdlib only.
 """
 import argparse
 import glob
 import json
-import math
 import os
 import re
-import statistics
 import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -49,7 +48,7 @@ HERE = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "cos", "bin"))
 import actions  # noqa: E402
 import cost  # noqa: E402
-import prstate  # noqa: E402
+from prstate import epoch  # noqa: E402
 
 OUT = os.path.normpath(os.path.join(HERE, "..", ".cos", "wake-triage", "wakes.jsonl"))
 SPLIT = "2026-12-02T00:00:00Z"
@@ -57,9 +56,8 @@ HORIZON = 86400
 REVIEW_FLAGS = {"review-threads", "pr-comments", "changes-requested"}
 MIXED_FLAGS = {"ci-failed", "conflict"}
 CODEX = {"chatgpt-codex-connector", "chatgpt-codex-connector[bot]"}
-# Bot logins GraphQL reports without a [bot] suffix (a GitHub App's, or a machine user's), as seen in the packets.
-BOTS = {"corgea", "corgea-security", "cursor", "coderabbitai", "copilot-pull-request-reviewer", "github-actions",
-        "dependabot", "sonarqubecloud", "sonarcloud", "gemini-code-assist", "greptile-apps", "sourcery-ai"}
+# The bot logins in the packets that carry no [bot] suffix.
+BOTS = {"corgea", "corgea-security", "cursor"}
 SCRATCH = ("/tmp/", "/private/tmp/", "/private/var/", "/var/folders/", os.path.expanduser("~/.claude"))
 HEADER = r"WAKE [a-z+-]+ · PR #\d+ @ [0-9a-f]{7}"
 WRAPPED = re.compile(r'<reason-message [^>]*\bid="([^"]+)"[^>]*>\s*(' + HEADER + r".*?)(?:</reason-message>|$)", re.S)
@@ -78,16 +76,11 @@ REPLIES = ("gh pr comment", "/replies", "addPullRequestReviewThreadReply", "addP
 REPLY_ID = re.compile(r"comments/(\d+)/replies")
 FIXED = re.compile(r"\b(?:fixed|addressed|done|applied|changed|updated)\b[^.\n]{0,20}?\b(?:in|at|by|as)\s+`?"
                    r"[0-9a-f]{7,40}\b", re.I)
-# The file a heredoc command writes: `cat > f <<EOF` or `cat <<EOF > f`.
 HEREDOC_TO = re.compile(r">>?\s*['\"]?([^\s'\";|&<>]+)['\"]?\s*<<"
                         r"|<<-?\s*['\"]?\w+['\"]?\s*>>?\s*['\"]?([^\s'\";|&<>]+)")
 SHELLS = {"bash", "sh", "zsh", "source", ".", "python", "python3", "python3.9", "python3.11", "python3.12",
           "python3.13", "uv", "bun", "node"}
 RANK = {"changed": 2, "answered": 1, "nothing": 0, "shared": -1}
-
-
-def epoch(at):
-    return prstate.epoch(at) if isinstance(at, str) else None
 
 
 def text_of(content):
@@ -197,8 +190,9 @@ def runs(cmd):
 
 def did(tools, scripts, home=None):
     """What the tool uses did, a failed one counting nothing, and whether a push followed an edit or a commit. A
-    script a command runs (a file a Write or a heredoc made) counts as its command text. With home, the (cwd,
-    branch) of the wake's receipt, a push counts only if it names that branch, or names none and ran in that cwd."""
+    script a command runs (a file a Write or a heredoc made) counts as the text it held when the command ran. With
+    home, the (cwd, branch) of the wake's receipt, a push counts only if it names that branch, or names none and ran
+    in that cwd."""
     out = {"pushed": False, "pushed_at": None, "pushed_later_at": None, "edited": False, "edited_paths": [],
            "committed": False, "replied": False, "resolved": False, "acked": False, "ack_text": "", "fixed_ids": []}
     changed = change = False
@@ -210,7 +204,9 @@ def did(tools, scripts, home=None):
         paths = [inp.get("file_path") or inp.get("notebook_path")] if b.get("name") in actions.EDITS else []
         paths = [p for p in paths + bash_edits
                  if isinstance(p, str) and not p.startswith(SCRATCH) and "/.cos/" not in p]
-        ran = cmd + "".join("\n" + scripts[f] for f in runs(cmd) if f in scripts)
+        t = epoch(at) or 0
+        texts = [[text for written, text in scripts.get(f, ()) if written <= t] for f in runs(cmd)]
+        ran = "\n".join([cmd] + [x[-1] for x in texts if x])
         labels = actions.tool_labels({"name": "Bash", "input": {"command": ran}}) if cmd else []
         committed = "git:commit" in labels or bool(COMMITTED.search(result))
         ref = pushed(result)
@@ -240,15 +236,13 @@ def did(tools, scripts, home=None):
 
 
 def settled(d, change):
-    """The session has answered its wake (an ack, a reply, a resolve or a push) and holds no unpushed edit or commit,
-    so a peer prompt now starts other work."""
+    """The session has answered its wake (an ack, a reply, a resolve or a push) and holds no unpushed edit or
+    commit."""
     answered = d["acked"] or d["replied"] or d["resolved"] or d["pushed"]
     return answered and (change or not (d["edited"] or d["committed"]))
 
 
 def item_labels(items, d, wake):
-    """A thread is changed when its wake is and the window edited its path or a reply to it says fixed in a sha;
-    another item takes its wake's label when the wake has no thread, else shared."""
     threads = [i for i in items if i["kind"] == "thread"]
     out = []
     for i in items:
@@ -273,7 +267,7 @@ def wakes_in(path):
     """Each WAKE receipt in one main-chain transcript, with its window and the earliest record of its message id."""
     recs = [r for _, r in actions.numbered(path) if r.get("isSidechain") is not True]
     subs = [r for f in actions.session_files(path)[1:] for _, r in actions.numbered(f)]
-    enqueued, prompts, scripts, now = {}, [], {}, []
+    enqueued, prompts, scripts, now = {}, [], defaultdict(list), []
     for i, r in enumerate(recs):
         now.append(max(epoch(r.get("timestamp")) or 0, now[-1] if now else 0))
         if r.get("type") == "queue-operation" and isinstance(r.get("content"), str):
@@ -286,9 +280,10 @@ def wakes_in(path):
         for b in m.get("content") or []:
             inp = b.get("input") if isinstance(b, dict) and isinstance(b.get("input"), dict) else {}
             if b.get("name") == "Write" and isinstance(inp.get("file_path"), str):
-                scripts[inp["file_path"]] = str(inp.get("content") or "")
+                scripts[inp["file_path"]].append((now[i], str(inp.get("content") or "")))
             elif b.get("name") == "Bash" and "<<" in str(inp.get("command")):
-                scripts.update((f, inp["command"]) for pair in HEREDOC_TO.findall(inp["command"]) for f in pair if f)
+                for to, to_after in HEREDOC_TO.findall(inp["command"]):
+                    scripts[to or to_after].append((now[i], inp["command"]))
 
     def tools_between(lo, hi, start, finish):
         calls, tools = calls_and_tools(recs[lo:hi])
@@ -305,11 +300,11 @@ def wakes_in(path):
     for n, (i, r, (text, _)) in enumerate(prompts):
         for mid, body in ids_of(text, r):
             flags, number, sha7, items, more, repo = parse(body)
-            start = now[i]  # a queued prompt's record carries its enqueue time; the session reads it now
+            start = now[i]
             end, stop, cos_stop = "eof", len(recs), None
             for j, r2, (t2, k2) in prompts[n + 1:]:
                 if mid in [x for x, _ in ids_of(t2, r2)]:
-                    continue  # one delivery shown twice
+                    continue
                 what = actions.classify(t2, k2, number)
                 if what != "notice" and cos_stop is None:
                     cos_stop = j
@@ -376,14 +371,14 @@ def history(rows):
     of its items on the same PR, was answered or changed."""
     keys, items, out = defaultdict(list), defaultdict(list), {}
     for w in rows:
-        k = key(w)
-        prior = keys[k]
-        seen = [items[(w["repo"], w["pr"], i["kind"], i["url"], i["latest"])] for i in w["items"]]
+        prior = keys[key(w)]
+        mine = [(w["repo"], w["pr"], i["kind"], i["url"], i["latest"]) for i in w["items"]]
+        seen = [items[k] for k in mine]
         out[w["id"]] = {"nth": len(prior) + 1, "key_answered": any(p != "nothing" for p in prior),
                         "items_answered": bool(seen) and all(any(x != "nothing" for x in s) for s in seen)}
         prior.append(w["label"])
-        for i in w["items"]:
-            items[(w["repo"], w["pr"], i["kind"], i["url"], i["latest"])].append(w["label"])
+        for k in mine:
+            items[k].append(w["label"])
     return out
 
 
@@ -405,7 +400,6 @@ def p3_or_summary(i):
     return i["author_class"] == "codex" and (i["kind"] == "review" or i["kind"] == "thread" and i["priority"] == "P3")
 
 
-# Every rule leaves a mixed wake (ci-failed or conflict too) and one with hidden threads ("N more") unskipped.
 RULES = [
     ("review-bodies-only", "every item is a review body (no thread, comment or CHANGES_REQUESTED)",
      lambda w, h: only(w, lambda i: i["kind"] == "review")),
@@ -433,20 +427,16 @@ RULES = [
 
 
 def batched(w, rows, skipped):
-    """The first later wake on w's PR within a day, unskipped, that brings a thread or review w did not hold (so
-    w's own replies did not cause it), on w's head too when w changed code (a later head may be w's own push)."""
+    """The first later wake on w's PR within a day, unskipped, that brings a thread or review w did not hold, on
+    w's head too when w changed code."""
     urls = {i["url"] for i in w["items"]}
     for x in rows:
         if x["repo"] == w["repo"] and x["pr"] == w["pr"] and x["id"] not in skipped \
-                and 0 < epoch(x["at"]) - epoch(w["at"]) <= 86400 and (w["label"] != "change" or x["sha7"] == w["sha7"]) \
+                and 0 < epoch(x["at"]) - epoch(w["at"]) <= HORIZON \
+                and (w["label"] != "change" or x["sha7"] == w["sha7"]) \
                 and any(i["kind"] in ("thread", "review") and i["url"] not in urls for i in x["items"]):
             return x
     return None
-
-
-def spread(xs):
-    xs = sorted(xs)
-    return (statistics.median(xs), xs[math.ceil(0.9 * len(xs)) - 1]) if xs else (None, None)
 
 
 def fmt(x):
@@ -483,14 +473,15 @@ def score(rows, set_name, split, github=None):
     p("by repo: " + ", ".join(f"{k} {v}" for k, v in Counter(w["repo"] for w in chosen).most_common()))
     for mixed in (False, True):
         part = [w for w in chosen if w["mixed"] == mixed]
-        u = spread([w["window"]["units"] for w in part])
+        u = cost.spread([w["window"]["units"] for w in part])
         p(f"{'mixed' if mixed else 'review-only'}: {len(part)} wakes, labels "
           + ", ".join(f"{k} {v}" for k, v in Counter(w["label"] for w in part).most_common())
-          + f"; units median {fmt(u[0])} p90 {fmt(u[1])} sum {fmt(sum(w['window']['units'] for w in part))}")
+          + f"; units median {fmt(u['median'])} p90 {fmt(u['p90'])} "
+          f"sum {fmt(sum(w['window']['units'] for w in part))}")
     heads = Counter((w["repo"], w["pr"], w["sha7"]) for w in chosen)
     keys = Counter(key(w) for w in chosen)
     again = [w for w in chosen if hist[w["id"]]["nth"] > 1]
-    p(f"heads: {len(heads)}, wakes per head median {spread(list(heads.values()))[0]} "
+    p(f"heads: {len(heads)}, wakes per head median {cost.spread(heads.values())['median']} "
       f"max {max(heads.values(), default=0)}; keys delivered more than once: {sum(1 for v in keys.values() if v > 1)}, "
       f"extra deliveries {len(again)} ({fmt(sum(w['window']['units'] for w in again))} units)")
     p("redeliveries by label: " + ", ".join(f"{k} {v}" for k, v in Counter(w["label"] for w in again).most_common()))
@@ -509,10 +500,10 @@ def score(rows, set_name, split, github=None):
     for c in sorted(occ, key=lambda c: -occ[c]):
         labs = Counter(v for (cc, _), v in best.items() if cc == c)
         n = sum(labs.values())
-        u = spread(list(wakes[c].values()))
+        u = cost.spread(wakes[c].values())
         p(f"| {c} | {n} | {occ[c]} | " + " | ".join(f"{labs[x]} ({labs[x] / n:.0%})" for x in
                                                    ("changed", "answered", "nothing", "shared"))
-          + f" | {len(wakes[c])} | {fmt(u[0])} | {fmt(u[1])} |")
+          + f" | {len(wakes[c])} | {fmt(u['median'])} | {fmt(u['p90'])} |")
     p("")
     p(f"Rules on {set_name} (per week = x 7 / {days:.2f} days; batch = skipped wakes whose items a later unskipped "
       "wake on the PR would carry, see batched()" + ("; GitHub = skipped wakes not labelled change whose PR got a "
@@ -527,7 +518,7 @@ def score(rows, set_name, split, github=None):
         changed = sum(lab == "changed" for w in skip for lab in w["item_labels"])
         saved = sum(w["window"]["units"] for w in skip)
         later = [(w, x) for w in skip for x in [batched(w, rows, ids)] if x]
-        delay = spread([(epoch(x["at"]) - epoch(w["at"])) / 60 for w, x in later])[0]
+        delay = cost.spread([(epoch(x["at"]) - epoch(w["at"])) / 60 for w, x in later])["median"]
         gh = f" {sum(1 for w in skip if w['label'] != 'change' and github.get(w['id']))} |" if github else ""
         p(f"| {name} | {len(skip)} | {labs['change']} | {changed} |{gh} {labs['answer']} | {labs['nothing']} "
           f"| {fmt(saved)} | {fmt(saved * 7 / days) if days else '-'} | {len(later)} "
