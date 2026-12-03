@@ -1062,8 +1062,16 @@ may have exited cleanly with no record,
 and a Codex session,
 which records a clean end (any `SessionEnd`, which Codex sends only on `/quit` and Ctrl-C) but whose transcript `--auto` does not read,
 stays down until `cos revive`.
+A lead killed before it wrote a transcript (no transcript of its Claude Code conversation in any config home or its task's `account`) has nothing to resume,
+since `rex-agents resume` reopens it and claude exits at once: `--auto` relaunches it as `cos start --recover` does,
+run as its task's owner once its husk is closed,
+after the same 3-minute wait,
+fresh ledger read and `effects.refusal`,
+when its rex-agents record says it launched (`launched_at`, which a resume keeps) since `--auto` first ran,
+and `cos start --recover` itself relaunches such a conversation rather than resume it.
 After a resume, the next waits 1 minute, then 5; when a fourth would be due in an hour (15 minutes after the third), cos stops resuming that lead and pops you up once (each minute until the pop-up goes) until it is seen live again or someone runs `cos revive` by hand on it.
 Each try is written down before its resume runs, so a crash in a pass repeats none; a death between a pop-up and its record repeats that pop-up once.
+A relaunch keeps that backoff and cap by task, not conversation, since each relaunch is a new conversation, and its pop-up names `cos start --recover` for the lead's parent to run.
 `--auto` reopens a dead chief only when its leads wrote to it since it died, the incident it exists for: a chief gone for hours while its leads' `DONE:` and `QUESTION:` waited, or when it died with the machine (see Reboot).
 Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
 it left no clean-exit mark,
@@ -1092,6 +1100,7 @@ the process table and its ledger,
 with no 3-minute wait,
 and tells it that the machine restarted and that any command it had running died with it;
 `cos revive` by hand tells a lead that last wrote before the boot the same.
+A lead the restart killed before it wrote a transcript is relaunched after the 3-minute wait, as above.
 A chief died with the machine when it last wrote its transcript before the boot, an `--auto` pass before the boot saw it live, and none before the boot saw it dead (`chief-revives.json` keeps when a pass last saw it live and when one first saw it dead since).
 Such a chief comes back without lead mail, told so too, while its ledger has a task active, in review or blocked, after the 3-minute wait, in which Rex may resume it in its restored pane: then it runs, and stays.
 A chief seen dead before the boot, or never seen live, waits for lead mail as before, and so does one that ran after the boot and died since.

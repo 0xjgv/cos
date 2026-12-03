@@ -343,13 +343,22 @@ def homes():
     return list(dict.fromkeys(os.path.normpath(h) for h in found if h))
 
 
-def transcript(conv):
+def transcript(conv, *more):
+    """The newest transcript of the Claude Code conversation conv in homes() and the config homes more, or None."""
     m = CONV.fullmatch(conv)
     if not m:
         return None
-    found = [f for h in homes()
+    found = [f for h in [*homes(), *more]
              for f in glob.glob(os.path.join(glob.escape(h), "projects", "*", m.group(1) + ".jsonl"))]
     return max(found, key=os.path.getmtime) if found else None
+
+
+def unwritten(conv, account=""):
+    """Whether conv is a Claude Code conversation with no transcript in homes() nor in account, its task's config
+    home ("default" is ~/.claude): its lead was killed before its first turn, so a resume reopens nothing and claude
+    exits at once."""
+    more = [account] if account not in ("", "default") else []
+    return bool(CONV.fullmatch(conv)) and transcript(conv, *more) is None
 
 
 def session_files(path):

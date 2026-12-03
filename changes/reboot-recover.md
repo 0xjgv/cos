@@ -18,3 +18,12 @@ and Rex restores a lead's pane after a reboot as a bare shell that keeps that la
 so that resume failed and the WAKE went on to the next session.
 A resume that fails while the lead's pane runs lost to another resume: `cos revive` reports the lead live and `deliver` answers `unknown`, so its WAKE is offered again rather than handed on.
 `cos start` sets a new task `active` once its launch succeeded, not the lead at its first `ledger set`: a lead killed before that call stayed `todo`, which `cos revive --auto` never resumes, after a boot either.
+A lead killed before Claude Code wrote its transcript,
+which `cos revive --auto` never acted on and a resume reopened to nothing,
+is now relaunched as `cos start --recover` does,
+as its task's owner,
+after the 3-minute wait and through the same backoff,
+cap and pop-up,
+kept by task since each relaunch is a new conversation,
+when its rex-agents record says it launched since `--auto` first ran;
+`cos start --recover` relaunches such a conversation too, where it resumed it and reported nothing to recover.

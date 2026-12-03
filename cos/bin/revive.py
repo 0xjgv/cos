@@ -9,6 +9,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
+import actions
 import deliver
 import effects
 import leadpane
@@ -17,7 +18,7 @@ import prstate
 import profiles
 from claim import end_mark, state_root
 from deliver import popup
-from identities import OWNER, other_model
+from identities import OWNER, as_conversation, other_model, record_conversation, worker_record
 
 USAGE = "usage: cos revive [--all] [--dry-run] | cos revive --auto"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
@@ -31,9 +32,10 @@ BOOT_CHIEF_TEXT = ("cos: this machine restarted since your last session ran, and
                    + " Run ledger board and ledger inbox, then carry on.")
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
 LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
-# --auto: a lead seen dead GRACE_S is resumed, at once when it last ran before this machine booted. After the 1st and
-# 2nd resume in an hour the next waits RETRY_S[0] and RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd),
-# one pop-up goes to the human instead, and the session stays down until it is seen live or cos revive runs by hand.
+# --auto: a lead seen dead GRACE_S is resumed, at once when it last ran before this machine booted, or relaunched when
+# it was killed before it wrote a transcript. After the 1st and 2nd try in an hour the next waits RETRY_S[0] and
+# RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd), one pop-up goes to the human instead, and the session
+# stays down until it is seen live or cos revive runs by hand.
 GRACE_S = 180
 RETRY_S = (60, 300, 900)
 CAP, HOUR = 3, 3600
@@ -114,6 +116,28 @@ def reopen(ledger, t, pane, text, say, config=None):
     else:
         say(f"failed: {err}")
     return got != "failed"
+
+
+START = Path(__file__).resolve().parent / "cos-start"
+
+
+def recover(ledger, t, pane, say):
+    """Relaunches t's lead, whose conversation has nothing to resume (launched()), with cos start --recover, run as its
+    task's owner, the conversation rex-agents gives the new worker to, once its husk pane, if any, is closed: cos start
+    --recover refuses a lead rex-agents still lists."""
+    lead = t.get("lead") or t.get("id")
+    env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger,
+               COS_INVOKED_AS="cos start")
+    why = effects.close_husk(pane, env)
+    if why:
+        return say(f"failed: {why}")
+    ok, _, err = effects.run(str(START), "--recover", lead, env=as_conversation(t["fields"]["owner"], env),
+                             timeout=deliver.RESUME_S)
+    if ok:
+        return say(f"relaunched: cos start --recover {lead}")
+    # Its failure, less the command and rerun lines cos-start prints after a failed step.
+    why = [x for x in err.splitlines() if x.strip() and not x.startswith(("cos-start: command:", "cos-start: rerun:"))]
+    say(f"failed: {why[-1] if why else 'cos start --recover failed'}")
 
 
 def still_due(ledger, t):
@@ -242,6 +266,22 @@ def tracked(conv):
         return None
 
 
+def launched(t, conv):
+    """When conv, the conversation of t's lead, launched, if it is a Claude Code one that never wrote a transcript and
+    launched since this --auto first ran (since()), else None: its lead was killed before its first turn, so --auto
+    relaunches it as cos start --recover does. The launch is the rex-agents record's launched_at, which a resume keeps
+    (it rewrites the record, so the file's mtime is the last resume)."""
+    f = t.get("fields") or {}
+    rec = worker_record(f.get("owner") or "", t.get("lead") or t.get("id") or "")
+    at = prstate.epoch(rec.get("launched_at"))
+    if at is None or record_conversation(rec) != conv:
+        return None
+    try:
+        return at if at >= since().stat().st_mtime and actions.unwritten(conv, f.get("account") or "") else None
+    except OSError:
+        return None
+
+
 def booted():
     """When this machine booted, in epoch seconds; None when that cannot be read. A session that last wrote its
     transcript before then died with the machine (or before it)."""
@@ -327,7 +367,8 @@ def chief_live(recs, ledger):
 
 def auto_ledger(ledger, live, recs, save, boot):
     """One --auto pass over a ledger: its leads (active, review or blocked, with a PR or not) that died uncleanly.
-    Only a tracked session (tracked()) is resumed; one that last ran before boot, at once."""
+    Only a tracked session (tracked()) is resumed, one that last ran before boot at once; one killed before it wrote a
+    transcript (launched()) is relaunched, its tries kept by task, since each relaunch is a new conversation."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     if board is None:
@@ -340,16 +381,20 @@ def auto_ledger(ledger, live, recs, save, boot):
         conv = effects.lead_conversation(t)
         if not conv or end_mark(conv).exists():
             continue
-        seen.add(conv)
+        by_task = f"{ledger}/{t.get('id')}"
+        seen.update((conv, by_task))
         what, pane = effects.look(t, live)
         if what in ("skipped", "failed"):
             continue
         if what == "live":
             alive(recs, conv)
+            alive(recs, by_task)
             continue
-        # Reason and ps are read only for a lead --auto may resume, or one it stopped resuming.
+        # Reason and ps are read only for a lead --auto may resume or relaunch, or one it stopped.
         last = tracked(conv)
-        if not (recs.get(conv) or {}).get("stopped") and not last:
+        blank = None if last else launched(t, conv)
+        key = by_task if blank else conv
+        if not (recs.get(key) or {}).get("stopped") and not last and not blank:
             continue
         address = effects.conversation_address(conv)
         if address is effects.READ_FAILED:
@@ -358,16 +403,23 @@ def auto_ledger(ledger, live, recs, save, boot):
         if running is None:  # ps unread: no decision, and the record stays
             continue
         if running:  # live elsewhere
-            alive(recs, conv)
+            alive(recs, key)
             continue
-        rebooted = restarted(last, boot)  # it died with the machine: at once, and told so
-        text = BOOT_TEXT if rebooted else TEXT
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
-        stuck = (f"cos: {label}/{t.get('id')}, a lead, is still down after {CAP} resume attempts in an hour, so cos "
-                 f"stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
-        gate(recs, save, conv, ledger, 0 if rebooted else GRACE_S,
-             lambda r, t=t, pane=pane, say=say, text=text: reopen(ledger, t, pane, text, say),
-             stuck, say, ready=lambda t=t: still_due(ledger, t))
+        if blank:
+            first, act = GRACE_S, lambda r, t=t, pane=pane, say=say: recover(ledger, t, pane, say)
+            stuck = (f"cos: {label}/{t.get('id')}, a lead killed before it wrote a transcript, is still down after "
+                     f"{CAP} relaunch attempts in an hour, so cos stopped relaunching it; look at it, then recover it "
+                     f"from its parent: LEDGER_DIR={shlex.quote(ledger)} cos start --recover "
+                     f"{t.get('lead') or t.get('id')}")
+        else:
+            rebooted = restarted(last, boot)  # it died with the machine: at once, and told so
+            text = BOOT_TEXT if rebooted else TEXT
+            first = 0 if rebooted else GRACE_S
+            act = lambda r, t=t, pane=pane, say=say, text=text: reopen(ledger, t, pane, text, say)
+            stuck = (f"cos: {label}/{t.get('id')}, a lead, is still down after {CAP} resume attempts in an hour, so "
+                     f"cos stopped resuming it; look at it, then run LEDGER_DIR={shlex.quote(ledger)} cos revive")
+        gate(recs, save, key, ledger, first, act, stuck, say, ready=lambda t=t: still_due(ledger, t))
     t0 = now()
     # A lead not looked at this pass (its pane unread, its task closed) keeps its stop and its tries in the hour: only
     # seen live or a hand-run cos revive lifts them.
