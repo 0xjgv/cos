@@ -18,8 +18,10 @@ a new one going to the same owner,
 a failed send marking the subscriber `offline` (`deliver failed`) and the second getting it one report later,
 a failed `who` read on the session's machine changing nothing,
 no ack failing over to the next subscriber (`no ack`),
+a `no ack` subscriber not offered that wake again and offered the next wake key,
 the owner's push stopping that,
 another subscriber's push and a stale push not,
+a `via: ledger` subscribe (`cos watchdog`'s) changing nothing for a conversation the PR lists and adding one it does not,
 a failed `who` during failover holding `pending` at the candidate tried with `phase: retry` and its retry timer delivering it,
 a malformed `wake_key` failing terminally,
 a declined owner staying declined when its timeout fires,
@@ -94,7 +96,7 @@ the `Owner` keeping the reply as `delivery` and a later read past the wait sendi
 a gone one `resumed`, owning the wake with no Reason send;
 `failed` going to the next candidate;
 `unknown`, no reply and a reply naming another id or no JSON holding the wake (no owner, pending or missed) and the next read offering it again with a new `id` and awakeable;
-a session whose `person` names another machine woken through that machine's `cos-actions`, and an earlier build's entry with no `person` through its address's machine, and a push-only one told there when its PR merges;
+a session on another machine is `tests/test_durable_two_machines.py`'s, against that machine's real host, but for an earlier build's entry with no `person`, woken through its address's machine, and told there when its PR merges;
 with `COS_POLL_S` at an hour,
 so no tick carries a push,
 a promoted Branch: the owner's next push reaching `PR.subscribe` at once and acking its wake (no failover at the ack timeout),

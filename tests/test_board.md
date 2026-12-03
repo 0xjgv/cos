@@ -8,6 +8,7 @@ the open asks for the human and the undelivered answers (not an earlier build's 
 with no open task too,
 a done task's merge in the last 24h,
 the oldest PR read on its first line,
+then each open task whose PR was never read (an earlier build's lifecycle-only read counts as none, unless it found the PR merged or closed) or not in two polls (`<task> never read`, `<task> not read <age>`),
 no mark from a session's `Owner` holding a wake on the same PR,
 one `SELECT`,
 no `gh` call and no write;

@@ -218,7 +218,8 @@ HELP = (
             "hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
             "PR alone picks who gets each WAKE and each subscriber's own Owner (key: its conversation) reaches it: PR "
             "offers the wake to one subscriber at a time (Owner.offer: the owner while active, then the rest in "
-            "order, an offline one included unless it declined or did not ack); the Owner sends the packet "
+            "order, an offline one included unless it declined, and one that did not ack only from the next wake "
+            "key on); the Owner sends the packet "
             "(`round <k>` from the second CI round on the same checks), naming the next subscriber, to the "
             "`cos teammate host` of the session's machine, which finds the session there (`cos help teammate`), "
             "and answers PR.report from its reply: delivered (for a host reply of delivered or resumed); "
@@ -547,8 +548,12 @@ HELP = (
             "the PR's checks, review, mergeable, flags and threads from its PR object's last read (none before the "
             "first read); the last push; the last WAKE in wakes.jsonl and its outcome, and open alerts, both left "
             "by earlier builds",
-            "a row is flagged when a session woken for an open PR is gone or unknown, or is a lead whose pane is "
-            "live with no Reason session; a PR Restate holds ended is left out; no gh call, no write",
+            "a row is flagged when a session woken for its PR, open or unread, is gone or unknown, or is a lead whose "
+            "pane is live with no Reason session, and `never read` or `not read <age>` when a ledger task or a "
+            "subscriber that has not declined follows it and its PR object's last read is missing or two polls "
+            "(COS_POLL_S, 330 s) old (an earlier build's lifecycle-only read that found it merged or closed ends it); "
+            "a pushed branch with no PR wakes no one, so its row is never flagged; a PR Restate holds ended is left "
+            "out; no gh call, no write",
             "claim files, the heartbeat's old watch: marks and its old .sessions/pr-state.json and "
             ".sessions/wakes.jsonl are not read",
             "`--serve` opens the same rows as a read-only page on 127.0.0.1, flagged rows first, with a feed of "
@@ -780,7 +785,8 @@ HELP = (
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
-            "long, and what `--auto` would do; it writes and sends nothing (README's Lead watchdog)",
+            "long, and what `--auto` would do, then each PR task's subscribe or item for its chief that `--auto` "
+            "would send; it writes and sends nothing (README's Lead watchdog)",
             "it watches a lead whose task is active with no pr and no wait_for, with no open inbox item on its task, "
             "from it or to it, that runs in one live pane here",
             "idle 4 minutes nudges the lead once; waiting on a prompt or a Rex pane in error 150 s, or busy or shell "
@@ -788,6 +794,10 @@ HELP = (
             "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
             "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
             "minute",
+            "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
+            "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
+            "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
+            "it until Reason delivers it or finds no live chief",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "
             "record in <state root>/.sessions/watchdog.json")),

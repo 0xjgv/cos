@@ -1,6 +1,7 @@
 """`cos watchdog` (cos/bin/watchdog.py): which no-PR leads it watches, when each kind of quiet opens an incident, and
 whom it tells: the lead, then its chief, then the human. The ledger is the package's own; Rex, rex-agents and Reason
 are stub commands, the Claude Code registry and transcripts are files in a temp config, and the clock is patched."""
+import hashlib
 import io
 import json
 import os
@@ -8,11 +9,14 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
@@ -51,6 +55,31 @@ esac
 """
 
 
+class Restate(BaseHTTPRequestHandler):
+    """restate-server's ingress alone, as every machine but the orchestrator reaches it: PR.get answers the PR's state
+    from prs (set per test, {} for one never touched) or HTTP 500 for a PR in fail; each other call is kept as
+    (path, body)."""
+
+    def do_POST(self):
+        length = int(self.headers.get("content-length") or 0)
+        body = json.loads(self.rfile.read(length) or b"null")
+        path, status, data = unquote(self.path), 200, b"{}"
+        url = path[len("/restate/call/PR/"):-len("/get")]
+        if not (path.startswith("/restate/call/PR/") and path.endswith("/get")):
+            self.server.sent.append((path, body))
+        elif url in self.server.fail:
+            status, data = 500, b"boom"
+        else:
+            data = json.dumps(self.server.prs.get(url, {})).encode()
+        self.send_response(status)
+        self.send_header("content-length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
 def stub(folder, name, body):
     path = Path(folder) / name
     path.write_text(body if body.startswith("#!") else "#!/bin/sh\n" + body + "\n")
@@ -73,9 +102,16 @@ class Watchdog(unittest.TestCase):
         # rex --autostart=false block call -s <session> -b <block> <method>: that block's <method> file.
         stub(bin_, "rex", f'[ -e {t}/$7.$8 ] && exec cat {t}/$7.$8; exit 1')
         stub(bin_, "reason-network", REASON.format(t=t))
+        self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
+        self.restate.prs, self.restate.sent, self.restate.fail = {}, [], set()
+        threading.Thread(target=self.restate.serve_forever, daemon=True).start()
+        self.addCleanup(self.restate.server_close)
+        self.addCleanup(self.restate.shutdown)
+        at = f"http://127.0.0.1:{self.restate.server_port}"
         env = mock.patch.dict(os.environ, {"COS_STATE": str(t / "state"), "PATH": f"{bin_}:{os.environ['PATH']}",
                                            "CLAUDE_CONFIG_DIR": str(t / "claude"), "HOME": str(t / "home"),
-                                           "XDG_STATE_HOME": str(t / "xdg")})
+                                           "XDG_STATE_HOME": str(t / "xdg"),
+                                           "COS_RESTATE_ADMIN": "http://127.0.0.1:9", "COS_RESTATE_INGRESS": at})
         env.start()
         self.addCleanup(env.stop)
         for k in ("LEDGER_DIR", "LEDGER_AS", "COS_LEAD_CONFIG", "CLAUDECODE", "REASON_NETWORK_AGENT",
@@ -471,6 +507,212 @@ class Watchdog(unittest.TestCase):
         self.tick(1)
         self.assertEqual(self.to(), [CHIEF_AT])
         self.assertIn("error in its pane (stream disconnected before completion) for 2m", self.sent()[0][1])
+
+    # Open tasks with a PR: each one's PR object lists its lead, and a wake no live session takes reaches the chief.
+
+    PR = "https://github.com/o/r/pull/7"
+
+    def pr_task(self, **state):
+        """Task a holding PR 7, whose PR object holds state (none at all by default)."""
+        self.ledger(("a", {"pr": self.PR, "worktree": str(self.tmp / "wt")}))
+        self.restate.prs[self.PR] = state
+
+    def read(self, state="OPEN", flags=(), sha="a" * 40):
+        """PR.last: the poller's last read of PR 7, a minute ago."""
+        return {"url": self.PR, "state": state, "sha": sha, "flags": list(flags),
+                "wake_key": f"{sha}/{'+'.join(flags)}/", "read_at": iso(self.t - MIN)}
+
+    def subscribes(self):
+        return [(path, body) for path, body in self.restate.sent if path.endswith("/subscribe")]
+
+    def inbox(self):
+        out = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True, check=True,
+                             env=dict(os.environ, LEDGER_DIR=str(self.dir))).stdout
+        return [i for i in json.loads(out) if i.get("key")]
+
+    def items(self):
+        """The ledger's open inbox items that carry a key: (to, key, status)."""
+        return [(i["to"], i["key"], i["status"]) for i in self.inbox()]
+
+    def item_numbers(self):
+        return [i["n"] for i in self.inbox()]
+
+    def orphan(self, wake):
+        """The key of PR 7's orphan item for wake."""
+        return "orphan:" + hashlib.sha256(f"{self.PR}\n{wake}".encode()).hexdigest()[:16]
+
+    def test_a_pr_its_pr_object_does_not_list_the_lead_of_gets_one_subscribe(self):
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "person": "me"}))
+        self.pr_task()  # never read: its lead's push was not seen
+        out = self.tick()
+        wt = str(self.tmp / "wt")
+        self.assertEqual(self.subscribes(), [(f"/restate/send/PR/{self.PR}/subscribe", {"sub": {
+            "conv": LEAD, "address": LEAD_AT, "worktree": wt, "via": "ledger", "person": "me", "pane": "b-a",
+            "cwd": os.path.realpath(wt)}, "take": False})])
+        self.assertIn(f"cos-x/a: {self.PR} lists no entry for its lead: subscribed it", out)
+        self.restate.prs[self.PR] = dict(subscribers=[{"conv": "claude-code:other"}, {"conv": LEAD}])
+        self.tick(MIN)
+        self.assertEqual(len(self.subscribes()), 1, "listed now: nothing more")
+        self.assertEqual((self.sent(), self.items()), ([], []))
+
+    def test_a_lead_listed_in_any_status_an_ended_pr_or_an_ended_task_gets_no_subscribe(self):
+        for state in ({"subscribers": [{"conv": LEAD, "status": "declined"}]},
+                      {"subscribers": [{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}]},
+                      {"last": self.read(state="MERGED")}, {"last": self.read(state="CLOSED")}):
+            with self.subTest(state):
+                self.pr_task(**state)
+                self.tick(MIN)
+        self.ledger(("a", {"pr": self.PR, "state": "done"}))
+        self.restate.prs.clear()
+        self.tick(MIN)
+        self.assertEqual((self.restate.sent, self.sent(), self.items()), ([], [], []))
+
+    def test_a_missed_wake_files_one_item_for_the_chief_and_rings_it_once_per_wake_key(self):
+        missed = "b" * 40 + "/conflict/"
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[gone],
+                     missed={"key": missed, "packet": "WAKE conflict"})
+        self.tick()
+        self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
+        text = self.sent()[0][1]
+        for part in (self.PR, "needs conflict", f"wake {missed}", "cos-x/a", f"claude --resume {SID}", f"cos watch {self.PR} --take"):
+            self.assertIn(part, text)
+        self.tick(MIN)
+        n = self.item_numbers()[0]
+        subprocess.run(["ledger", "answer", str(n), "on it"], check=True, capture_output=True,
+                       env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([], [CHIEF_AT]), "answered, that key is not filed or rung again")
+        again = "c" * 40 + "/conflict/"
+        self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="c" * 40), subscribers=[gone],
+                                         missed={"key": again, "packet": "WAKE conflict"})
+        self.tick(MIN)
+        self.assertEqual(self.items()[-1], ("driver", self.orphan(again), "open"))
+        self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
+        self.assertEqual(self.restate.sent, [])
+
+    def test_a_flagged_pr_whose_lead_has_no_live_pane_goes_to_the_chief(self):
+        last = self.read(flags=("review-threads",))
+        # Delivered to its lead before it died: the key stays delivered, so the PR never sets missed.
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}], delivered={last["wake_key"]: LEAD})
+        self.tick()
+        self.assertEqual(self.sent(), [], "its lead's pane is live")
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(last["wake_key"]), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn("needs review-threads", self.sent()[0][1])
+        self.tick(MIN)
+        self.restate.prs[self.PR] = dict(last=self.read(sha="d" * 40), subscribers=[{"conv": LEAD}])
+        self.tick(MIN)
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT]), "told once; a PR with no flags needs no one")
+
+    def test_a_ready_pr_whose_lead_has_no_live_pane_goes_to_the_chief_once_per_head(self):
+        ready = dict(self.read(), ready=True)
+        self.pr_task(last=ready, subscribers=[{"conv": LEAD}])
+        self.tick()
+        self.assertEqual(self.sent(), [], "its lead's pane is live")
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(ready["wake_key"]), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertIn(f"{self.PR} is ready to merge and its lead has no live pane", self.sent()[0][1])
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT], "once per head")
+
+    def test_a_wake_another_active_subscriber_owns_is_no_orphan(self):
+        last, other = self.read(flags=("conflict",)), {"conv": "codex:other", "status": "active"}
+        self.pr_task(last=last, owner="codex:other", subscribers=[{"conv": LEAD}, other])
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))  # its lead's pane is gone
+        self.tick()
+        self.assertEqual((self.sent(), self.items()), ([], []), "another session holds the wake")
+        self.restate.prs[self.PR] = dict(last=last, owner="codex:other",
+                                         subscribers=[{"conv": LEAD}, dict(other, status="offline")])
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(last["wake_key"]), "open")], [CHIEF_AT]))
+
+    def test_two_wake_keys_on_one_head_file_one_item_each(self):
+        sha, gone = "b" * 40, {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        threads = sha + "/review-threads/" + ",".join(f"thread-{i}" for i in range(20))  # past 128 characters
+        self.pr_task()
+        for wake in (threads + ",x", threads + ",y"):
+            self.restate.prs[self.PR] = dict(last=self.read(flags=("review-threads",), sha=sha),
+                                             subscribers=[gone], missed={"key": wake, "packet": "WAKE review-threads"})
+            self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(threads + ",x"), "open"),
+                                        ("driver", self.orphan(threads + ",y"), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
+        self.assertIn(f"wake {threads},y", self.sent()[1][1])
+
+    def test_a_ring_reason_fails_is_tried_again_while_its_item_is_open(self):
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+
+        def missed(sha):
+            self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha=sha), subscribers=[gone],
+                                             missed={"key": f"{sha}/conflict/", "packet": "WAKE conflict"})
+        self.pr_task()
+        missed("b" * 40)
+        (self.tmp / "send-fails").write_text(CHIEF_AT + "\n")
+        self.assertIn("its chief unknown, tried again next pass", self.tick())
+        (self.tmp / "send-fails").unlink()
+        self.assertIn("told its chief", self.tick(MIN))
+        self.tick(MIN)
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT, CHIEF_AT]), "one item; rung until delivered")
+        missed("c" * 40)
+        (self.tmp / "send-fails").write_text(CHIEF_AT + "\n")
+        self.tick(MIN)
+        n = self.item_numbers()[-1]
+        subprocess.run(["ledger", "answer", str(n), "on it"], check=True, capture_output=True,
+                       env=dict(os.environ, LEDGER_DIR=str(self.dir)))
+        (self.tmp / "send-fails").unlink()
+        self.tick(MIN)
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT] * 3), "answered: not filed or rung again")
+
+    def test_the_pr_pass_needs_only_the_ingress(self):
+        # Every machine but the orchestrator: no admin API (COS_RESTATE_ADMIN is a closed port here), only the ingress.
+        missed = "b" * 40 + "/conflict/"
+        self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[{"conv": LEAD}],
+                     missed={"key": missed, "packet": "WAKE conflict"})
+        self.tick()
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
+
+    def test_a_pr_read_that_fails_prints_one_line_and_the_other_tasks_run(self):
+        missed, other = "b" * 40 + "/conflict/", "https://github.com/o/r/pull/8"
+        self.ledger(("p", {"pr": other}), ("a", {"pr": self.PR}))
+        self.restate.fail.add(other)
+        self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[{"conv": LEAD}],
+                                         missed={"key": missed, "packet": "WAKE conflict"})
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(["--auto"]), 0)
+        lines = [line for line in out.getvalue().splitlines() if "failed" in line]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        self.assertTrue(lines[0].startswith("cos-x/p: PR check failed: Error: POST "), lines[0])
+        self.assertIn("HTTP 500", lines[0])
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
+
+    def test_an_unreachable_restate_skips_each_pr_task_with_one_line(self):
+        self.restate.shutdown()
+        self.restate.server_close()
+        self.claude("idle", 5 * MIN)
+        self.ledger(("a", {}), ("p", {"pr": self.PR}))
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watchdog.main(["--auto"]), 0)
+        lines = [line for line in out.getvalue().splitlines() if "failed" in line]
+        self.assertEqual(len(lines), 1, out.getvalue())
+        self.assertTrue(lines[0].startswith("cos-x/p: PR check failed: Error: POST "), lines[0])
+        self.assertEqual(self.to(), [LEAD_AT], "the no-PR lead is still watched")
+
+    def test_cos_watchdog_prints_the_pr_follow_up_and_writes_and_sends_nothing(self):
+        self.pr_task()
+        out = self.tick(argv=())
+        self.assertIn(f"cos-x/a: {self.PR} lists no entry for its lead: would subscribe it", out)
+        self.pr_task(last=self.read(flags=("conflict",)), subscribers=[{"conv": LEAD}],
+                     missed={"key": "k/conflict/", "packet": "WAKE conflict"})
+        out = self.tick(argv=())
+        self.assertIn(f"cos-x/a: {self.PR} needs conflict and no session can take its wake: "
+                      "would file it for its chief and ring it", out)
+        self.assertEqual((self.restate.sent, self.sent(), self.items()), ([], [], []))
 
     # Read-only.
 

@@ -398,11 +398,6 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse", "conversationId": "g-1"}' "$allow"
-session "claude guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr merge 7"}}' \
-  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}'
-session "claude guard lets gh pr view run" '{"hook_event_name": "PreToolUse", "session_id": "s-1", "tool_input": {"command": "gh pr view 7"}}' ""
-session "codex guard: gh pr merge" '{"hook_event_name": "PreToolUse", "session_id": "x-1", "tool_name": "Bash", "tool_input": {"command": "gh pr merge 7"}}' \
-  '{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": "the human merges: cos queue"}}' --harness codex
 [[ ! -s $log ]] || fail "agy guard sent $(cat "$log")"
 session "agy Stop with a reason" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \

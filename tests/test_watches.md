@@ -13,7 +13,10 @@ only `SELECT`s sent,
 an unreachable admin API leaving the rows and the PR states out with `restate: unreachable`,
 exit 1);
 each watcher's session live (a lead's pane, its address from Reason), gone or unknown (a failed `reason-network who` or `rex-agents status --all`, exit 1 and no crash);
-a row flagged for a woken owner gone or unknown;
+a PR row flagged for a woken owner gone or unknown,
+and `never read` or `not read <age>` when a ledger task or a subscriber that has not declined follows it (a branch's offline subscriber, not woken, included) and its `PR` object's last read is missing or two polls (`COS_POLL_S`, 330 s) old,
+a PR whose one subscriber declined,
+a pushed branch with no PR (its subscriber gone) and a ledger task's PR an earlier build's lifecycle-only read found merged (its lead gone) not flagged;
 nothing read from a `.sessions/pr-state.json` or `.sessions/wakes.jsonl` left on disk;
 the last WAKE and its outcome, torn `wakes.jsonl` lines skipped;
 open alerts on their PR;

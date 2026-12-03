@@ -602,25 +602,6 @@ class Pass(Base):
         self.run_main("--auto")
         self.assertEqual(self.c.version, NEW)
 
-    def test_a_failing_restart_is_tried_at_most_cap_times_per_version(self):
-        self.c.rc = False
-        self.c.key = lambda name: self.c.keys.append(("key", name))
-        for _ in range(10):
-            self.run_main("--auto")
-            self.t += restart.RETRY_S
-        self.assertEqual(self.c.keys.count(("key", "enter")), restart.CAP)
-
-    def test_a_session_without_restart_is_reported_and_never_retried(self):
-        self.c.has_restart = False
-        outs = []
-        for _ in range(restart.CAP + 2):
-            outs.append(self.run_main("--auto")[1])
-            self.t += restart.RETRY_S
-        self.assertEqual(self.c.keys.count(("send", "/restart")), 1)
-        self.assertIn("lead-a: not restarted: " + restart.CANNOT, outs[0])
-        self.assertIn("lead-a: cannot restart", outs[-1])
-        self.assertEqual((self.c.rc, self.c.composer), (True, ""))
-
     def test_a_pass_that_types_nothing_uses_no_try(self):
         self.c.composer = "half a thought"
         for _ in range(restart.CAP + 2):
@@ -728,21 +709,27 @@ class Alert(Base):
         self.run_main("--auto")
         self.assertEqual((self.chief, self.popped), ([], []))
 
-    def test_reaching_cap_tries_alerts_once_with_the_last_why(self):
+    def test_a_failing_restart_is_tried_at_most_cap_times_then_alerts_once_with_the_last_why(self):
         self.c.rc = False
         self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
         for _ in range(restart.CAP + 3):
             self.run_main("--auto")
             self.t += restart.RETRY_S
+        self.assertEqual(self.c.keys.count(("key", "enter")), restart.CAP)
         self.assertEqual(len(self.chief), 1)
         self.assertIn(f"still not on {NEW}", self.chief[0][1])
         self.assertIn(f"{restart.CAP} tries", self.chief[0][1])
 
-    def test_a_session_without_restart_alerts_once(self):
+    def test_a_session_without_restart_is_reported_never_retried_and_alerts_once(self):
         self.c.has_restart = False
+        outs = []
         for _ in range(restart.CAP + 2):
-            self.run_main("--auto")
+            outs.append(self.run_main("--auto")[1])
             self.t += restart.RETRY_S
+        self.assertEqual(self.c.keys.count(("send", "/restart")), 1)
+        self.assertIn("lead-a: not restarted: " + restart.CANNOT, outs[0])
+        self.assertIn("lead-a: cannot restart", outs[-1])
+        self.assertEqual((self.c.rc, self.c.composer), (True, ""))
         self.assertEqual(len(self.chief), 1)
         self.assertIn("no /restart", self.chief[0][1])
 

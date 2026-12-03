@@ -20,9 +20,9 @@ printf '\n===== fixtures: the events each harness sent\n'
 for d in tests/fixtures/hooks/*/; do printf '%s: %s\n' "$(basename "$d")" "$(cd "$d" && ls | sed 's/\.json$//' | paste -sd ' ' -)"; done
 printf '\n===== the hooks cos start passes a lead (cos/bin/cos-start launch_steps)\n'
 grep -n 'for e in SessionStart\|claim-hook --harness' cos/bin/cos-start
-printf '\n===== tests/cos-start.sh under %s (its Codex lead hook cases, lines 693-725, among them)\n' "$(bash --version | head -n 1)"
+printf '\n===== tests/cos-start-profiles.sh under %s (its Codex lead hook cases, lines 70-94, among them)\n' "$(bash --version | head -n 1)"
 printf '(set -euo pipefail: a failed case prints FAIL and exits 1; bash 3.2 parses the file as it runs, so a line it\n cannot parse stops the run there, after every earlier case passed)\n'
-bash tests/cos-start.sh >"${TMPDIR:-/tmp}/cos-start.out" 2>&1
+bash tests/cos-start-profiles.sh >"${TMPDIR:-/tmp}/cos-start.out" 2>&1
 rc=$?
 cat "${TMPDIR:-/tmp}/cos-start.out"
 printf '[exit %s]\n' "$rc"

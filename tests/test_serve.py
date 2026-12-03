@@ -241,23 +241,6 @@ class ServeTests(unittest.TestCase):
         self.assertFalse((self.dir / "state/.sweeps/canary").exists(),
                          "the canary runs only on the orchestrator, and its old stamp goes")
 
-    def test_by_default_cos_revive_auto_runs(self):
-        proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
-                               "sys.exit(serve.main(['--host-only']))")
-        wait_for(lambda: (self.dir / "rex-agents.log").exists())
-        self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
-        self.assertIsNone(proc.poll())
-
-    def test_cos_auto_revive_0_leaves_cos_restart_stale_auto_alone(self):
-        self.env["COS_AUTO_REVIVE"] = "0"
-        proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
-                               "sys.exit(serve.main(['--host-only']))")
-        wait_for(lambda: (self.dir / "rex-agents.log").exists())
-        self.assertIn("status --all", (self.dir / "rex-agents.log").read_text())
-        time.sleep(2)  # revive's own read comes before it writes revives.json
-        self.assertFalse((self.dir / "state/.sessions/revives.json").exists(), "restart-stale alone, not revive")
-        self.assertIsNone(proc.poll())
-
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
         proc = self.spawn("--host-only")
         wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}

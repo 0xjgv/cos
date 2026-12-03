@@ -20,8 +20,7 @@ test: export REASON_NETWORK = /nonexistent/leaked-reason-network
 test: export COS_INVOKED_AS =
 test:
 	$(PYTHON) scripts/reflow.py --check README.md AGENTS.md tests/*.md $(wildcard changes/*.md)
-	@set -e; for t in tests/*.sh; do bash "$$t"; done
-	$(PYTHON) -m unittest discover -s tests -p 'test_*.py'
+	$(PYTHON) scripts/test.py
 
 package:
 	sh scripts/package.sh dist
