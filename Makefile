@@ -1,11 +1,12 @@
 BUMP ?= patch
 PYTHON ?= python3.13
+UNITS ?=
 
 .PHONY: help test package install release
 
 help:
 	@printf '%s\n' \
-	    'make test                              Run every test' \
+	    'make test [UNITS="<unit>..."]          Run every test, or the units named (scripts/test.py filters)' \
 	    'make package                           Build dist/: the wheel, install.sh and checksums.txt' \
 	    'make install                           Build dist/ and install it as the cos uv tool (honours UV_TOOL_DIR, UV_TOOL_BIN_DIR, COS_HOME, CLAUDE_CONFIG_DIR)' \
 	    'make release [BUMP=patch|minor|major]  Tag the next version on main and push it; CI publishes it (needs the GitHub remote)'
@@ -20,7 +21,7 @@ test: export REASON_NETWORK = /nonexistent/leaked-reason-network
 test: export COS_INVOKED_AS =
 test:
 	$(PYTHON) scripts/reflow.py --check README.md AGENTS.md tests/*.md $(wildcard changes/*.md)
-	$(PYTHON) scripts/test.py
+	$(PYTHON) scripts/test.py $(UNITS)
 
 package:
 	sh scripts/package.sh dist

@@ -92,6 +92,20 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M),
                          ["test_durable_x.DurableTests", "z.sh", "test_many.ManyTests", "test_few.FewTests"])
 
+    def test_a_filter_naming_a_unit_runs_that_unit_alone_and_another_runs_each_unit_holding_it(self):
+        root = self.tree({"claim.sh": "true\n", "xclaim.sh": "true\n"})
+
+        def ran(*filters):
+            run = subprocess.run([sys.executable, "scripts/test.py", *filters], cwd=root, capture_output=True,
+                                 text=True, timeout=60)
+            return sorted(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M))
+        self.assertEqual(ran("claim.sh"), ["claim.sh"])
+        self.assertEqual(ran("laim"), ["claim.sh", "xclaim.sh"])
+        # make test passes UNITS to the runner, so the canary reruns one unit as make test runs them all.
+        make = subprocess.run(["make", "-n", "test", "UNITS=claim.sh"], cwd=RUNNER.parents[1], capture_output=True,
+                              text=True, timeout=60)
+        self.assertIn("scripts/test.py claim.sh\n", make.stdout)
+
     def test_sigterm_ends_the_running_units_and_prints_the_failures_so_far(self):
         root = self.tree({"a-fails.sh": "echo a-fails-output\nexit 1\n", "sleeper.sh": SLEEPER})
         runner = self.start(root)

@@ -1,6 +1,6 @@
 """Run every tests/*.sh and each unittest TestCase class in tests/test_*.py as its own process, -j at a time.
 
-Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the units whose name contains it)
+Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the unit it names, else the units whose name contains it)
 """
 import argparse
 import json
@@ -79,7 +79,9 @@ def main():
     args = parser.parse_args()
     if args.j < 1:
         parser.error("-j must be at least 1")
-    todo = [u for u in units() if not args.filters or any(f in u[0] for f in args.filters)]
+    found = units()
+    names = {name for name, _ in found}
+    todo = [u for u in found if not args.filters or any(u[0] == f if f in names else f in u[0] for f in args.filters)]
     if not todo:
         sys.exit(f"no unit matches {' '.join(args.filters)}")
     for sig in (signal.SIGTERM, signal.SIGHUP):
