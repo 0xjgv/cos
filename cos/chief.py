@@ -373,21 +373,22 @@ def editor_mode(args):
     return None
 
 
-def doorbell(ledger, env):
-    """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
-    for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
-    agy = os.getpid()
+def doorbell(ledger, env, path):
+    """`cos doorbell` as a child of this process, which becomes the chief: it rings the chief's pane, agy's when Reason
+    holds mail for it, Claude Code's when a decision is overdue, logs to path, and exits once the chief does. Its own
+    session, so the pane's keys never signal it."""
+    chief = os.getpid()
     if os.fork():
         return
     try:
         os.setsid()
-        log = os.open(ledger / "agy" / "doorbell.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        log = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         null = os.open(os.devnull, os.O_RDONLY)
         os.dup2(null, 0)
         os.dup2(log, 1)
         os.dup2(log, 2)
         # cos from PATH, never the cos package of the directory the chief runs in.
-        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(agy), os.environ["REX_BLOCK"],
+        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(chief), os.environ["REX_BLOCK"],
                            *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])], env)
     finally:
         os._exit(1)
@@ -575,8 +576,9 @@ def launch(args):
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args,
-                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself.
-                    **({"harness": harness} if harness != "claude" else {"asks": True})})
+                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself;
+                    # overdue: its terms and PermissionRequest hook let it ask the overdue ones on any turn.
+                    **({"harness": harness} if harness != "claude" else {"asks": True, "overdue": True})})
             if with_side and os.environ.get("REX_BLOCK"):
                 try:
                     open_side(ledger, os.environ["REX_BLOCK"])
@@ -598,7 +600,8 @@ def launch(args):
                        *first]
             if os.environ.get("REX_BLOCK") and session:
                 mode = editor_mode(command)
-                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
+                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env,
+                         ledger / "agy" / "doorbell.log")
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
@@ -621,6 +624,8 @@ def launch(args):
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
                    *([first_prompt] if first_prompt else [])]
+        if os.environ.get("REX_BLOCK") and session:
+            doorbell(ledger, env, ledger / "doorbell.log")
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

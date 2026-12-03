@@ -54,6 +54,8 @@ no question handed while open inbox items from others (a lead's `DONE:`, heartbe
 the note naming them,
 a question asked on that turn denied,
 and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
+each offered question naming, just before its tag, when cos closes it (`COS_ASK_MIN` after the note, at most 14 minutes, local time), and cleared when asked as given;
+a question asked, or closed unanswered, not offered again on a later turn whose note names another close time;
 a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, uncleared and recording nothing, refused if asked again on that turn and handed again on the next prompt;
 an answer whose PostToolUse comes after the close recorded once, as the human's;
 the hook's wait ending, with no output, once the human's answer is recorded;
@@ -62,9 +64,13 @@ the chief's own untagged question closed with its own message, the turn's cos qu
 the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
 and no wait outside a chief;
 a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
+one whose chief.json has `asks` but not `overdue` (started before it asked overdue decisions) told nothing on a lead's message and asked on the human's prompt;
 a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
 a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
-a tagged call on a turn the human did not type (a `<reason-message` prompt) denied, an untagged one let through;
+a tagged call on a turn whose note offered nothing (a `<reason-message` prompt with nothing past `COS_ASK_AFTER_MIN`), on an earlier turn, or with no turn id (no `prompt_id`, a state file with no `turn`) denied and not cleared, an untagged one let through;
+on a turn the human did not type (a lead's message, the doorbell's line), the decisions waiting `COS_ASK_AFTER_MIN` minutes alone (at 120, ask #15 at an hour left for the human's prompt), asked on that turn, recorded as the human's (`via: dialog`) and offered once;
+none while something waits on the chief, a turn that spends no hold;
+and one closed unanswered never offered on such a turn, a newly overdue one offered alone, until the human's next prompt.
 a merge label merging at the head it names (7 characters),
 refused with nothing recorded and no `gh pr merge` once the head moved,
 Hold recording nothing,
