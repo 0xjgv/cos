@@ -1,8 +1,9 @@
 `tests/cos-start-launch.sh` (it sources `tests/cos-start.bash`): a lead's launch and its rerun.
 Each launch is placed in the playground `<ledger>-leads` and never aimed at a pane (stub `rex`): `--new-session <ledger>-leads` with no playground yet, even when the chief's own tab has room; `--with` a lead in a playground tab with room (281x71); and a 64-character ledger's leads label cut to 64.
 `tests/test_leadpane.py` has the rest of the placement rule: a pane under 80x24, a playground no client has sized, a tab holding another pane, and the resize after a lead joins.
-A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), and says the failure on the task.
-`--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (5 commands: task, worktree, fields, terms, launch), the terms file's digest included.
+A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.
+The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
+`--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
 The task records the cos version as its sha, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
 a second parent (`sid-b`) records its own address, also in its `CHIEF`, and a failed launch rerun from `sid-b` rewrites the terms with its address, at the end of the brief too when rex-agents lacks `--append-system-prompt-file`.
 A start with no Reason address and no pane launches in `<ledger>-leads` with one stderr line and a `CHIEF` of `none`, its terms sending each message through `cos tell`, which leaves it in the ledger inbox.
@@ -17,7 +18,10 @@ An unknown account (a directory without `.claude.json` included, and a copy such
 A start with no `--profile` runs the `lead` profile: its `profile=lead`, `harness=`, `model=claude-opus-5-5` and `effort=medium` fields, `COS_PROFILE=lead`, its settings and the full terms file.
 The terms go in `x.terms.md` beside brief `x.md`, the harness preface (`cos/agents/harness/claude-code.md`) first, passed as `--append-system-prompt-file` and rewritten whole on a rerun, with `COS_TERMS`, the terms file's digest, in the launch;
 the repo's memory comes last (after the Code Mode terms, and not in a brief that holds the terms): the chiefs' folder `cos-<main checkout dir>` while the test repo has no origin, which no start makes;
-a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`), merged into the profile's.
+a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`),
+merged into the profile's,
+and `remoteControlAtStartup: false`,
+so a lead runs without Remote Control whatever the user's settings say.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a fresh lead's brief or terms.
 `--code-mode` records its mode field, sets the launch variable and appends the code-mode terms once, with `--dry-run` matching the start; a rerun without it clears the mode an earlier failed run recorded, since `cos terms --hook` renders from the task's fields.
 `--requires` records its `requires=` field, none without the flag, and a malformed list is refused before any change; `--check` records its `check=` field, none without the flag, and an empty, blank or multi-line command is refused before any change.

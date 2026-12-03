@@ -7,9 +7,9 @@ and a session's account is the one whose sessions/<pid>.json registers it. A ses
 here) or a chief (a ledger's chief.json). The last assistant record of its transcript says whether its account is
 capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
 (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its transcript
-copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's shell. It
-stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing moves, and the
-human gets one pop-up per earliest reset.
+copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's shell
+(restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move rebuilds
+its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
 the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null}: the uuid, since a
@@ -33,8 +33,6 @@ from revive import now, popup
 
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
-EXIT_S = 30  # how long a session has to exit after /exit, and its pane to close or show its shell
-START_S = 30  # how long a chief's reopen line has to run Claude Code again
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
 
 
@@ -85,10 +83,10 @@ def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
 
 
-def sessions():
+def sessions(timeout=None):
     """Each lead and chief here that runs Claude Code under an account, as {kind, name, pid, pane, ledger, account,
-    sid, conv, transcript}; None when rex-agents cannot be read."""
-    live = effects.live_workers()
+    sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
+    live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
     found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
@@ -120,12 +118,16 @@ def target(account, caps):
 
 def copy(transcript, to):
     """The transcript, and the directory of the same name beside it if any, copied into the account to under the same
-    project directory, private as the original; the original stays as it is."""
+    project directory, private as the original; the original stays as it is. None, or why it failed and what to do."""
     dest = home(to) / "projects" / transcript.parent.name
-    dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy(transcript, dest / transcript.name)
-    if transcript.with_suffix("").is_dir():
-        shutil.copytree(transcript.with_suffix(""), dest / transcript.stem, dirs_exist_ok=True)
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copy(transcript, dest / transcript.name)
+        if transcript.with_suffix("").is_dir():
+            shutil.copytree(transcript.with_suffix(""), dest / transcript.stem, dirs_exist_ok=True)
+    except OSError as exc:
+        return f"copying its transcript there failed ({exc}); copy {transcript} into {home(to) / 'projects'}/ first"
+    return None
 
 
 def safe(s):
@@ -142,7 +144,7 @@ def safe(s):
 def exited(s):
     """Whether the session's pane is ready for its next step after /exit: a shell, or for a lead closed by Rex,
     which closes a rex-agents worker's pane with its process."""
-    if revive.husk(s["pane"]):
+    if effects.husk(s["pane"]):
         return True
     live = effects.live_workers() if s["kind"] == "lead" else None
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
@@ -176,63 +178,52 @@ def move(s, at, uuid, to, moved, save, dry):
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
                               *revive.resume_argv(t, text, config)])
     else:
-        ledger = s["ledger"]
-        try:
-            rec = json.loads((Path(ledger) / "chief.json").read_text())
-        except (OSError, ValueError):
-            rec = {}
-        by_hand = revive.chief_line(ledger, rec if isinstance(rec, dict) else {}, s["sid"], text, config)
-    remote = bool((restart.registry(s["pid"]) or {}).get("bridgeSessionId"))
+        wait = safe(s)  # restart.reopen_chief checks that it is ready; the idle window comes first
+        if wait:
+            say(f"waits: {wait}")
+            return True
     start = identities.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
     if start is None:
         say("waits: ps cannot read its process")
         return True
     moved[s["sid"]] = [uuid, at]
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
+    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
+    if s["kind"] == "chief":
+        ok, why, entered = restart.reopen_chief(dict(s, start=start, config=str(home(s["account"]))), text, stuck,
+                                                config=str(home(to)), after=lambda: copy(s["transcript"], to))
+        if not entered:
+            del moved[s["sid"]]
+            say(f"waits: {why}")
+            return True
+        say(f"moved from {src} to {dst}" if ok else f"failed: {why}")
+        return ok
     ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
     if not ok:
         del moved[s["sid"]]
         say(f"waits: {why}")
         return True
-    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
-    if not restart.until(lambda: not restart.alive(s["pid"], start), EXIT_S):
-        popup(f"{stuck}, but it has not exited after {EXIT_S} s; look at its pane.")
-        say(f"failed: not exited after {EXIT_S} s")
+    if not restart.until(lambda: not restart.alive(s["pid"], start), restart.EXIT_S):
+        popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
+        say(f"failed: not exited after {restart.EXIT_S} s")
         return False
-    try:
-        copy(s["transcript"], to)
-    except OSError as exc:
-        popup(f"{stuck}, but copying its transcript there failed ({exc}); copy {s['transcript']} into "
-              f"{home(to) / 'projects'}/, then by hand: {by_hand}")
-        say(f"failed: copying its transcript: {exc}")
+    failed = copy(s["transcript"], to)
+    if failed:
+        popup(f"{stuck}, but {failed}. By hand: {by_hand}")
+        say(f"failed: {failed}")
         return False
-    if s["kind"] == "lead":
-        # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
-        closed = restart.until(lambda: exited(s), EXIT_S) and not revive.husk(s["pane"])
-        notes = []
-        if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
-            popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
-            say(f"failed: {'; '.join(notes)}")
-            return False
-        env = dict(os.environ, LEDGER_DIR=ledger)
-        effects.run("ledger", "set", t["id"], "--as", "failover", f"account={to}", env=env, timeout=20)
-        effects.run("ledger", "say", t["id"], "--as", "failover",
-                    f"failover: {src} hit its usage cap, resets {when(at)}; moved to {dst}", env=env, timeout=20)
-    else:
-        if not restart.until(lambda: revive.husk(s["pane"]), EXIT_S):
-            popup(f"{stuck}, but its pane shows no shell to reopen it in. By hand: {by_hand}")
-            say("failed: no shell in its pane after /exit")
-            return False
-        restart.rex_send(s["pane"], by_hand)
-        restart.rex_key(s["pane"], "enter")
-        if not restart.until(lambda: restart.foreground(s["pane"]), START_S):
-            popup(f"{stuck}, but cos chief did not run Claude Code again in {START_S} s. By hand: {by_hand}")
-            say(f"failed: no Claude Code in its pane {START_S} s after its reopen line")
-            return False
+    # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
+    closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
+    notes = []
+    if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
+        popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
+        say(f"failed: {'; '.join(notes)}")
+        return False
+    env = dict(os.environ, LEDGER_DIR=ledger)
+    effects.run("ledger", "set", t["id"], "--as", "failover", f"account={to}", env=env, timeout=20)
+    effects.run("ledger", "say", t["id"], "--as", "failover",
+                f"failover: {src} hit its usage cap, resets {when(at)}; moved to {dst}", env=env, timeout=20)
     say(f"moved from {src} to {dst}")
-    if remote:
-        popup(f"cos failover: {s['name']} moved from {src} to {dst} at its usage cap, and its Remote Control link "
-              "ended with the old session; run /remote-control in it to connect again.")
     return True
 
 
@@ -255,7 +246,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     dry = argv == ["--dry-run"]
-    found = sessions()
+    found = sessions(effects.SUPERVISOR_S if argv == ["--auto"] else None)
     if found is None:
         print("cos failover: rex-agents status --all failed", file=sys.stderr)
         return 1

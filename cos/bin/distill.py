@@ -2,6 +2,7 @@
 
 import contextlib
 import fcntl
+import fnmatch
 import json
 import os
 import re
@@ -20,12 +21,13 @@ CLAUDE = os.path.expanduser("~/.claude")
 ISO = "%Y-%m-%dT%H:%M:%SZ"
 MAX_PRS, MAX_LINES = 3, 150
 CLOSED_RECHECK_S = 30 * 86400
+SECRETS = (".env*", "*.pem", "*.key", "id_*", "*credentials*", "*secret*", ".npmrc", ".netrc")
 SLUG = re.compile(r"[a-z0-9-]+")
 PULL = re.compile(r"https://github\.com/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)")
 ALLOWED = ["Read", "Grep", "Glob", "Edit", "Write", "Skill",
            "Bash(jq:*)", "Bash(cos retro:*)", "Bash(wt-impl:*)", "Bash(make test:*)", "Bash(bash tests/*)",
            "Bash(git status:*)", "Bash(git diff:*)", "Bash(git log:*)", "Bash(git blame:*)", "Bash(git show:*)",
-           "Bash(git add:*)", "Bash(git commit:*)", "Bash(gh pr view:*)"]
+           "Bash(gh pr view:*)"]
 
 
 def notify(text):
@@ -33,6 +35,18 @@ def notify(text):
     with contextlib.suppress(OSError):
         subprocess.run(["osascript", "-e", 'display notification "%s" with title "distill"' % text.replace('"', "'")],
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def secret(tree, name):
+    """A path an unattended commit and push must not publish: one with a part named like a secret, or a file over
+    1 MB."""
+    full = os.path.join(tree, name)
+    return (any(fnmatch.fnmatchcase(part, g) for part in name.lower().split("/") for g in SECRETS)
+            or os.path.isfile(full) and not os.path.islink(full) and os.path.getsize(full) > 2 ** 20)
+
+
+def tally(listed, urls, lines):
+    return f"prepared {listed}, opened {len(urls)}: {'; '.join(line[2:] for line in lines)}"
 
 
 def json_stream(text):
@@ -125,7 +139,7 @@ class Distill:
         self.out = out = f"{state}/distill"
         self.cursor = f"{out}/last"
         self.now = time.strftime(ISO, time.gmtime())
-        day = time.strftime("%Y-%m-%d")
+        self.day = day = time.strftime("%Y-%m-%d")
         self.records, self.report, self.log = f"{out}/{day}.jsonl", f"{out}/{day}.md", f"{out}/{day}.log"
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
@@ -220,15 +234,19 @@ class Distill:
         # shortcut: a retry on a later day names new branches, so a cause opened before the
         # failure gets a second draft PR; dedupe by cause if that happens.
         if not nonempty(self.manifest):
-            return False, []
-        lines = ["", "## PRs opened by distill", ""]
+            # The session may leave edits it never listed: name them, so the notice never says no changes.
+            unlisted = [f"- {branch}: not opened, not in the manifest" for repo in (self.src, CLAUDE)
+                        for branch, tree in self.worktrees(repo).items()
+                        if branch.startswith(f"distill-{self.day}-") and self.git(tree, "status", "--porcelain") != ""]
+            return len(unlisted), [], unlisted, False
+        head, lines = ["", "## PRs opened by distill", ""], []
         bad = f"{self.manifest} is not JSON objects, one per line"
         try:
             entries = json_stream(read(self.manifest))
         except ValueError:
             entries = []
         if not entries or not all(isinstance(e, dict) for e in entries):
-            self.write_report(lines + [f"- none: {bad}"])
+            self.write_report(head + [f"- none: {bad}"])
             raise RuntimeError(bad)
 
         def field(value):
@@ -247,6 +265,14 @@ class Distill:
                 lines.append(f"- {branch}: not opened, not a distill-* branch of {self.src} or ~/.claude")
             elif not title or not body.startswith(self.out + "/") or ".." in body or not body_file(body):
                 lines.append(f"- {branch}: not opened, no title or no body file in {self.out}")
+            elif (changed := self.changed(repo, branch)) is None:
+                failed = True
+                lines.append(f"- {branch}: not opened, commit failed; see {self.log}")
+            elif risky := [p for p in changed[1] if secret(changed[0], p)]:
+                lines.append(f"- {branch}: not opened, {risky[0]} may be a secret or is over 1 MB")
+            elif changed[1] and not self.commit(changed[0], title):
+                failed = True
+                lines.append(f"- {branch}: not opened, commit failed; see {self.log}")
             elif (origin := self.git(repo, "remote", "get-url", "origin")) is None:
                 lines.append(f"- local only, no remote: {repo} {branch}")
             elif not (diff := self.diff(repo, branch))[0]:
@@ -268,16 +294,36 @@ class Distill:
                 except OSError as exc:
                     failed = True
                     print(f"distill: {exc}", file=sys.stderr)
-        self.write_report(lines)
-        if failed:
-            raise RuntimeError(f"a push, PR open or pr row failed; see {self.report}")
-        return True, urls
+        self.write_report(head + lines)
+        return len(entries), urls, lines, failed
 
     @staticmethod
     def git(repo, *args):
         done = subprocess.run(["git", "-C", repo, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                               stderr=subprocess.DEVNULL, encoding="utf-8", errors="replace")
         return done.stdout if done.returncode == 0 else None
+
+    def worktrees(self, repo):
+        """Each linked worktree's path by its branch; never the main checkout, whose edits are not the session's."""
+        blocks = [b.splitlines() for b in (self.git(repo, "worktree", "list", "--porcelain") or "").split("\n\n")]
+        return {row.removeprefix("branch refs/heads/"): rows[0].removeprefix("worktree ")
+                for rows in blocks[1:] for row in rows if row.startswith("branch refs/heads/")}
+
+    def changed(self, repo, branch):
+        """The worktree holding branch and the paths the session changed there (Claude Code refuses the session
+        git in it, so distill commits them): (None, []) with no worktree, None when its status fails."""
+        tree = self.worktrees(repo).get(branch)
+        if tree is None:
+            return None, []
+        status = self.git(tree, "status", "--porcelain", "-z", "--no-renames", "--untracked-files=all")
+        return None if status is None else (tree, [entry[3:] for entry in status.split("\0") if entry])
+
+    def commit(self, tree, title):
+        # A hook's output, and a process it leaves, go to the log, never a pipe.
+        with open(self.log, "ab") as log:
+            return all(subprocess.run(["git", "-C", tree, *args], stdin=subprocess.DEVNULL, stdout=log,
+                                      stderr=subprocess.STDOUT).returncode == 0
+                       for args in (["add", "-A"], ["commit", "-q", "-m", title]))
 
     def diff(self, repo, branch):
         out = self.git(repo, "diff", "--numstat", "-z", "--no-renames", f"origin/main...{branch}") or ""
@@ -506,6 +552,7 @@ class Distill:
         with open(self.log, "wb") as log:
             status = subprocess.run(["claude", "-p", prompt, "--model", "opus", "--effort", "high",
                                      "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED,
+                                     *(f"Bash(git -C {repo} show:*)" for repo in (self.src, CLAUDE)),
                                      "--add-dir", CLAUDE, "--add-dir", self.state],
                                     stdout=log, stderr=subprocess.STDOUT).returncode
         if status != 0:
@@ -514,11 +561,15 @@ class Distill:
             self.write_report(["", "## Actions sync", "", *notes])
         if teammate_notes:
             self.write_report(["", "## Teammate runs", "", *teammate_notes])
-        listed, urls = self.open_prs()
+        listed, urls, lines, failed = self.open_prs()
+        if failed:
+            # A failed commit, push, PR open or pr row keeps the cursor, so the next run tries again.
+            notify(f"distill failed: {tally(listed, urls, lines)}; see {self.report}")
+            return 1
         self.record_causes()
         suffix = self.failed_fixes()
         if listed and not urls:
-            notice = f"distill opened no PRs; see {self.report}{suffix}"
+            notice = f"distill {tally(listed, urls, lines)}; see {self.report}{suffix}"
         else:
             notice = f"{' '.join(urls) or 'no changes'}{suffix}"
         self.write_cursor()

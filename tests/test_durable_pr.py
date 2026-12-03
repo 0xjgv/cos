@@ -209,6 +209,17 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
+    def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
+        self.observe(190)
+        self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        self.put(190, lambda st: st["last"].update(flags_since="2026-01-01T00:00:00Z"))
+        self.observe(190, "c2")
+        self.assertEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "the same head")
+        self.observe(190, "c3", sha="bbbbbbb2")
+        self.assertNotEqual(self.state(190)["last"]["flags_since"], "2026-01-01T00:00:00Z", "a new head")
+        self.observe(190, "c4", sha="bbbbbbb2", flags=())
+        self.assertNotIn("flags_since", self.state(190)["last"], "no flags")
+
     def test_a_failed_who_read_changes_nothing(self):
         self.subscribe(104, 1, 2)
         self.flag("who-down")
@@ -892,6 +903,60 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.statuses(203), [("1", "offline", "no ack")])
         self.assertEqual(self.state(203)["missed"]["key"], s["wake_key"])
 
+    def test_a_session_that_died_holding_a_wake_unacked_gets_it_again_when_resumed(self):
+        self.subscribe(231, 1)
+        s = self.observe(231)
+        armed = self.state(231)["pending"]
+        self.assertEqual((armed["to"], armed["phase"]), (conv(231, 1), "delivered"))
+        # Killed before it acked (a reboot sends no SessionEnd that lands): the PR still sees it holding the wake.
+        resume = {"conv": conv(231, 1), "live": True, "person": "me", "pane": "block:new", "cwd": "/w/231/1"}
+        got = self.call(231, "session", resume)
+        lines = got["packet"].split("\n")
+        self.assertTrue(lines[0].startswith("WAKE ci-failed · PR #231 @ aaaaaaa"), lines[0])
+        self.assertEqual(lines[-3:], footer(231, "none"))
+        self.assertEqual(len(self.sends(231)), 1, "the hook prints it: no Reason send")
+        st = self.state(231)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"], st["delivered"][s["wake_key"]]),
+                         (conv(231, 1), conv(231, 1), "delivered", conv(231, 1)))
+        self.assertNotEqual(st["pending"]["gen"], armed["gen"])
+        wait_until(lambda: len(self.timeouts(231)) >= 2)
+        self.assertEqual(len(self.timeouts(231)), 2, "the new delivery arms its own timer")
+        # The same start's second hook (a chief's own settings carry it beside its --settings) prints nothing more.
+        self.assertEqual(self.call(231, "session", resume), {"changed": False, "packet": None})
+        self.h.wait_completed(self.h.send("PR", URL.format(231), "timeout", armed))
+        self.wait_undelayed(231)
+        self.assertEqual(self.state(231), st, "the first delivery's timer does nothing")
+        self.assertEqual(self.call(231, "ack", {"conv": conv(231, 1), "reason": "nothing to push", "ask": False}),
+                         {"acked": True, "key": s["wake_key"], "popped": None})
+        self.h.wait_completed(self.h.send("PR", URL.format(231), "timeout", st["pending"]))
+        self.wait_undelayed(231)
+        st = self.state(231)
+        self.assertEqual((st["owner"], "pending" in st, "missed" in st, self.statuses(231)),
+                         (conv(231, 1), False, False, [("1", "active", None)]), "acked: its timer does nothing")
+
+    def test_a_session_ended_uncleanly_keeps_its_wake_and_one_that_exited_hands_it_on(self):
+        # A SIGTERM (a restart, pkill) or a closed pane ends a Claude Code session with reason other, and cos revive
+        # --auto resumes it: its hook hands nothing on, so nobody is popped up, and its resume prints the wake again.
+        self.subscribe(232, 1)
+        self.observe(232)
+        before = self.state(232)
+        self.assertEqual(hook_twice(self.h, "SessionEnd", 232, 1, reason="other"), ["", ""])
+        self.wait_undelayed(232)
+        self.assertEqual((self.state(232), self.popups(232)), (before, []))
+        first, second = hook_twice(self.h, "SessionStart", 232, 1, source="resume", cwd="/w/232/1")
+        self.assertEqual(first, "")
+        self.assertTrue(second.startswith(f"cos: a WAKE for {URL.format(232)} came while this session was closed:\nWAKE"),
+                        second)
+        self.assertEqual((self.state(232)["pending"]["to"], self.popups(232)), (conv(232, 1), []))
+        # /exit is a clean exit: the wake goes on at once, here to nobody, so the human is popped up.
+        self.subscribe(233, 1)
+        s = self.observe(233)
+        self.assertEqual(hook_twice(self.h, "SessionEnd", 233, 1, reason="prompt_input_exit"), ["", ""])
+        wait_until(lambda: "missed" in self.state(233))
+        self.wait_undelayed(233)
+        self.assertEqual((self.statuses(233), self.state(233)["missed"]["key"], len(self.popups(233))),
+                         ([("1", "offline", "session ended")], s["wake_key"], 1))
+
     def test_a_resumed_session_records_its_new_pane_and_its_next_wake_goes_there(self):
         self.subscribe(216, 1)
         self.assertEqual(self.call(216, "session", {"conv": conv(216, 1), "live": True, "person": "me",
@@ -1101,6 +1166,10 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["phase"]), (conv(402, 1),) * 2 + ("delivered",))
         self.assertEqual(self.statuses(402), [("1", "active", None), ("2", "active", None)])
         self.assertEqual(self.owner(402, 1)["delivery"]["result"], "resumed")
+        # Its resume's SessionStart hook finds the wake it started with: printed too, it would come twice.
+        self.assertEqual(self.call(402, "session", {"conv": conv(402, 1), "live": True, "person": "me",
+                                                    "pane": "block:new", "cwd": "/w/402/1"}),
+                         {"changed": True, "packet": None})
 
     def test_a_failed_delivery_goes_to_the_next_candidate(self):
         self.subscribe(403, 1, 2)

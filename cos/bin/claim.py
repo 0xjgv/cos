@@ -905,13 +905,16 @@ def main(kind=None):
     if event == "SessionStart" and conversation(conv):
         record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
-        # A stop the gate refused comes back with stop_hook_active: it stands.
-        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": True,
+        # A stop the gate refused comes back with stop_hook_active: it stands. An unclean end (a SIGTERM, which a
+        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: cos revive --auto
+        # resumes the session, whose SessionStart gets the wake again, and else its ack timer hands it on.
+        clean = hook.get("reason") not in harness["unclean_end"]
+        wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": clean,
                   "Stop": not hook.get("stop_hook_active")}[event]
         if conversation(conv) and event != "Stop":
             mark = end_mark(conv)
             try:
-                if event == "SessionEnd" and hook.get("reason") not in harness["unclean_end"]:
+                if event == "SessionEnd" and clean:
                     mark.parent.mkdir(parents=True, exist_ok=True)
                     mark.write_text(str(hook.get("reason") or ""))
                 elif mark.exists():
