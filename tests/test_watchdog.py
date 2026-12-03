@@ -732,6 +732,7 @@ class Watchdog(unittest.TestCase):
         # A lead on ~/.claude-work, which cos start --account work launches: watchdog's process names no such dir.
         (self.tmp / "home").mkdir(exist_ok=True)
         (self.tmp / "home/.claude-work").symlink_to(self.tmp / "claude")
+        (self.tmp / "claude/.claude.json").write_text("{}")
         os.environ.pop("CLAUDE_CONFIG_DIR")
         self.claude("busy", 30 * MIN)
         out = self.tick(argv=())
