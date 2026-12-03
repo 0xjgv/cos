@@ -468,7 +468,7 @@ class RexStatusWait(unittest.TestCase):
                          (1, "cos: rex-agents status --all timed out after 1 s\ncos board: Rex read failed\n"))
 
 
-# Read at import, before any test can change the environment: make test sets BUMP to this.
+# Read at import, before any test can change the environment: scripts/test.py sets BUMP to this.
 UNDER_MAKE_TEST = os.environ.get("BUMP") == "leaked-bump"
 
 
