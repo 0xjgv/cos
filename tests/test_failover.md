@@ -51,6 +51,8 @@ a chief's reopen line passes its recorded flags (`--model`, an inline `--setting
 a chief whose human has text in its prompt gets no key;
 a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
 a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;
+a chief whose transcript copy fails after `/exit` gets nothing typed in its shell, and the human one pop-up with the error and the line to reopen it;
+a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets no key and no record of a move, and moves on the next pass;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.

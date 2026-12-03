@@ -2,6 +2,7 @@
 2.1.334 records, and how a capped lead or chief moves to the next account in the same conversation. HOME is a temp
 dir holding the accounts; Rex panes, the ledger boards, Reason and the clock are faked, and rex-agents, ledger, rex
 and claude are stubs on PATH; nothing real runs."""
+import fcntl
 import hashlib
 import io
 import json
@@ -599,6 +600,28 @@ class Chiefs(World):
         self.assertIn(f"cos chief did not bring it back in {restart.START_S} s. By hand: cd ", text)
         self.assertIn(f"cos chief --resume {c.sid}", text)
         self.assertIn("cos-x chief: failed: cos chief did not bring it back", out)
+
+    def test_a_chief_whose_transcript_copy_fails_pops_up_the_line_to_reopen_it_and_nothing_is_typed(self):
+        c = self.chief()
+        with mock.patch.object(failover.shutil, "copy", mock.Mock(side_effect=OSError(28, "No space left on device"))):
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.typed, c.state), ([], "shell"))
+        (text,) = self.popups
+        self.assertIn("No space left on device", text)
+        self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'repo'))} && ", text)
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+        self.assertIn("cos-x chief: failed: copying its transcript there failed", out)
+
+    def test_a_chief_another_pass_is_reopening_waits_with_no_key_and_moves_on_the_next_pass(self):
+        c = self.chief()
+        with open(self.ledger / "chief.reopen.lock", "a") as held:  # cos restart-stale reopening it
+            fcntl.flock(held, fcntl.LOCK_EX)
+            _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits: another pass is reopening it", out)
+        self.assertEqual((c.keys, self.popups, self.state_file()["moved"]), ([], [], {}))
+        self.run_main("--auto")
+        self.assertEqual(len(self.typed), 1)
 
     def test_a_chief_moving_to_the_default_account_drops_claude_config_dir(self):
         c = self.chief(account=self.work)
