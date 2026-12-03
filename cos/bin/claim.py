@@ -52,9 +52,9 @@ CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # --dangerously-skip-permissions.
 # The guard reads the words of each command the text runs (commands()), not the text, so a quoted argument, a heredoc
 # body or a grep pattern that only names a merge or a deploy runs.
-# shortcut: a command string another program runs (watch 'gh pr merge 7', ssh host 'gh pr merge 7') and a program
-# named by a variable or spliced from quotes (g=gh; $g pr merge 7, "g"h pr merge 7) are not read; read them when an
-# agent merges that way.
+# shortcut: a command string a program other than a shell, eval, env -S, watch or ssh runs, and a program named by a
+# variable or spliced from quotes (g=gh; $g pr merge 7, "g"h pr merge 7), are not read; read them when an agent
+# merges that way.
 PYTHON = r"python(?:3(?:\.\d+)?)?"
 # A deploy script, from its command's program word on: run directly, by python or `uv run` (each with its flags; uv's
 # may take a value), or all_wave_deployments.sh by a shell.
@@ -407,9 +407,9 @@ def program(words):
 
 def script(words):
     """The script a command's words run, else None: a shell's first word past its options when they hold -c (one
-    holding o takes the next word: bash -o pipefail -c), eval's words, or env -S's string and the words after it."""
+    holding o takes the next word: bash -o pipefail -c), eval's, watch's or ssh's words, or env -S's string and the words after it."""
     name = os.path.basename(words[0])
-    if name == "eval":
+    if name in ("eval", "watch", "ssh"):  # watch's and ssh's options and host read as words, which do no harm
         return " ".join(words[1:])
     if name == "env":
         return " ".join([re.sub(r"^(?:-S|--split-string=?)", "", words[1]), *words[2:]])

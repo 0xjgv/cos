@@ -390,7 +390,8 @@ for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT
            "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh" \
            "cd ~/r && bash all_wave_deployments.sh" "cd r; ./all_wave_deployments.sh" "python3.12 scripts/deploy_web.py" \
            "./scripts/deploy_web.py --prod" "uv run --with x deploy_x.py" "(python -u deploy_api.py)" \
-           "sh -c 'python3 deploy_web.py'" "eval ./all_wave_deployments.sh" \
+           "sh -c 'python3 deploy_web.py'" "eval ./all_wave_deployments.sh" "watch -n 5 'gh pr merge 7'" \
+           "ssh -p 22 host 'gh pr merge 7'" \
            "GH_TOKEN=x gh pr merge 7" "/opt/homebrew/bin/gh pr merge 7" "echo ok | gh pr merge 7" \
            "  gh pr merge 7" "if true; then gh pr merge 7; fi" "env GH_TOKEN=x gh pr merge 7" "{ gh pr merge 7; }" \
            "if gh pr merge 7; then :; fi" "bash -c 'gh pr merge 7'" "timeout 60 gh pr merge 7" "! gh pr merge 7" \
@@ -412,7 +413,7 @@ for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy
            "cos decide 3 approve" "git commit -m 'never gh pr merge'" "grep -n 'gh pr merge' cos/bin/claim.py" \
            'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
            'ledger ask - "x: never gh pr merge" --to driver' 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
-           'echo "python3 deploy_web.py"' 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
+           'echo "python3 deploy_web.py"' "ssh host \"echo 'gh pr merge 7'\"" 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
            'ledger say x "$(date): the human runs gh pr merge 7"' "cat > t.sh <<'EOF'
 gh pr merge 7
 EOF" "cat > t.sh <<'EOF'
