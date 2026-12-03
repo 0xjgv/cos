@@ -23,7 +23,7 @@ import restart  # noqa: E402
 import revive  # noqa: E402
 from test_side import FAKE_REX, stub  # noqa: E402  (the stateful fake Rex: a split adds its labelled pane)
 
-CHIEF ="claude-code:c0c0c0c0-2222-4333-8444-555555555555"
+CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
 MIN = 60
