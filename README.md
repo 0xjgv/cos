@@ -253,6 +253,7 @@ It runs in the chief's directory, which Claude Code already trusts (in a folder 
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane and directory: a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 Nothing supervises the asker: once it exits, the next `cos chief` opens it again, or `cos asker` does.
+Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
 It runs `cos asker --wait` in the background and ends its turn, so it spends no model turn while nothing waits.
@@ -304,7 +305,7 @@ The check refuses a decision from an agent's own tool shell, not deliberate forg
 Nor does it close three shorter paths: a decide command an agent starts in a new Rex or tmux pane (`rex run`) is one command, and nothing tells it from yours;
 keys sent to the side pane (`rex` send-key), or a request to a running `cos queue --serve` with its token read from the screen, act through your own process;
 an agent CLI that runs under another name (`node`) passes the name check, so only the terminal check stops it;
-and a call left cleared (the asker died, or the dialog was dismissed before its `PostToolUse` ran) stays usable for that call's items by the asker's own model, whose tool shells run under the asker too.
+and a call left cleared (the asker died, or the dialog was dismissed before its `PostToolUse` ran) stays usable for that call's items by the asker's own model, whose tool shells run under the asker too, until the asker's next dialog clears its own call in its place.
 
 ### Model limits
 

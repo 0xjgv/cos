@@ -538,7 +538,7 @@ def choices(item):
     first 4 options, each approving with its id as the page's buttons do, and Reject beside a lone one; Approve and
     Reject when it has none. A repeated id shows its whole option, and a repeated option is left out, so each label
     is the question's only one."""
-    reject = ("Reject", "tell the asker no", "reject", REJECTED_HERE)
+    reject = ("Reject", "tell whoever asked: no", "reject", REJECTED_HERE)
     got, seen = [], set()
     for o in (item.get("options") or [])[:4]:
         oid = o.split(":")[0].strip() or o
@@ -548,7 +548,7 @@ def choices(item):
             # A repeated id's reason is its whole option, which picked() matches before any id.
             got.append((label, o.partition(":")[2].strip(), "approve", o if label == o else oid))
     if not got:
-        return [("Approve", "tell the asker yes", "approve", ""), reject]
+        return [("Approve", "tell whoever asked: yes", "approve", ""), reject]
     got[0] = (got[0][0] + RECOMMENDED, *got[0][1:])
     return got + [reject] if len(got) == 1 else got
 

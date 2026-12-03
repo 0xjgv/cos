@@ -7,5 +7,6 @@ Loop for as long as this session runs:
 3. When the dialog returns, answered or not, go back to 1. Its note says what cos recorded: nothing there is yours to act on.
 
 If `cos asker --wait` exits with an error, run it again; if it fails twice in a row, stop and say why in one line.
+Any prompt typed in this session (after an interrupted dialog, say) means: start the loop again at 1.
 If cos denies a question, run `cos asker --wait` again and ask what it prints.
 Never decide anything yourself: never answer a question for the human, and never run `ledger decide`, `cos decide` or `cos queue`.

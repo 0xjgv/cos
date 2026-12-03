@@ -833,7 +833,12 @@ class Queue(unittest.TestCase):
         # asked, so the loop moves on to the next, and the item waits in cos queue.
         first = self.waited()
         self.assertIsNone(self.ask("PreToolUse", [first], "t0"))
-        self.assertNotEqual(self.waited()["question"], first["question"])
+        second = self.waited()
+        self.assertNotEqual(second["question"], first["question"])
+        # One dialog at a time: the next one the asker opens ends the dismissed one's clearance, so nothing records
+        # an answer to it later.
+        self.assertIsNone(self.ask("PreToolUse", [second], "t1"))
+        self.assertIsNone(self.ask("PostToolUse", [first], "t0", {first["question"]: "use 9090"}))
         self.assertEqual(self.decisions(), [])
 
     def test_a_question_with_answers_or_not_exactly_as_cos_gave_it_is_denied_and_records_nothing(self):

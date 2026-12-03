@@ -54,7 +54,7 @@ a cleared call's answers recorded as the human's (`via: dialog`) and told to eac
 a question not exactly as cos gave it (another ledger's id, a relabelled option, swapped descriptions, multiSelect, one decided meanwhile) denied;
 a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
 a dialog answered after its item was decided in a terminal recording nothing;
-a dialog closed with no `PostToolUse` (dismissed) not handed again in that conversation, recording nothing;
+a dialog closed with no `PostToolUse` (dismissed) not handed again in that conversation, recording nothing, even from a late answer once the next dialog is cleared;
 a tagged call in the chief (`COS_ROLE=chief`) or in a session with no `COS_ROLE` denied, naming `cos asker`, and recording nothing, an untagged one let through, and the chief's prompt filed as a request with no decision handed to it;
 a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head;
 a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded;

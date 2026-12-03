@@ -458,8 +458,8 @@ def cleared(kind, conv, hook):
         return EDITED
     tid = hook.get("tool_use_id")
     with asks(ledger, conv) as state:
-        state["cleared"].append(tid)
-        state["ids"][tid] = [qid for _, qid in tags(given)]
+        # One dialog at a time: a dismissed one may end with no PostToolUse, and stays cleared only until the next.
+        state["cleared"], state["ids"] = [tid], {tid: [qid for _, qid in tags(given)]}
         state["asked"] = (state["asked"] + [q for q in given["questions"] if q not in state["asked"]])[-100:]
     return None
 
