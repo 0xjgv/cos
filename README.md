@@ -1271,10 +1271,10 @@ lessons (each `{seq, at, text, outcome}`: `fixed-by` a merged PR that holds code
 the wakes cos delivered (each with the lessons written after it and before the next wake) and PR counts (`pr_commits_after_open`, `pr_reviews`, `pr_review_comments`, null when `gh` fails).
 `cos distill` runs on Saturday and Sunday from 10:00 on the orchestrator, through `cos serve`, which runs a failed day again an hour later, 3 runs a day at most.
 It feeds the retros since its last good run (seven days back on the first run) to a headless Claude session on `cos prompt distill`,
-which acts only on causes seen in several tasks and commits one `distill-*` branch per cause on this repo (`$COS_SRC`, default `~/Code/cos`) or `~/.claude`,
+which acts only on causes seen in several tasks and prepares one `distill-*` worktree per cause on this repo (`$COS_SRC`, default `~/Code/cos`) or `~/.claude`,
 listed in `<date>.prs.jsonl`.
-The session runs with `dontAsk` and an allowlist of commands without push or PR creation.
-`cos distill` then pushes and opens the draft PRs itself: at most 3 per run, each at most 150 changed lines; it lists refused branches in the report.
+The session runs with `dontAsk` and an allowlist of commands without commit, push or PR creation.
+`cos distill` then commits the edits in each listed branch's worktree, its title the subject, and pushes and opens the draft PRs itself: at most 3 per run, each at most 150 changed lines; it lists refused branches in the report.
 A branch of a repo with no `origin` remote stays local and is listed as such.
 You merge them.
 The session names a cause per lesson in `<date>.causes.jsonl` (a slug, or `null` for a one-off);
@@ -1285,7 +1285,7 @@ A run whose retro reads no closed task while a ledger's `events.jsonl` shows one
 A dry run prints that line and exits 1 too, with no notice and nothing written.
 The report names each failed fix with its PR and the tasks created after its merge, and says how many of the window's lessons were left unassigned.
 Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
-A run that starts the session ends with a macOS notification of the PR links.
+A run that starts the session ends with a macOS notification of the PR links, or, when it opened none of the branches listed, `distill prepared N, opened 0:` and why each was refused.
 Before retro runs,
 distill syncs `actions.jsonl` and writes `<date>.actions.md`,
 which the session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n, attributed n, …`) and,

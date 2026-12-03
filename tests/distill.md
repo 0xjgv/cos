@@ -9,7 +9,14 @@ that only a good run moves the cursor,
 and that distill itself opens at most 3 PRs of at most 150 changed lines from the session's manifest,
 each recorded as a `pr` row on its cause (`code: false` for a Markdown-only branch, again on a rerun) and none for a line with no cause,
 a line with a NUL byte or a lone surrogate refused while the next one opens;
-it never runs `bypassPermissions`;
+distill commits the edits the session left uncommitted in a listed branch's worktree,
+the title the subject,
+then pushes and opens it,
+and a failed commit (a pre-commit hook that exits 1) is a report line that leaves the edits in the worktree,
+which a rerun commits,
+and never the repo's main checkout;
+when none of the listed branches opens, the notice says how many were prepared and why each was refused;
+it never runs `bypassPermissions`, and the session's allowlist holds `git -C <repo> show` for both repos and no `git add` or `git commit`;
 and teammates (stub `cos`): each teammate the report names tidied, in a week with no closed task too, and the window's report written beside the records and named in the prompt, a failed tidy or report a line in the report with the run good, no tidy on a dry run;
 the causes file: a row per lesson line appended to `outcomes.jsonl` (an older lesson checked against every closed task, a torn last line ended first), bad lines (a newline in a slug or pull URL included) refused and counted without failing the run, the unassigned count, a rerun changing nothing;
 a line with no `cause` key refused;

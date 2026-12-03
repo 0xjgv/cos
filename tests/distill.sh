@@ -192,8 +192,13 @@ allows() {
   done <"$tmp/allowed"
   return 1
 }
-for c in "make test" "bash tests/retro.sh" "cos retro --since x" "git commit -m distill:x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl"; do
+for c in "make test" "bash tests/retro.sh" "cos retro --since x" "wt-impl distill-2026-11-17-x" "jq -s . r.jsonl" \
+  "git -C $COS_SRC show abc" "git -C $HOME/.claude show abc"; do
   allows "$c" || fail "the session cannot run: $c"
+done
+# distill commits the session's edits; Claude Code refuses the session git in a worktree anyway.
+for c in "git add -A" "git commit -m distill:x"; do
+  allows "$c" && fail "the session may run: $c"
 done
 
 outcomes="$COS_STATE/distill/outcomes.jsonl"
@@ -564,7 +569,30 @@ rm "$HOME/.claude/.git/hooks/pre-push"
 echo "2026-11-01T00:00:00Z" >"$cursor"
 entry "$HOME/.claude" distill-c >"$tmp/manifest"
 out=$("$root/bin/distill.py")
-[[ $out == "distill opened no PRs; see "* ]] || fail "all refused notice: $out"
+[[ $out == "distill prepared 1, opened 0: distill-c: not opened, 151 changed lines (limit 150); see $COS_STATE/distill/$day.md" ]] ||
+  fail "all refused notice: $out"
+# Claude Code refuses the session git in a worktree, so distill commits the edits it left there, the title the
+# subject; a failed commit (a pre-commit hook that exits 1) is a report line, and the next run commits them.
+git -C "$HOME/.claude" config user.name t && git -C "$HOME/.claude" config user.email t@t
+git_q -C "$HOME/.claude" worktree add -b distill-g "$tmp/wt-g" origin/main
+seq 3 >"$tmp/wt-g/g.txt" && printf 'x\n' >"$COS_STATE/distill/distill-g.body.md"
+entry "$HOME/.claude" distill-g >"$tmp/manifest"
+printf '#!/bin/sh\nexit 1\n' >"$HOME/.claude/.git/hooks/pre-commit" && chmod +x "$HOME/.claude/.git/hooks/pre-commit"
+causes_run "commit: a failed commit"
+rm "$HOME/.claude/.git/hooks/pre-commit"
+[[ $out == "distill prepared 1, opened 0: distill-g: not opened, commit failed; see $COS_STATE/distill/$day.log; see $COS_STATE/distill/$day.md" &&
+  -n $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: a failed commit: $out / $report"
+causes_run "commit: the session's edits"
+[[ $out == https://github.com/o/r/pull/* && $(git -C "$tmp/origin.git" log -1 --format=%s distill-g 2>/dev/null) == "distill: distill-g" &&
+  -z $(git -C "$tmp/wt-g" status --porcelain) ]] || fail "commit: the session's edits: $out / $report"
+# The main checkout is never committed, even on a listed branch: its edits are not the session's.
+git_q -C "$HOME/.claude" switch -c distill-h origin/main
+echo mine >"$HOME/.claude/h.txt" && printf 'x\n' >"$COS_STATE/distill/distill-h.body.md"
+entry "$HOME/.claude" distill-h >"$tmp/manifest"
+causes_run "commit: the main checkout"
+[[ -n $(git -C "$HOME/.claude" status --porcelain) && $(git -C "$HOME/.claude" log -1 --format=%s) != "distill: distill-h" ]] ||
+  fail "commit: the main checkout was committed: $out"
+rm "$HOME/.claude/h.txt" && git_q -C "$HOME/.claude" switch main
 
 echo "2026-11-01T00:00:00Z" >"$cursor"
 printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/gh"
