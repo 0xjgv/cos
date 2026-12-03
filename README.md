@@ -1553,7 +1553,7 @@ on proposed rows and on later or dropped rows with new evidence (an idea filed a
 and only as many as `cos queue` has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no JSON list,
 whatever its exit code.
 Each ask holds the row's ideas, one a line, its counts, its evidence paths and the report's path, with the options build, later and drop.
-A row you answer build or drop is settled: each open idea of it answered with your decision, and each source ledger on this machine told once by an item to driver from `ideas`, which rings no one.
+A row you answer build or drop is settled: each open idea of it answered with your decision, and each source ledger on this machine told once about those ideas by an item to driver from `ideas`, which rings no one, so an idea that joins the row later is told in its turn.
 A dropped idea filed again folds into its dropped row and is answered there, unless it brings new evidence, which asks you again.
 The run writes the whole backlog to `distill/<date>.suggestions.md`, the open rows ranked, then the decided ones, the asks it filed and why fewer than 3, and links it from the day's report.
 `cos distill --dry-run` prints that triage first, with the asks it would file and the rows it would settle, and files and writes none of it.

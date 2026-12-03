@@ -235,8 +235,9 @@ def file_ask(r, state, report):
 
 def settle(r, state):
     """Answer row r's open ideas with the human's decision, once each source ledger's chief is told (an inbox item to
-    driver keyed idea-outcome:<ledger>:<ask>, which rings no one; an idea from a ledger not on this machine is answered
-    untold): (what it did, notes)."""
+    driver keyed idea-outcome:<ledger>:<ask>:<the idea seqs it tells about, joined by +>, which rings no one, so a later
+    settle on the ask tells its new ideas; an idea from a ledger not on this machine is answered untold): (what it did,
+    notes)."""
     word, then = SETTLED[r["status"]]
     said = f"{word} by the human" + (f": {r['reason']}" if r["reason"] else "") + f" (ask #{r['ask']['seq']})"
     by_ledger, done, notes = {}, [], []
@@ -251,7 +252,8 @@ def settle(r, state):
         else:
             ok, _, err = effects.run("ledger", "ask", "-", f"Suggestion box: your idea {seqs(mine)} in {r['ledger']} "
                                      f"({r['cause']}) was {said}. {then.format(ledger=r['ledger'])}", "--to", "driver",
-                                     "--as", IDEAS, "--key", f"idea-outcome:{r['ledger']}:{r['ask']['seq']}"[:128],
+                                     "--as", IDEAS, "--key", f"idea-outcome:{r['ledger']}:{r['ask']['seq']}:"
+                                     f"{'+'.join(str(i['seq']) for i in mine)}"[:128],
                                      env=dict(os.environ, LEDGER_DIR=where))
             if not ok:
                 notes.append(f"{r['ledger']} {r['cause']}: telling {name} failed, so {seqs(mine)} stay open: "

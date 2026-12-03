@@ -9,6 +9,6 @@ A row the human drops is settled: its idea answered with the reason, and the sou
 the idea filed again with nothing new folds into the dropped row and is answered, with no ask, and filed with a new evidence path it is asked again, the ask saying why.
 A run that fails once its session would start still triages: a session that exits 1, and a run with no cos source repo to run it in, each file their ask and exit 1; a triage that fails too goes in the log before the run's own error, which stands.
 A row keeps its ask through a change of its idea's cause: an open ask on the idea's own row `idea-<seq>` is the open ask of the row the cause puts it in, with no second ask, and dropped, it stays dropped and is settled under a later cause.
-A row approved to build answers its ideas, a later one from another source included, tells each source ledger, and is never asked again.
+A row approved to build answers its ideas, a later one from another source included, tells each source ledger, and is never asked again; a later idea of a source already told, settled on the same ask, is told by an item of its own.
 An answer that is not the human's build, later or drop reads as later, with a note, and leaves the idea open.
 A dry run over a state with no closed task prints the triage, the ask it would file, the row it would settle and the decided rows, and writes no ledger, no `outcomes.jsonl` row and no report.

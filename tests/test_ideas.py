@@ -232,7 +232,7 @@ class IdeasTests(unittest.TestCase):
         said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
         self.assertEqual(self.item(first), ("answered", said))
         [told] = self.items("cos-a")
-        self.assertEqual((told["to"], told["from"], told["key"]), ("driver", "ideas", f"idea-outcome:cos-x:{ask['n']}"))
+        self.assertEqual((told["to"], told["from"], told["key"]), ("driver", "ideas", f"idea-outcome:cos-x:{ask['n']}:{first}"))
         self.assertIn(f"your idea #{first} in cos-x (slow-board) was {said}", told["text"])
         # Filed again with nothing new: it folds into the dropped row, which asks no one and answers it.
         again = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
@@ -283,7 +283,16 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual((self.item(first), self.item(more)), (("answered", said), ("answered", said)))
         self.assertEqual((self.asks(), self.item(ask["n"])[0]), ({}, "answered"))
         self.assertEqual([i["key"] for i in self.items("cos-a") + self.items("cos-b")],
-                         [f"idea-outcome:cos-x:{ask['n']}"] * 2)
+                         [f"idea-outcome:cos-x:{ask['n']}:{first}", f"idea-outcome:cos-x:{ask['n']}:{more}"])
+        # A later idea of a told source, settled on the same ask, is told too.
+        last = self.idea("cos-a/lead-1", "cache the board in memory", "--problem", "still 9s")
+        self.cause(last, "slow-board")
+        self.distill()
+        told = self.items("cos-a")
+        self.assertEqual([i["key"] for i in told],
+                         [f"idea-outcome:cos-x:{ask['n']}:{first}", f"idea-outcome:cos-x:{ask['n']}:{last}"])
+        self.assertIn(f"your idea #{last} in cos-x (slow-board) was {said}", told[-1]["text"])
+        self.assertEqual(self.item(last), ("answered", said))
 
     def test_a_run_that_fails_once_its_session_would_start_still_triages(self):
         n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
