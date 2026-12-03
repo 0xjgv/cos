@@ -6,7 +6,8 @@ cos sent.
   cos watches --serve [--port N]        serve the rows and an event feed as a local page
 
 One row per PR, from the ledgers and Restate; no gh call and no write. How it is watched:
-  ledger task  an open task with a pr field in a ledger (its lead is woken)
+  ledger task  an open task with a pr field in a ledger (its lead is woken; a task with no lead, the chief's own,
+               reads chief and is not woken)
   restate      a subscriber in Restate's PR object (or its Branch object before the PR exists), from cos watch
                or a push (cos claim-hook): restate:<how it subscribed>, the owner marked, each subscriber's
                subscription (active, declined, offline) and session liveness, the pending wake, and a link to
@@ -129,7 +130,9 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
         try:
             conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
             row = rows.setdefault(key, new_row(key, url))
-            row["watch"].append(dict(contacts.lead(t, conv), how="ledger task", ledger=name, task=t["id"],
+            who = contacts.lead(t, conv) if prstate.has_lead(t) else \
+                {"status": "chief", "address": None, "woken": False}
+            row["watch"].append(dict(who, how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
                                      worktree=f.get("worktree") or ""))
             row["snapshot"] = row["snapshot"] or board.last(objects or {}, url)

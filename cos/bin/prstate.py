@@ -402,6 +402,12 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
+def has_lead(t):
+    """Whether task t has a lead: a task the chief owns itself (`ledger new` with no --lead) has none, and so no
+    pane of its own to lose."""
+    return bool(t.get("lead"))
+
+
 def board(prs, live, rows, inbox=None, activity=None, human=()):
     """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
     tasks whose lead has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines
@@ -413,19 +419,22 @@ def board(prs, live, rows, inbox=None, activity=None, human=()):
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
         head = f"{lead} {fields.get('branch') or '-'} {t['state']}"
-        gone = f" {t['id']} " not in live
+        led = has_lead(t)
+        gone = led and f" {t['id']} " not in live
         shown, prompt, state = (activity or {}).get(t["id"], ("unknown", "", "unknown"))
-        worker = "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" else shown
+        worker = "chief" if not led else "gone (no rex pane)" if gone else "live (rex pane)" if state == "unknown" \
+            else shown
         nxt = {"waiting": f"waiting on {wait_for}", "ready": f"continue after {wait_for}",
                "invalid": f"check dependency {wait_for}"}.get(wait_status, "")
         url = fields.get("pr") or ""
         s = prs.get(t["id"])
         group = "quiet"
         if not url:
-            if not nxt and not gone:
+            if not nxt and led and not gone:
                 nxt = STUCK.get(state, "")
                 group = "leads stuck" if nxt else "leads working"
-            nxt = nxt or ("resume" if gone else "human answers" if state == "waiting_input" else "lead working")
+            nxt = nxt or ("chief working" if not led else "resume" if gone else
+                          "human answers" if state == "waiting_input" else "lead working")
             line = f"{head} no PR worker={worker} next: {nxt}"
         elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:
             nxt = nxt or ("resume" if gone else "-")

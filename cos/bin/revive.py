@@ -47,7 +47,9 @@ def husk(w):
 def look(t, live):
     """(what, detail) of the task's lead: ("live", None), ("gone", its husk pane or None), or ("skipped" or
     "failed", why)."""
-    lead, h = t.get("lead") or t.get("id"), owner_hash((t.get("fields") or {}).get("owner") or "")
+    if not prstate.has_lead(t):
+        return "skipped", "no lead: the chief owns it"
+    lead, h = t["lead"], owner_hash((t.get("fields") or {}).get("owner") or "")
     if h is None:
         return "skipped", "no owner recorded"
     named = [w for w in live if w["name"] == lead]

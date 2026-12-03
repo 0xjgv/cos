@@ -179,6 +179,20 @@ class Watches(unittest.TestCase):
         text = self.cos("watches").stdout.splitlines()
         self.assertTrue(text[0].startswith("o/r#2  LEDGER TASK OWNER GONE  ledger task cos-x/b gone"), text[0])
 
+    def test_a_task_with_no_lead_is_the_chiefs_and_never_flags_its_row_gone(self):
+        # The chief's own task (ledger new with no --lead): its ledger task row wakes no lead, so none is gone.
+        log = self.state / "cos-x/events.jsonl"
+        seq = len(log.read_text().splitlines())
+        with log.open("a") as f:
+            for e in ({"kind": "new", "task": "n", "title": "Task n", "lead": None},
+                      {"kind": "set", "task": "n", "fields": {"owner": ME, "state": "active", "pr": URL.format(3)}}):
+                seq += 1
+                f.write(json.dumps(dict(e, seq=seq, v=3, at="2026-11-25T09:00:00Z", actor="driver")) + "\n")
+        _, d = self.data()
+        n = next(x for x in d["rows"] if x["label"] == "o/r#3")
+        self.assertEqual([(w["how"], w["status"], w["woken"]) for w in n["watch"]], [("ledger task", "chief", False)])
+        self.assertEqual(n["flags"], ["never read"])
+
     def test_events_newest_first(self):
         _, d = self.data()
         got = [(e["at"], e["kind"], e["pr"]) for e in d["events"]]

@@ -383,8 +383,9 @@ def ledger_cards(ledger, live, reads, needs, objects):
             f = t.get("fields") or {}
             url = f.get("pr") or ""
             s = matched(prs.get(t["id"]), url)
-            worker = "unknown"
-            if live is not None:
+            led = prstate.has_lead(t)
+            worker = "unknown" if led else "chief"
+            if live is not None and led:
                 mine, records = lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else effects.classify(records, time.time()) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):

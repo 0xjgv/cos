@@ -8,6 +8,7 @@ a second parent (`sid-b`) records its own address, also in its `CHIEF`, and a fa
 A start with no Reason address and no pane launches in `<ledger>-leads` with one stderr line and a `CHIEF` of `none`, its terms sending each message through `cos tell`, which leaves it in the ledger inbox.
 An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.
 A lead with a live worker is not started again, another conversation's live worker with the lead's name is refused, and an active task with no live worker points at `cos start --recover`.
+A start on a task made with no lead (the chief's own) sets `lead=<lead>`, and a rerun on a task that names its lead sets none.
 `COS_LEAD_CONFIG` is the launch's `CLAUDE_CONFIG_DIR` and the task's `account`.
 `--account <name>` (`~/.claude-<name>` holding `.claude.json`) launches with `--env CLAUDE_CONFIG_DIR=<it>` over `COS_LEAD_CONFIG` and the caller's `CLAUDE_CONFIG_DIR`;
 `--account default` launches with no `CLAUDE_CONFIG_DIR`, in its flags or rex-agents' environment;
