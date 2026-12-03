@@ -4,8 +4,6 @@ seed_ledgers
 chief_tab
 # What the start tests before --recover made, which the recovers below read.
 accounts
-trial_profile
-mode_profiles
 codex_plugin
 printf '{"installed":[{"pluginId":"pstack@pstack-claude","version":"0.9","enabled":true}]}\n' >"$tmp/codex-plugins.json"
 usage=$("$root/bin/cos-start" --help)
@@ -145,7 +143,7 @@ cmp -s "$terms1" <(lead_terms me/cos-chief-home) || fail "recover terms file: $(
   fail "recover brief: want one unpushed commit in $(cat "$new1")"
 
 rm "$tmp/launch-down" "$tmp/log"
-# A task with no profile field (a plain lead's, before the lead profile) recovers as the lead and records it.
+# A task with no profile field recovers as the poteto lead and records none.
 [[ $(jq -r '.fields.profile // ""' "$tmp/r.before") == "" ]] || fail "recover rerun: task r has a profile"
 out=$(recover) || fail "recover rerun: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: recovered r in $rwt from $new1" ]] || fail "recover rerun: got '$out'"
@@ -155,7 +153,7 @@ grep -q '^## Terms' "$new1" && fail "recover rerun: brief holds the terms"
 [[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "recover rerun: launches $(cat "$tmp/log")"
 grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $new1 --append-system-prompt-file $terms1 --env COS_TERMS=$(digest "$terms1") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=r --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "recover rerun: launch $(cat "$tmp/log")"
-[[ $(jq -r .fields.profile "$tmp/tasks/r.json") == lead ]] || fail "recover rerun: profile not recorded: $(jq -c .fields "$tmp/tasks/r.json")"
+[[ $(jq -r '.fields.profile // "none"' "$tmp/tasks/r.json") == none ]] || fail "recover rerun: recorded a profile: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(jq -r .fields.brief "$tmp/tasks/r.json") == "$new1" ]] || fail "recover: brief field not set"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
@@ -186,24 +184,32 @@ new4="$rbrief.recover-4.md"
 grep -q -- --append-system-prompt-file "$tmp/log" && fail "old rex recover: passed the flag: $(cat "$tmp/log")"
 [[ ! -e $rbrief.recover-4.terms.md && $(grep -c '^## Terms' "$new4") == 1 ]] || fail "old rex recover: terms not once in the brief"
 ends_with_addendum "$new4" brief || fail "old rex recover: brief $(cat "$new4")"
-# --recover takes the profile from the task too, before the code-mode terms, and refuses --profile; a task recorded as
-# poteto, the lead's old name, recovers as the lead and records it.
+# A task recorded under any profile, the lead's old names and the deleted ones alike, recovers as the poteto lead: the
+# same steps, settings, permission mode and terms (their digest in the launch) as a task with no profile field.
 rm "$tmp/old-rex"
-jq '.fields.profile = "poteto"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-refuses "recover --profile" "cos-start: $usage" --recover r --profile poteto
+jq 'del(.fields.profile)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 : >"$tmp/workers"
-recover >/dev/null || fail "profile recover: exited $?"
+rm -f "$tmp/log"
+plain=$(recover --dry-run) || fail "plain recover: dry run exited $?"
+for old in humanlayer tester poteto poteto-auto lead; do
+  jq --arg p "$old" '.fields.profile = $p' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+  [[ $(recover --dry-run) == "$plain" ]] || fail "recover, profile=$old: not the poteto lead's launch: $(recover --dry-run)"
+done
+[[ ! -e $tmp/log ]] || fail "recover dry runs: changed state: $(cat "$tmp/log")"
+jq '.fields.profile = "humanlayer"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+recover >/dev/null || fail "humanlayer recover: exited $?"
 terms5="$rbrief.recover-5.terms.md"
-[[ $(grep -cxF -- "$profile_heading" "$terms5") == 1 ]] || fail "profile recover: terms $(cat "$terms5")"
-[[ $(grep -cxF -- '## Lead terms' "$terms5") == 1 ]] || fail "profile recover: lead-only terms not once"
-grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "profile recover: no plugin path"
-[[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "profile recover: skill not inlined once: $(cat "$terms5")"
-ends_with_addendum "$terms5" || fail "profile recover: the code-mode terms are not last"
-grep -qF -- "--model claude-opus-5-5 --effort medium" "$tmp/log" || fail "profile recover: not the profile's harness: $(cat "$tmp/log")"
-grep -qF -- "--settings $psettings" "$tmp/log" || fail "profile recover: no settings: $(cat "$tmp/log")"
-[[ $(jq -r .fields.profile "$tmp/tasks/r.json") == lead ]] || fail "profile recover: profile not recorded as lead"
-grep -qF -- "--env COS_TERMS=$(digest "$terms5") " "$tmp/log" || fail "profile recover: launched without its digest"
-same_terms r "$terms5" || fail "profile recover: cos terms renders other terms: $(hook r 0123456789abcdef)"
+[[ $(grep -cxF -- "$lead_heading" "$terms5") == 1 ]] || fail "humanlayer recover: terms $(cat "$terms5")"
+[[ $(grep -cxF -- '## Lead terms' "$terms5") == 1 ]] || fail "humanlayer recover: lead-only terms not once"
+grep -qF -- "$pstack/skills/poteto-mode/SKILL.md" "$terms5" || fail "humanlayer recover: no plugin path"
+[[ $(grep -cxF -- "$skill_line" "$terms5") == 1 ]] || fail "humanlayer recover: skill not inlined once: $(cat "$terms5")"
+ends_with_addendum "$terms5" || fail "humanlayer recover: the code-mode terms are not last"
+grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file" "$tmp/log" ||
+  fail "humanlayer recover: not the lead's harness and mode: $(cat "$tmp/log")"
+grep -qF -- "--env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log" ||
+  fail "humanlayer recover: not the lead's settings: $(cat "$tmp/log")"
+grep -qF -- "--env COS_TERMS=$(digest "$terms5") " "$tmp/log" || fail "humanlayer recover: launched without its digest"
+same_terms r "$terms5" || fail "humanlayer recover: cos terms renders other terms: $(hook r 0123456789abcdef)"
 # --recover keeps the task's harness and refuses --harness and --why; a task with no model and effort recorded (one
 # started before cos recorded them) relaunches on its harness and records them.
 refuses "recover --harness" "cos-start: $usage" --recover r --harness claude:fable
@@ -223,12 +229,6 @@ jq '.fields.harness = "claude:opus:medium" | .fields.model = "claude-sonnet-5-5"
 rm -f "$tmp/log"
 recover >/dev/null || fail "recorded model recover: exited $?"
 grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log" || fail "recorded model recover: $(cat "$tmp/log")"
-# --recover takes the permission mode from the task's profile.
-jq '.fields.profile = "autolead"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-: >"$tmp/workers"
-rm -f "$tmp/log"
-recover >/dev/null || fail "auto recover: exited $?"
-grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode auto --task-file" "$tmp/log" || fail "auto recover: $(cat "$tmp/log")"
 # --recover keeps the task's account, whatever COS_LEAD_CONFIG its caller has, and refuses --account; a task with
 # none recorded (one started before accounts) takes the caller's.
 refuses "recover --account" "cos-start: $usage" --recover r --account work
@@ -251,33 +251,17 @@ jq 'del(.fields.account)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp
 rm -f "$tmp/log"
 COS_LEAD_CONFIG="$tmp/other config" recover >/dev/null || fail "recover, no account: exited $?"
 grep -qF -- "--env CLAUDE_CONFIG_DIR=$tmp/other config --" "$tmp/log" || fail "recover, no account: $(cat "$tmp/log")"
-# An unknown mode refuses --recover of a lost conversation (no rex-agents record with a conversation) before
-# wt-impl refreshes the worktree; one whose record holds a conversation is refreshed and resumes with its flags.
-jq '.fields.profile = "badmode" | .fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+# A conversation the worker's record holds, under the task's owner, is refreshed and resumes with its flags.
+jq '.fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 printf '.env\n' >"$repo/.worktreeinclude"
 echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
-: >"$tmp/workers"
-rm -f "$tmp/log"
-err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode: exited 0"
-[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
-  fail "recover, unknown mode: stderr $err"
-[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode: refreshed the worktree"
-grep -q -e '^wt-impl' -e '^ledger' "$tmp/log" && fail "recover, unknown mode: changed state: $(cat "$tmp/log")"
 old_key=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
 mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key"
 echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 touch "$tmp/resumable"
 : >"$tmp/workers"
-[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode: not resumed"
-[[ $(cat "$rwt/.env") == root-new ]] || fail "recover, unknown mode: resumed without the refresh"
-# A record on another model than the task's is relaunched, not resumed, so the unknown mode refuses before the refresh.
-echo '{"kind": "claude", "id": "conv-r", "model": "claude-opus-5-5", "effort": "medium"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
-echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
-: >"$tmp/workers"
-err=$(recover 2>&1 >/dev/null) && fail "recover, unknown mode, another model: exited 0"
-[[ $err == "cos-start: profile badmode: unknown permission_mode 'yolo': use one of acceptEdits, auto, bypassPermissions, dontAsk, manual, plan" ]] ||
-  fail "recover, unknown mode, another model: stderr $err"
-[[ $(cat "$rwt/.env") == wt-old ]] || fail "recover, unknown mode, another model: refreshed the worktree"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, owner's record: not resumed"
+[[ $(cat "$rwt/.env") == root-new ]] || fail "recover, owner's record: resumed without the refresh"
 rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 # A task with no owner resumes as the caller, so the caller's record decides.
 jq 'del(.fields.owner)' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
@@ -286,31 +270,26 @@ mkdir -p "$HOME/.local/state/rex-agents/workers/$my_key"
 echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 touch "$tmp/resumable"
 : >"$tmp/workers"
-[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, unknown mode, no owner: not resumed"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, no owner: not resumed"
 rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
-# A deleted profile still lets --recover reopen a resumable conversation.
-jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-touch "$tmp/resumable"
-: >"$tmp/workers"
-[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "recover, deleted profile: not resumed"
-rm "$tmp/resumable"
-# --recover of a poteto lead last launched on Sol relaunches it on Codex, with the lead's terms on Codex (its Codex
-# overlay, as cos terms renders them); so does a poteto-sol lead that recorded no harness, model or effort.
+# --recover of a lead last launched on Sol relaunches it on Codex, with the lead's terms on Codex (its Codex overlay,
+# as cos terms renders them); a poteto-sol lead that recorded no harness, model or effort relaunches on the default
+# harness, since a task's profile field names nothing.
 cp "$tmp/tasks/r.json" "$tmp/r.keep"
 jq '.fields += {profile: "poteto", model: "gpt-6.2-sol", effort: "high"}' "$tmp/r.keep" >"$tmp/tasks/r.json"
 printf '%s\n' "$rwt" >"$tmp/plugin-cwd"
 : >"$tmp/workers"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto on Sol: dry run exited $?"
-grep -qF -- "/terms.py lead --parent me/cos-chief-home --profile lead --harness codex:gpt-6.2-sol:high --worktree " <<<"$dry" ||
+grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness codex:gpt-6.2-sol:high --worktree " <<<"$dry" ||
   fail "recover, poteto on Sol: not the lead's terms on Codex: $dry"
 grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" && grep -qF -- "--append-system-prompt-file" <<<"$dry" ||
   fail "recover, poteto on Sol: launch $dry"
 jq '.fields += {profile: "poteto-sol"} | del(.fields.harness, .fields.model, .fields.effort)' "$tmp/r.keep" >"$tmp/tasks/r.json"
 dry=$(CODEX_HOME="$tmp/codex settings" recover --dry-run) || fail "recover, poteto-sol: dry run exited $?"
-grep -qF -- "/terms.py lead --parent me/cos-chief-home --profile lead --harness codex:gpt-6.2-sol:high --worktree " <<<"$dry" &&
-  grep -qF -- "--model gpt-6.2-sol --effort high --task-file" <<<"$dry" ||
+grep -qF -- "/terms.py lead --parent me/cos-chief-home --harness claude:opus:medium --worktree " <<<"$dry" &&
+  grep -qF -- "--model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file" <<<"$dry" ||
   fail "recover, poteto-sol: launch $dry"
-jq '.fields.profile = "trial"' "$tmp/r.keep" >"$tmp/tasks/r.json"
+cp "$tmp/r.keep" "$tmp/tasks/r.json"
 # --recover reruns wt-impl from the root first: a stale include copy refreshed; a newer worktree copy,
 # a tracked file and an uncommitted edit kept; a failed wt-impl only warns.
 printf '.env\n.secret\n' >"$repo/.worktreeinclude"
@@ -348,16 +327,6 @@ err=$(recover 2>&1 >/dev/null) || status=$?
 [[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model: exited $status with '$err'"
 [[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
   fail "retired model: want only the ask, ran $(cat "$tmp/log")"
-# A deleted profile stops it too: the model is checked before the profile is read.
-jq '.fields.profile = "deleted"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
-: >"$tmp/workers"
-rm -f "$tmp/log"
-status=0
-err=$(recover 2>&1 >/dev/null) || status=$?
-[[ $status -eq 1 && $err == "cos-start: $gone" ]] || fail "retired model, deleted profile: exited $status with '$err'"
-[[ $(cat "$tmp/log") == "ledger ask r $gone --to human --key model-unavailable:r:claude-3-opus-20240229" ]] ||
-  fail "retired model, deleted profile: want only the ask, ran $(cat "$tmp/log")"
-jq '.fields.profile = "trial"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
 # Once the chief sets the human's pick on the task, a conversation whose rex-agents record runs another model or effort
 # is relaunched on the task's, not resumed (a resume reruns the record's); one on the task's resumes.
 jq '.fields.model = "claude-sonnet-5-5" | .fields.effort = "low"' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"

@@ -90,17 +90,16 @@ HELP = (
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
-            "what a lead launch needs: every profile resolving (a user profile or `lead` that fails is a problem, "
-            "since a `cos start` with no `--profile` runs `lead` and refuses; a packaged one that fails is a plain "
-            "`unavailable here` line, as is a resolved profile's `skills_on` name with no SKILL.md in the lead "
-            "config's skills/), and rex-agents on PATH with `launch --help` naming `--settings` and "
-            "`--append-system-prompt-file`",
+            "what a lead launch needs: the poteto lead resolving on its default harness (a problem when it does "
+            "not, since every `cos start` without `--harness` runs it and refuses), each `skills_on` name with a "
+            "SKILL.md in the lead config's skills/ and the lead on each other harness kind (else a plain line), and "
+            "rex-agents on PATH with `launch --help` naming `--settings` and `--append-system-prompt-file`",
             "each Claude Code config cos launches into (CLAUDE_CONFIG_DIR else ~/.claude, COS_LEAD_CONFIG and each "
             "~/.claude-* holding .claude.json), when it exists, runs `cos claim-hook` on each event README's hooks "
             "block names (a missing Stop is a plain line unless machine.json's stop_gate is block); each but the "
             "first is an account a lead can run on (README's Lead accounts), a problem when not logged in (no "
             "oauthAccount in its .claude.json), or without the reason-network MCP server or the pstack@cursor-plugins "
-            "plugin the lead profile needs",
+            "plugin a Claude lead needs",
             "a session Reason does not list cannot be woken, since cos sends every WAKE over Reason: in it run `/mcp` "
             "and reconnect reason-network, or restart it; `reason-network doctor` checks the daemon; `claude -p`, "
             "`codex exec`, `claude mcp` and daemons with no terminal are not sessions",
@@ -309,8 +308,8 @@ HELP = (
             "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
-            "[--check <cmd>] [--code-mode] [--dry-run]",
+            "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
+            "[--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
@@ -325,19 +324,24 @@ HELP = (
             "only warns",
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
-            "`--profile <name>` (see `cos profiles`) gives the lead its terms after the lead terms, its harness, and "
-            "its skills and plugins as Claude Code settings through `rex-agents launch --settings`: "
-            "profile=<name> and harness=<spec> on the task, kept by `--recover`, split out by `cos retro`; the "
-            "profile and its required plugins must be available, and a Codex profile with inline files needs Rex's "
-            "--append-system-prompt-file",
-            "no `--profile`: the lead profile, poteto-mode; `--profile default` refuses, naming the change, and so "
-            "does `--profile poteto-sol`, naming `--harness codex:gpt-6.2-sol:high --why <reason>`",
-            "a Claude lead runs its profile's permission_mode, else bypassPermissions; another mode is recorded as "
+            "every lead is the poteto lead (`cos help profile` has its shape): its terms for its harness after the "
+            "lead terms, and on Claude Code its skills and plugins as settings through `rex-agents launch "
+            "--settings`; its plugin must be installed, and on Codex it needs Rex's --append-system-prompt-file",
+            "`--profile` refuses, naming the change: for lean, bounded work that needs no PR of its own, the chief "
+            "uses its harness's native subagents, not a lead",
+            "a Claude lead runs bypassPermissions; another mode is recorded as "
             "permission=<mode> on the task from the worker's rex-agents record once it launches, and cleared when a "
             "relaunch runs bypassPermissions, for `cos retro` to split out",
             "`--harness <harness:model[:effort]> --why <reason>` overrides the model and effort for one launch and "
-            "picks a profile's overlay for its harness, within the limits in ~/.config/cos/limits.json; the reason, "
-            "one line, is why=<reason> on the task; refused with `--recover`",
+            "picks the lead's terms for its harness kind, within the limits in ~/.config/cos/limits.json: "
+            "harness=<spec> on the task, kept by `--recover`, split out by `cos retro`, and the reason, one line, as "
+            "why=<reason>; refused with `--recover`",
+            "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
+            "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
+            "lacks part of the lead contract, each with the chief's workaround: `cos evidence` reports its brief "
+            "check unverified (run the brief check yourself), `cos revive --auto` skips it (revive it by hand: `cos "
+            "revive`, or `cos start --recover` once its conversation is lost), and it runs on the account in `cos "
+            "start`'s CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
             "every start records the resolved model ID and effort as model= and effort= on the task, and `--recover` "
             "relaunches on them rather than on the harness's alias, which may since name another model (a task with "
             "none recorded relaunches on its harness, and records them)",
@@ -356,10 +360,8 @@ HELP = (
             "`--code-mode` pilots Claude Code's Code Mode on one lead: mode=codemode on the task, kept by "
             "`--recover`, split out by `cos retro`; `--recover --code-mode` is refused",
             "`--recover <lead>` relaunches a lead whose conversation is lost, after rerunning `wt-impl <branch>` from "
-            "the root to refresh its worktree's include files (a failure only warns); it keeps the task's recorded "
-            "profile and records the one a relaunch runs: a task with none (a plain lead's, from before) or poteto "
-            "or poteto-sol (the lead's old names) relaunches as lead (poteto-sol on codex:gpt-6.2-sol:high when the "
-            "task records no harness, model or effort)",
+            "the root to refresh its worktree's include files (a failure only warns), as the poteto lead whatever "
+            "`profile` field an older task records",
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
@@ -378,62 +380,24 @@ HELP = (
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
-        ("profile", "<name> [--harness <spec>]", "open an interactive session with a profile, here", "w",
-         ("profile <name> [--harness <spec>]",), (
-            "`cos profile lead` opens claude or codex in this directory, as the profile's harness says",
-            "`--harness <spec>` runs it on another harness its overlays allow: "
-            "`cos profile lead --harness codex:gpt-6.2-sol:high` for GPT-6.2 Sol at high effort",
-            "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
-        ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
-         ("profiles [--json]",), (
-            "each by name: its purpose, its harness and the harnesses its overlays run on, each with its overlay's "
-            "use_when, avoid_when and gaps",
-            "a profile is a directory holding PROFILE.md: your own in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/"
-            "<name>/ (tagged (user), and it wins a name clash), or packaged in cos/agents/profiles/<name>/",
-            "PROFILE.md holds `key: value` frontmatter and terms shared by both launch commands; lead-only terms go "
-            "in LEAD.md beside it; cos fills in PLUGIN in these files, and CHIEF when starting a lead",
-            "an overlay per harness, on-claude.md or on-codex.md beside it (not claude.md, which Claude Code reads as "
-            "CLAUDE.md on a case-insensitive disk), holds that harness's keys and terms in the same shape, plus its "
-            "own use_when and avoid_when for picking that harness, and gaps, what a lead there lacks of the lead "
-            "contract with the chief's workaround for each; there its keys win over PROFILE.md's and its terms "
-            "follow PROFILE.md's, before LEAD.md",
-            "a profile with overlays runs on their harnesses alone, so a `--harness` of another kind refuses",
-            "fields: description, use_when, avoid_when; harness: claude:<fable|opus|sonnet|haiku|claude-*>[:<effort>] "
-            "or codex:<gpt-*>[:<effort>], effort low to ultra for Claude and none to ultra for Codex, within the "
-            "model limits (README's Model limits), default claude:opus:medium",
-            "skills, comma-separated: every other skill in the lead's skills/ and the worktree's .claude/skills/ is "
-            "turned off, except agent-browser and teammates; absent keeps them all",
-            "skills_on, comma-separated: each is turned on, over an `off` in the user's skillOverrides and over the "
-            "skills list; a name with no skill does nothing",
-            "plugins, comma-separated: every other installed plugin is turned off, and PLUGIN is the first one's "
-            "install path; absent keeps the user's",
-            "a memory field is ignored, as is any field cos does not know: a profile keeps no memory, its leads "
-            "read their repo's (`cos start`), and on Claude Code its leads and `cos profile` sessions alike run "
-            "with Claude Code's own memory off and edits denied under the state root's memory/ and "
-            "profiles/*/memory/, since only chiefs write memory",
-            "permission_mode: a `claude --permission-mode` value (acceptEdits, auto, bypassPermissions, dontAsk, "
-            "manual or plan; any other refuses the launch); `cos profile` passes it, absent keeps Claude Code's "
-            "default; a lead runs it, absent runs bypassPermissions",
-            "inline: comma-separated files, absolute or under PLUGIN/, whose text both launch commands append after "
-            "the terms, so it rides the system prompt and outlasts a context summary; a missing file refuses the "
-            "launch",
-            "a Codex harness uses native settings for skills, plugins and permissions; its optional "
-            "codex_plugin: <plugin>@<marketplace> requires that plugin installed and enabled and supplies the PLUGIN "
-            "path for the terms and inline",
-            "`lead`, every lead's profile unless `cos start` names another, works in poteto-mode from the pstack "
-            "plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install "
-            "pstack@cursor-plugins`); `cos profile lead` opens it with its Claude overlay's permission_mode: "
-            "bypassPermissions",
-            "that overlay's skills_on turns on how, why, blast-radius and benchmark-checklist, user skills that wrap "
-            "the pstack skills of those names, so a user who keeps them off in skillOverrides has them in lead "
-            "sessions and leads alone",
-            "on a Codex harness (--harness codex:gpt-6.2-sol:high) `lead`'s Codex overlay uses the installed and "
-            "enabled pstack@pstack-claude plugin, inlines its Codex adapter after the skill, and delegates to Sol at "
-            "medium effort, or high for the hardest work",
-            "`tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio "
-            "plugin (wio@wio); `humanlayer` runs the rpi or shipwright flow inside the lead's worktree, asking its "
-            "parent at each gate, and needs those skills and their subskills in the lead's skills/",
-            "`--json` prints the same list for scripts")),
+        ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
+         ("profile [--harness <spec>]",), (
+            "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
+            "(claude:opus:medium): its terms for that harness, the files they inline and, on Claude Code, its "
+            "settings, but no chief, no ledger and none of the lead-only terms (lead.md, LEAD.md)",
+            "`--harness <spec>` runs it on another harness: `cos profile --harness codex:gpt-6.2-sol:high` for "
+            "GPT-6.2 Sol at high effort, within the model limits (README's Model limits)",
+            "the poteto lead's files are cos/agents/poteto/: on-claude.md and on-codex.md, each `key: value` "
+            "frontmatter then that harness's terms, and LEAD.md, the lead-only terms `cos start` adds after them; "
+            "cos fills in PLUGIN in them, and CHIEF in LEAD.md",
+            "on Claude Code it works in poteto-mode from the pstack plugin (`claude plugin marketplace add "
+            "cursor/plugins`, then `claude plugin install pstack@cursor-plugins`): every other installed plugin "
+            "turned off, bypassPermissions, poteto-mode's SKILL.md and its Claude Code adapter inlined after the "
+            "terms, and how, why, blast-radius and benchmark-checklist turned on, user skills that wrap the pstack "
+            "skills of those names, so a user who keeps them off in skillOverrides has them in lead sessions and "
+            "leads alone",
+            "on Codex it uses the installed and enabled pstack@pstack-claude plugin, inlines its Codex adapter after "
+            "the skill, and delegates to its own model at medium effort, or high for the hardest work")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
          ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
           "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
@@ -501,13 +465,13 @@ HELP = (
             "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
         ("terms", "lead --parent <addr> [...] | --hook", "print a lead's terms; reload changed terms in a session", "w",
-         ("terms lead --parent <addr> [--profile <name>] [--harness <spec>] [--worktree <dir>] [--code-mode]",
+         ("terms lead --parent <addr> [--harness <spec>] [--worktree <dir>] [--code-mode]",
           "terms --hook"), (
             "`lead` prints the terms `cos start` writes to <brief>.terms.md (cos/bin/terms.py, their one renderer): "
-            "harness preface, lead.md, the profile's terms (PROFILE.md's, its harness overlay's, then LEAD.md; "
-            "`lead` with no `--profile`) and inline files, the Code Mode terms, with CHIEF the parent's address "
-            "(`--parent ''` names `none`) and PLUGIN the profile's plugin directory",
-            "`lead` exits 2 on a usage error, 1 when the profile does not resolve",
+            "harness preface, lead.md, the poteto lead's terms for the harness (its overlay's, then LEAD.md) and "
+            "inline files, the Code Mode terms, with CHIEF the parent's address (`--parent ''` names `none`) and "
+            "PLUGIN the lead's plugin directory",
+            "`lead` exits 2 on a usage error, 1 when the lead does not resolve on the harness",
             "`--hook` is the SessionStart hook `cos chief` and `cos start` give a Claude Code chief or lead, not a "
             "command to type: when the terms the installed cos renders differ from those the session launched on "
             "(COS_TERMS, their digest), it writes them to <state root>/.sessions/terms/<digest>.md and tells the "
@@ -908,13 +872,13 @@ ENV = """the environment cos reads
                           git repo's own ledger; `cos start` refuses
   LEDGER_AS               who you are in the ledger: `driver` for a lead's parent, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
-                          COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
-                          for the chief
+                          COS_ROLE is chief, lead or profile; COS_PROFILE is `lead` for a lead and a
+                          `cos profile` session, unset for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
-  XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
-                          in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
+  XDG_CONFIG_HOME         your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, global
+                          teammates in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
@@ -1001,22 +965,18 @@ def launch_profile(args):
     if args in (["-h"], ["--help"]):
         print(usage("profile"))
         return 0
-    if len(args) not in (1, 3) or not all(args) or args[0].startswith("-") or args[1:2] not in ([], ["--harness"]):
+    if args and (len(args) != 2 or args[0] != "--harness" or not args[1]):
         print(usage("profile"), file=sys.stderr)
         return 2
-    name = args[0]
     try:
-        spec = profile_config.resolve(name, args[2] if len(args) == 3 else None, worktree=os.getcwd())
-        for file in filter(None, (spec["path"], spec["overlay"])):
-            if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", profile_config.parse(Path(file))[1]):
-                raise profile_config.Error(f"profile {name}: move lead-only instructions from {Path(file).name} to LEAD.md")
+        spec = profile_config.resolve(args[1] if args else None, worktree=os.getcwd())
         terms = spec["terms"].replace("PLUGIN", spec["plugin_dir"])
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
-        env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
+        env.update(COS_ROLE="profile", COS_PROFILE="lead")
         teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
@@ -1038,46 +998,6 @@ def launch_profile(args):
     except (profile_config.Error, OSError, ValueError) as e:
         print(f"cos profile: {e}", file=sys.stderr)
         return 1
-
-
-def profiles(args):
-    if args not in ([], ["--json"]):
-        print(usage("profiles"), file=sys.stderr)
-        return 2
-    found, rc, when = [], 0, ("use_when", "avoid_when")
-    for entry in profile_config.listing():
-        path = Path(entry["path"])
-        try:
-            meta, _ = profile_config.parse(path)
-            harness = profile_config.parse_harness(meta.get("harness") or profile_config.DEFAULT_HARNESS)["harness"]
-            overlays = {kind: profile_config.parse(file)[0] for kind, file in profile_config.overlays(path).items()}
-        except (profile_config.Error, OSError, ValueError) as e:
-            print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
-            rc = 1
-            continue
-        if not meta.get("description"):
-            print(f"cos profiles: {entry['name']}: no description in {entry['path']}", file=sys.stderr)
-            rc = 1
-        found.append({**entry, "description": meta.get("description", ""), "harness": harness,
-                      **{key: meta.get(key, "") for key in when},
-                      "overlays": {kind: {key: keys.get(key, "") for key in (*when, "gaps")}
-                                   for kind, keys in overlays.items()}})
-    if args:
-        print(json.dumps(found))
-        return rc
-    for p in found:
-        print(f"{p['name']}{' (user)' if p['user'] else ''}: {p['description']}")
-        print(f"  harness: {p['harness']}")
-        for key in when:
-            if p[key]:
-                print(f"  {key.replace('_', ' ')}: {p[key]}")
-        if p["overlays"]:
-            print(f"  runs on: {', '.join(p['overlays'])}")
-        for kind, keys in p["overlays"].items():
-            for key, text in keys.items():
-                if text:
-                    print(f"  {kind} {key.replace('_', ' ')}: {text}")
-    return rc
 
 
 def teammate(args):
@@ -1629,7 +1549,7 @@ def _launchd_domain(label):
 
 
 CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
-PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged lead profile
+PSTACK = "pstack@cursor-plugins"  # the plugin the poteto lead runs on Claude Code
 
 
 def _account_lines(config):
@@ -1650,62 +1570,46 @@ def _account_lines(config):
                "no reason-network MCP server, so cos cannot wake a lead there; run "
                f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
               (isinstance(plugins, dict) and PSTACK in plugins, f"{PSTACK} installed",
-               f"no {PSTACK} plugin, so a `cos start` there with no --profile refuses the lead profile; run "
+               f"no {PSTACK} plugin, so `cos start` refuses a Claude lead there; run "
                f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
     return [(f"account {config}: {good if ok else bad}", not ok) for ok, good, bad in checks]
 
 
 def _launch_lines():
-    """(text, problem) per line on what a lead launch needs: its profiles on their default harness and on each other
-    harness their overlays allow, rex-agents and the claim hooks."""
-    out, resolved = [], []
-    entries = {entry["name"]: entry for entry in profile_config.listing()}
+    """(text, problem) per line on what a lead launch needs: the poteto lead on its default harness and on each other
+    harness kind, rex-agents and the claim hooks."""
+    out, seen = [], ""
     skills = profile_config.config_dir() / "skills"
-
-    def refused(name, e, kind=""):
-        prefix = f"profile {name}"
-        rest = str(e)[len(prefix):] if str(e).startswith(prefix) else f": {e}"
-        return f"{prefix}{f' on {kind}' if kind else ''}{rest}"
-
-    for name in sorted(entries):
-        user = entries[name]["user"]
+    try:
+        spec = profile_config.resolve()
+    except (profile_config.Error, OSError, ValueError) as e:
+        spec, seen = None, str(e)
+        out.append((f"lead on {profile_config.DEFAULT_HARNESS}: {e}; every `cos start` without --harness runs it, so "
+                    "each refuses", True))
+    else:
+        out.append((f"lead: resolves on {spec['harness']}", False))
+        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+        if missing:
+            out.append((f"lead: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+    # A `cos start --harness` of another kind: what it would refuse. The default harness's own refusal is not repeated.
+    for kind in profile_config.KINDS:
+        if spec and kind == spec["kind"]:
+            continue
         try:
-            spec = profile_config.resolve(name)
+            profile_config.fit(kind)
         except (profile_config.Error, OSError, ValueError) as e:
-            spec, seen, text = None, str(e), refused(name, e)
-            if name == profile_config.LEAD:
-                out.append((f"{text}; every `cos start` with no --profile runs it, so each refuses", True))
-            else:
-                out.append((text if user else f"{text} (unavailable here)", user))
-        else:
-            seen = ""
-            resolved.append(name)
-            missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
-                       if on == "on" and not (skills / skill / "SKILL.md").is_file()]
-            if missing:
-                out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
-        # A `cos start --harness` of another kind its overlays allow: what it would refuse. The default harness's own
-        # refusal is not repeated.
-        for kind in profile_config.overlays(Path(entries[name]["path"])):
-            if spec and kind == spec["kind"]:
-                continue
-            try:
-                profile_config.fit(name, kind)
-            except (profile_config.Error, OSError, ValueError) as e:
-                if str(e) != seen:
-                    text = refused(name, e, kind)
-                    out.append((text if user else f"{text} (unavailable here)", user))
-    if resolved:
-        out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
+            if str(e) != seen:
+                out.append((f"lead on {kind}: {e} (unavailable here)", False))
 
     if not shutil.which("rex-agents"):
         out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
     else:
         launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not its profile's, and writes its own "
-                               "memory",
-                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
-                                                "with inline files refuses to start"}
+        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not the poteto lead's, and writes "
+                               "its own memory",
+                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex lead refuses "
+                                                "to start"}
         gaps = [flag for flag in lacks if flag not in launch]
         out += [(f"rex-agents launch lacks {flag}: {lacks[flag]}; update rex-agents", True) for flag in gaps]
         if not gaps:
@@ -2120,7 +2024,7 @@ def install_launchd(args):
 
 HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
-            "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
+            "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
             "update": update}
 

@@ -124,8 +124,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos distill` | Weekend run that turns retros into draft PRs |
 | `cos cost [--since <date>]` | What each PR cost in tokens and in your touches, from this machine's transcripts |
 | `cos improve metrics\|mine\|sample\|score` | Phase 0's turn metrics and correction miner ([Self-improvement](#self-improvement)) |
-| `cos profile <name>` | Opens an interactive session with a profile, here |
-| `cos profiles` | Lists the profiles and when to use each; its help has the profile format |
+| `cos profile [--harness <spec>]` | Opens an interactive session as the poteto lead, here |
 | `cos teammate new\|ask\|tidy\|host` | Creates a teammate, asks it one question now, tidies its memory, or answers other machines' questions ([Teammates](#teammates)) |
 | `cos teammates [--all\|--report]` | The teammates you can ask from here, or each one's numbers |
 | `cos machine [--write …]` | Prints or records this machine's name, Rex address, orchestrator and switches |
@@ -349,7 +348,6 @@ Nor does an approved ask with options (`--option`) allow anything, since `cos qu
 `claude-2*`, `claude-instant-*` and `claude-3-*` are retired (`RETIRED` in `cos/bin/profiles.py`), refused at any effort.
 A lead whose task records a retired model is neither relaunched nor resumed,
 since its conversation would rerun that model: `cos start --recover` stops before the `wt-impl` refresh and any resume,
-even when the task's profile is gone,
 `cos revive` before the resume,
 closing its husk pane so the relaunch finds no live worker,
 and both ask you which harness to relaunch it on (`ledger ask <task> ... --to human`, keyed `model-unavailable:<task>:<model>`).
@@ -579,7 +577,6 @@ The asker decides whether a question continues an earlier answer's thread; any o
   A teammate without `machine:` answers wherever it is asked.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
   The install links it into Claude Code's skills (see [Install](#install)); for Codex, link the installed copy into `~/.codex/skills/` yourself.
-  A profile's `skills` list never turns it off.
 
 State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`: `run.lock` (held around each model run, so two never write `memory/` at once),
 `profile.json` (the profile it last answered from),
@@ -703,6 +700,10 @@ the actionable flags and the next action.
 The same function backs `cos pr`.
 `PR.observe` keeps each read in the PR's `last`.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
+
+There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
+A lead is for work that ends in a PR.
+For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Four things supervise a lead.
@@ -996,7 +997,7 @@ and `cos start` unsets `CLAUDE_CONFIG_DIR` for a `default` lead.
 A task from before accounts has no `account` field, so `--recover` runs it on the caller's `COS_LEAD_CONFIG`.
 A `default` lead that another path resumes from a shell with `CLAUDE_CONFIG_DIR` set gets that dir, since its rex-agents record names none (a known limit).
 `cos failover` is the only fallback, and only at a usage cap: a lead whose account is logged out, or rate limited per minute, stops.
-`cos doctor` checks each account a lead can run on: no login, no `reason-network` or no `pstack` plugin is a problem, since a `cos start` with no `--profile` runs the lead profile, which needs pstack.
+`cos doctor` checks each account a lead can run on: no login, no `reason-network` or no `pstack` plugin is a problem, since a Claude lead is the poteto lead, which needs pstack.
 
 **Root hub.** Leads work in worktrees; the repo's main checkout is the hub they draw from (teammates' `PROFILE.md`, `.worktreeinclude`, agent config).
 When a lead's PR merges, the chief fast-forwards it, not cos.
@@ -1089,13 +1090,13 @@ A Reason message that lands in the second or so while a session re-execs can be 
 A lost WAKE is not dropped: with no ack within `COS_ACK_MIN` the PR offers it to the next subscriber, or with none keeps it as missed and pops you up (`PR.timeout`, `nobody`).
 That timeout also marks the restarted lead, still running, offline (`no ack`), so the pop-up asks you to reopen a session that is live; the PR's next wake key reaches it again.
 
-**Terms reload.** A restart keeps the appended system prompt the session launched with, as `/compact` does, so on its own it picks up no new lead terms, profile terms or plugin path they name.
+**Terms reload.** A restart keeps the appended system prompt the session launched with, as `/compact` does, so on its own it picks up no new lead terms or plugin path they name.
 `cos chief` on Claude Code and `cos start` for a Claude lead with a terms file set `COS_TERMS`, the digest of the terms they launch with, and run `cos terms --hook || true` on each `SessionStart`.
-The hook renders the session's terms as the installed cos would now: a chief's from `cos/agents/`, a lead's from its task's `parent`, `profile`, `harness`, `worktree` and `mode` fields (`ledger show --json "$LEDGER_AS"`).
+The hook renders the session's terms as the installed cos would now: a chief's from `cos/agents/`, a lead's from its task's `parent`, `harness`, `worktree` and `mode` fields (`ledger show --json "$LEDGER_AS"`).
 Matching `COS_TERMS`, it prints nothing.
 Otherwise it writes them to `<state root>/.sessions/terms/<digest>.md` (in one step, and only when that file is missing or differs) and adds a short note to the session's context: read that file in full before anything else; it replaces the launch terms, and where they differ the file wins.
 The note names the file rather than holding the terms, since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview, and a lead's terms run about 36 KB (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`).
-It comes back after each restart or compaction until the session is launched anew; any failure (an unreadable task, a profile that no longer resolves) prints nothing and leaves the launch terms.
+It comes back after each restart or compaction until the session is launched anew; any failure (an unreadable task, a harness that no longer resolves) prints nothing and leaves the launch terms.
 A session launched before this hook, a Codex or agy chief and a Codex lead have no reload: their terms change only with a fresh launch.
 
 **Restart on request.** A Claude Code session asks for its own restart with `cos restart-me [--force] ["<note>"]`, run as a tool call, then ends its turn: after `cos update`, say, or once its hooks or plugins changed.

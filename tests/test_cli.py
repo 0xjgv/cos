@@ -1,5 +1,5 @@
 """Covers the cos command: the dispatcher reaching the packaged scripts, `cos`
-and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profiles`, `cos pr` from one GraphQL call,
+and `ledger` as the installed commands, `cos ledger`, `cos prompt`, `cos profile`, `cos pr` from one GraphQL call,
 `cos doctor` on a healthy and a broken machine, the orchestrator and another, `cos install-launchd` (each role's
 jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired jobs removed), `cos doctor --alert`,
 `cos durable` usage and status, and `cos update`."""
@@ -225,46 +225,6 @@ class PromptTests(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertIn("usage: cos prompt", got.stderr)
 
-    def test_profiles_lists_user_and_packaged_profiles_with_when_to_use_them(self):
-        config = Path(tempfile.mkdtemp())
-        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(config)]))
-        env = dict(os.environ, XDG_CONFIG_HOME=str(config))
-        got = cos(["profiles"], env=env)
-        self.assertEqual(got.returncode, 0, got.stderr)
-        self.assertRegex(got.stdout, r"(?m)^lead: .+\n  harness: claude:opus:medium\n  use when: .+\n  avoid when: .+\n"
-                                     r"  runs on: claude, codex\n  codex use when: .+\n  codex gaps: .+$")
-        lead = next(p for p in json.loads(cos(["profiles", "--json"], env=env).stdout) if p["name"] == "lead")
-        self.assertEqual(list(lead["overlays"]), ["claude", "codex"])
-        self.assertEqual(lead["overlays"]["claude"], {"use_when": "", "avoid_when": "", "gaps": ""})
-        self.assertTrue(lead["overlays"]["codex"]["use_when"])
-        self.assertIn("cos evidence reports", lead["overlays"]["codex"]["gaps"])
-        names = [line.split(":")[0] for line in got.stdout.splitlines() if not line.startswith(" ")]
-        self.assertEqual(names, sorted(p.parent.name for p in (ROOT / "cos/agents/profiles").glob("*/PROFILE.md")))
-        self.assertNotIn("---", got.stdout)
-        self.assertIn("profiles ", cos(["help"]).stdout)
-        for name, text in (("trial", "description: Try sonnet.\nharness: claude:sonnet:high\n"),
-                           ("lead", "description: My lead.\n"), ("blank", "use_when: never\n")):
-            (config / "cos/profiles" / name).mkdir(parents=True)
-            (config / "cos/profiles" / name / "PROFILE.md").write_text(f"---\n{text}---\n## Profile: {name}\n")
-        # An overlay may hold keys and no terms.
-        (config / "cos/profiles/trial/on-claude.md").write_text("---\nuse_when: on claude\n---\n")
-        got = cos(["profiles"], env=env)
-        self.assertEqual(got.returncode, 1, got.stderr)
-        self.assertIn(f"cos profiles: blank: no description in {config}/cos/profiles/blank/PROFILE.md", got.stderr)
-        self.assertNotIn("trial", got.stderr)
-        self.assertIn("trial (user): Try sonnet.\n  harness: claude:sonnet:high\n  runs on: claude\n"
-                      "  claude use when: on claude\n", got.stdout)
-        self.assertIn("lead (user): My lead.\n  harness: claude:opus:medium\n", got.stdout)
-        listed = json.loads(cos(["profiles", "--json"], env=env).stdout)
-        self.assertEqual([(p["name"], p["harness"]) for p in listed if p["user"]],
-                         [("blank", "claude:opus:medium"), ("lead", "claude:opus:medium"),
-                          ("trial", "claude:sonnet:high")])
-        self.assertEqual([p["name"] for p in listed], sorted(set(names) | {"blank", "lead", "trial"}))
-        bad = cos(["profiles", "lead"])
-        self.assertEqual((bad.returncode, bad.stdout), (2, ""))
-        self.assertIn("usage: cos profiles", bad.stderr)
-
-
 class ProfileLaunchTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -281,12 +241,6 @@ class ProfileLaunchTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:/usr/bin:/bin", XDG_CONFIG_HOME=str(self.config),
                         CLAUDE_CONFIG_DIR=str(self.tmp / "other config"),
                         COS_LEAD_CONFIG=str(self.claude_config), COS_STATE=str(self.tmp / "state"))
-
-    def profile(self, name, frontmatter, prompt):
-        profile_dir = self.config / "cos/profiles" / name
-        profile_dir.mkdir(parents=True)
-        (profile_dir / "PROFILE.md").write_text(f"---\n{frontmatter}---\n{prompt}\n")
-        return profile_dir
 
     def harness(self, name):
         path = self.bin / name
@@ -307,92 +261,65 @@ class ProfileLaunchTests(unittest.TestCase):
     def launch(self, *args):
         return cos(["profile", *args], env=self.env, cwd=self.cwd)
 
-    def test_claude_uses_the_named_profile_in_this_directory(self):
+    def test_claude_opens_the_poteto_lead_in_this_directory(self):
         self.harness("claude")
         plugin = self.tmp / "plugin path"
-        plugin.mkdir()
+        for file, text in (("skills/poteto-mode/SKILL.md", "# Skill\nFollow it.\n"), ("docs/harness/claude-code.md", "Adapter.\n")):
+            (plugin / file).parent.mkdir(parents=True, exist_ok=True)
+            (plugin / file).write_text(text)
         (self.claude_config / "plugins").mkdir()
         (self.claude_config / "plugins/installed_plugins.json").write_text(json.dumps({
-            "plugins": {"trial@sample": [{"scope": "user", "installPath": str(plugin)}]},
+            "plugins": {"pstack@cursor-plugins": [{"scope": "user", "installPath": str(plugin)}],
+                        "other@x": [{"scope": "user", "installPath": str(self.tmp)}]},
         }))
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
-        for workdir, skill in ((self.repo, "other"), (self.cwd, "nested")):
-            (workdir / ".claude/skills" / skill).mkdir(parents=True)
-            (workdir / ".claude/skills" / skill / "SKILL.md").touch()
-        (plugin / "SKILL.md").write_text("# Skill\nFollow it.\n")
-        profile_dir = self.profile("poteto", "harness: claude:sonnet:high\nplugins: trial@sample\n"
-                                   "skills: craft\nmemory: ./memory\ninline: PLUGIN/SKILL.md\n", "- Read `PLUGIN/SKILL.md`.")
-        (profile_dir / "LEAD.md").write_text("Report to CHIEF.\n")
         for key in ("LEDGER_DIR", "LEDGER_AS", "REX_AGENTS_RECORD"):
             self.env[key] = "inherited"
         self.env["PATH"] = f"{ROOT / 'cos/shims'}:{self.env['PATH']}"
 
-        got = self.launch("poteto")
+        got = self.launch()
         self.assertEqual(got.returncode, 7, got.stderr)
         run = json.loads(got.stdout)
         self.assertEqual(run["cwd"], str(self.cwd))
         self.assertEqual(run["claude_config"], str(self.claude_config))
         self.assertEqual(run["lead_env"], [])
-        self.assertEqual(run["role"], ["profile", "poteto"])
+        self.assertEqual(run["role"], ["profile", "lead"])
         self.assertNotIn(str(ROOT / "cos/shims"), run["path"].split(os.pathsep))
         args = run["args"]
-        self.assertEqual(args[:4], ["--model", "claude-sonnet-5-5", "--effort", "high"])
-        self.assertEqual(args[4], "--settings")
-        # Only chiefs write memory: Claude Code's own is off, the profile's memory key is ignored and nothing is made.
+        self.assertEqual(args[:7], ["--model", "claude-opus-5-5", "--effort", "medium",
+                                    "--permission-mode", "bypassPermissions", "--settings"])
+        # Only chiefs write memory: Claude Code's own is off, and nothing is made under the state root.
         state = (self.tmp / "state").resolve()
-        self.assertEqual(json.loads(args[5]), {
-            "enabledPlugins": {"trial@sample": True},
-            "skillOverrides": {"nested": "off", "other": "off"},
+        self.assertEqual(json.loads(args[7]), {
+            "skillOverrides": {"how": "on", "why": "on", "blast-radius": "on", "benchmark-checklist": "on"},
+            "enabledPlugins": {"other@x": False, "pstack@cursor-plugins": True},
             "autoMemoryEnabled": False,
             "permissions": {"deny": [f"Edit(/{state}/memory/**)", f"Edit(/{state}/profiles/*/memory/**)"]},
         })
-        self.assertEqual(args[6:], [f"--append-system-prompt=- Read `{plugin}/SKILL.md`.\n\n# Skill\nFollow it.\n"])
-        self.assertFalse((profile_dir / "memory").exists())
-        self.assertFalse((self.tmp / "state").exists())
-
-    def test_claude_gets_the_profiles_permission_mode_after_its_effort(self):
-        self.harness("claude")
-        self.profile("trusted", "harness: claude:sonnet:high\npermission_mode: bypassPermissions\n", "- Work.")
-        got = self.launch("trusted")
-        self.assertEqual(got.returncode, 7, got.stderr)
-        args = json.loads(got.stdout)["args"]
-        self.assertEqual(args[:7], ["--model", "claude-sonnet-5-5", "--effort", "high",
-                                    "--permission-mode", "bypassPermissions", "--settings"])
-
-    def test_unknown_permission_mode_launches_nothing(self):
-        self.harness("claude")
-        self.profile("yolo", "permission_mode: yolo\n", "- Work.")
-        got = self.launch("yolo")
-        self.assertEqual(got.returncode, 1, got.stdout)
-        self.assertIn("cos profile: profile yolo: unknown permission_mode 'yolo'", got.stderr)
-        self.assertEqual(got.stdout, "")
-
-    def test_codex_receives_profile_terms_as_developer_instructions(self):
-        self.harness("codex")
-        terms = '- Inspect "the change" first.\nCheck it: 🧪\x7f'
-        self.profile("review", "harness: codex:gpt-6.1-sol:xhigh\n", terms)
-        got = self.launch("review")
-        self.assertEqual(got.returncode, 7, got.stderr)
-        args = json.loads(got.stdout)["args"]
-        self.assertEqual(args[:2], ["--model", "gpt-6.1-sol"])
-        self.assertEqual(args[2::2], ["-c", "-c"])
-        self.assertEqual(tomllib.loads("\n".join(args[3::2])), {
-            "model_reasoning_effort": "xhigh", "developer_instructions": terms + "\n",
-        })
+        self.assertEqual(len(args), 9)
+        prompt = args[8].removeprefix("--append-system-prompt=")
+        self.assertTrue(prompt.startswith(f"## Poteto lead\n\nYou work in poteto-mode, from the pstack plugin at `{plugin}`."))
+        self.assertTrue(prompt.endswith("\n\n# Skill\nFollow it.\n\nAdapter.\n"), prompt[-100:])
+        # No chief, no ledger: none of the lead-only terms.
+        self.assertNotRegex(prompt, r"\b(CHIEF|LEDGER_AS|LEDGER_DIR|PLUGIN)\b")
+        self.assertNotIn("## Lead terms", prompt)
+        self.assertFalse(state.exists())
+        got = self.launch("--harness", "claude:sonnet:high")
+        self.assertEqual(json.loads(got.stdout)["args"][:4], ["--model", "claude-sonnet-5-5", "--effort", "high"])
 
     def test_the_lead_on_codex_inlines_the_codex_skill_and_adapter_in_the_standalone_prompt(self):
         self.harness("codex")
         codex_home = self.tmp / "codex settings"
         skill = codex_home / "plugins/cache/pstack-claude/pstack/0.9/skills/poteto-mode"
         (skill / "references").mkdir(parents=True)
-        (skill / "SKILL.md").write_text("Pstack skill.\n")
+        # Codex reads its developer instructions as a TOML string: quotes, emoji and DEL survive.
+        (skill / "SKILL.md").write_text('Pstack skill: "the change" 🧪\x7f\n')
         (skill / "references/codex-tools.md").write_text("Codex adapter.\n")
         plugins = self.tmp / "codex-plugins.json"
         plugins.write_text(json.dumps({"installed": [
             {"pluginId": "pstack@pstack-claude", "version": "0.9", "enabled": True},
         ]}))
         self.env.update(CODEX_HOME=str(codex_home), TEST_CODEX_PLUGINS=str(plugins))
-        got = self.launch("lead", "--harness", "codex:gpt-6.2-sol:high")
+        got = self.launch("--harness", "codex:gpt-6.2-sol:high")
         self.assertEqual(got.returncode, 7, got.stderr)
         run = json.loads(got.stdout)
         self.assertEqual(run["role"], ["profile", "lead"])
@@ -405,31 +332,21 @@ class ProfileLaunchTests(unittest.TestCase):
         self.assertEqual(config, {"model_reasoning_effort": "high"})
         self.assertIn(str(skill), instructions)
         self.assertIn('reasoning_effort: "medium"', instructions)
-        self.assertTrue(instructions.startswith("## Profile: lead\n\nWork in poteto-mode from the pstack plugin"))
-        # The lead's old name opens the lead, and the session sees its name.
-        self.assertEqual(json.loads(self.launch("poteto-sol").stdout)["role"], ["profile", "lead"])
-        self.assertTrue(instructions.endswith("\nPstack skill.\n\nCodex adapter.\n"))
+        self.assertTrue(instructions.startswith("## Poteto lead\n\nWork in poteto-mode from the pstack plugin"))
+        self.assertTrue(instructions.endswith('\nPstack skill: "the change" 🧪\x7f\n\nCodex adapter.\n'))
         self.assertNotIn("## Lead terms", instructions)
         self.assertFalse((self.tmp / "state").exists())
 
-    def test_refuses_missing_profiles_and_legacy_lead_terms(self):
+    def test_refuses_a_name_and_a_harness_that_does_not_resolve(self):
         self.assertEqual(self.launch("--help").returncode, 0)
-        self.assertEqual(self.launch().returncode, 2)
-        self.assertEqual(self.launch("missing", "--harness").returncode, 2)
-        self.assertEqual(self.launch("lead", "--harness", "").returncode, 2)
-        self.assertEqual(self.launch("missing", "--model", "gpt-6.2-sol").returncode, 2)
-        self.assertIn("no profile 'missing'", self.launch("missing").stderr)
-        self.assertIn("unknown harness 'nope'", self.launch("lead", "--harness", "nope:x").stderr)
-        self.profile("legacy", "description: Existing lead.\n", "Report to CHIEF.")
-        got = self.launch("legacy")
+        for args in (["lead"], ["--harness"], ["--harness", ""], ["--model", "gpt-6.2-sol"],
+                     ["--harness", "claude:opus", "x"]):
+            got = self.launch(*args)
+            self.assertEqual((got.returncode, got.stdout), (2, ""), args)
+            self.assertIn("usage: cos profile [--harness <spec>]", got.stderr)
+        got = self.launch("--harness", "nope:x")
         self.assertEqual(got.returncode, 1)
-        self.assertIn("move lead-only instructions from PROFILE.md to LEAD.md", got.stderr)
-        # The refusal names the file that holds them: here the harness's overlay.
-        clean = self.profile("overlaid", "description: Clean.\n", "## Profile: overlaid")
-        (clean / "on-claude.md").write_text("---\nuse_when: x\n---\nReport to CHIEF.\n")
-        got = self.launch("overlaid")
-        self.assertEqual(got.returncode, 1)
-        self.assertIn("move lead-only instructions from on-claude.md to LEAD.md", got.stderr)
+        self.assertIn("cos profile: unknown harness 'nope'", got.stderr)
         self.assertFalse((self.tmp / "state").exists())
 
 
@@ -538,7 +455,7 @@ class DoctorTests(unittest.TestCase):
                              f'echo "    9 ?? /u/.reason/bin/reason-network listen --as cos-actions --wait 3600"\n'
                              f'cat "{self.ps}"')
         self.home = self.dir / "home"
-        # The lead profile's plugin, which every `cos start` with no --profile needs, and the claim hooks.
+        # The poteto lead's plugin, which every Claude `cos start` needs, and the claim hooks.
         self.pstack(self.home / ".claude")
         self.claim_hooks(self.home / ".claude")
         # Logs each call outside the machine; who answers from who.json, send fails while send-fails exists.
@@ -580,7 +497,7 @@ class DoctorTests(unittest.TestCase):
         return cos(["doctor", *args], argv0=self.bin / "cos", env=self.env)
 
     def pstack(self, config):
-        """The pstack plugin the lead profile needs, installed in a Claude Code config."""
+        """The pstack plugin the poteto lead needs, installed in a Claude Code config."""
         plugin = self.dir / "pstack"
         for file in ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md"):
             (plugin / file).parent.mkdir(parents=True, exist_ok=True)
@@ -608,17 +525,15 @@ class DoctorTests(unittest.TestCase):
         for want in (f"cos {__version__}", f"ledger: {self.bin}/ledger", "s1r 0.3.0", "gh accounts: alice, bob",
                      "launchd com.0xjgv.restate-server: loaded", "launchd com.0xjgv.cos: loaded",
                      f"restate-server: {self.bin}/restate-server", f"restate admin {self.env['COS_RESTATE_ADMIN']}: up",
-                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos", "profiles: humanlayer, lead resolve",
-                     "wio@wio (unavailable here)\n", "rex-agents launch: --settings, --append-system-prompt-file"):
+                     "rex: ", "reason-network: ", f"cos: {self.bin}/cos", "lead: resolves on claude:opus:medium",
+                     "lead on codex: cannot read installed Codex plugins; check `codex plugin list --marketplace "
+                     "pstack-claude` (unavailable here)\n", "rex-agents launch: --settings, --append-system-prompt-file"):
             self.assertIn(want, got.stdout)
         self.assertNotIn("PROBLEM", got.stdout)
         self.assertNotIn("warning", got.stdout)
 
-    def test_a_broken_user_profile_or_lead_is_a_problem_and_another_packaged_one_is_not(self):
-        profiles, config = self.home / ".config/cos/profiles", self.dir / "lead-config"
-        for name, head in (("good", "skills_on: how, why, gone\n"), ("bad", "harness: nope:x\n")):
-            (profiles / name).mkdir(parents=True)
-            (profiles / name / "PROFILE.md").write_text(f"---\n{head}---\n- Work.\n")
+    def test_a_lead_that_does_not_resolve_on_its_default_harness_is_a_problem(self):
+        config = self.dir / "lead-config"
         (config / "skills/how").mkdir(parents=True)
         (config / "skills/how/SKILL.md").touch()
         (self.dir / "why").mkdir()
@@ -627,32 +542,27 @@ class DoctorTests(unittest.TestCase):
         self.claim_hooks(config)
         (config / ".claude.json").write_text('{"oauthAccount": {"emailAddress": "l@example.com"}, "mcpServers": {"reason-network": {}}}')
         self.env["COS_LEAD_CONFIG"] = str(config)
-        bad = "PROBLEM profile bad: unknown harness 'nope'. Use one of: claude, codex"
         got = self.doctor()
         self.assertEqual((got.returncode, self.problems(got)), (1, [
-            bad, "PROBLEM profile lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install "
-                 "pstack@cursor-plugins; every `cos start` with no --profile runs it, so each refuses",
-            f"PROBLEM account {config}: no pstack@cursor-plugins plugin, so a `cos start` there with no --profile "
-            f"refuses the lead profile; run `CLAUDE_CONFIG_DIR={shlex.quote(str(config))} claude plugin install "
-            "pstack@cursor-plugins`"]), got.stdout)
-        for want in ("profiles: good, humanlayer resolve",
-                     f"profile good: skills_on names no skill in {config}/skills: gone",
-                     "profile tester needs the Claude Code plugin wio@wio: claude plugin install wio@wio "
-                     "(unavailable here)\n"):
-            self.assertIn(want, got.stdout)
-        self.assertRegex(got.stdout, r"(?m)^profile lead on codex: cannot read installed plugins.* \(unavailable here\)$")
-        self.env["COS_DEFAULT_PROFILE"] = "gone"
-        self.assertEqual(self.problems(self.doctor()), self.problems(got), "COS_DEFAULT_PROFILE is not ignored")
+            "PROBLEM lead on claude:opus:medium: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
+            "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
+            f"PROBLEM account {config}: no pstack@cursor-plugins plugin, so `cos start` refuses a Claude lead there; "
+            f"run `CLAUDE_CONFIG_DIR={shlex.quote(str(config))} claude plugin install pstack@cursor-plugins`"]), got.stdout)
+        self.assertRegex(got.stdout, r"(?m)^lead on codex: cannot read installed Codex plugins.* \(unavailable here\)$")
         self.pstack(config)
-        self.assertEqual(self.problems(self.doctor()), [bad])
+        got = self.doctor()
+        self.assertEqual(self.problems(got), [])
+        for want in ("lead: resolves on claude:opus:medium",
+                     f"lead: skills_on names no skill in {config}/skills: blast-radius, benchmark-checklist"):
+            self.assertIn(want, got.stdout)
 
     def test_a_missing_or_old_rex_agents_is_a_problem(self):
         stub(self.bin, "rex-agents", 'echo "  --model <m>"')
         self.assertEqual(self.problems(self.doctor()), [
-            "PROBLEM rex-agents launch lacks --settings: a Claude lead keeps its own skills and plugins, not its "
-            "profile's, and writes its own memory; update rex-agents",
+            "PROBLEM rex-agents launch lacks --settings: a Claude lead keeps its own skills and plugins, not the "
+            "poteto lead's, and writes its own memory; update rex-agents",
             "PROBLEM rex-agents launch lacks --append-system-prompt-file: a lead's terms go at the end of its brief, "
-            "and a Codex profile with inline files refuses to start; update rex-agents"])
+            "and a Codex lead refuses to start; update rex-agents"])
         (self.bin / "rex-agents").unlink()
         self.assertEqual(self.problems(self.doctor()),
                          ["PROBLEM rex-agents: not on PATH, so `cos start` cannot launch a lead"])
@@ -669,8 +579,8 @@ class DoctorTests(unittest.TestCase):
         self.env.update(CLAUDE_CONFIG_DIR=str(mine), COS_LEAD_CONFIG=str(self.dir / "none"))
         got = self.doctor()
         self.assertEqual(self.problems(got), [
-            "PROBLEM profile lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install "
-            "pstack@cursor-plugins; every `cos start` with no --profile runs it, so each refuses",
+            "PROBLEM lead on claude:opus:medium: the lead needs the Claude Code plugin pstack@cursor-plugins: claude "
+            "plugin install pstack@cursor-plugins; every `cos start` without --harness runs it, so each refuses",
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on SessionEnd, Stop, so cos does not see "
             "them from sessions there; README's hooks block lists them"], got.stdout)
         self.assertNotIn(str(self.dir / "none"), got.stdout)
@@ -776,8 +686,8 @@ class DoctorTests(unittest.TestCase):
             f"`CLAUDE_CONFIG_DIR={q} claude` and /login",
             f"PROBLEM account {work}: no reason-network MCP server, so cos cannot wake a lead there; run "
             f"`CLAUDE_CONFIG_DIR={q} reason-network setup`",
-            f"PROBLEM account {work}: no pstack@cursor-plugins plugin, so a `cos start` there with no --profile "
-            f"refuses the lead profile; run `CLAUDE_CONFIG_DIR={q} claude plugin install pstack@cursor-plugins`",
+            f"PROBLEM account {work}: no pstack@cursor-plugins plugin, so `cos start` refuses a Claude lead there; "
+            f"run `CLAUDE_CONFIG_DIR={q} claude plugin install pstack@cursor-plugins`",
             f"PROBLEM claim hooks {work}/settings.json: no `cos claim-hook` on PostToolUse, SessionStart, SessionEnd, "
             "Stop, so a push from a session there subscribes it to nothing; README's hooks block lists them"],
             got.stdout)

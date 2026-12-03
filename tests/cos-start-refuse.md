@@ -6,7 +6,11 @@ a missing brief,
 a branch named for a wt-impl subcommand,
 a terms file beside the brief without the lead terms,
 a folder outside a git repo,
-a missing `--done` (with the usage, which `--help`, `-h` and no arguments print) and no `LEDGER_DIR` each refuse.
+a missing `--done` (with the usage, which `--help`, `-h` and no arguments print),
+no `LEDGER_DIR`,
+and `--profile`,
+with a name or none and under `--recover` too (naming the change: every lead is the poteto lead, and lean work goes to the harness's native subagents),
+each refuse.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`, read from a stub admin `/query`, refuse the start, named with the rerun line, under `--dry-run` too; a bad cap refuses, and a start under the cap runs.
 An open task in another ledger of the repo that holds the branch refuses the start, named with its ledger, as does the same holder when the start names the repo by a folder in it, and when wt-impl resolves the name to a branch an open task holds (refused before the task's fields are recorded).
 A ledger whose board cannot be read refuses, and a check that crashes names no holder.
