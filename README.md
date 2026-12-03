@@ -1338,7 +1338,7 @@ which acts only on causes seen in several tasks and prepares one `distill-*` wor
 listed in `<date>.prs.jsonl`.
 The session runs with `dontAsk` and an allowlist of commands without commit, push or PR creation.
 `cos distill` then commits the edits in each listed branch's worktree, its title the subject, and pushes and opens the draft PRs itself: at most 3 per run, each at most 150 changed lines;
-it refuses a branch holding a path named like a secret (`.env*`, `*.pem`, `*.key`, `id_*`, `*credentials*`, `*secret*`, `.npmrc`, `.netrc`) or a file over 1 MB, and lists refused branches in the report.
+it refuses a branch holding a path with a part named like a secret (`.env*`, `*.pem`, `*.key`, `id_*`, `*credentials*`, `*secret*`, `.npmrc`, `.netrc`) or a file over 1 MB, and lists refused branches in the report.
 A branch of a repo with no `origin` remote stays local and is listed as such.
 You merge them.
 The session names a cause per lesson in `<date>.causes.jsonl` (a slug, or `null` for a one-off);

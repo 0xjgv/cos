@@ -596,6 +596,14 @@ causes_run "commit: a secret"
 [[ $out == "distill prepared 1, opened 0: distill-s: not opened, .env may be a secret or is over 1 MB; see $COS_STATE/distill/$day.md" &&
   -n $(git -C "$tmp/wt-s" status --porcelain) ]] && ! git -C "$tmp/origin.git" rev-parse -q --verify distill-s >/dev/null ||
   fail "commit: a secret: $out"
+[[ $(cat "$cursor") != 2026-11-01T00:00:00Z ]] || fail "commit: a secret kept the cursor"
+rm "$tmp/wt-s/.env" && mkdir "$tmp/wt-s/secrets" && echo x >"$tmp/wt-s/secrets/prod.json"
+causes_run "commit: a secret folder"
+[[ $out == *"distill-s: not opened, secrets/prod.json may be a secret or is over 1 MB;"* ]] || fail "commit: a secret folder: $out"
+rm -r "$tmp/wt-s/secrets" && head -c 1048577 /dev/zero >"$tmp/wt-s/big.bin"
+causes_run "commit: a big file"
+[[ $out == *"distill-s: not opened, big.bin may be a secret or is over 1 MB;"* ]] &&
+  ! git -C "$tmp/origin.git" rev-parse -q --verify distill-s >/dev/null || fail "commit: a big file: $out"
 # The main checkout is never committed, even on a listed branch: its edits are not the session's.
 git_q -C "$HOME/.claude" switch -c distill-h origin/main
 echo mine >"$HOME/.claude/h.txt" && printf 'x\n' >"$COS_STATE/distill/distill-h.body.md"

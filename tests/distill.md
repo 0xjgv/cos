@@ -16,7 +16,7 @@ and a failed commit (a pre-commit hook that exits 1) fails the run with the curs
 leaves the edits in the worktree and names the branch and why in its notice,
 and a rerun commits them,
 and never the repo's main checkout,
-nor a branch with a path named like a secret (a `.env` left in the worktree) or a file over 1 MB,
+nor a branch with a path named like a secret (a `.env` or a file in a `secrets/` folder left in the worktree) or a file over 1 MB,
 which it neither commits nor pushes;
 when none of the listed branches opens, the notice says how many were prepared and why each was refused, and edits in a worktree of today's `distill-<day>-*` branch that the manifest never lists are named the same way, never `no changes`;
 it never runs `bypassPermissions`, and the session's allowlist holds `git -C <repo> show` for both repos and no `git add` or `git commit`;

@@ -38,9 +38,10 @@ def notify(text):
 
 
 def secret(tree, name):
-    """A path an unattended commit and push must not publish: one named like a secret, or a file over 1 MB."""
-    base, full = os.path.basename(name).lower(), os.path.join(tree, name)
-    return (any(fnmatch.fnmatchcase(base, g) for g in SECRETS)
+    """A path an unattended commit and push must not publish: one with a part named like a secret, or a file over
+    1 MB."""
+    full = os.path.join(tree, name)
+    return (any(fnmatch.fnmatchcase(part, g) for part in name.lower().split("/") for g in SECRETS)
             or os.path.isfile(full) and not os.path.islink(full) and os.path.getsize(full) > 2 ** 20)
 
 
