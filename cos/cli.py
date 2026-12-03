@@ -691,6 +691,9 @@ HELP = (
             "`--harness` names the harness whose payload it reads, as the hooks `cos chief` and `cos start` pass do",
             "as a PreToolUse hook it denies `gh pr merge`, a merge API call and production deploys in an agent "
             "session: the human merges (cos queue; README's Harnesses)",
+            "it denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or "
+            "`ps`, a `kill` of pid -1 or 0): every agent session's command line carries cos's terms, so one matches "
+            "them all",
             "the branch's PR then wakes this session first (README's Who gets a WAKE); not for a non-GitHub remote "
             "or the default branch",
             "as a SessionEnd hook it takes the session off its PRs (PR.session) and hands a waiting wake on; "
