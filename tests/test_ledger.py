@@ -14,18 +14,29 @@ from cos.ledger import model  # noqa: E402
 LEDGER = [sys.executable, "-c",
           f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
 MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")
+# What would point git, and so the ledger, at another checkout than the test's.
+GIT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
 
 class Ledger(unittest.TestCase):
     def setUp(self):
         self.repo = Path(tempfile.mkdtemp())
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
-        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", "LEDGER_DIR")}
+        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_AS", *GIT)}
+        self.env["LEDGER_DIR"] = str(self.repo / ".git/ledger")
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, env=self.env)
 
-    def test_env_strips_ledger_vars(self):
-        with unittest.mock.patch.dict(os.environ, LEDGER_AS="ana", LEDGER_DIR="/live/store"):
+    def test_a_direct_run_writes_only_its_own_ledger_whatever_ledger_or_git_vars_it_inherits(self):
+        other = Path(tempfile.mkdtemp())
+        subprocess.run(["git", "init", "-q", str(other)], check=True, env=self.env)
+        git = other / ".git"
+        inherited = {"LEDGER_AS": "ana", "LEDGER_DIR": str(git / "ledger"), "GIT_DIR": str(git),
+                     "GIT_WORK_TREE": str(other), "GIT_INDEX_FILE": str(git / "index"), "GIT_COMMON_DIR": str(git),
+                     "GIT_OBJECT_DIRECTORY": str(git / "objects")}
+        with unittest.mock.patch.dict(os.environ, inherited):
             self.setUp()
-        self.assertFalse({"LEDGER_AS", "LEDGER_DIR"} & self.env.keys())
+        self.run_l("ask", "-", "Ship it?", "--to", "human")
+        self.assertFalse((git / "ledger").exists())
+        self.assertEqual([(e["kind"], e["actor"]) for e in self.log()], [("ask", "driver")])
 
     def run_l(self, *argv, who=None, ok=True, cwd=None):
         env = dict(self.env, LEDGER_AS=who) if who else self.env
@@ -199,7 +210,7 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X", "--lead", "ana", cwd=plain)
         self.assertTrue((store / "events.jsonl").exists())
         other = Path(tempfile.mkdtemp())
-        subprocess.run(["git", "init", "-q", str(other)], check=True)
+        subprocess.run(["git", "init", "-q", str(other)], check=True, env=self.env)
         self.assertEqual([t["id"] for t in self.json("board")["tasks"]], ["x"])
         self.assertEqual([t["id"] for t in json.loads(self.run_l("board", "--json", cwd=other).stdout)["tasks"]], ["x"])
         self.assertFalse((self.repo / ".git/ledger").exists() or (other / ".git/ledger").exists())
@@ -212,6 +223,12 @@ class Ledger(unittest.TestCase):
             r = self.run_l("board", "--json", ok=False)
             self.assertEqual((r.returncode, json.loads(r.stderr)["error"]), (1, "bad_dir"))
         self.assertFalse((plain / "missing").exists())
+
+    def test_with_no_ledger_dir_a_checkout_keeps_its_ledger_in_its_git_dir(self):
+        del self.env["LEDGER_DIR"]
+        (self.repo / "sub").mkdir()
+        self.run_l("new", "x", "X", cwd=self.repo / "sub")
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
     def test_bad_names_refused(self):
         self.assertIn("Bad name", self.run_l("board", "--as", "Bad Name", ok=False).stderr)
@@ -415,21 +432,46 @@ class Ledger(unittest.TestCase):
             self.assertIn("bad_tell", r.stderr)
         self.assertEqual(len(self.log()), 5)
 
-    def test_decide_answers_an_item_once_though_its_answer_was_lost(self):
-        self.human()
-        self.run_l("ask", "-", "Ship it?", "--to", "human")
-        self.json("decide", "-", "approve", "--id", "l:ask:#1", "--kind", "ask", "--answer", "1", "--as", "human")
-        # The ledger stopped between the decision and its answer: the item is open, and decided.
+    def lose_last(self):
+        """The log as the ledger left it, stopping before its last write."""
         events = self.repo / ".git/ledger/events.jsonl"
         events.write_text("".join(events.read_text().splitlines(keepends=True)[:-1]))
-        self.assertEqual(self.json("show", "#1")["status"], "open")
-        r = self.run_l("decide", "-", "reject", "--reason", "no", "--id", "l:ask:#1", "--kind", "ask", "--answer", "1",
-                       "--as", "human", "--json", ok=False)
-        self.assertEqual(r.returncode, 1)
-        self.assertIn("decided", r.stderr)
+
+    def test_decide_answers_an_item_once_though_its_answer_was_lost(self):
+        self.human()
+        n = self.json("ask", "-", "Ship it?", "--to", "human")["seq"]
+        ask = ("--id", f"l:ask:#{n}", "--kind", "ask", "--answer", str(n), "--as", "human", "--json")
+        self.json("decide", "-", "approve", "--reason", "ship", *ask[:-1])
+        # The ledger stopped between the decision and its answer: the item is open, and decided.
+        self.lose_last()
+        self.assertEqual(self.json("show", f"#{n}")["status"], "open")
+        for verdict in (("reject", "--reason", "no"), ("approve", "--reason", "ship later"), ("approve",)):
+            r = self.run_l("decide", "-", *verdict, *ask, ok=False)
+            self.assertEqual(r.returncode, 1, verdict)
+            self.assertEqual(json.loads(r.stderr)["error"], "decided", verdict)
         self.assertEqual([e["kind"] for e in self.log()], ["ask", "decision"])
         # A note on it, which answers nothing, is still recorded.
-        self.json("decide", "-", "note", "--reason", "later", "--id", "l:ask:#1", "--kind", "ask", "--as", "human")
+        self.json("decide", "-", "note", "--reason", "later", "--id", f"l:ask:#{n}", "--kind", "ask", "--as", "human")
+
+    def test_the_same_decision_again_finishes_one_whose_answer_was_lost(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        n = self.json("ask", "x", "Ship it?", "--to", "human")["seq"]
+        argv = ("decide", "x", "approve", "--reason", "ship", "--id", f"l:ask:#{n}", "--kind", "ask", "--answer",
+                str(n), "--sha", "abc1234", "--tell", "x", "--text", "cos decide: approve", "--as", "human")
+        decided = self.json(*argv)
+        self.lose_last()
+        self.lose_last()
+        self.assertEqual([i["n"] for i in self.json("inbox", "--for", "human")], [n])
+        # Retried as it was, it writes what the ledger lost under the first decision, and no second one.
+        again = self.json(*argv)
+        self.assertEqual((again["seq"], again["tell"]), (decided["seq"], decided["tell"]))
+        self.assertEqual([e["kind"] for e in self.log()], ["new", "ask", "decision", "answer", "ask"])
+        item = self.json("show", f"#{n}")
+        self.assertEqual((item["status"], item["answer"]), ("answered", "approve: ship"))
+        self.assertEqual(self.json("inbox", "--for", "human"), [])
+        [told] = self.json("inbox", "--for", "x")
+        self.assertEqual((told["key"], told["text"]), (f"decision:l:ask:#{n}#{decided['seq']}", "cos decide: approve"))
 
     def test_decide_is_the_humans_alone_whatever_its_environment_says(self):
         self.human()

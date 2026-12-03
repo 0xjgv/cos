@@ -253,25 +253,29 @@ def cmd_decide(store, a):
         s, events, torn = load(store)
         if task:
             task_of(s, task)
+        prior = None
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-            # A decision whose answer the ledger lost, stopping between the two writes, still holds.
-            need(not any(e.get("kind") == "decision" and e.get("n") == a.answer for e in events), "decided",
-                 f"#{a.answer} was decided already; nothing recorded.")
-        if a.verdict != "note" and a.sha:
+            # A decision whose answer the ledger lost, stopping between the two writes, still holds: the same verdict
+            # and reason again writes what it lost under it, and any other is refused.
+            prior = next((e for e in events if e.get("kind") == "decision" and e.get("n") == a.answer), None)
+            need(prior is None or (prior.get("verdict"), prior.get("reason")) == (a.verdict, a.reason or ""),
+                 "decided", f"#{a.answer} was decided already; nothing recorded.")
+        if a.verdict != "note" and a.sha and prior is None:
             need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
             return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
-        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
-                                        "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
-                                        "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
-                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
-        written = [e]
+        e = prior or store.append(events, torn, {
+            "v": 3, "actor": a.actor, "kind": "decision", "by": "human",
+            "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id, "item_kind": a.kind,
+            "verdict": a.verdict, "reason": a.reason or "", "sha": a.sha or "",
+            **({"n": a.answer} if a.answer is not None else {})})
+        written = [] if prior else [e]
         if a.answer is not None:
-            written.append(store.append(events + written, 0, {
+            written.append(store.append(events + written, torn if prior else 0, {
                 "v": 3, "actor": a.actor, "kind": "answer", "item": a.answer, "task": item["task"],
                 "text": a.verdict + (f": {a.reason}" if a.reason else "")}))
         if a.tell is not None:

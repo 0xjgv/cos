@@ -434,7 +434,7 @@ class IdeasTests(unittest.TestCase):
         self.distill()
         [ask] = self.asks()
         self.decide(ask["n"], "approve", "drop: not worth a lead", crash=True)
-        # cos queue still lists the ask, open, but the ledger takes no second decision on it, before a run answers it
+        # cos queue still lists the ask, open, but the ledger takes no other decision on it, before a run answers it
         # or after a run fails to.
         self.decide(ask["n"], "approve", "build", code=1)
         (self.tmp / f"fail-answer-{ask['n']}").touch()

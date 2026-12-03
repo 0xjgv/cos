@@ -666,6 +666,11 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 `--tell NAME --text TEXT`, under the same lock, opens an item for NAME holding TEXT, keyed `decision:<ID>#<seq>`, and `--json` gives its number as `tell`: `cos decide` files the answer for its asker there before it sends it, so a crash never loses it.
 `reject` and `note` need `--reason`.
 A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`.
+An open item N whose decision the ledger wrote without its answer,
+stopping between the two,
+takes no other: `--answer N` with another verdict or reason is refused with `decided`,
+and the same verdict and reason again writes the answer and the `--tell` item it lost under that decision,
+with no second one.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
 `--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `chief.json` records, with `via: dialog` (else `terminal`).
 `--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
@@ -1556,7 +1561,7 @@ it shows you those, and one it leaves out is judged as an idea filed after it.
 A row whose first idea and its evidence alone pass those 4000 characters is not asked, and the report says so.
 Only the box's own asks count: to you from the driver, on no task, with the options build, later and drop, naming only ideas filed before it; any other open ask on that prefix is ignored, and named in the report.
 Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision reads as later with a note.
-An ask whose decision was recorded without its answer is decided, and `ledger decide` refuses a second decision on it.
+An ask whose decision was recorded without its answer is decided, and `ledger decide` refuses another decision on it.
 The run gives the ledger's driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, since `cos decide`'s own copy comes after the answer and was lost with it, then writes the answer from the decision, so `cos queue` shows the ask no more.
 An ask answered with no decision of yours reads as later with a note, and only when no decision of yours reaches the row.
 Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause, an idea the run settled with a row you decided included.

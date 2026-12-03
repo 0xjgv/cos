@@ -31,7 +31,7 @@ An idea of the same sender with the evidence a drop showed joins the dropped row
 An idea dropped with one evidence path, then asked about and dropped again with another under a second cause, asks no one when filed again with the first: the human saw both.
 One run files one ask for an idea filed under two causes, the second row shown waiting on it, and the drop answers both; a row whose idea an ask filed that run reaches, with a new path under another cause, is not settled by the older drop, waits on that ask, and the human's build answers both.
 Rows never share an ask: two causes past the key's length that share a prefix, a cause spelled like an uncaused idea's old label, and a ledger whose name holds a space each get their own.
-A decision recorded without its answer (the ledger stopped between the two writes) decides the still-open ask: the row is settled, the ask answered from the decision, and a second decision on it refused, before a run answers it and after a run fails to;
+A decision recorded without its answer (the ledger stopped between the two writes) decides the still-open ask: the row is settled, the ask answered from the decision, and another decision on it refused, before a run answers it and after a run fails to;
 the run leaves the driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, though the ask's answer fails, and once the driver closes it, the retry that answers the ask files no other;
 a log holding `cos decide`'s own copy for the driver but not the answer gets no second copy.
 A plain answer, though it names the human as its actor, is no decision, and a decision that is none of build, later or drop is not one either: each reads as later with a note naming it, and leaves the idea open.

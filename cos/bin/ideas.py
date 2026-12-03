@@ -15,7 +15,7 @@ driver on no task, with the build, later and drop options, keyed idea-ask:<its l
 covers, joined by +>, each an idea filed before it. Any other ask on that prefix is ignored, and named in the report
 while open. The human's answer is the decision ledger decide records on the ask (its n), never an answer's actor:
 approve with build, later or drop, or reject, which drops; any other decision reads as later with a note. An ask decided
-but still open (the ledger stopped between the decision and its answer; ledger decide refuses a second decision on it)
+but still open (the ledger stopped between the decision and its answer; ledger decide refuses another decision on it)
 is decided: the run gives the ledger's driver the decision, since cos decide's copy for it comes after the answer and
 was lost too, then answers the ask from it, so cos queue lists it no more. An ask answered with no decision reads as
 later with a note, and only where no decision of the human's reaches the row.
