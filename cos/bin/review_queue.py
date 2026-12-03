@@ -305,7 +305,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if s.get("ready"):
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after != "-" else ""), sha=s["sha"],
-                    held=held(f, s["sha"]), title=s["title"], after=None if after == "-" else after)
+                    held=held(f, s["sha"]), title=s["title"], after=None if after == "-" else after,
+                    base=s.get("base") or "")
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -453,12 +454,14 @@ def verdicts(task, sha, env, events=None):
 
 def live_standing(events):
     """The live standing approval among a task's ledger events: its latest decision with standing true, unless cos
-    merge-verified's standing-lapsed:<its seq> note or a later reject (the human sent it back) ended it; else None."""
+    merge-verified's standing-lapsed:<its seq> note or a later reject of its queue item (the human sent the PR back)
+    ended it; else None."""
     d = next((e for e in reversed(events) if e.get("kind") == "decision" and e.get("standing") is True), None)
     if d is None:
         return None
     lapsed = any(e.get("kind") == "say" and str(e.get("text")).startswith(f"{LAPSED}{d.get('seq')}:") for e in events)
-    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" for e in events[events.index(d) + 1:])
+    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" and e.get("item") == d.get("item")
+                   for e in events[events.index(d) + 1:])
     return None if lapsed or rejected else d
 
 
@@ -716,7 +719,7 @@ def act(item, qid, verdict, reason, live, tid=None, standing=False):
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
     args += [f"--dialog={tid}"] if tid is not None else []
-    args += ["--standing", "--pr", item["pr"]] if standing else []
+    args += ["--standing", "--pr", item["pr"], "--base", item["base"]] if standing else []
     merged = None
     if kind == "ready" and verdict == "approve" and not standing:
         # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.

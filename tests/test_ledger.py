@@ -442,7 +442,7 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X")
         url = "https://github.com/o/r/pull/1"
         argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40, "--pr", url,
-                "--standing")
+                "--base", "main", "--standing")
         clean = self.env
         for env in ({"LEDGER_AS": "x"}, {"FAKE_PS_TTY": "??"}, {"FAKE_PS_AGENT": "claude"}):
             self.env = dict(clean, **env)
@@ -450,21 +450,26 @@ class Ledger(unittest.TestCase):
             self.assertEqual(json.loads(r.stderr)["error"], "not_human", env)
         self.env = clean
         ready = ("--id", "l:ready:x", "--kind", "ready")
-        # A head that moves with the branch (HEAD, a short sha) or no PR approves nothing, and --pr goes with it alone.
-        for bad in (("reject", "--reason", "no", *ready, "--sha", "a" * 40, "--pr", url, "--standing"),
-                    ("approve", "--id", "l:ask:#2", "--kind", "ask", "--sha", "a" * 40, "--pr", url, "--standing"),
-                    ("approve", *ready, "--pr", url, "--standing"),
-                    ("approve", *ready, "--sha", "HEAD", "--pr", url, "--standing"),
-                    ("approve", *ready, "--sha", "a" * 7, "--pr", url, "--standing"),
-                    ("approve", *ready, "--sha", "A" * 40, "--pr", url, "--standing"),
-                    ("approve", *ready, "--sha", "a" * 40, "--standing"),
-                    ("approve", *ready, "--sha", "a" * 40, "--pr", url)):
+        # A head that moves with the branch (HEAD, a short sha), no PR or no base approves nothing, and --pr and
+        # --base go with it alone.
+        pr = ("--pr", url, "--base", "main")
+        for bad in (("reject", "--reason", "no", *ready, "--sha", "a" * 40, *pr, "--standing"),
+                    ("approve", "--id", "l:ask:#2", "--kind", "ask", "--sha", "a" * 40, *pr, "--standing"),
+                    ("approve", *ready, *pr, "--standing"),
+                    ("approve", *ready, "--sha", "HEAD", *pr, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 7, *pr, "--standing"),
+                    ("approve", *ready, "--sha", "A" * 40, *pr, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, "--base", "main", "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, "--pr", url, "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, *pr, "--base", "", "--standing"),
+                    ("approve", *ready, "--sha", "a" * 40, "--pr", url),
+                    ("approve", *ready, "--sha", "a" * 40, "--base", "main")):
             r = self.run_l("decide", "x", *bad, "--json", ok=False)
             self.assertEqual(json.loads(r.stderr)["error"], "bad_standing", bad)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         e = self.json(*argv, "--as", "human")
-        self.assertEqual((e["standing"], e["pr"], e["verdict"], e["item_kind"], e["sha"], e["by"]),
-                         (True, url, "approve", "ready", "a" * 40, "human"))
+        self.assertEqual((e["standing"], e["pr"], e["base"], e["verdict"], e["item_kind"], e["sha"], e["by"]),
+                         (True, url, "main", "approve", "ready", "a" * 40, "human"))
         self.assertIn("decision approve standing l:ready:x @ aaaaaaa", self.run_l("show", "x").stdout)
         # Once it lapses its head is the human's to decide again: a standing approval holds no head.
         e = self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40)

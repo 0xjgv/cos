@@ -267,9 +267,11 @@ at the head the question shows,
 and merges nothing then: a standing approval,
 which `ledger decide --standing` records as yours alone,
 as it records every decision ([Only the human decides](#only-the-human-decides)),
-with that PR's URL (`--pr`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
+with that PR's URL (`--pr`),
+its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 `cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
-While it lives the PR is not in `cos queue`, so nothing asks you about it again; a reject of yours after it ends it.
+While it lives the PR is not in `cos queue`, so nothing asks you about it again and `cos decide` cannot reach it; a later reject of yours of that same queue item ends it, and one of another of the task's items does not.
+To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
 A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` and `Hold` alone, and `cos decide` takes no other approve of it.
 `cos merge-verified --auto`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
@@ -280,12 +282,14 @@ its check log and `cos evidence` passing at H' (read, never rerun),
 and every commit from the approved head H to H' a merge of its base whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
 It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched);
 `git rev-list --no-merges H..H' ^base` must be empty, and each merge there must have its first parent on the PR's first-parent chain from H' back to H and its second in the base.
-Right before it merges it reads the task (held=, its PR, after=), the approval and the PR on GitHub (open, ready, at H') again, and waits on any change.
+Right before it merges it reads the task (held=, its PR, after=), the approval and the PR on GitHub (open, ready, at H') again, and waits on any change but another base, open review threads or changes requested, which lapse it.
+A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
 It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed from the PR's side.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git or gh call fails.
 The approval lapses when the task names another PR,
+the PR another base,
 on a commit of the lead's own,
-a merge of anything but the base or one that changes a path with no conflict,
+a merge of anything but the base or one that changes a path with no conflict (paths compared as bytes),
 a task with no check field (nothing verifies it),
 failing evidence or check at H',
 the chief's held= at H',
