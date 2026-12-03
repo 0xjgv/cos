@@ -280,7 +280,7 @@ its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a r
 While it lives the PR is not in `cos queue`, so nothing asks you about it again and `cos decide` cannot reach it; a later reject of yours of that same queue item ends it, and one of another of the task's items does not.
 Its merge ends it too, so the task's next PR is yours to decide, or its repo's grant's.
 To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
-A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` and `Hold` alone, and `cos decide` takes no other approve of it.
+A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>`, `Hold` and, while no grant covers its repo, `Merge every <owner>/<repo> PR when verified`, but no merge now; `cos decide` takes no other approve of it.
 `cos merge-verified --auto`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
 merges the PR later at its head H' as Restate last read it,
