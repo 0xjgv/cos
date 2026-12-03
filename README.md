@@ -1199,7 +1199,7 @@ A PR never read in full is not late: no session has subscribed it yet.
 `PR.last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
 A PR read open is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`).
 The bound is two of the Poller's reads plus the wall time of the newest `cos check` log in its task's worktree (`# exit: N wall_seconds: W`; none counts 0), since its lead may sit in a check that long.
-Each stuck PR is one problem per head, keyed `stuck:<url>:<sha7>` and filed in its task's ledger.
+Each stuck PR is one problem per head, keyed `stuck:<hash of the PR and head>` and filed in its task's ledger.
 It names the flags, the age, the bound and how it is made, and the lead's pane as `cos board` reads it from Rex (unknown when Rex does not answer).
 It says what to do: the steps its WAKE named (a conflict: merge the base in), or, with no pane, resume the lead (`cos revive`) or reassign the task.
 

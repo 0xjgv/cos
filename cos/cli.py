@@ -1,6 +1,7 @@
 import contextlib
 import datetime
 import fcntl
+import hashlib
 import json
 import os
 import platform
@@ -127,7 +128,7 @@ HELP = (
             "once per problem, again only once it has cleared and come back",
             "the canary, poller lag and stuck PRs are a chief's to act on, so `--alert` files each once, with `cos "
             "flag`, in the inbox of the chief of the repo it is about (COS_SRC's for the canary and the Poller, the "
-            "task's ledger for a stuck PR), keyed canary:<sha7>, poller-lag or stuck:<url>:<sha7>, instead of "
+            "task's ledger for a stuck PR), keyed canary:<sha7>, poller-lag or stuck:<hash of the PR and head>, instead of "
             "popping you up",
             "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
             "com.0xjgv.cos-doctor runs it too, and those inbox items",
@@ -1632,7 +1633,7 @@ def _canary_problems():
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
     here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos repo's
-    chief) and each PR whose flags stand with no push past its bound (stuck:<url>:<sha7>, for its task's chief).
+    chief) and each PR whose flags stand with no push past its bound (stuck:<hash of the PR and head>, for its task's chief).
     Restate not answering is none here: _restate_problems names it."""
     sys.path.insert(0, str(PKG / "bin"))
     import board
@@ -1713,13 +1714,16 @@ def _stuck(reads, objects, now):
             and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
         measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else \
             "and no `cos check` log"
-        # shortcut: an item key holds 128 characters, so a PR of an owner and repo over ~80 characters is never filed
-        # (one stderr line a run); key it by a hash of the URL, as the watchdog's orphan items are, if one shows up.
-        found[f"stuck:{prstate.pr_key(url)}:{s['sha'][:7]}"] = (Path(ledger).name, (
+        found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
             f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
             f"{t.get('lead') or t['id']}'s pane: {pane}; do: {do}"), None)
     return found
+
+
+def _stuck_key(url, sha):
+    """stuck:<hash of the PR and its head>: an item key holds 128 characters, which a long owner and repo outgrow."""
+    return "stuck:" + hashlib.sha256(f"{prstate.pr_key(url)} {sha}".encode()).hexdigest()[:16]
 
 
 def _flag(target, text, key, evidence):

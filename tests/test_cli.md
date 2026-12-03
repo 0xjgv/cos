@@ -109,7 +109,7 @@ while a read 5 minutes ago,
 a PR never read and another machine are none;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
 #212 replayed: a PR flagged `conflict` for 33 minutes with no push since and a newest `cos check` log of 1587 s is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago;
-past the bound it is one `stuck:<url>:<sha7>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
+past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),
 `cos durable` (usage refused, `status` with the deployment and object counts, no deployment or no server exit 1, `register`, `ui` opening the admin URL with `webbrowser.open` stubbed and opening nothing when the admin API is down),

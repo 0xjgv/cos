@@ -713,9 +713,9 @@ class DoctorTests(unittest.TestCase):
             got = self.doctor("--alert")
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, want + "\n", ""))
         [item] = self.inbox("cos-b")
-        self.assertEqual((item["key"], item["status"]), (f"stuck:{PR212}:ccccccc", "open"))
+        self.assertEqual((item["key"], item["status"]), (cli._stuck_key(PR212, "c" * 40), "open"))
         self.assertTrue(item["text"].endswith(": " + want.removeprefix("PROBLEM ")), item["text"])
-        self.assertEqual((self.pops(), self.alerted()), ([], [f"stuck:{PR212}:ccccccc"]))
+        self.assertEqual((self.pops(), self.alerted()), ([], [cli._stuck_key(PR212, "c" * 40)]))
         self.assertIn(want, self.problems(self.doctor()))
 
     def test_healthy(self):

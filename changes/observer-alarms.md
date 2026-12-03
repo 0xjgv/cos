@@ -6,7 +6,7 @@ The item says defect when a unit fails alone, with the end of its output and the
 Before, the 0.16.0 canary at 1351dbf failed 25 units under a load of 84 to 100 on 12 cores, and nothing said whether that was a defect; the three the chief reran alone by hand passed.
 On the orchestrator, open tasks' PRs the Poller has not read for two of its reads (2 × `COS_POLL_S`) are one `poller-lag` item for the cos chief, naming the stalest and the load against the cores, which says whether to shed load or look at the Poller.
 Before, `cos board` printed `oldest PR read 22m ago` and nothing alerted.
-A PR whose flags have stood with no push past two of the Poller's reads plus its task's measured `cos check` time is one `stuck:<url>:<sha7>` item in its task's ledger, naming the flags, the age, the bound, the lead's pane and what to do;
+A PR whose flags have stood with no push past two of the Poller's reads plus its task's measured `cos check` time is one `stuck:<hash of the PR and head>` item in its task's ledger, naming the flags, the age, the bound, the lead's pane and what to do;
 `PR.last` gains `flags_since`, set from the next read after the update.
 Before, #212 sat conflicting for half an hour while its lead fought a 26-minute check, and only its one WAKE said so.
 `scripts/test.py` runs a filter that names a unit as that unit alone, so `claim.sh` no longer also runs every `*claim.sh`, and `make test UNITS=<unit>` passes units to it.
