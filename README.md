@@ -249,8 +249,9 @@ and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`r
 Your decisions come to you in Claude Code's own question dialog (`AskUserQuestion`), on your phone too, and the chief never waits on them.
 In Rex, `cos chief` opens `cos asker` below the chief, a third of its column, labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness; outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Sonnet with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
-It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
+It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the chief's `CLAUDE_CONFIG_DIR` when the chief has one set, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane and directory: a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
+`cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 Nothing supervises the asker: once it exits, the next `cos chief` opens it again, or `cos asker` does.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
@@ -259,9 +260,9 @@ Its prompt (`cos/agents/asker.md`) is a loop.
 It runs `cos asker --wait` in the background and ends its turn, so it spends no model turn while nothing waits.
 `cos asker --wait` blocks until the ledger holds a decision for you that this conversation has not asked: an ask to the human, or a ready PR not held, ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone).
 It prints that one question and exits; the asker asks it exactly as printed, and runs the wait again once the dialog closes.
-The wait stats the ledger's `events.jsonl` every 2 s and reads the queue again when it changed, and every minute for a PR turned ready, so a new ask comes within seconds and a ready PR within a minute.
+The wait stats the ledger's `events.jsonl` every 2 s and reads the queue again when it changed, and restate-server once a minute for a PR turned ready, so a new ask comes within seconds and a ready PR within a minute.
 One dialog at a time, with no timeout: it stays open until you answer it, and the chief works on meanwhile, since the open dialog holds the asker's turn, not the chief's.
-The chief never calls `AskUserQuestion`: it files each decision for you with `ledger ask --to human`, and your answer reaches it as a message from `cos decide`, as any answer does.
+The chief cannot call `AskUserQuestion` (`cos chief` launches Claude Code with `--disallowedTools=AskUserQuestion`): it files each decision for you with `ledger ask --to human`, and your answer reaches it as a message from `cos decide`, as any answer does.
 
 An ask shows its whole text and its options as filed, the pick of whoever filed it first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text says that typing something sends it back with your words.
@@ -272,16 +273,16 @@ a merge merges only at the head the question showed (`--match-head-commit`), and
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
 the asker asks each question once per conversation (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either), so it comes back only as another question, a ready PR at its next head, or in a new asker.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue.
-While the asker runs, the side pane shows the to-do and the merge order, and takes `q` alone ([The side pane](#the-side-pane)).
+The side pane decides these too, whether or not the asker runs ([The side pane](#the-side-pane)).
 
 Only your answer decides, never the model's, and only in the asker.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
 which a `PreToolUse` hook sees and a human's answer never shows in (measured on 2.1.334, where the dialog still shows and your pick replaces the model's): the asker's `PreToolUse` hook denies a tagged question whose input carries `answers`,
 and one that is not exactly the question of a decision waiting now (text, header, options and their descriptions, `multiSelect`);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
-A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you; a chief started by this build runs no hook on `AskUserQuestion` at all.
+A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you; a chief started by this build cannot call `AskUserQuestion` at all.
 The state is one file per asker conversation, `<ledger>/asks/<session id>.json`.
-The hook's `ledger decide` runs inside the asker, so it records only an item that call asked, while it is cleared ([Only the human decides](#only-the-human-decides)).
+The hook's `ledger decide` runs inside the asker, so it records only an item that call asked, while its `PostToolUse` records it ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.
 
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
@@ -298,14 +299,15 @@ and that no process above them, up to pid 1, is an agent CLI by name (`claude`, 
 One `ps -A -o pid=,ppid=,tty=,comm=` reads all three, and a table it cannot read or trace refuses too.
 A command you type into an agent (Claude Code's `!`) runs under it and refuses as well: use your own terminal.
 The asker's dialog hook ([The asker](#the-asker)) runs inside the asker, under `claude` with no terminal, so its `ledger decide` passes `--dialog <tool_use_id>` instead;
-that records only an item the `AskUserQuestion` call asked, only while the call is cleared in `<ledger>/asks/` (from its `PreToolUse` letting it through until its `PostToolUse` has recorded it);
+that records only an item the `AskUserQuestion` call asked, only while the call is cleared in `<ledger>/asks/` (from its `PreToolUse` letting it through until its `PostToolUse` has recorded it) and that `PostToolUse` is recording it (`answering`), when the asker's model can run no tool;
 and only from under a process `<ledger>/asker.json` records, where the asker's hooks run and the chief, a lead, another session or a pane does not.
 Each decision event says which way it came, `via: terminal` or `via: dialog`.
 The check refuses a decision from an agent's own tool shell, not deliberate forgery: a pty the agent double-forks to launchd; a fake `ps` first on its `PATH`; a forged hook payload (running `cos claim-hook` itself); or a direct write to `events.jsonl`, `<ledger>/asks/` or `asker.json`.
 Nor does it close three shorter paths: a decide command an agent starts in a new Rex or tmux pane (`rex run`) is one command, and nothing tells it from yours;
 keys sent to the side pane (`rex` send-key), or a request to a running `cos queue --serve` with its token read from the screen, act through your own process;
-an agent CLI that runs under another name (`node`) passes the name check, so only the terminal check stops it;
-and a call left cleared (the asker died, or the dialog was dismissed before its `PostToolUse` ran) stays usable for that call's items by the asker's own model, whose tool shells run under the asker too, until the asker's next dialog clears its own call in its place.
+and an agent CLI that runs under another name (`node`) passes the name check, so only the terminal check stops it.
+The asker's own model runs its tool shells under the asker too, but never while a `PostToolUse` records (inferred from Claude Code running one tool and its hooks at a time, not measured), so a call left cleared (the asker died, or you dismissed the dialog) records nothing from it;
+its `PreToolUse` hook also refuses a Bash command that names `ledger decide` or `cos decide`, though a model set on forging one still can (a script file that runs it).
 
 ### Model limits
 
@@ -381,12 +383,7 @@ A Rex failure costs a warning, never the chief.
 with no live chief, or one outside Rex or in a pane Rex no longer has, it refuses and names the `cos chief --resume` line, or `cos side <ledger>` to run in a terminal of your own.
 The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
 `cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
-While the ledger's asker runs (its `asker.json` names a live process, read each time the pane reads the ledgers) the asker asks your decisions ([The asker](#the-asker)),
-so the pane shows the to-do and the merge order (half the rows left at most),
-then one line,
-`N decisions wait: answered in the asker, or `cos queue --next``, with `· M more in `cos queue`` for a lead's prompt or a stalled PR,
-and takes `q` alone: no key there decides.
-The rest of this section is the pane with no asker running.
+The pane decides whether or not the ledger's asker runs ([The asker](#the-asker)), so a dialog you dismissed or an asker you interrupted never leaves you without a way to decide; a dialog on an item you decide here goes stale and records nothing when answered.
 **To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
 It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
 An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question, and a long option wraps under its own text): the question's text, then the list, then the to-do give way;

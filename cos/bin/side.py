@@ -7,9 +7,9 @@ selected one marked, j/k or the arrows move it), the selected one in full, and t
 them all). It decides the selected item with --next's keys, through the same code. It reads the ledgers beside its
 own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
 status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
-Only the human decides: it refuses inside an agent.
-While the ledger's asker runs (cos asker, which asks the human its decisions; checked at each read of the ledgers),
-it shows the to-do, the merge order and one line counting what waits, and takes q alone.
+Only the human decides: it refuses inside an agent. It decides whether or not the ledger's asker (cos asker) runs, so
+a dismissed or interrupted asker never leaves the human without a way to decide; a dialog on an item decided here
+records nothing.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -21,7 +21,6 @@ import time
 from collections import Counter
 from pathlib import Path
 
-import asker
 import board
 import effects
 import leadpane
@@ -338,29 +337,6 @@ def to_do(asked, rows):
     return block[:keep] + [f"  … {left} more"]
 
 
-def waits(mine):
-    """The line counting this ledger's items while its asker runs: its decisions (asks, ready PRs) answered in the
-    asker, and the rest (a lead's prompt, a stalled PR) in cos queue."""
-    asked = sum(i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held") for i in mine)
-    rest = len(mine) - asked
-    line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the asker, or `cos queue --next`"
-            if asked else "No decision waits")
-    return line + (f" · {rest} more in `cos queue`" if rest else "")
-
-
-def todo_layout(mine, asked, problems, note, size, prs=(), links=False):
-    """The pane while the ledger's asker runs: the to-do and the merge order (prs, half the rows at most) in every row
-    the waiting line, the problems, the last note (a redelivery's lines) and the q key leave."""
-    width, rows = max(size[0], 20), max(size[1], 4)
-    tail = wrap(waits(mine), width) + list(problems) + wrap(note, width) + ["q quit"]
-    room = rows - 1 - len(tail)
-    merge, linkable = merge_rows(prs, width, min(MERGE_ROWS + 1, (room - 2) // 2))
-    top = to_do(asked, room - 1 - len(merge) - bool(merge))
-    lines = [cut(line, width) for line in top + ["─" * width] * bool(top) + merge + ["─" * width] * bool(merge)
-             + tail][-(rows - 1):]
-    return linked(lines, linkable) if links else lines
-
-
 def render(mine, sel, others, asked, keys, problems, note, size, prs=()):
     """The pane's lines: layout's, without whether it hid the options."""
     return layout(mine, sel, others, asked, keys, problems, note, size, prs)[0]
@@ -482,7 +458,7 @@ def run(ledger):
     fd = sys.stdin.fileno()
     old = termios.tcgetattr(fd)
     state, read, read_at, seen, drawn, reads = {"passed": set(), "typed": ""}, None, float("-inf"), None, None, {}
-    chosen, sel, keys, since, note, owed, todo = None, 0, False, 0.0, "", True, False
+    chosen, sel, keys, since, note, owed = None, 0, False, 0.0, "", True
     try:
         tty.setcbreak(fd)
         while True:
@@ -494,7 +470,6 @@ def run(ledger):
                 if stale:
                     read, read_at, reads = None, now, {}
                 mine, others, found, problems, read, prs = refresh(ledger, state["passed"], read, reads)
-                todo = bool(asker.live(ledger))
                 seen, sel = stamp, place(mine, chosen, sel)
             item = mine[sel] if mine else None
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
@@ -502,8 +477,7 @@ def run(ledger):
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size = tuple(os.get_terminal_size(fd))
             links = sys.stdout.isatty()  # the merge order's links only to a terminal
-            lines, hidden = ([todo_layout(mine, requests(found), problems, note, size, prs, links), False] if todo
-                             else layout(mine, sel, others, requests(found), keys, problems, note, size, prs, links))
+            lines, hidden = layout(mine, sel, others, requests(found), keys, problems, note, size, prs, links)
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
@@ -522,8 +496,6 @@ def run(ledger):
                 continue
             if k == "q":
                 return 0
-            if todo:  # its asker asks the decisions: nothing here decides
-                continue
             if k in MOVES:
                 sel = max(0, min(sel + MOVES[k], len(mine) - 1))
                 if mine and review_queue.instance(mine[sel]) != chosen:  # a move is no surprise: no grace

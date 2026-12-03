@@ -108,6 +108,15 @@ if os.environ.get("STUB_HOLD"):
         self.assertEqual(third.returncode, 0, third.stderr)
         self.assertNotEqual(self.recorded()["conv"], held["conv"])
 
+    def test_it_is_refused_when_ps_cannot_read_its_own_start_time(self):
+        # A record with no start time names no process live() can match, so a second asker would start beside it.
+        self.script("ps", "#!/bin/sh\necho 'ps: broken' >&2\nexit 2\n")
+        got = self.cos("asker")
+        self.assertEqual((got.returncode, got.stdout), (1, ""))
+        self.assertIn("cos asker: cannot read this process's start time (ps failed)", got.stderr)
+        self.assertFalse(self.report.exists())
+        self.assertFalse((self.ledger / "asker.json").exists())
+
     def test_wait_prints_the_first_decision_its_conversation_has_not_asked_and_blocks_until_one_waits(self):
         port, deploy = self.ask("Which port?"), self.ask("Deploy now?")
         self.assertEqual(self.waited("s1"), [port])
@@ -131,6 +140,31 @@ if os.environ.get("STUB_HOLD"):
         out, err = waiting.communicate(timeout=30)
         self.assertEqual((waiting.returncode, err), (0, ""))
         self.assertEqual([q["question"] for q in json.loads(out)], [f"Rotate keys? [cos {rotate}]"])
+
+    def test_wait_reads_restate_once_a_minute_however_often_the_ledger_changes(self):
+        reads = self.root / "reads"
+        # board.read counts its calls and finds Restate down, as the asks need no Restate.
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, board, ingress\n"
+                "def read():\n"
+                f"    open({str(reads)!r}, 'a').write('read\\n')\n"
+                "    raise ingress.Error('down')\n"
+                "board.read, asker.TICK_S = read, 0.05\n"
+                "sys.exit(asker.main(['--wait']))")
+        waiting = subprocess.Popen([sys.executable, "-c", code], env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1"),
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: waiting.poll() is None and waiting.kill())
+        events = self.ledger / "events.jsonl"
+        for n in range(1, 6):  # events that hold no decision: each one read again, Restate not
+            with events.open("a") as f:
+                f.write(json.dumps({"seq": n, "v": 3, "at": "2026-12-01T00:00:00Z", "actor": "driver",
+                                    "kind": "seen", "items": []}) + "\n")
+            time.sleep(0.3)
+        self.assertIsNone(waiting.poll())
+        port = self.ask("Which port?")
+        out, err = waiting.communicate(timeout=30)
+        self.assertEqual((waiting.returncode, err), (0, ""))
+        self.assertEqual([q["question"] for q in json.loads(out)], [f"Which port? [cos {port}]"])
+        self.assertEqual(reads.read_text(), "read\n")
 
     def test_it_needs_a_ledger_and_wait_needs_the_askers_own_session(self):
         for args, env, want in ((["x"], self.env, "usage: cos asker [--wait]"),

@@ -61,6 +61,10 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
                           re.M),
                re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
 GATED_REASON = "the human merges: cos queue"
+# A decide the asker's own model runs, whose tool shells run under the asker: ledger decide --dialog refuses it too
+# (no call is answering then), and this says why at once. Named anywhere in the command, as a merge is.
+DECIDES = re.compile(r"\b(?:ledger|cos)\s+decide\b")
+DECIDES_REASON = "the asker never records a decision: its hook records the human's answers"
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
@@ -410,9 +414,11 @@ def asks_path(ledger, conv):
 def asks(ledger, conv):
     """The asker conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
     changes it: asked, the questions put to the human this session (the last 100), each from the moment its PreToolUse
-    let it through, answered or not, since a dismissed dialog may end with no PostToolUse: cos asker --wait skips them;
-    cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let through and its PostToolUse has not
-    finished recording; ids, the queue ids each cleared call asks (ledger decide --dialog reads both)."""
+    let it through, answered or not, since a dismissed dialog may end with no PostToolUse, until an answer to it fails
+    to record: cos asker --wait skips them; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let
+    through and its PostToolUse has not finished recording; answering, each cleared call whose PostToolUse records it
+    now, while the model can run no tool; ids, the queue ids each cleared call asks (ledger decide --dialog reads all
+    three, and records only a call both cleared and answering)."""
     path = asks_path(ledger, conv)
     path.parent.mkdir(exist_ok=True)
     # Locked: where the user's own Claude Code settings run cos's hook too, the two runs of one event overlap.
@@ -424,7 +430,7 @@ def asks(ledger, conv):
             state = None
         if not (isinstance(state, dict) and isinstance(state.get("cleared"), list)):
             state = {"cleared": []}
-        for key, empty in (("asked", []), ("ids", {})):
+        for key, empty in (("asked", []), ("answering", []), ("ids", {})):
             state.setdefault(key, empty)
         yield state
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
@@ -453,7 +459,7 @@ def cleared(kind, conv, hook):
         return FILLED
     import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
     # Whole: a swapped description or a multiSelect would show the human another question than cos's.
-    live = [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i])]
+    live = [q for i in review_queue.waiting(ledger, review_queue.restate()) for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
     tid = hook.get("tool_use_id")
@@ -473,25 +479,32 @@ def answered(kind, conv, hook):
     with asks(ledger, conv) as state:
         if tid not in state["cleared"]:
             return None
+        state["answering"].append(tid)
     import review_queue
     answers = (hook.get("tool_response") or {}).get("answers") or {}
     # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.
     shown = {q["question"]: m[1] for q in hook["tool_input"]["questions"] if isinstance(q, dict)
              for o in q.get("options") or [] if isinstance(o, dict)
              and (m := review_queue.MERGE.fullmatch(str(o.get("label"))))}
-    lines = []
+    lines, failed = [], set()
     try:
         for question, qid in tags(hook.get("tool_input")):
             if qid.split(":", 1)[0] != Path(ledger).name:
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
-            lines.append(review_queue.dialog(qid, answers.get(question), shown.get(question), tid)[1])
+            code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid)
+            lines.append(said)
+            if code:
+                failed.add(question)
     finally:
-        # Cleared until now: ledger decide --dialog records only while it is.
+        # Cleared and answering until now: ledger decide --dialog records only while it is both.
         with asks(ledger, conv) as state:
-            if tid in state["cleared"]:
-                state["cleared"].remove(tid)
+            for key in ("cleared", "answering"):
+                if tid in state[key]:
+                    state[key].remove(tid)
             state["ids"].pop(tid, None)
+            # An answer that failed to record (a merge gh refused, a ledger write) is asked again while it waits.
+            state["asked"] = [q for q in state["asked"] if not (isinstance(q, dict) and q.get("question") in failed)]
     return "\n".join(lines) or None
 
 
@@ -529,13 +542,15 @@ def main(kind=None):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, **out}}))
         return
     if event == "PreToolUse":
-        denied = gated(hook["tool_input"]["command"])
+        command = hook["tool_input"]["command"]
+        denied = GATED_REASON if gated(command) else \
+            DECIDES_REASON if asker(kind, conv) and isinstance(command, str) and DECIDES.search(command) else None
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
-            print(json.dumps({"decision": "deny", "reason": GATED_REASON} if denied else {"decision": "allow"}))
+            print(json.dumps({"decision": "deny", "reason": denied} if denied else {"decision": "allow"}))
         elif denied:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                     "permissionDecisionReason": GATED_REASON}}))
+                                                     "permissionDecisionReason": denied}}))
         return
     if event == "SessionStart" and not harness["preset_id"] and conversation(conv):
         record_chief(kind, hook["session_id"])

@@ -166,20 +166,6 @@ class Render(unittest.TestCase):
                size=(100, 40)):
         return side.render(mine, sel, others or {}, list(asked), keys, list(problems), note, size)
 
-    def test_the_pane_beside_a_running_asker_shows_the_to_do_and_one_line_counting_what_waits(self):
-        mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
-        asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
-        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
-        self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
-                                 "─" * 100,
-                                 "2 decisions wait: answered in the asker, or `cos queue --next` · 2 more in `cos queue`",
-                                 "restate unreachable", "q quit"])
-        self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
-        # Never more rows than the pane has: the to-do gives way.
-        short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], "", (80, 8))
-        self.assertLessEqual(len(short), 7)
-        self.assertEqual((short[0], short[-1]), ("TO-DO  driver 20", "q quit"))
-
     def test_the_merge_order_lists_ready_prs_first_then_each_after_the_task_it_waits_on(self):
         found, objects = merge_fixture()
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects)]
@@ -252,13 +238,6 @@ class Render(unittest.TestCase):
         tall = side.render([ask], 0, {}, ["no open requests"], False, [], "", (80, 24), prs)
         self.assertIn("MERGE ORDER (6)", tall)
         self.assertIn("  … 2 more", tall)
-
-    def test_a_claude_code_chiefs_pane_shows_the_merge_order_under_the_to_do(self):
-        prs = side.merge_order(*merge_fixture())
-        lines = side.todo_layout([], ["driver:", "  req-1 ship it"], [], "", (80, 20), prs)
-        self.assertEqual(lines[:4], ["TO-DO  driver 1", "driver:", "  req-1 ship it", "─" * 80])
-        self.assertEqual(lines[4], "MERGE ORDER (6)")
-        self.assertEqual(lines[-2:], ["No decision waits", "q quit"])
 
     def test_the_first_row_names_the_key_that_does_the_recommended_thing(self):
         for i, want in ((self.item(853), 'Next: Enter → approve "yes: do it" (#853)'),
@@ -726,19 +705,17 @@ class Pane(unittest.TestCase):
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
-    def test_while_the_ledgers_asker_runs_it_shows_the_to_do_and_decides_nothing(self):
-        # The ledger's asker.json names a live process (this one, with its start time): the asker asks the decisions.
+    def test_while_the_ledgers_asker_runs_it_still_shows_and_decides_the_decisions(self):
+        # The ledger's asker.json names a live process (this one, with its start time): a dismissed or interrupted
+        # asker asks nothing, so the pane stays the human's way to decide.
         (self.ledger / "asker.json").write_text(json.dumps(
             {"procs": json.loads((self.ledger / "chief.json").read_text())["procs"], "conv": "conv-asker"}))
         press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}")
-        self.until(lambda: "1 decision waits: answered in the asker, or `cos queue --next`" in screen())
-        self.assertNotIn("Which port?", screen())
+        self.until(lambda: "Which port?" in screen())
         time.sleep(self.GRACE)
-        for k in ("a", "\n", "1", "r", "j"):
-            press(k)
-        time.sleep(1)
-        self.assertNotIn("reason: ", screen())
-        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        press("a")
+        self.until(lambda: "told the chief: sent to its session" in screen())
+        self.assertEqual([e["verdict"] for e in self.log() if e["kind"] == "decision"], ["approve"])
         press("q")
         self.assertEqual(p.wait(timeout=10), 0)
 

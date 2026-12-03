@@ -437,14 +437,14 @@ class Ledger(unittest.TestCase):
         e = self.json(*argv[:-1], "--as", "human")
         self.assertEqual((e["by"], e["via"]), ("human", "terminal"))
 
-    def test_decide_dialog_records_only_an_item_its_cleared_call_asked_from_under_the_asker(self):
+    def test_decide_dialog_records_only_an_item_its_answering_call_asked_from_under_the_asker(self):
         # The asker's dialog hook: under claude, with no terminal and the asker's markers set.
         self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="asker", LEDGER_AS="driver")
         self.run_l("new", "x", "X")
         ledger = self.repo / ".git/ledger"
         (ledger / "asks").mkdir()
-        (ledger / "asks/asker-s.json").write_text(json.dumps(
-            {"cleared": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}))
+        state = {"cleared": ["toolu_1"], "answering": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}
+        (ledger / "asks/asker-s.json").write_text(json.dumps(state))
         (ledger / "asks/torn.json").write_text("{")
         argv = ("decide", "x", "approve", "--kind", "ready", "--as", "human", "--json")
         good, asker = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
@@ -466,6 +466,10 @@ class Ledger(unittest.TestCase):
         refused("--id", "l:ready:x")
         refused("--id", "l:ready:y", "--dialog", "toolu_1")  # an item the cleared call did not ask
         refused(*good, env=dict(asker, FAKE_PS_AGENT_PID="4194306"))  # a lead's claude, with a tid read from asks/
+        # A call cleared but not being answered (a dismissed dialog): the asker's own model runs again, under the asker.
+        (ledger / "asks/asker-s.json").write_text(json.dumps(dict(state, answering=[])))
+        refused(*good)
+        (ledger / "asks/asker-s.json").write_text(json.dumps(state))
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         e = self.json(*argv[:-1], *good)
         self.assertEqual((e["actor"], e["by"], e["via"]), ("human", "human", "dialog"))

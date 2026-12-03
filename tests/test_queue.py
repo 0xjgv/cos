@@ -155,10 +155,10 @@ class Queue(unittest.TestCase):
         self.watching = [r for group in rows for r in group]
         self.sync()
 
-    def cos(self, *args, input=None, env=None):
+    def cos(self, *args, input=None, env=None, timeout=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
         return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env or self.env,
-                              input=input)
+                              input=input, timeout=timeout)
 
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
@@ -770,7 +770,7 @@ class Queue(unittest.TestCase):
     def waited(self):
         """The one question `cos asker --wait` prints in the asker's conversation: the first decision it has not
         asked."""
-        r = self.cos("asker", "--wait", env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"))
+        r = self.cos("asker", "--wait", env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"), timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         q, = json.loads(r.stdout)
         return q
@@ -779,7 +779,7 @@ class Queue(unittest.TestCase):
         """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
         time."""
         code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
-                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}) "
+                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.restate()) "
                 "for q in review_queue.questions([i])]))")
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env or self.asker_env())
         self.assertEqual(r.returncode, 0, r.stderr)
@@ -898,6 +898,19 @@ class Queue(unittest.TestCase):
                          "cos: filed req-20; ledger set <task> request=req-20 links the work it starts.")
         self.assertEqual((self.decisions(), self.sends()), ([], []))
 
+    def test_the_askers_bash_never_runs_a_decide(self):
+        # Its tool shells run under the asker, where ledger decide --dialog looks for the asker's hooks.
+        for command in ("ledger decide cos-x:ask:#15 approve --dialog t1", "cos decide cos-x:ask:#15 approve",
+                        "cd /tmp && cos ledger decide cos-x:ask:#15 approve --dialog t1"):
+            said = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": command})["hookSpecificOutput"]
+            self.assertEqual(said["permissionDecision"], "deny", command)
+            self.assertIn("the asker never records a decision", said["permissionDecisionReason"])
+        self.assertIsNone(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "cos asker --wait"}))
+        # Elsewhere the human check refuses it: this hook leaves it be.
+        chief = dict(self.asker_env(), COS_ROLE="chief")
+        self.assertIsNone(self.hook("PreToolUse", chief, tool_name="Bash",
+                                    tool_input={"command": "ledger decide cos-x:ask:#15 approve"}))
+
     def test_the_askers_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
         g, r = self.question("cos-x:ready:g"), self.question("cos-x:ready:r")
         self.assertIsNone(self.ask("PreToolUse", [g, r], "t1"))
@@ -926,6 +939,9 @@ class Queue(unittest.TestCase):
 
     def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):
         g = self.question("cos-x:ready:g")
+        # Every other decision asked already: only g can be handed again.
+        for n, q in enumerate(q for q in self.live() if q != g):
+            self.assertIsNone(self.ask("PreToolUse", [q], f"t0-{n}"))
         self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
         # Its state names no ids for the call, so ledger decide --dialog refuses the record.
         state = next((self.ledger / "asks").glob("*.json"))
@@ -934,6 +950,8 @@ class Queue(unittest.TestCase):
         self.assertIn("cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: ledger: Only the human "
                       "decides", said["hookSpecificOutput"]["additionalContext"])
         self.assertEqual((self.merges(), self.decisions()), ([], []))
+        # Its answer recorded nothing: it is asked again, as it still waits.
+        self.assertEqual(self.waited(), g)
 
     def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
         r = self.question("cos-x:ready:r")

@@ -573,8 +573,11 @@ def launch(args):
         settings["hooks"]["SessionStart"].append(
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
         env["COS_TERMS"] = digest(prompt)
+        # No dialog of its own: one would hold its turn, and every lead waiting on it, until the human answers. The
+        # = form, since the flag takes a list that would swallow the words after it.
         command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
-                   json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions"]
+                   json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
+                   "--disallowedTools=AskUserQuestion"]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

@@ -1,6 +1,8 @@
 `tests/test_chief.py`: `cos chief`'s launch (claude with its model,
 `--effort xhigh` and name,
 its harness preface and `cos.md` appended and the caller's arguments,
+`--disallowedTools=AskUserQuestion`,
+so it cannot open a dialog,
 the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`,
 `LEDGER_AS=driver`,
 `COS_ROLE=chief`,
@@ -34,7 +36,11 @@ a malformed record does not block;
 `--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
 and the human's override starts a second chief that joins the live one's record.
 In Rex (a stub `rex` that logs each call),
-`cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and the asker below it (`--split below`, `--cwd` the chief's directory, labelled `cos-asker:<ledger>`, running `env LEDGER_DIR=<ledger> cos asker`),
+`cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and the asker below it (`--split below`,
+`--cwd` the chief's directory,
+labelled `cos-asker:<ledger>`,
+running `env LEDGER_DIR=<ledger> CLAUDE_CONFIG_DIR=<the chief's> cos asker`,
+with no `CLAUDE_CONFIG_DIR=` when the chief has none set),
 and records its own pane,
 not theirs;
 `--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is;

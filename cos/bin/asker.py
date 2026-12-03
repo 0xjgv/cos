@@ -71,11 +71,14 @@ def live(ledger):
 
 def open_pane(ledger, block, cwd):
     """(the asker's block, opened | reused | replaced) below block, the chief's pane, running `cos asker` in cwd,
-    where Claude Code already trusts the folder (leadpane.beside); (None, "running") while the recorded asker runs.
-    Raises leadpane.Error when Rex cannot do it."""
+    where Claude Code already trusts the folder (leadpane.beside), on the opener's Claude Code config, which the pane's
+    login shell would not set; (None, "running") while the recorded asker runs. Raises leadpane.Error when Rex cannot
+    do it."""
     if live(ledger):
         return None, "running"
-    return leadpane.beside(block, label(ledger), ["env", f"LEDGER_DIR={ledger}", "cos", "asker"],
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    command = ["env", f"LEDGER_DIR={ledger}", *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "cos", "asker"]
+    return leadpane.beside(block, label(ledger), command,
                            "--split=below", "--ratio", RATIO, "--cwd", cwd)
 
 
@@ -94,9 +97,12 @@ def launch(ledger):
         return refuse(f"{ledger.name} already has a live asker: pid {', '.join(str(p['pid']) for p in procs)}, "
                       f"conversation {rec.get('conv') or '(unknown)'}, "
                       + (f"Rex pane {rec['pane']}" if rec.get("pane") else f"outside Rex, in {rec.get('cwd') or '?'}"))
+    start = lstart(os.getpid(), timeout=10)
+    if not start:  # a record with no start time names no process live() matches: a second asker would start
+        return refuse("cannot read this process's start time (ps failed): run it again once `ps` works")
     conv, record = str(uuid.uuid4()), ledger / "asker.json"
     tmp = record.with_name("asker.json.tmp")
-    tmp.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": lstart(os.getpid(), timeout=10) or ""}],
+    tmp.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": start}],
                                "conv": conv, "pane": os.environ.get("REX_BLOCK") or None, "cwd": os.getcwd()}))
     tmp.replace(record)
     # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
@@ -112,26 +118,30 @@ def launch(ledger):
         return refuse(str(exc))
 
 
-def unasked(ledger, conv):
-    """The questions of the ledger's waiting decisions that conv has not asked, in queue order."""
+def unasked(ledger, conv, objects):
+    """The questions of the ledger's waiting decisions that conv has not asked, in queue order, by the Restate
+    objects given (review_queue.restate)."""
     try:
         asked = json.loads(claim.asks_path(ledger, conv).read_text()).get("asked") or []
     except (OSError, ValueError, AttributeError):
         asked = []
-    return [q for i in review_queue.waiting(ledger) for q in review_queue.questions([i]) if q not in asked]
+    return [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i]) if q not in asked]
 
 
 def wait(ledger, conv):
-    events, seen, read_at = Path(ledger) / "events.jsonl", None, float("-inf")
+    events, seen, objects, read_at = Path(ledger) / "events.jsonl", None, None, float("-inf")
     while True:
         try:
             stat = events.stat()
             stamp = (stat.st_mtime_ns, stat.st_size)
         except OSError:
             stamp = None
-        if stamp != seen or time.monotonic() - read_at >= READ_S:
-            seen, read_at = stamp, time.monotonic()
-            fresh = unasked(ledger, conv)
+        stale = time.monotonic() - read_at >= READ_S
+        if stamp != seen or stale:
+            if stale:
+                objects, read_at = review_queue.restate(), time.monotonic()
+            seen = stamp
+            fresh = unasked(ledger, conv, objects)
             if fresh:
                 print(json.dumps(fresh[:1]))
                 return 0

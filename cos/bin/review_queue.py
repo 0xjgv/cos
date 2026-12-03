@@ -522,13 +522,17 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None):
         return act(item, qid, verdict, reason, live, tid)
 
 
-def waiting(ledger):
-    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs not held, read
-    without Rex; with Restate down, its asks alone."""
+def restate():
+    """The Restate objects (board.read), or None while Restate is down."""
     try:
-        objects = board.read()
+        return board.read()
     except ingress.Error:
-        objects = None
+        return None
+
+
+def waiting(ledger, objects):
+    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs not held, read
+    without Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone."""
     return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
             if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not i["held"])]
 

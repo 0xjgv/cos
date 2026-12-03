@@ -221,10 +221,14 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertIn("--split=below", asker)
         self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
                          [str(self.root.resolve()), "cos-asker:ledger"])
-        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
+        # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"LEDGER_DIR={ledger}",
+                                                     f"CLAUDE_CONFIG_DIR={self.root / 'config'}", "cos", "asker"])
         # --no-side skips the side pane alone: the asker is how decisions reach the human.
-        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side"))
+        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side", env=bare))
         self.assertEqual([s[-1] for s in self.splits()], [ledger, "asker", "asker"])
+        self.assertEqual(self.splits()[-1][-5:], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
         self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
         # Outside Rex, or --help first: no pane.
         self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
@@ -471,6 +475,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                                  "--resume", "a b"])
         prompt = args[args.index("--append-system-prompt") + 1]
         self.assertIn("# Chief of staff", prompt)
+        # The asker asks the human: the chief cannot open a dialog that would hold its turn.
+        self.assertIn("--disallowedTools=AskUserQuestion", args)
         # The terms cos terms renders, and their digest, which its hook compares on a restart or compaction.
         self.assertEqual((prompt, launched), (terms.chief("claude-code"), terms.digest(prompt)))
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
