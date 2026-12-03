@@ -44,6 +44,7 @@ the weekend `cos distill` and the canary (`cos/canary.py`, the installed `cos ch
   and `REASON_NETWORK` to a path that does not exist,
   so a test that forgets its Reason stub sends nothing and never pops up the human.
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
+  Every runner on the machine shares one budget of a slot per core (lock files in `$TMPDIR/cos-test-slots`): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.

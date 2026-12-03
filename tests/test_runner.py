@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import re
@@ -9,6 +10,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 RUNNER = Path(__file__).resolve().parents[1] / "scripts" / "test.py"
 PAIR = """import unittest
@@ -52,11 +54,13 @@ def alive(pid):
 
 class RunnerTests(unittest.TestCase):
     def tree(self, files):
-        """A temp root holding the runner as scripts/test.py and files in tests/."""
+        """A temp root holding the runner as scripts/test.py and files in tests/; TMPDIR is its tmp/, so the runner
+        takes its slots there, never from the machine's."""
         root = Path(tempfile.mkdtemp(prefix="cos-runner-"))
         self.addCleanup(shutil.rmtree, root, True)
-        (root / "scripts").mkdir()
-        (root / "tests").mkdir()
+        for d in ("scripts", "tests", "tmp"):
+            (root / d).mkdir()
+        self.enterContext(mock.patch.dict(os.environ, TMPDIR=str(root / "tmp")))
         shutil.copy(RUNNER, root / "scripts" / "test.py")
         for name, text in files.items():
             (root / "tests" / name).write_text(text)
@@ -96,7 +100,8 @@ class RunnerTests(unittest.TestCase):
     def test_a_unit_sees_only_the_allowlist_the_junk_and_a_home_of_its_own(self):
         root = self.tree({"test_env.py": ENV_PROBE})
         real = Path.home() / ".local" / "state" / "cos"
-        env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "LEDGER_AS": "cos-real-lead",
+        env = {"PATH": os.environ["PATH"], "TMPDIR": os.environ["TMPDIR"], "HOME": str(Path.home()),
+               "LEDGER_AS": "cos-real-lead",
                "LEDGER_DIR": str(real / "cos-cos"), "REASON_NETWORK": str(Path.home() / ".local" / "bin" / "reason"),
                "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real)}
         run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
@@ -108,7 +113,7 @@ class RunnerTests(unittest.TestCase):
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
                              sorted(["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME",
-                                     "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
+                                     "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK", "TMPDIR",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
             self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),
                              ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir",
@@ -122,6 +127,24 @@ class RunnerTests(unittest.TestCase):
             if uv:
                 self.assertEqual(seen["UV_CACHE_DIR"], subprocess.run([uv, "cache", "dir"], env=env, text=True,
                                                                       capture_output=True).stdout.strip())
+
+    def test_a_unit_starts_only_once_a_slot_of_the_machine_s_budget_is_free(self):
+        # As another runner whose units hold every slot, one per core.
+        root = self.tree({"ok.sh": "echo ran >ran.txt\n"})
+        slots = root / "tmp" / "cos-test-slots"
+        slots.mkdir()
+        held = []
+        for i in range(os.cpu_count()):
+            f = (slots / str(i)).open("w")
+            self.addCleanup(f.close)
+            fcntl.flock(f, fcntl.LOCK_EX)
+            held.append(f)
+        runner = self.start(root)
+        time.sleep(1.5)
+        self.assertFalse((root / "ran.txt").exists(), "a unit started while every slot was held")
+        held[-1].close()
+        self.assertEqual(runner.wait(30), 0)
+        self.assertTrue((root / "ran.txt").exists())
 
     def test_sh_files_and_durable_classes_start_first_then_classes_by_their_test_count(self):
         root = self.tree({"z.sh": "true\n", "test_durable_x.py": module("DurableTests", 1),

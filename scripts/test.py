@@ -1,8 +1,11 @@
 """Run every tests/*.sh and each unittest TestCase class in tests/test_*.py as its own process, -j at a time.
 
+Every runner on the machine shares one budget of a slot per core: a unit starts only once it holds a free slot.
+
 Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the units whose name contains it)
 """
 import argparse
+import fcntl
 import json
 import os
 import re
@@ -16,9 +19,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# A unit's whole environment (see base): these few from the runner's, where the runner's HOME keeps Python's user
-# site and uv's cache, then junk where a forgotten stub would reach real state (a chief's ledger, this machine's
-# restate-server, Reason's pop-ups), and HOME, a temp dir of its own.
+# A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables, then junk
+# where a forgotten stub would reach real state (a chief's ledger, this machine's restate-server, Reason's pop-ups).
 PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
@@ -63,20 +65,37 @@ def units(env):
     return sorted(found, key=lambda u: (not first(u[0]), -tests.get(u[0], 0), u[0]))
 
 
+def slot():
+    """The fd of a free one of the machine's slots, one per core, locked until it closes (or this process dies);
+    None while every runner's units hold them all."""
+    slots = Path(tempfile.gettempdir()) / "cos-test-slots"
+    slots.mkdir(exist_ok=True)
+    for i in range(os.cpu_count()):
+        fd = os.open(slots / str(i), os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except BlockingIOError:
+            os.close(fd)
+    return None
+
+
 def run(todo, jobs, done, env):
     """Units stay in this process's group, so the canary's group kill ends them; an interrupt ends them here."""
     running = []
     try:
         while todo or running:
-            while todo and len(running) < jobs:
+            while todo and len(running) < jobs and (held := slot()) is not None:
                 name, argv = todo.pop(0)
                 out, home = tempfile.TemporaryFile(), tempfile.mkdtemp(prefix="cos-test-home-")
-                running.append((name, out, home, time.monotonic(), subprocess.Popen(
-                    argv, cwd=ROOT, env={**env, "HOME": home}, stdout=out, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)))
+                running.append((name, out, home, held, time.monotonic(), subprocess.Popen(
+                    argv, cwd=ROOT, env={**env, "HOME": home}, stdout=out, stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL)))
             time.sleep(0.1)
-            for unit in [u for u in running if u[4].poll() is not None]:
+            for unit in [u for u in running if u[5].poll() is not None]:
                 running.remove(unit)
-                name, out, home, start, proc = unit
+                name, out, home, held, start, proc = unit
+                os.close(held)
                 shutil.rmtree(home, ignore_errors=True)
                 secs = time.monotonic() - start
                 out.seek(0)
@@ -86,11 +105,12 @@ def run(todo, jobs, done, env):
         for *_, proc in running:
             proc.terminate()
         end = time.monotonic() + 5
-        for _, _, home, _, proc in running:
+        for _, _, home, held, _, proc in running:
             try:
                 proc.wait(max(end - time.monotonic(), 0))
             except subprocess.TimeoutExpired:
                 proc.kill()
+            os.close(held)
             shutil.rmtree(home, ignore_errors=True)
 
 
