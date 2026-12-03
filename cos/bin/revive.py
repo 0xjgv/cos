@@ -410,8 +410,9 @@ def auto_chief(ledger, recs, save, boot):
     r = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []})
     died, down = r.setdefault("since", int(last)), r.setdefault("down", now())
     env = dict(os.environ, LEDGER_DIR=ledger)
-    # It died with the machine, not on purpose before it: its leads come back, so it does too.
-    if boot and last < boot and (r.get("live") or boot) < boot <= down:
+    # It died with the machine, not on purpose before it: the last pass before the boot saw it live, and the first
+    # that saw it dead came after. Its leads come back, so it does too.
+    if boot and last < boot and r.get("live") and r["live"] < boot <= down:
         board = effects.read_board(env)
         if board is None:
             print(f"{label} chief: ledger read failed")
