@@ -353,7 +353,7 @@ class Contract(unittest.TestCase):
         ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
         self.assertEqual([p.name for p in ended.iterdir()], ["claude-code:t-1"])
 
-    def test_session_start_records_a_chief_whose_harness_takes_no_conversation_id_at_launch(self):
+    def test_session_start_records_the_chiefs_conversation_on_every_harness(self):
         for kind in self.kinds():
             with self.subTest(kind):
                 ledger = self.root / f"hook-ledger-{kind}"
@@ -363,10 +363,11 @@ class Contract(unittest.TestCase):
                 (ledger / "chief.json").write_text(json.dumps({
                     "procs": [{"pid": os.getpid(), "start": "x"}], "conv": None, "previous": None, "pane": None,
                     "session": None, "cwd": None, "config": None, "harness": cli}))
-                self.hook(kind, self.payload(kind, "SessionStart", "c-9", self.root),
-                          {"LEDGER_DIR": str(ledger), "COS_ROLE": "chief", "LEDGER_AS": "driver"})
+                env = {"LEDGER_DIR": str(ledger), "COS_ROLE": "chief", "LEDGER_AS": "driver"}
+                self.hook(kind, self.payload(kind, "SessionStart", "c-9", self.root), env)
                 rec = json.loads((ledger / "chief.json").read_text())
-                self.assertEqual(rec["conv"], None if identities.HARNESSES[kind]["preset_id"] else "c-9")
+                # The chief's own session names its conversation here: a Codex or agy chief's first, a Claude Code chief's after a /clear.
+                self.assertEqual(rec["conv"], "c-9")
 
     def test_session_end_marks_a_clean_exit_by_its_harness_rule(self):
         ended = Path(self.env["COS_STATE"]) / ".sessions" / "ended"
@@ -448,8 +449,8 @@ class Contract(unittest.TestCase):
             "</reason-message>\nFrom p's agent.",
             # Codex exec and agy's TUI send /compact as the prompt (captured); /clear and a command tag likewise.
             "/compact", "/compact keep the queue", "/clear", "<command-name>/compact</command-name>",
-            # The lines cos types into a chief: the doorbell's and a resumed agy chief's first.
-            doorbell.LINE, chief.AGY_RESUMED, "  \n ")
+            # The lines cos types into a chief: the doorbell's two and a resumed agy chief's first.
+            doorbell.LINE, doorbell.DECISION, chief.AGY_RESUMED, "  \n ")
         for kind in self.kinds():
             with self.subTest(kind):
                 ledger, env = self.chief_env(kind)

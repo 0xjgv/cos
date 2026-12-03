@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """cos side <ledger>: the side pane `cos chief` opens beside the chief, a third of its tab, labelled cos-side:<ledger>.
 It shows, top to bottom: the ledger's open requests (the to-do, always open, a third of the rows at most), the
-ledger's open PRs in the order to merge them (read-only, each number a link on a terminal), a row naming the selected
-item's recommended action and its key, a line counting other ledgers' items, cos queue's items one row each (the
-selected one marked, j/k or the arrows move it), the selected one in full, and the keys it takes in words (? shows
-them all). It decides the selected item with --next's keys, through the same code. It reads the ledgers beside its
-own: each one's events.jsonl once a second, and their boards and inboxes again when one changes; Rex (rex-agents
-status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh call, no model turn.
-Only the human decides: it refuses inside an agent.
+ledger's open PRs in the order to merge them (read-only, each number a link on a terminal), the decisions waiting on
+the human in every ledger, oldest first, each with its age and ledger, ! on one past COS_ASK_AFTER_MIN (read-only), a
+row naming the selected item's recommended action and its key, a line counting other ledgers' items, cos queue's
+items one row each (the selected one marked, j/k or the arrows move it), the selected one in full, and the keys it
+takes in words (? shows them all). It decides the selected item with --next's keys, through the same code. It reads
+the ledgers beside its own: each one's events.jsonl once a second, and their boards and inboxes again when one
+changes; Rex (rex-agents status and each lead's pane) and Restate (one admin SQL query) at most once a minute. No gh
+call, no model turn. Only the human decides: it refuses inside an agent.
 On the ledger of a Claude Code chief, which asks the human its decisions itself (AskUserQuestion; cos claim-hook
-records the answers), it shows the to-do, the merge order and one line counting what waits, and takes q alone.
+records the answers), it shows the to-do, the merge order, the waiting decisions and one line on where they are
+answered, and takes q alone.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -37,6 +39,8 @@ READ_S = 60  # Rex and Restate are read again this often
 GRACE_S = 1.5  # a key this soon after a refresh brings a new item to the selection is not applied to it
 ESC_S = 0.05  # an escape sequence's bytes after its ESC arrive within this
 MERGE_ROWS = 5  # the merge order's PR rows at most, its "… N more" row among them
+WAIT_ROWS = 6  # the waiting decisions' rows at most on a pane that decides, its header and "… N more" row among them
+LATE = "\x1b[1;31m"  # an overdue decision's row on a terminal: bold red
 # A PR flag's word in the merge order, the first one set winning.
 FLAG_WORDS = (("conflict", "conflict"), ("ci-failed", "failing"), ("changes-requested", "changes requested"),
               ("review-threads", "threads open"), ("pr-comments", "comments open"))
@@ -214,14 +218,23 @@ def merge_order(found, objects, verdicts=lambda task, sha: set()):
     return ordered
 
 
+def capped(items, cap):
+    """(the items a section shows under its header in cap rows at most, a row counting the rest when it cuts them),
+    else None when not one fits."""
+    if not items or cap < min(3, len(items) + 1):
+        return None
+    shown = items if len(items) <= cap - 1 else items[:max(0, cap - 2)]
+    return shown, [f"  … {len(items) - len(shown)} more"] if len(shown) < len(items) else []
+
+
 def merge_rows(prs, width, cap):
     """(the merge order's lines in cap rows at most, each PR row's (row, its PR number's text, url)): a header, a row
     per PR, and past cap a row counting the rest; below COMPACT columns, a PR's number and status only. Nothing when
     not one PR row fits."""
-    if not prs or cap < min(3, len(prs) + 1):
+    got = capped(prs, cap)
+    if not got:
         return [], []
-    shown = prs if len(prs) <= cap - 1 else prs[:max(0, cap - 2)]
-    rows = []
+    (shown, more), rows = got, []
     for n, r in enumerate(shown, 1):
         ref = f"#{r['number']}"
         if width < COMPACT:
@@ -231,14 +244,44 @@ def merge_rows(prs, width, cap):
             row = head + cut(r["title"], max(1, width - len(head) - len(tail))).ljust(width - len(head) - len(tail))
             row = cut(row + tail, width)
         rows.append((row, ref, r["url"]))
-    more = [f"  … {len(prs) - len(shown)} more"] if len(shown) < len(prs) else []
     return [f"MERGE ORDER ({len(prs)})"] + [row for row, _, _ in rows] + more, rows
 
 
-def linked(lines, rows):
-    """lines with each merge order row's PR number an OSC 8 hyperlink to its PR, for a terminal only."""
+def decision(i):
+    """Whether queue item i is a decision waiting on the human: an ask, or a ready PR not held."""
+    return i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held")
+
+
+def decisions(items):
+    """The decisions among queue items, every ledger's, oldest first; one of unknown age last."""
+    return sorted(filter(decision, items), key=lambda i: (i["age_s"] is None, -(i["age_s"] or 0)))
+
+
+def waiting_rows(items, width, cap):
+    """(the waiting decisions' lines in cap rows at most, the overdue rows): a header counting them and the overdue,
+    then a row each in items' order, ! on one overdue (claim.overdue), with its age, ledger, kind's icon and short
+    title, and past cap a row counting the rest. Nothing when not one row fits."""
+    got = capped(items, cap)
+    if not got:
+        return [], set()
+    shown, more = got
+    age_w = max(len(i["age"]) for i in shown)
+    # The ledger gives way to keep 10 columns for the title: the row is "! ", age, 2 spaces, ledger, 2 spaces, "? ".
+    ledger_w = max(1, min(max(len(i["ledger"]) for i in shown), width - age_w - 8 - 10))
+    rows = [cut(f"{'!' if claim.overdue(i) else ' '} {i['age']:>{age_w}}  {cut(i['ledger'], ledger_w):<{ledger_w}}  "
+                f"{ICON[i['kind']]} {title(i['ask'])}", width) for i in shown]
+    n, head = sum(map(claim.overdue, items)), f"WAITING ON YOU ({len(items)})"
+    after = claim.env_minutes("COS_ASK_AFTER_MIN", claim.ASK_AFTER_MIN)
+    return ([spread(head, f"! past {after:g}m: {n}", width) if n else head] + rows + more,
+            {r for r in rows if r.startswith("!")})
+
+
+def styled(lines, rows, late):
+    """lines for a terminal: each merge order row's PR number an OSC 8 hyperlink to its PR, and each overdue row
+    (late) bold red."""
     links = {row: (ref, url) for row, ref, url in rows}
-    return [line.replace(links[line][0], f"\x1b]8;;{links[line][1]}\x1b\\{links[line][0]}\x1b]8;;\x1b\\", 1)
+    return [f"{LATE}{line}\x1b[0m" if line in late
+            else line.replace(links[line][0], f"\x1b]8;;{links[line][1]}\x1b\\{links[line][0]}\x1b]8;;\x1b\\", 1)
             if line in links else line for line in lines]
 
 
@@ -351,41 +394,46 @@ def to_do(asked, rows):
     return block[:keep] + [f"  … {left} more"]
 
 
-def waits(mine):
-    """The line counting this ledger's items for a Claude Code chief's pane: its decisions (asks, ready PRs) answered
-    in the chief, and the rest (a lead's prompt, a stalled PR) in cos queue."""
-    asked = sum(i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held") for i in mine)
+def waits(mine, waiting):
+    """The line under the waiting decisions on a Claude Code chief's pane: how many are this ledger's, answered in
+    the chief, and the rest of its items (a lead's prompt, a stalled PR) in cos queue."""
+    asked = sum(map(decision, mine))
     rest = len(mine) - asked
-    line = (f"{asked} decision{'s wait' if asked != 1 else ' waits'}: answered in the chief, or `cos queue --next`"
-            if asked else "No decision waits")
+    line = (f"{asked} here: answered in the chief, or `cos queue --next`" if asked
+            else "None here: answered in their chiefs, or `cos queue --next`" if waiting else "No decision waits")
     return line + (f" · {rest} more in `cos queue`" if rest else "")
 
 
-def todo_layout(mine, asked, problems, note, size, prs=(), links=False):
-    """A Claude Code chief's pane: the to-do and the merge order (prs, half the rows at most) in every row the
-    waiting line, the problems, the last note (a redelivery's lines) and the q key leave."""
+def todo_layout(mine, asked, problems, note, size, prs=(), links=False, waiting=()):
+    """A Claude Code chief's pane: the to-do, the merge order (prs) and the waiting decisions (half the rows at least
+    when they need them) in every row the line under them, the problems, the last note (a redelivery's lines) and the
+    q key leave; the merge order takes half the rows the decisions leave at most."""
     width, rows = max(size[0], 20), max(size[1], 4)
-    tail = wrap(waits(mine), width) + list(problems) + wrap(note, width) + ["q quit"]
+    tail = wrap(waits(mine, waiting), width) + list(problems) + wrap(note, width) + ["q quit"]
     room = rows - 1 - len(tail)
-    merge, linkable = merge_rows(prs, width, min(MERGE_ROWS + 1, (room - 2) // 2))
-    top = to_do(asked, room - 1 - len(merge) - bool(merge))
+    hold = min(len(waiting) + 1, max(3, room // 2)) if waiting else 0
+    merge, linkable = merge_rows(prs, width, min(MERGE_ROWS + 1, (room - hold - 2) // 2))
+    top = to_do(asked, room - hold - 1 - len(merge) - bool(merge))
+    # The decisions take every row the to-do and the merge order leave.
+    wait, late = waiting_rows(waiting, width, room - len(top) - bool(top) - len(merge) - bool(merge))
     lines = [cut(line, width) for line in top + ["─" * width] * bool(top) + merge + ["─" * width] * bool(merge)
-             + tail][-(rows - 1):]
-    return linked(lines, linkable) if links else lines
+             + wait + tail][-(rows - 1):]
+    return styled(lines, linkable, late) if links else lines
 
 
-def render(mine, sel, others, asked, keys, problems, note, size, prs=()):
+def render(mine, sel, others, asked, keys, problems, note, size, prs=(), waiting=()):
     """The pane's lines: layout's, without whether it hid the options."""
-    return layout(mine, sel, others, asked, keys, problems, note, size, prs)[0]
+    return layout(mine, sel, others, asked, keys, problems, note, size, prs, waiting=waiting)[0]
 
 
-def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=False):
+def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=False, waiting=()):
     """(the pane's lines, whether the selected ask's options are hidden) for a terminal of size (columns, rows):
     mine, this ledger's items in queue order, sel, the selected one's index, others, {ledger: items} elsewhere, asked,
-    the open requests' lines, keys, whether every key shows in place of the selected item, prs, the merge order, and
-    links, whether its PR numbers are links (a terminal's). An ask's options and the next row are never cut while a
-    key can choose one: the question's body, then the list, then the to-do give way; options too many for the pane
-    even so show as HIDDEN, and run refuses Enter, 1-9 and a. The merge order takes only the rows these leave."""
+    the open requests' lines, keys, whether every key shows in place of the selected item, prs, the merge order,
+    links, whether its PR numbers are links and overdue rows red (a terminal's), and waiting, every ledger's waiting
+    decisions. An ask's options and the next row are never cut while a key can choose one: the question's body, then
+    the list, then the to-do give way; options too many for the pane even so show as HIDDEN, and run refuses Enter,
+    1-9 and a. The merge order, then the waiting decisions, take only the rows these leave."""
     width, rows = max(size[0], 20), max(size[1], 4)
     i = mine[sel] if mine else None
     elsewhere = sum(others.values())
@@ -415,7 +463,8 @@ def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=F
         # Past them, the to-do, then the counts.
         spare = room - len(head) - len(opts)
         merge, linkable = merge_rows(prs, width, min(MERGE_ROWS + 1, spare - 3))
-        lines = ([f"TO-DO  {summary(asked)}"] if spare > 0 else []) + merge + head
+        wait, late = waiting_rows(waiting, width, min(WAIT_ROWS, spare - 3 - len(merge)))
+        lines = ([f"TO-DO  {summary(asked)}"] if spare > 0 else []) + merge + wait + head
         lines += [f"needs you {len(mine)} · other {elsewhere}"] if spare > 1 else []
         if keys or opts:
             lines += opts
@@ -430,6 +479,8 @@ def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=F
         keep = len(head) + 1 + min(len(mine), max(3, rows // 4)) + (len(opts) if keys or opts else 4 * bool(i))
         merge, linkable = merge_rows(prs, width, min(MERGE_ROWS + 1, room - len(lines) - keep - 1))
         lines += merge + ["─" * width] * bool(merge)
+        wait, late = waiting_rows(waiting, width, min(WAIT_ROWS, room - len(lines) - keep - 1))
+        lines += wait + ["─" * width] * bool(wait)
         counts = ", ".join(f"{k} {v}" for k, v in sorted(others.items()))
         lines += head + [spread(f"NEEDS YOU ({len(mine)})",
                                 f"other ledgers: {elsewhere}" + (f" ({counts})" if elsewhere else ""), width)]
@@ -444,14 +495,14 @@ def layout(mine, sel, others, asked, keys, problems, note, size, prs=(), links=F
             # The question's body gives way to its options, which come with their own rule.
             lines += body[:max(1, room - len(lines) - len(opts) + 1)] + opts[1:] if opts else body
     lines = [cut(line, width) for line in lines[:max(0, room)] + tail][-(rows - 1):]
-    return (linked(lines, linkable) if links else lines), hidden
+    return (styled(lines, linkable, late) if links else lines), hidden
 
 
 def refresh(ledger, passed, read, reads):
     """(this ledger's items not passed, Counter of other ledgers' items, its board for the requests, problems, the Rex
-    and Restate read used, its merge order). A pass holds an item's instance (review_queue.instance), so a lead's next prompt or a
-    PR's next head shows, and is forgotten once the queue no longer lists it. reads caches each lead pane's records
-    until the next minute read."""
+    and Restate read used, its merge order, every ledger's waiting decisions oldest first, passed or not). A pass
+    holds an item's instance (review_queue.instance), so a lead's next prompt or a PR's next head shows, and is
+    forgotten once the queue no longer lists it. reads caches each lead pane's records until the next minute read."""
     items, problems, live, objects = review_queue.queue(reads=reads, read=read)
     passed.intersection_update(review_queue.instance(i) for i in items)
     env = dict(os.environ, LEDGER_DIR=ledger)
@@ -461,7 +512,7 @@ def refresh(ledger, passed, read, reads):
     mine = [i for i in items if i["ledger"] == name and review_queue.instance(i) not in passed]
     # The human's verdicts from each open PR's task history, read with the board: on a ledger event or the minute read.
     prs = merge_order(found, objects, lambda task, sha: review_queue.verdicts(task, sha, env))
-    return mine, others, found, problems, (live, objects), prs
+    return mine, others, found, problems, (live, objects), prs, decisions(items)
 
 
 def key(fd):
@@ -506,7 +557,7 @@ def run(ledger):
                     note = ""  # another event since the last key: what that key did is old news
                 if stale:
                     read, read_at, reads = None, now, {}
-                mine, others, found, problems, read, prs = refresh(ledger, state["passed"], read, reads)
+                mine, others, found, problems, read, prs, waiting = refresh(ledger, state["passed"], read, reads)
                 seen, sel = stamp, place(mine, chosen, sel)
             item = mine[sel] if mine else None
             if (item and review_queue.instance(item)) != chosen:  # a new item, or the same one at a new head
@@ -514,8 +565,9 @@ def run(ledger):
                 since = time.monotonic()  # after the refresh, which can take a second: the grace starts at the draw
             size, todo = tuple(os.get_terminal_size(fd)), claim.asks_in_chief(ledger)
             links = sys.stdout.isatty()  # the merge order's links only to a terminal
-            lines, hidden = ([todo_layout(mine, requests(found), problems, note, size, prs, links), False] if todo
-                             else layout(mine, sel, others, requests(found), keys, problems, note, size, prs, links))
+            lines, hidden = ([todo_layout(mine, requests(found), problems, note, size, prs, links, waiting), False]
+                             if todo else layout(mine, sel, others, requests(found), keys, problems, note, size, prs,
+                                                 links, waiting))
             if (size, lines) != drawn:
                 sys.stdout.write(CLEAR + "\n".join(lines) + "\n")
                 sys.stdout.flush()
