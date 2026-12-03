@@ -65,6 +65,32 @@ GATED_REASON = "the human merges: cos queue"
 # (no call is answering then), and this says why at once. Named anywhere in the command, as a merge is.
 DECIDES = re.compile(r"\b(?:ledger|cos)\s+decide\b")
 DECIDES_REASON = "the asker never records a decision: its hook records the human's answers"
+# A pattern kill, which the guard denies too: pkill, killall, a kill in a command that runs a pid lookup (pgrep,
+# pidof, ps), or a kill of pid -1 (every process the user owns) or 0 (the caller's group).
+KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
+               "command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid "
+               "lookup and a kill as separate commands")
+# Words that run the words after them, each with its options that take a value (timeout's duration follows them),
+# and the shell keywords a command can follow.
+RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
+             "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
+                      "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
+                      "--other-user"),
+             "doas": ("-a", "-C", "-u"), "exec": ("-a",), "nohup": (), "time": (), "command": (),
+             "timeout": ("-s", "-k", "--signal", "--kill-after"), "nice": ("-n", "--adjustment"), "setsid": (),
+             "stdbuf": ("-i", "-o", "-e", "--input", "--output", "--error"), "caffeinate": ("-t", "-w"),
+             "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
+                       "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars",
+                       "--process-slot-var"),
+             **dict.fromkeys(("!", "{", "if", "then", "elif", "else", "do", "while", "until"), ())}
+SHELLS = ("sh", "bash", "zsh", "dash")
+# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|.
+REDIRECT = re.compile(r"&?[<>]+[&|]?")
+# Programs that look up pids, and one in a kill's quoted or backticked command substitution: kill "$(pgrep -f x)".
+FINDERS = {"pgrep", "pidof", "ps"}
+FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:%s)\b" % "|".join(sorted(FINDERS)))
+# A line that does not lex alone is read with these as blanks: bash's $'it\'s', or a quote another line closes.
+QUOTING = re.compile(r"[\"'\\]")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
@@ -124,8 +150,14 @@ def git_push(words, here):
     return here, (args[0] if args else None), args[1:]
 
 
-def tokens(text):
-    lex = shlex.shlex(text, posix=True, punctuation_chars=";&|()<>\n")
+class BashLex(shlex.shlex):
+    """shlex whose comment starts where bash's does, at a word's start: a#b and $# are words."""
+    # read_token() looks in commenters at each character; in a word (its state "a") bash starts no comment.
+    commenters = property(lambda self: "" if self.state == "a" else "#", lambda self, value: None)
+
+
+def tokens(text, lexer=shlex.shlex):
+    lex = lexer(text, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace, lex.whitespace_split = " \t\r", True
     try:
         return list(lex)
@@ -133,37 +165,52 @@ def tokens(text):
         return []
 
 
-def scan(lexed, here, found, cd=True):
-    words = []
+def simple(lexed):
+    """Each simple command in lexed (tokens()), as its words: they split at ; & | ( ) and newlines, and a
+    redirection (> f, 2>&1, a heredoc's << word) is left out, its target included, while the command goes on."""
+    words, target = [], False
     for token in [*lexed, ";"]:
         if not re.fullmatch(r"[;&|()<>\n]+", token):
-            words.append(token)
+            if not target:
+                words.append(token)
+            target = False
             continue
-        if token[0] in "<>" and words and words[-1].isdigit():
-            words.pop()  # the fd of 2>&1
+        if REDIRECT.fullmatch(token):  # not <( or >(, whose next word runs
+            if words and words[-1].isdigit() and token[0] in "<>":
+                words.pop()  # the fd of 2>&1
+            target = True
+            continue
+        target = False
+        yield words
+        words = []
+
+
+def scan(lexed, here, found, cd=True):
+    for words in simple(lexed):
         if cd and words[:1] == ["cd"] and len(words) > 1:
             here = os.path.join(here, os.path.expanduser(words[1]))
         push = git_push(words, here)
         if push and push not in found:
             found.append(push)
-        words = []
     return here
 
 
 def bodies(lines):
-    """The indexes of lines inside a heredoc, terminator included: a `cd` there is text, not a move.
-    shortcut: a quoted `<< word` reads as a heredoc, which only stops later lines from moving the cwd."""
-    inside, ends = set(), []
-    for i, line in enumerate(lines):
-        if ends:
-            inside.add(i)
-            tabs, end = ends[0]
-            if (line.lstrip("\t") if tabs else line) == end:
-                ends.pop(0)
-            continue
+    """The indexes of lines inside a heredoc, terminator included: a `cd` or `pkill` there is text, not a command.
+    A `<< word` whose terminator never comes is not a heredoc (echo "a <<b"), so its lines stay.
+    shortcut: a quoted `<< word` whose terminator does come reads as one, which hides the lines between."""
+    inside, i = set(), 0
+    while i < len(lines):
+        line, i = lines[i], i + 1
         for m in HEREDOC.finditer(line):
-            if line[:m.start()].count("$((") <= line[:m.start()].count("))"):
-                ends.append((m[1] == "-", m[2] or m[3] or m[4]))
+            if line[:m.start()].count("$((") > line[:m.start()].count("))"):
+                continue
+            tabs, end = m[1] == "-", m[2] or m[3] or m[4]
+            close = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if tabs else lines[k]) == end),
+                         None)
+            if close is not None:  # a line's heredocs take their bodies in turn
+                inside.update(range(i, close + 1))
+                i = close + 1
     return inside
 
 
@@ -302,8 +349,89 @@ def antigravity(hook):
             "prompt": hook.get("lastUserInput"), "turn_id": hook.get("initialNumSteps")}
 
 
+def program(words):
+    """words from the program they run on: past variable assignments and each word that runs the next (RUNS_NEXT),
+    with its options; none for `command -v`, which runs nothing, and env itself for `env -S`, which runs a script."""
+    while words:
+        name = os.path.basename(words[0])
+        if re.match(r"[A-Za-z_]\w*=", words[0]):
+            words = words[1:]
+            continue
+        if name not in RUNS_NEXT:
+            return words
+        words = words[1:]
+        while words and words[0].startswith("-"):
+            if name == "command" and re.fullmatch(r"-\w*[vV]\w*", words[0]):
+                return []
+            if name == "env" and re.match(r"-S|--split-string", words[0]):
+                return [name, *words]
+            words = words[2 if words[0] in RUNS_NEXT[name] else 1:]
+        if name == "timeout":
+            words = words[1:]
+    return words
+
+
+def script(words):
+    """The script a command's words run, else None: a shell's first word past its options when they hold -c (one
+    holding o takes the next word: bash -o pipefail -c), eval's words, or env -S's string and the words after it."""
+    name = os.path.basename(words[0])
+    if name == "eval":
+        return " ".join(words[1:])
+    if name == "env":
+        return " ".join([re.sub(r"^(?:-S|--split-string=?)", "", words[1]), *words[2:]])
+    if name not in SHELLS:
+        return None
+    i, runs = 1, False
+    while i < len(words) and words[i].startswith(("-", "+")):
+        runs = runs or bool(re.fullmatch(r"-\w*c\w*", words[i]))
+        i += 2 if re.fullmatch(r"[-+]\w*[oO]\w*", words[i]) else 1
+    return words[i] if runs and i < len(words) else None
+
+
+def everyone(args):
+    """Whether kill's args signal pid -1 (every process the user owns) or 0 (the caller's group): kill -9 -1."""
+    if args[:1] in (["-s"], ["-n"]):
+        args = args[2:]
+    elif len(args) > 1 and args[0].startswith("-") and args[0] != "--":
+        args = args[1:]  # the signal: kill -9 or -TERM
+    return bool({"-1", "0"} & set(args[1:] if args[:1] == ["--"] else args))
+
+
+def commands(text):
+    """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
+    body is text and left out, and a command's script (script()) is read the same way. Text that does not lex whole
+    is read a line at a time, and a line that does not lex alone with its quoting as blanks (QUOTING)."""
+    lines = CONTINUED.sub(r"\1", text).split("\n")
+    inside = bodies(lines)
+    kept = [line for i, line in enumerate(lines) if i not in inside]
+    # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
+    lexed = tokens("\n\n".join(kept), BashLex) or [
+        token for line in kept
+        for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
+    for words in map(program, simple(lexed)):
+        if not words:
+            continue
+        yield words
+        run = script(words)
+        if run:
+            yield from commands(run)
+
+
 def gated(command):
-    return isinstance(command, str) and any(p.search(command) for p in HUMAN_GATED)
+    """The PreToolUse guard's reason to deny command, else None."""
+    if not isinstance(command, str):
+        return None
+    if any(p.search(command) for p in HUMAN_GATED):
+        return GATED_REASON
+    if "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
+        return None
+    found = list(commands(command))
+    names = {os.path.basename(words[0]) for words in found}
+    kills = [words[1:] for words in found if os.path.basename(words[0]) == "kill"]
+    fed = names & FINDERS or any(FED.search(w) for args in kills for w in args)
+    if names & {"pkill", "killall"} or kills and (fed or any(map(everyone, kills))):
+        return KILL_REASON
+    return None
 
 
 def ancestors():
@@ -562,14 +690,14 @@ def main(kind=None):
         return
     if event == "PreToolUse":
         command = hook["tool_input"]["command"]
-        denied = GATED_REASON if gated(command) else \
-            DECIDES_REASON if asker(kind, conv) and isinstance(command, str) and DECIDES.search(command) else None
+        why = gated(command) or (DECIDES_REASON if asker(kind, conv) and isinstance(command, str)
+                                 and DECIDES.search(command) else None)
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
-            print(json.dumps({"decision": "deny", "reason": denied} if denied else {"decision": "allow"}))
-        elif denied:
+            print(json.dumps({"decision": "deny", "reason": why} if why else {"decision": "allow"}))
+        elif why:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                     "permissionDecisionReason": denied}}))
+                                                     "permissionDecisionReason": why}}))
         return
     if event == "SessionStart" and conversation(conv):
         record_chief(kind, hook["session_id"])
