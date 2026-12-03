@@ -672,6 +672,20 @@ class DoctorTests(unittest.TestCase):
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator reads Restate's PRs")
 
+    def test_an_item_is_filed_under_the_state_root_its_ledgers_were_read_from(self):
+        """LEDGER_DIR names the state root the ledgers are read from (claim.state_root), over COS_STATE: cos flag
+        files under that root too, not under COS_STATE's."""
+        self.cos_chief()
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
+        elsewhere = self.dir / "elsewhere"
+        elsewhere.mkdir()
+        self.env.update(LEDGER_DIR=str(self.state / "cos-b"), COS_STATE=str(elsewhere))
+        got = self.doctor("--alert")
+        self.assertEqual(got.stderr, "")
+        self.env["COS_STATE"] = str(self.state)
+        self.assertEqual([i["key"] for i in self.inbox()], ["poller-lag"])
+
     def test_the_poller_lag_problem_says_whether_the_load_explains_it(self):
         self.real_ledger()
         self.task("cos-b", "t212", pr=PR212)
