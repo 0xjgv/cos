@@ -356,7 +356,8 @@ got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
 # commit (baseRefOid), or an ancestor of it, whose tree is git's clean merge of its parents: not a merge with an edit
 # of its own (a space dropped too), one that commits its conflict, a merge of another branch (whatever the local
-# origin/main holds), a commit of the lead's own under a base merge, a head that dropped the reviewed commit, nor a base
+# origin/main holds), a commit of the lead's own under a base merge, a head that dropped the reviewed commit, an answer at
+# the head's second parent, nor a base
 # commit the worktree lacks.
 retask 'del(.fields.check, .fields.review_waived) | .history = []'
 g() { git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
@@ -388,6 +389,8 @@ other=$(g commit-tree -p "$fork" -m "another branch" "$(tree $'1\n2\n3\n4\n5\n' 
 mixed=$(g commit-tree -p "$change" -p "$other" -m "merge it" "$(tree $'1\nA B\n3\n4\n5\n' $'z\n')")
 own=$(g commit-tree -p "$change" -m fix "$(tree $'1\nA B\nTHREE\n4\n5\n' $'x\n')")
 buried=$(g commit-tree -p "$own" -p "$base" -m "merge main" "$(tree $'1\nA B\nTHREE\n4\n5\n' $'y\n')")
+onbase=$(g commit-tree -p "$change" -m "main takes the change" "$(tree $'1\nA B\n3\n4\n5\n' $'x\n')")
+second=$(g commit-tree -p "$fork" -p "$change" -m "merge it" "$(g merge-tree --write-tree "$fork" "$change" | head -n 1)")
 dropped=$(g commit-tree -p "$change" -m "a fix the head lacks" "$(tree $'1\nA B\n3\n4\n5\n6\n' $'x\n')")
 reviewed "{model: \"gpt-6.2-astra\", head: \"$change\"}"
 passes "a base merge since the answer" "$merged" "$base"
@@ -408,6 +411,8 @@ at "$buried" "$base"
 refuses "a commit of the lead's own under a base merge" "$(none claude "${buried:0:7}")"
 at "$merged" 2222222222222222222222222222222222222222
 refuses "a base commit the worktree lacks" "$(none claude "${merged:0:7}")"
+at "$second" "$onbase"
+refuses "an answer at the head's second parent, not on its first-parent line" "$(none claude "${second:0:7}")"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$dropped\"}"
 at "$merged" "$base"
 refuses "an answer at a commit the head dropped" "$(none claude "${merged:0:7}")"

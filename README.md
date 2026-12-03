@@ -1257,7 +1257,7 @@ and whose `head`,
 the asker's worktree `HEAD` that `cos teammate ask` logs,
 is the PR head or an earlier commit followed only by clean merges of the PR's base commit (`baseRefOid`).
 A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
-An earlier commit counts when it is an ancestor of the head and each commit after it on the head's first-parent line is a merge of two parents whose second is the base commit or its ancestor,
+An earlier commit counts when the head's first-parent line reaches it (a commit merged in as a second parent does not count) and each commit after it on that line is a merge of two parents whose second is the base commit or its ancestor,
 and whose tree is the one `git merge-tree --write-tree` gives for its parents without a conflict,
 so a clean merge of the base keeps the review,
 while a commit of the lead's own,
@@ -1266,7 +1266,7 @@ a merge of another branch and a rebase each need another,
 as does a base or reviewed commit missing from the worktree.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
-A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset and the one `cos chief` gives its session, while a lead runs as its task) or its reason is blank.
+A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset and the one `cos chief` gives its session, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limit: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field; and any local process can write the teammate log, which is cos's record, not the lead's evidence.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
