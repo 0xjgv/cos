@@ -1537,7 +1537,8 @@ Nothing reads that file to act, nothing is approved for you, and no permission c
 ### Suggestion box
 
 Friction an agent hits in another repo's tooling, or a change it would propose there, goes in that repo's suggestion box: `cos flag <repo> "<idea>" --idea --problem "<what it observed>" --evidence <path>`.
-It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger and the idea>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
+It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger, the sender and the idea>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
+The same idea from another `<ledger>/<task>` is an item of its own.
 An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
 Each `cos distill` run, an empty week included, triages the box (`cos/bin/ideas.py`).
 The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`; an open idea with no cause starts the session in a week with no closed task.

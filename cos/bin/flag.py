@@ -4,10 +4,10 @@ found in another repo's code, cos's own included, as an open inbox item for that
 its live Reason address.
 
 cos flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...: files an improvement
-idea for that repo in its suggestion box instead (ledger ask - --to ideas --as flag), keyed idea:<hash of the ledger and
-the idea>, and rings no one: the weekly cos distill folds and ranks the box and asks the human about the top ideas
-(ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is refused (exit 2): the box
-takes what an agent observed, not a wish.
+idea for that repo in its suggestion box instead (ledger ask - --to ideas --as flag), keyed idea:<hash of the ledger,
+the sender's <ledger>/<task> and the idea>, and rings no one: the weekly cos distill folds and ranks the box and asks the
+human about the top ideas (ideas.py). An idea with neither --problem nor --evidence, or --problem without --idea, is
+refused (exit 2): the box takes what an agent observed, not a wish.
 
 The target, first hit wins: a repo directory, for the ledger whose chief.json cwd shares its main checkout, else none; a ledger
 under the state root by name; cos-<target>; owner/repo or a GitHub URL, for the ledger whose chief's origin it is.
@@ -139,8 +139,10 @@ def main(argv):
     who, head = sender(word)
     text = f"{head}: {issue}" + (f"\nproblem: {problem}" if problem else "") + \
         (f"\nevidence: {' '.join(shlex.quote(os.path.abspath(e)) for e in a.evidence)}" if a.evidence else "")
-    key = a.key or f"{word.lower()}:" + \
-        hashlib.sha256(f"{name}\n{' '.join(issue.lower().split())}".encode()).hexdigest()[:16]
+    # An idea's key holds its sender too: the same idea from another source is an item of its own, which the triage
+    # counts as a source.
+    hashed = [name, *([who] if a.idea else []), " ".join(issue.lower().split())]
+    key = a.key or f"{word.lower()}:" + hashlib.sha256("\n".join(hashed).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", to, "--as", "flag", "--json", "--key", key,
                                env=dict(os.environ, LEDGER_DIR=ledger))
     if not ok:

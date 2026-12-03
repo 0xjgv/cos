@@ -234,6 +234,11 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(self.owed(self.cos_x), "None")
         self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #2 in cos-x; rang its chief\n")
         self.assertEqual(self.owed(self.cos_x), "1 open item in ledger inbox")
+        # The same idea from another source is an item of its own: the triage counts that source.
+        other = self.flag("x", "cache the board", "--idea", "--problem", "board took 9s",
+                          env=dict(self.env, LEDGER_AS="me-other"))
+        self.assertEqual(other.stdout, "filed idea #3 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        self.assertTrue(self.items(self.cos_x)[-1]["text"].startswith("IDEA from cos-me/me-other "))
 
     def test_an_idea_with_no_observation_or_a_problem_with_no_idea_is_refused(self):
         before = self.events()
