@@ -364,7 +364,8 @@ HELP = (
             "with an older rex-agents that lacks --settings the lead keeps its own memory, skills and plugins, and "
             "`cos start` says so",
             "the lead's PATH starts with cos/shims: its git refuses a direct `git stash` but `git stash list`, since the "
-            "stash is shared by every worktree of a repo, and says how to test committed code instead, but does not see git by absolute path, git aliases, hooks, --autostash, "
+            "stash is shared by every worktree of a repo, and says how to see a test fail before a fix instead, but "
+            "does not see git by absolute path, git aliases, hooks, --autostash, "
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),

@@ -1,6 +1,6 @@
 `tests/cos-start-shims.sh` (it sources `tests/cos-start.bash`) starts lead `a` and runs the shims on the PATH its launch passed, which starts with the packaged `cos/shims`.
 The git shim refuses `git stash` in every spelling (a sibling worktree's stash kept),
-names `git show HEAD:<path>` in its refusal,
+names `git show <commit before the fix>:<path>` in its refusal,
 passes `git stash list` and `git --help stash` through,
 keeps an empty PATH component,
 exits 127 when it is all of PATH,

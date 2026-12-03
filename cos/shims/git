@@ -18,7 +18,7 @@ done
 case $stash in
   ''|list) ;;
   *)
-    echo "git: cos leads may not run git stash: the stash is shared by every worktree of this repository. Commit your work on your branch instead. To run a test against the committed code, commit first, swap the file in with git show HEAD:<path> >\"<path>\", and restore it with git checkout HEAD -- <path>." >&2
+    echo "git: cos leads may not run git stash: the stash is shared by every worktree of this repository. Commit your work on your branch instead. To see a test fail before your fix, commit, swap the old file in with git show <commit before the fix>:<path> >\"<path>\", run the test, and restore it with git checkout HEAD -- <path>." >&2
     exit 1 ;;
 esac
 . "${0%/*}/next-path.sh"
