@@ -1,7 +1,7 @@
 You can approve a ready PR once, to merge when verified, and cos merges it later at a newer head with no further question.
 The chief's question on a ready PR offers `Merge when verified @<sha7>` beside `Merge #<n> @<sha7>` and `Hold`;
 `cos decide --standing <id>...` and `cos queue --serve`'s Merge when verified button give the same standing approval, which `ledger decide --standing --sha <40-hex head> --pr <url> --base <branch>` records through the same human check as every decision.
-While it lives, the PR is not in `cos queue`; a reject of yours of that same item ends it, and the chief's held= at its head withdraws it.
+While it lives, the PR is not in `cos queue`; a reject of yours of that same item or its merge ends it, and the chief's held= at its head withdraws it.
 New `cos merge-verified [--auto] [--dry-run]`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off` (machine.json's `auto_merge`, `COS_AUTO_MERGE`),
 merges such a PR at its head H' once it is ready and MERGEABLE,
@@ -14,7 +14,7 @@ it reads the task,
 the approval and the PR on GitHub again right before it merges (a PR with no checks ready there as Restate reads it) and waits on any change but another base,
 open review threads or changes requested,
 which end the approval,
-fetches into `refs/cos/verify/<n>/` (never the lead's `FETCH_HEAD` or `origin/*`),
+fetches into `refs/cos/verify/<n>/` (never the lead's `FETCH_HEAD` or `origin/*`) and waits unless the base it fetched is the one GitHub read,
 and refuses unless you run it (`--auto`, from `cos serve`, skips only the terminal check);
 it tells the lead and you, naming both heads, the method and each resolved conflict's paths.
 The task naming another PR,
@@ -33,5 +33,5 @@ with `cos decide --standing-repo <owner>/<repo>` (`--off --reason <why>` withdra
 that `cos merge-verified` merges every PR of that repo in the ledger once it is verified and the review state comment of Codex's that GitHub updated last reads it clean at its head or at one it adds only clean merges of the base to,
 read again right before the merge,
 waiting with no lapse and no question otherwise (a reject of yours at its head, or any read that fails, included),
-but for asking its lead once per head to comment `@codex review` when Codex has not reviewed it;
+but for asking its lead once per PR and head to comment `@codex review` when Codex has not reviewed it;
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that coverage rule from git alone.

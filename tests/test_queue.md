@@ -112,6 +112,7 @@ and a ledger's ready PR,
 which names its repo,
 offering Merge every <repo> PR when verified last (4 options, 3 after another's),
 a label the merge pattern does not match.
+`covering()` taking a ledger's grant only under its own id: none for one the board hands over whose id names another ledger, or read for another ledger.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

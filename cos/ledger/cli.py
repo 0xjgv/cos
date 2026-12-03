@@ -351,8 +351,10 @@ def cmd_board(store, a):
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
                                            if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
-        # Each repo's latest grant or withdrawal (ledger decide --standing-repo): the grants alone, the live ones.
-        latest = {e["standing_repo"]: e for e in events if e.get("kind") == "decision" and e.get("standing_repo")}
+        # Each repo's latest grant or withdrawal (ledger decide --standing-repo): the grants alone, the live ones. One
+        # whose id names another ledger, as an older build recorded, is none.
+        latest = {e["standing_repo"]: e for e in events if e.get("kind") == "decision" and e.get("standing_repo")
+                  and e.get("item") == f"{store.root.name}:repo:{e['standing_repo']}"}
         data["standing_repos"] = {r: e for r, e in latest.items() if e.get("verdict") == "approve"}
     return data, "\n".join(lines)
 

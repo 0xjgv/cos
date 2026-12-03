@@ -518,6 +518,17 @@ class Ledger(unittest.TestCase):
                   "--as", "human")
         self.assertEqual(list(self.json("board", "--all")["standing_repos"]), ["a/b"])
 
+    def test_board_takes_no_stored_grant_whose_id_names_another_ledger(self):
+        # As an older build recorded one: this ledger's directory is ledger, the id staging's.
+        self.run_l("new", "x", "X")
+        with open(self.repo / ".git/ledger/events.jsonl", "a") as fh:
+            for seq, item in ((2, "staging:repo:o/r"), (3, "ledger:repo:a/b")):
+                fh.write(json.dumps({"v": 3, "seq": seq, "at": "2026-11-09T00:00:00Z", "actor": "human",
+                                     "kind": "decision", "by": "human", "via": "terminal", "task": None, "item": item,
+                                     "item_kind": "repo", "verdict": "approve", "reason": "", "sha": "",
+                                     "standing_repo": item.rsplit(":", 1)[1]}) + "\n")
+        self.assertEqual(list(self.json("board", "--all")["standing_repos"]), ["a/b"])
+
     def test_decide_dialog_grants_a_repo_only_from_a_question_its_cleared_call_asked_on_a_pr_there(self):
         self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="chief", LEDGER_AS="driver")
         for task, url in (("x", "https://github.com/O/R/pull/1"), ("y", "https://github.com/a/b/pull/2")):

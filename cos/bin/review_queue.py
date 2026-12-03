@@ -139,6 +139,7 @@ MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
 VERIFIED = "Merge when verified"
 EVERY = "Merge every {} PR when verified"  # a grant for the ready PR's repo (cos decide --standing-repo)
 LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
+MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
 WHEN_VERIFIED = (", to merge when verified: cos merges it at this head or one that only merges its base, once its "
                  "checks, cos evidence and cos check pass there; a commit of your own ends the approval")
 
@@ -315,7 +316,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 # Listed rather than hidden: showing the human a PR is safe, and cos start's queue cap counts it.
                 print(f"cos queue: {name} {t['id']}: its history could not be read; listed as undecided", file=sys.stderr)
                 events = []
-            if covering(found, t, events) or verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"}:
+            if covering(found, t, events, name) or verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if s.get("ready"):
@@ -473,15 +474,17 @@ def verdicts(task, sha, env, events=None):
 
 def live_standing(events):
     """The live standing approval among a task's ledger events: its latest decision with standing true, unless cos
-    merge-verified's standing-lapsed:<its seq> note or a later reject of its queue item (the human sent the PR back)
-    ended it; else None."""
+    merge-verified's standing-lapsed:<its seq> or standing-merged:<its seq> note (its merge done) or a later reject
+    of its queue item (the human sent the PR back) ended it; else None."""
     d = next((e for e in reversed(events) if e.get("kind") == "decision" and e.get("standing") is True), None)
     if d is None:
         return None
-    lapsed = any(e.get("kind") == "say" and str(e.get("text")).startswith(f"{LAPSED}{d.get('seq')}:") for e in events)
+    noted = any(e.get("kind") == "say" and str(e.get("text")).startswith((f"{LAPSED}{d.get('seq')}:",
+                                                                          f"{MERGED}{d.get('seq')}:"))
+                for e in events)
     rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" and e.get("item") == d.get("item")
                    for e in events[events.index(d) + 1:])
-    return None if lapsed or rejected else d
+    return None if noted or rejected else d
 
 
 def repo_of(url):
@@ -490,11 +493,13 @@ def repo_of(url):
     return f"{m[1]}/{m[2]}".lower() if m else ""
 
 
-def covering(found, t, events):
+def covering(found, t, events, name):
     """The human's approval cos merge-verified merges task t's PR on, t's ledger events read: its live standing
-    approval, else the ledger's live grant for its PR's repo (found, the ledger's board: ledger decide
-    --standing-repo); else None. Either hides the PR from the queue."""
-    return live_standing(events) or (found.get("standing_repos") or {}).get(repo_of((t.get("fields") or {}).get("pr")))
+    approval, else the live grant for its PR's repo of ledger name (found, its board: ledger decide --standing-repo),
+    one whose id is not <name>:repo:<repo> none; else None. Either hides the PR from the queue."""
+    repo = repo_of((t.get("fields") or {}).get("pr"))
+    grant = (found.get("standing_repos") or {}).get(repo) or {}
+    return live_standing(events) or (grant if grant.get("item") == f"{name}:repo:{repo}" else None)
 
 
 def queue(only=None, reads=None, read=None):

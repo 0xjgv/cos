@@ -38,7 +38,8 @@ a lowercase `<owner>/<repo>` its `--id` names whole (`<ledger>:repo:<owner>/<rep
 and no note,
 `--sha` or `--standing`,
 a reject without `--reason` refused,
-recorded with `standing_repo` and `board --all --json`'s `standing_repos` holding each repo whose latest such decision is an approve (a reject withdraws it);
+recorded with `standing_repo` and `board --all --json`'s `standing_repos` holding each repo whose latest such decision is an approve (a reject withdraws it),
+a stored one whose id names another ledger left out;
 with `--dialog`, granted only for the repo of a ready item the cleared call asked, its task's PR URL read in lowercase, another repo or an uncleared call refused with `not_human`),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;

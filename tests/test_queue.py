@@ -1467,6 +1467,19 @@ class Status(unittest.TestCase):
                          "checks SUCCESS · review REVIEW_REQUIRED · conflict")
 
 
+class Covering(unittest.TestCase):
+    def test_a_grant_covers_its_ledgers_prs_only_under_that_ledgers_id(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        t = {"id": "a", "fields": {"pr": "https://github.com/O/R/pull/1"}}
+        grant = {"seq": 4, "kind": "decision", "verdict": "approve", "item": "cos-x:repo:o/r", "standing_repo": "o/r"}
+        self.assertEqual(review_queue.covering({"standing_repos": {"o/r": grant}}, t, [], "cos-x"), grant)
+        # A board that hands over a grant whose id names another ledger, or the grant read for another ledger.
+        self.assertIsNone(review_queue.covering({"standing_repos": {"o/r": dict(grant, item="staging:repo:o/r")}}, t,
+                                                [], "cos-x"))
+        self.assertIsNone(review_queue.covering({"standing_repos": {"o/r": grant}}, t, [], "staging"))
+
+
 class Diff(unittest.TestCase):
     def test_diff_totals_the_pr_and_ranks_files_by_lines_changed(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

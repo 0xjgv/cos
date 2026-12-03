@@ -278,6 +278,7 @@ with that PR's URL (`--pr`),
 its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 `cos decide --standing <id>...` and the Merge when verified button of `cos queue --serve` give one too.
 While it lives the PR is not in `cos queue`, so nothing asks you about it again and `cos decide` cannot reach it; a later reject of yours of that same queue item ends it, and one of another of the task's items does not.
+Its merge ends it too, so the task's next PR is yours to decide, or its repo's grant's.
 To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
 A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` and `Hold` alone, and `cos decide` takes no other approve of it.
 `cos merge-verified --auto`,
@@ -287,12 +288,13 @@ once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
 and every commit from the approved head H to H' a merge of its base whose changes past what `git merge-tree` makes of its two parents stay in the paths that conflicted.
-It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched);
+It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched) and waits unless that base is the one GitHub read (its `baseRefOid`), since a base the lead's `origin` holds past GitHub's could hide a commit;
 `git rev-list --no-merges H..H' ^base` must be empty, and each merge there must have its first parent on the PR's first-parent chain from H' back to H and its second in the base.
 Right before it merges it reads the task (held=, its PR, after=), the approval and the PR on GitHub (open, ready, at H') again, and waits on any change but another base, open review threads or changes requested, which lapse it.
+That GitHub read is whole or it waits: a failed `gh` call, or an answer with errors, though it holds a ready PR.
 A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
 It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H', the merge method and each conflicted path a merge resolved with its lines changed from the PR's side.
-It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git or gh call fails.
+It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git, gh or ledger call fails, `cos evidence`'s included.
 The approval lapses when the task names another PR,
 the PR another base,
 on a commit of the lead's own,
@@ -313,7 +315,7 @@ You can also grant once that cos merges every PR of one repo in one ledger as so
 `cos decide --standing-repo <owner>/<repo>` grants it in the ledger `--ledger <name>` names, else in the one ledger whose open tasks have PRs in that repo (none or several, or a ledger it cannot read, is refused), and `cos decide --standing-repo <owner>/<repo> --off --reason <why>` withdraws it.
 `Merge every <owner>/<repo> PR when verified`, on a ready PR's question, grants it for that PR's repo and also approves that PR as Merge when verified does.
 `ledger decide - approve --kind repo --id <ledger>:repo:<owner>/<repo> --standing-repo <owner>/<repo>` records it as yours alone, by the same human check as every decision, and a reject withdraws it: the repo's latest such decision decides.
-The id must be exactly that, `<ledger>` the name of the ledger's own directory, so a grant meant for another ledger is refused.
+The id must be exactly that, `<ledger>` the name of the ledger's own directory, so a grant meant for another ledger is refused, and one an older build recorded under another ledger's id covers nothing.
 It covers each open task of the ledger whose PR is in that repo and has no live standing approval of its own, whose rules win when both exist; `cos queue` lists no covered PR.
 `cos merge-verified` merges a covered PR at its head H' as Restate last read it,
 then reads the task,
@@ -334,13 +336,13 @@ or adds to C along its first-parent line only clean merges of the base,
 each a merge of the base whose tree is exactly what `git merge-tree` makes of its parents,
 with no conflict,
 since a conflict's resolution is code Codex did not review.
-Codex makes that comment early and edits it in place, so cos reads the PR's comments oldest first, 100 a page, until a page holds one.
+Codex makes that comment early and edits it in place, so cos reads every page of the PR's comments, 100 a page, and a page it cannot read waits.
 Right before the merge it reads your decisions on the task and Codex's comment again, and waits unless they still pass.
 `cos merge-verified --covers <worktree> <base> <C> <H'>` runs that rule alone, reading git and nothing else: it exits 0, printing nothing, when C covers H', else 1, or 2 on bad usage or a git failure, with one line on stderr.
 Nothing lapses in repo mode and nothing asks you: anything else waits, and the PR stays out of `cos queue`.
 A read that fails waits too: a failed `gh` call, a GitHub answer with errors, or a task history `ledger show` cannot read.
 The one exception is Codex not having reviewed H' or any such C,
-whatever the state of the review it did: it asks the PR's lead once per head (key `codex-unreviewed:<task>:<sha7>`) to comment `@codex review` on its PR,
+whatever the state of the review it did: it asks the PR's lead once per PR and head (key `codex-unreviewed:<task>:#<PR number>:<sha7>`) to comment `@codex review` on its PR,
 since Codex reviews a PR when it opens,
 when it is marked ready and on that comment,
 not on every push.
