@@ -232,7 +232,8 @@ class IdeasTests(unittest.TestCase):
         said = f"dropped by the human: not worth a lead (ask #{ask['n']})"
         self.assertEqual(self.item(first), ("answered", said))
         [told] = self.items("cos-a")
-        self.assertEqual((told["to"], told["from"], told["key"]), ("driver", "ideas", f"idea-outcome:cos-x:{ask['n']}:{first}"))
+        self.assertEqual((told["to"], told["from"], told["key"]),
+                         ("driver", "ideas", f"idea-outcome:cos-x:{ask['n']}:{first}"))
         self.assertIn(f"your idea #{first} in cos-x (slow-board) was {said}", told["text"])
         # Filed again with nothing new: it folds into the dropped row, which asks no one and answers it.
         again = self.idea("cos-a/lead-1", "cache the board", "--evidence", "one.log")
