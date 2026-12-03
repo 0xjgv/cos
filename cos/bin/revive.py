@@ -472,7 +472,7 @@ def main(argv):
     if argv == ["--auto"]:
         since()
         # Rex unread (as just after a boot) decides nothing, for a chief too, whose reopen opens a Rex session.
-        live = effects.live_workers()
+        live = effects.live_workers(timeout=effects.SUPERVISOR_S)
         if live is None:
             print("cos revive --auto: rex-agents status --all failed", file=sys.stderr)
             return 1

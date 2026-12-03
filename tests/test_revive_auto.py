@@ -56,7 +56,7 @@ class World(unittest.TestCase):
         # The machine booted long before each session last wrote its transcript (now, unless written says).
         self.boot, self.written = 100.0, {}
         patches = [
-            mock.patch.object(effects, "live_workers", lambda env=None: []),
+            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []),
             mock.patch.object(effects, "read_board", lambda env=None: self.board),
             mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
             mock.patch.object(effects, "lead_pr", lambda t, timeout=30: self.prs.get(t["id"], (None, "NONE"))),
@@ -149,7 +149,7 @@ class Auto(World):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1), "stopped until someone acts")
         # Someone started it: seen live, then dead again, it starts over.
-        with mock.patch.object(effects, "live_workers", lambda env=None: [{"name": "a", "owner": "x"}]), \
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [{"name": "a", "owner": "x"}]), \
                 mock.patch.object(revive, "look", lambda t, live: ("live", None)):
             self.tick(1)
         self.tick(1)
@@ -305,7 +305,7 @@ class Auto(World):
         stub.chmod(0o755)
         on_path = {"PATH": f"{stub.parent}:{os.environ['PATH']}"}
         with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
-                mock.patch.object(effects, "REX_STATUS_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
+                mock.patch.object(effects, "SUPERVISOR_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
             for _ in range(5):
                 self.assertEqual(revive.main(["--auto"]), 1)
                 self.t += MIN
@@ -313,7 +313,7 @@ class Auto(World):
         self.assertIn("cos: rex-agents status --all timed out after 1 s\n"
                       "cos revive --auto: rex-agents status --all failed\n", err.getvalue())
         with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
-                mock.patch.object(effects, "REX_STATUS_S", 5):
+                mock.patch.object(effects, "SUPERVISOR_S", 5):
             self.tick()
             self.tick(3)
         self.assertEqual(self.reopened, ["a"])
@@ -543,7 +543,7 @@ class Boot(ChiefWorld):
         self.written = {LEAD: self.boot - 60, b: self.boot - 60, c: self.boot - 60}
 
     def test_passes_that_cannot_read_rex_reason_or_ps_spend_nothing_then_every_session_comes_back_at_once(self):
-        for unread in (mock.patch.object(effects, "live_workers", lambda env=None: None),
+        for unread in (mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None),
                        mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED),
                        mock.patch.object(effects, "running", lambda native: None)):
             with unread, mock.patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()):
@@ -587,7 +587,7 @@ class Tracked(unittest.TestCase):
             os.environ.pop("LEDGER_DIR", None)
             (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
                 {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
-            with mock.patch.object(effects, "live_workers", lambda env=None: []):
+            with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):
                 self.assertEqual(revive.main(["--auto"]), 0)
             self.assertIsNone(revive.tracked(LEAD), "ended before --auto first ran")
             self.assertTrue((tmp / ".sessions" / "revive-since").exists())

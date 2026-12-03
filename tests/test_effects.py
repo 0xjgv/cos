@@ -427,6 +427,43 @@ class Guards(unittest.TestCase):
                          done.stderr)
 
 
+class RexStatusWait(unittest.TestCase):
+    """How long each reader waits for rex-agents status --all, against a stub that answers in 2 s, with a reader's
+    limit (REX_STATUS_S) at 1 s and the per-minute supervisors' (SUPERVISOR_S) at 15 s."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        stub = self.tmp / "bin" / "rex-agents"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\nsleep 2\necho '{\"workers\": []}'\n")
+        stub.chmod(0o755)
+        (self.tmp / "home").mkdir()
+        env = {"PATH": f"{stub.parent}:{os.environ['PATH']}", "COS_STATE": str(self.tmp / "state"),
+               "HOME": str(self.tmp / "home")}
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(effects, "REX_STATUS_S", 1),
+                      mock.patch.object(effects, "SUPERVISOR_S", 15)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("LEDGER_DIR", None)
+
+    def test_the_per_minute_supervisors_wait_past_a_readers_limit_and_cos_board_does_not(self):
+        import board
+        import failover
+        import restart
+        import revive
+        import watchdog
+        for name, main in (("revive", revive.main), ("watchdog", watchdog.main), ("failover", failover.main),
+                           ("restart-stale", restart.main)):
+            with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--auto"]), 0, f"{name} --auto: {err.getvalue()}")
+        with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            got = board.show_tasks({"tasks": [{"id": "a", "state": "active", "fields": {}}]}, dict(os.environ), {},
+                                   False, False)
+        self.assertEqual((got, err.getvalue()),
+                         (1, "cos: rex-agents status --all timed out after 1 s\ncos board: Rex read failed\n"))
+
+
 # Read at import, before any test can change the environment: make test sets BUMP to this.
 UNDER_MAKE_TEST = os.environ.get("BUMP") == "leaked-bump"
 

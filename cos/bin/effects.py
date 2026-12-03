@@ -146,18 +146,22 @@ def read_board(env=None):
                      "ledger", "board", "--all", "--json", env=env, timeout=20)
 
 
-# rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206.
-REX_STATUS_S = 60
+# rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A
+# reader someone waits on (cos board, cos side and cos queue, deliver, cos watch) gives up after REX_STATUS_S; the
+# per-minute supervisors cos serve runs in its own threads (revive, watchdog, failover and restart-stale --auto), whom
+# no one waits on, after SUPERVISOR_S.
+REX_STATUS_S, SUPERVISOR_S = 10, 60
 
 
-def live_workers(env=None):
-    """Each worker rex-agents lists in any Rex session; None when that cannot be read, with why on stderr, above
-    its caller's own failure line."""
+def live_workers(env=None, timeout=None):
+    """Each worker rex-agents lists in any Rex session, read within timeout seconds (REX_STATUS_S by default); None
+    when that cannot be read, with why on stderr, above its caller's own failure line."""
+    timeout = REX_STATUS_S if timeout is None else timeout
     try:
         done = subprocess.run(["rex-agents", "status", "--all"], capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL, env=env, timeout=REX_STATUS_S)
+                              stdin=subprocess.DEVNULL, env=env, timeout=timeout)
     except subprocess.TimeoutExpired:
-        why = f"timed out after {REX_STATUS_S} s"
+        why = f"timed out after {timeout} s"
     except OSError as exc:
         why = str(exc)
     else:

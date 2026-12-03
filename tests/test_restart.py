@@ -184,7 +184,7 @@ class Base(unittest.TestCase):
             mock.patch.object(restart, "binary", lambda pid: self.c.version if pid == self.c.pid else None),
             mock.patch.object(restart, "vim", lambda pid, config=None: self.c.mode != "plain"),
             mock.patch.object(restart, "transcript", lambda pid, config=None: self.c.log if pid == self.c.pid else None),
-            mock.patch.object(effects, "live_workers", lambda env=None: [self.pane]),
+            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [self.pane]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [])),
             mock.patch.object(restart, "tell", lambda conv, text: (self.told.append((conv, text)), True)[1]),
         ]
@@ -650,7 +650,7 @@ class Pass(Base):
                                                        "pane": None, "session": None, "cwd": "/", "config": None}))
         regs = {101: self.c, 202: chief}
         with mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])), \
-                mock.patch.object(effects, "live_workers", lambda env=None: []), \
+                mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []), \
                 mock.patch.object(restart, "alive", lambda pid, start: pid in regs), \
                 mock.patch.object(restart, "registry", lambda pid, config=None: regs[pid].registry() if pid in regs else None):
             self.run_main("--auto")

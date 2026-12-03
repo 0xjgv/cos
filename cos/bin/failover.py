@@ -85,10 +85,10 @@ def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
 
 
-def sessions():
+def sessions(timeout=None):
     """Each lead and chief here that runs Claude Code under an account, as {kind, name, pid, pane, ledger, account,
-    sid, conv, transcript}; None when rex-agents cannot be read."""
-    live = effects.live_workers()
+    sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
+    live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
     found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
@@ -255,7 +255,7 @@ def main(argv):
         print(USAGE, file=sys.stderr)
         return 2
     dry = argv == ["--dry-run"]
-    found = sessions()
+    found = sessions(effects.SUPERVISOR_S if argv == ["--auto"] else None)
     if found is None:
         print("cos failover: rex-agents status --all failed", file=sys.stderr)
         return 1

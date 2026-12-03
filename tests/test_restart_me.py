@@ -162,7 +162,7 @@ class Pass(Me):
         (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": self.c.pid, "start": "s"}], "conv": "ch1",
                                                        "pane": None, "session": None, "cwd": "/", "config": None}))
         stack.enter_context(mock.patch.object(effects, "ledgers", lambda: (str(self.tmp / "state"), [str(ledger)])))
-        stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None: []))
+        stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []))
         stack.enter_context(mock.patch.object(restart, "alive", lambda pid, start: True))
 
     def own_config(self, stack):
@@ -377,7 +377,7 @@ class Pass(Me):
     def test_a_launch_restart_cannot_carry_over_alerts_at_once(self):
         self.c.pinned = True
         self.ask(NOTE)
-        with mock.patch.object(effects, "live_workers", lambda env=None: []):
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):
             for _ in range(2):
                 self.run_main("--auto")
                 self.t += 60
@@ -389,7 +389,7 @@ class Pass(Me):
     def test_a_launch_restart_cannot_carry_over_is_not_tried_again_while_nobody_is_reached(self):
         self.c.pinned, self.popup_ok = True, False
         self.ask(NOTE)
-        with mock.patch.object(effects, "live_workers", lambda env=None: []):
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):
             for reached in (False, False, True):
                 self.popup_ok = reached
                 self.run_main("--auto")
@@ -463,7 +463,7 @@ class Pass(Me):
     def test_cap_failed_tries_clear_the_request_and_alert_once(self):
         self.c.key = lambda name: self.c.keys.append(("key", name))  # /restart is never entered
         self.ask(NOTE)
-        with mock.patch.object(effects, "live_workers", lambda env=None: []):  # no stale pass once it is dropped
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):  # no stale pass once it is dropped
             for _ in range(restart.CAP + 3):
                 self.run_main("--auto")
                 self.t += 60
@@ -497,7 +497,7 @@ class Pass(Me):
     def test_a_gone_session_or_a_new_conversation_clears_its_request(self):
         for gone in ("registry", "conversation"):
             with self.subTest(gone), ExitStack() as stack:
-                stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None: []))
+                stack.enter_context(mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []))
                 self.ask(NOTE)
                 path = self.path()
                 if gone == "registry":
@@ -526,7 +526,7 @@ class Pass(Me):
 
     def test_without_rex_agents_requests_are_still_answered(self):
         self.ask(NOTE)
-        with mock.patch.object(effects, "live_workers", lambda env=None: None), mock.patch("sys.stderr", io.StringIO()):
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None), mock.patch("sys.stderr", io.StringIO()):
             code, _ = self.run_main("--auto")
         self.assertEqual((code, self.c.restarts), (1, 1))
 

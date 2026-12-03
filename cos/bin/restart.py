@@ -493,9 +493,10 @@ def chief_sessions(ledger):
     return found
 
 
-def workers(name=None):
-    """This machine's rex-agents panes running Claude Code, as sessions; None when rex-agents cannot be read."""
-    live = effects.live_workers()
+def workers(name=None, timeout=None):
+    """This machine's rex-agents panes running Claude Code, as sessions; None when rex-agents cannot be read within
+    timeout (effects.live_workers')."""
+    live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
     found = []
@@ -859,7 +860,7 @@ def main(argv):
     with (nullrecords() if dry else records("restarts.json")) as (recs, save):
         heads = chiefs()
         asked, failed = answer(name, dry, {s["pid"] for s in heads})
-        found = workers(name)
+        found = workers(name, effects.SUPERVISOR_S if auto else None)
         if found is None:
             print("cos restart-stale: rex-agents status --all failed", file=sys.stderr)
             return 1
