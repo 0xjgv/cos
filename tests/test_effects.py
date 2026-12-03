@@ -191,7 +191,7 @@ class LeadRules(unittest.TestCase):
 def node(**more):
     """A GraphQL PR node: open, mergeable, approved and green at head s1 on base b1, pushed at 01:00."""
     pr = {"state": "OPEN", "number": 1, "headRefOid": "s1", "baseRefOid": "b1", "mergeable": "MERGEABLE",
-          "reviewDecision": "APPROVED", "author": {"login": "lead"},
+          "baseRef": {"target": {"oid": "b1"}}, "reviewDecision": "APPROVED", "author": {"login": "lead"},
           "commits": {"nodes": [{"commit": {"committedDate": "2026-01-01T01:00:00Z", "statusCheckRollup": {
               "state": "SUCCESS", "contexts": {"nodes": [{"name": "unit", "conclusion": "SUCCESS"}]}}}}]}}
     return {**pr, **more}
@@ -226,6 +226,7 @@ class PrState(unittest.TestCase):
         branch, one = sent[0].split("p0:")[1].split("p1:")
         self.assertNotIn("...pr", branch, "ten PRs of a branch at the full fragment cost 21 points a read")
         self.assertIn("...pr", one)
+        self.assertIn("baseRef{target{oid}}", sent[0], "GitHub holds a conflicting PR's baseRefOid; the base's head moves")
         with mock.patch.object(prstate, "gh", gh):
             prstate.states([tree])
         self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
@@ -251,13 +252,16 @@ class PrState(unittest.TestCase):
         self.assertTrue(prstate.packet(s).endswith("\ndo: merge main in and resolve the conflicts; address the "
                                                    "requested changes; push once, then end your turn."))
 
-    def test_the_base_sha_is_in_a_conflicts_wake_key_alone(self):
+    def test_the_base_branchs_head_is_in_a_conflicts_wake_key_alone(self):
         key = lambda **more: prstate.derive(node(**more))["wake_key"]
-        self.assertNotEqual(key(mergeable="CONFLICTING"), key(mergeable="CONFLICTING", baseRefOid="b2"))
+        moved = {"baseRef": {"target": {"oid": "b2"}}}
         self.assertTrue(key(mergeable="CONFLICTING").endswith("/b1"))
+        self.assertTrue(key(mergeable="CONFLICTING", **moved).endswith("/b2"), "GitHub keeps baseRefOid at b1")
+        self.assertTrue(key(mergeable="CONFLICTING", baseRef=None, baseRefOid="b0").endswith("/b0"),
+                        "a deleted base branch has no head: its baseRefOid stands in")
         red = {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [
             {"name": "unit", "conclusion": "FAILURE"}]}}}}]}}
-        self.assertEqual(key(**red), key(**red, baseRefOid="b2"))
+        self.assertEqual(key(**red), key(**red, **moved))
 
 
 OWNER = "claude-code:0wner"
@@ -325,6 +329,8 @@ class Guards(unittest.TestCase):
         for prs, want in (([], (None, "NONE")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": "0" * 40}], (None, "NONE")),
                           ([dict(fork, url=PR, state="OPEN", headRefOid="0" * 40)], (None, "NONE")),
+                          ([{"url": PR, "state": "OPEN", "headRefOid": "0" * 40,
+                             "headRepositoryOwner": {"login": "O"}}], (PR, "OPEN")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": self.pushed}], (PR, "MERGED")),
                           ([{"url": PR + "0", "state": "OPEN", "headRefOid": "0" * 40}], (PR + "0", "OPEN"))):
             self.prs(*prs)
@@ -368,9 +374,22 @@ class Guards(unittest.TestCase):
             (self.tmp / "state").write_text("CLOSED")
             self.assertEqual(effects.resume_lead("/s/x", self.task(pr=PR), "go", LEAD)[0], "failed")
             self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", "claude-code:other")[0], "failed")
-        with mock.patch.object(effects, "refresh_includes", lambda t: None), \
-                mock.patch.object(effects.leadpane, "run", lambda *a, **k: True):
-            self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), ("resumed", "rex-agents resume of a"))
+        rex_agents = self.tmp / "bin" / "rex-agents"
+        here = lambda ledger, command, execute, owner=None, ignore=None: execute(command)
+        listed = "echo '{\"workers\": []}'"
+        taken = "Error: Worker a already has a Rex pane; close it before relaunching"
+        for status, body, want in ((listed, "exit 0", ("resumed", "rex-agents resume of a")),
+                                   (listed, "echo 'Error: boom' >&2; exit 1",
+                                    ("failed", "rex-agents resume of a failed: Error: boom")),
+                                   # Refused while no pane of it runs (test_deliver has one that runs): failed.
+                                   (listed, f"echo '{taken}' >&2; exit 1",
+                                    ("failed", f"rex-agents resume of a failed: {taken}")),
+                                   ("exit 1", "exit 0", ("unknown", "a: rex-agents status could not be read"))):
+            rex_agents.write_text(f'#!/bin/sh\nif [ "$1" = status ]; then {status}; exit; fi\n{body}\n')
+            rex_agents.chmod(0o755)
+            with mock.patch.object(effects, "refresh_includes", lambda t: None), \
+                    mock.patch.object(effects.leadpane, "run", here):
+                self.assertEqual(effects.resume_lead("/s/x", self.task(), "go", LEAD), want)
 
     def test_resume_lead_refreshes_nothing_for_an_ended_pr_and_asks_reason_after_the_refresh(self):
         refreshed = []
@@ -415,7 +434,6 @@ class Guards(unittest.TestCase):
         self.git("update-ref", "refs/remotes/origin/main", self.pushed)
         self.prs({"url": PR, "state": "MERGED", "headRefOid": self.pushed})
         self.assertEqual(effects.lead_pr(self.task()), (PR, "MERGED"))
-        self.assertIs(effects.branch_has_pr(self.task()), True)
 
     def test_resume_lead_rechecks_the_pr_after_its_refresh(self):
         (self.tmp / "state").write_text("OPEN")
@@ -437,6 +455,43 @@ class Guards(unittest.TestCase):
                               capture_output=True, text=True)
         self.assertEqual((done.returncode, done.stdout), (1, "a's lead exited cleanly, so cos never resumes it\n"),
                          done.stderr)
+
+
+class RexStatusWait(unittest.TestCase):
+    """How long each reader waits for rex-agents status --all, against a stub that answers in 2 s, with a reader's
+    limit (REX_STATUS_S) at 1 s and the per-minute supervisors' (SUPERVISOR_S) at 15 s."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        stub = self.tmp / "bin" / "rex-agents"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\nsleep 2\necho '{\"workers\": []}'\n")
+        stub.chmod(0o755)
+        (self.tmp / "home").mkdir()
+        env = {"PATH": f"{stub.parent}:{os.environ['PATH']}", "COS_STATE": str(self.tmp / "state"),
+               "HOME": str(self.tmp / "home")}
+        for patch in (mock.patch.dict(os.environ, env), mock.patch.object(effects, "REX_STATUS_S", 1),
+                      mock.patch.object(effects, "SUPERVISOR_S", 15)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        os.environ.pop("LEDGER_DIR", None)
+
+    def test_the_per_minute_supervisors_wait_past_a_readers_limit_and_cos_board_does_not(self):
+        import board
+        import failover
+        import restart
+        import revive
+        import watchdog
+        for name, main in (("revive", revive.main), ("watchdog", watchdog.main), ("failover", failover.main),
+                           ("restart-stale", restart.main)):
+            with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(main(["--auto"]), 0, f"{name} --auto: {err.getvalue()}")
+        with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
+            got = board.show_tasks({"tasks": [{"id": "a", "state": "active", "fields": {}}]}, dict(os.environ), {},
+                                   False, False)
+        self.assertEqual((got, err.getvalue()),
+                         (1, "cos: rex-agents status --all timed out after 1 s\ncos board: Rex read failed\n"))
 
 
 # Read at import, before any test can change the environment: scripts/test.py sets BUMP to this.

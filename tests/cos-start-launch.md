@@ -1,8 +1,9 @@
 `tests/cos-start-launch.sh` (it sources `tests/cos-start.bash`): a lead's launch and its rerun.
 Each launch is placed in the playground `<ledger>-leads` and never aimed at a pane (stub `rex`): `--new-session <ledger>-leads` with no playground yet, even when the chief's own tab has room; `--with` a lead in a playground tab with room (281x71); and a 64-character ledger's leads label cut to 64.
 `tests/test_leadpane.py` has the rest of the placement rule: a pane under 80x24, a playground no client has sized, a tab holding another pane, and the resize after a lead joins.
-A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), and says the failure on the task.
-`--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (5 commands: task, worktree, fields, terms, launch), the terms file's digest included.
+A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.
+The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
+`--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
 The task records the cos version as its sha, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
 a second parent (`sid-b`) records its own address, also in its `CHIEF`, and a failed launch rerun from `sid-b` rewrites the terms with its address, at the end of the brief too when rex-agents lacks `--append-system-prompt-file`.
 A start with no Reason address and no pane launches in `<ledger>-leads` with one stderr line and a `CHIEF` of `none`, its terms sending each message through `cos tell`, which leaves it in the ledger inbox.

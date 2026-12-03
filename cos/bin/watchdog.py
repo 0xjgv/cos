@@ -324,7 +324,7 @@ def main(argv):
     if argv not in ([], ["--auto"]):
         print(USAGE, file=sys.stderr)
         return 2
-    live = effects.live_workers()
+    live = effects.live_workers(timeout=effects.SUPERVISOR_S if argv else None)
     if live is None:
         print("cos watchdog: rex-agents status --all failed", file=sys.stderr)
         return 1

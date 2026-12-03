@@ -158,6 +158,7 @@ grep -qF -- "--name r --cwd $rwt --model claude-opus-5-5 --effort medium --permi
 # r's task names no lead: the recover names r, or cos watchdog, board and revive would read it as the chief's own.
 [[ $(jq -r .fields.lead "$tmp/tasks/r.json") == r ]] || fail "recover: lead not set: $(jq -c .fields "$tmp/tasks/r.json")"
 [[ $(tail -n 1 "$tmp/log") == "ledger say r recovered: $new1" ]] || fail "recover: no recovered line: $(cat "$tmp/log")"
+grep -qE '^ledger set r( .*)? state=' "$tmp/log" && fail "recover: set the task's state: $(cat "$tmp/log")"
 [[ $(git -C "$repo" worktree list | grep -c feat-r) == 1 ]] || fail "recover: made a worktree"
 
 : >"$tmp/workers"
@@ -258,7 +259,8 @@ jq '.fields.owner = "claude-code:old-chief"' "$tmp/tasks/r.json" >"$tmp/r.p" && 
 printf '.env\n' >"$repo/.worktreeinclude"
 echo root-new >"$repo/.env"; echo wt-old >"$rwt/.env"; touch -t 202601010000 "$rwt/.env"
 old_key=$(printf '%s' claude-code:old-chief | shasum -a 256 | cut -c 1-16)
-mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key"
+mkdir -p "$HOME/.local/state/rex-agents/workers/$old_key" "$HOME/.claude/projects/-r"
+: >"$HOME/.claude/projects/-r/conv-r.jsonl" # a transcript: conv-r has something to resume
 echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$old_key/r.json"
 touch "$tmp/resumable"
 : >"$tmp/workers"
@@ -344,5 +346,21 @@ grep -qF -- "--model claude-sonnet-5-5 --effort low --permission-mode" "$tmp/log
 echo '{"kind": "claude", "id": "conv-r", "model": "claude-sonnet-5-5", "effort": "low"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "same model recover: not resumed"
-rm "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+# A conversation that never wrote a transcript (its lead killed before its first turn) is relaunched, not resumed:
+# rex-agents resume would reopen it to nothing. One with a transcript only under the task's account resumes.
+echo '{"kind": "claude", "id": "conv-r"}' >"$HOME/.local/state/rex-agents/workers/$my_key/r.json"
+rm "$HOME/.claude/projects/-r/conv-r.jsonl"
+: >"$tmp/workers"
+rm -f "$tmp/log"
+out=$(recover) || fail "blank recover: exited $?"
+grep -qxF "cos-start: r's conversation claude-code:conv-r never wrote a transcript, so it has nothing to resume: relaunching it" <<<"$out" ||
+  fail "blank recover: no reason: $out"
+grep -q '^rex-agents resume' "$tmp/log" && fail "blank recover: resumed: $(cat "$tmp/log")"
+[[ $(grep -c '^rex-agents launch ' "$tmp/log") == 1 ]] || fail "blank recover: not relaunched: $(cat "$tmp/log")"
+mkdir -p "$tmp/odd config/projects/-r"
+: >"$tmp/odd config/projects/-r/conv-r.jsonl"
+jq --arg a "$tmp/odd config" '.fields.account = $a' "$tmp/tasks/r.json" >"$tmp/r.p" && mv "$tmp/r.p" "$tmp/tasks/r.json"
+: >"$tmp/workers"
+[[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "blank recover, account transcript: not resumed"
+rm -r "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json" "$tmp/odd config"
 echo "cos-start-recover: ok"

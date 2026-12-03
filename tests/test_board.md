@@ -19,7 +19,7 @@ an unreachable admin API one line and exit 1 (with `--all`, each ledger's headin
 the open requests last (`board.requests_lines`: an owner line per owner, then `req-<n> <status> <title>`, done and dropped ones left out, none when none is open, every line within the width, a title cut and its escape codes dropped, never an ID),
 cut to the terminal's width on the human's terminal and never through a pipe or for a chief (`COS_ROLE=chief`) on a terminal,
 from the ledger alone: with Restate or Rex down they still print,
-before the one line and exit 1,
+before the one line (with Rex down, under `rex-agents`' exit status and stderr) and exit 1,
 and with Restate down no Rex call;
 `--live` (one GraphQL call, Rex's panes, an ended task still from Restate, nothing written; with Restate down the board, one line and exit 1);
 bad usage and no `LEDGER_DIR` refused.

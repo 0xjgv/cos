@@ -1,0 +1,1 @@
+A lead's `git` and `gh` shims run the first `git` or `gh` after their own directory on PATH, and the `gh` shim hands that `gh` to `cos-gh`, so a test's fake `git` or `gh` ahead of the shim that calls the shim no longer loops forever.

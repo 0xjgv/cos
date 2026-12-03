@@ -21,6 +21,8 @@ import leadpane  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
 
+LIVE_WORKERS, TRACKED = effects.live_workers, revive.tracked  # the real ones, which World patches
+
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 LEAD = "claude-code:1ead1ead-2222-4333-8444-555555555555"
 PR = "https://github.com/o/r/pull/7"
@@ -48,19 +50,23 @@ class World(unittest.TestCase):
         self.t = 1_000_000.0
         self.board = {"tasks": [lead_task()]}
         self.address = None
-        self.untracked, self.branch_pr, self.popup_ok = set(), False, True
+        self.untracked, self.prs, self.popup_ok = set(), {}, True
         self.running = set()
-        self.reopened, self.popups = [], []
+        self.reopened, self.texts, self.popups = [], [], []
+        # The machine booted long before each session last wrote its transcript (now, unless written says).
+        self.boot, self.written = 100.0, {}
         patches = [
-            mock.patch.object(effects, "live_workers", lambda env=None: []),
+            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []),
             mock.patch.object(effects, "read_board", lambda env=None: self.board),
             mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
-            mock.patch.object(effects, "pr_state", side_effect=AssertionError("--auto reads no PR")),
+            mock.patch.object(effects, "lead_pr", lambda t, timeout=30: self.prs.get(t["id"], (None, "NONE"))),
             mock.patch.object(revive, "now", lambda: self.t),
-            mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: self.reopened.append(t["id"])),
+            mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: (
+                self.reopened.append(t["id"]), self.texts.append(text))),
             mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), self.popup_ok)[1]),
-            mock.patch.object(revive, "tracked", lambda conv: conv not in self.untracked),
-            mock.patch.object(effects, "branch_has_pr", lambda t, timeout=30: self.branch_pr),
+            mock.patch.object(revive, "tracked", lambda conv: None if conv in self.untracked
+                              else self.written.get(conv, self.t)),
+            mock.patch.object(revive, "booted", lambda: self.boot),
             mock.patch.object(effects, "running", lambda native: any(native in c for c in self.running)),
         ]
         for p in patches:
@@ -96,14 +102,28 @@ class Auto(World):
         self.tick(3)
         self.assertEqual(self.reopened, ["a"])
 
-    def test_a_lead_with_a_pr_or_not_active_is_left_to_its_wakes_or_its_chief_by_hand(self):
-        cases = [lead_task(fields={"pr": PR}), lead_task(state="review"), lead_task(state="blocked"),
-                 lead_task(state="done"), lead_task(state="dropped")]
-        for t in cases:
-            self.board = {"tasks": [t]}
-            self.tick()
-            self.tick(20)
+    def test_a_lead_with_an_open_pr_in_review_or_blocked_is_resumed_and_a_closed_task_is_not(self):
+        self.prs = {"a": (PR, "OPEN")}
+        for state, want in (("active", ["a"]), ("review", ["a"]), ("blocked", ["a"]), ("done", []), ("dropped", []),
+                            ("todo", [])):
+            self.reopened = []
+            self.board = {"tasks": [lead_task(state=state, fields={"pr": PR})]}
+            revive.forget(LEAD)
+            self.tick(60)
+            self.tick(3)
+            self.assertEqual(self.reopened, want, state)
+
+    def test_a_lead_whose_pr_merged_closed_or_cannot_be_read_is_not_resumed_and_spends_no_try(self):
+        for got in ((PR, "MERGED"), (PR, "CLOSED"), (None, None)):
+            self.prs = {"a": got}
+            for _ in range(10):
+                self.tick(1)
         self.assertEqual(self.reopened, [])
+        self.prs = {}
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
     def test_a_lead_live_elsewhere_or_unread_on_reason_is_not_resumed(self):
         for address in ("lp/s-1", effects.READ_FAILED):
@@ -129,8 +149,8 @@ class Auto(World):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1), "stopped until someone acts")
         # Someone started it: seen live, then dead again, it starts over.
-        with mock.patch.object(effects, "live_workers", lambda env=None: [{"name": "a", "owner": "x"}]), \
-                mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [{"name": "a", "owner": "x"}]), \
+                mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(1)
         self.tick(1)
         self.tick(3)
@@ -151,7 +171,7 @@ class Auto(World):
         for _ in range(40):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
-        with mock.patch.object(revive, "look", lambda t, live: ("failed", "its pane cannot be read")):
+        with mock.patch.object(effects, "look", lambda t, live: ("failed", "its pane cannot be read")):
             self.tick(1)
         with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED):
             self.tick(1)
@@ -165,14 +185,14 @@ class Auto(World):
         (other / "events.jsonl").write_text("")
         boards = {"cos-x": self.board, "cos-y": {"tasks": [lead_task(id="b", lead="b",
                                                                      fields={"lead_conversation": "claude-code:b"})]}}
-        look = revive.look
+        look = effects.look
 
         def boom(t, live):
             if t["id"] == "b":
                 raise RuntimeError("boom")
             return look(t, live)
         with mock.patch.object(effects, "read_board", lambda env=None: boards[Path(env["LEDGER_DIR"]).name]), \
-                mock.patch.object(revive, "look", boom):
+                mock.patch.object(effects, "look", boom):
             self.tick()
             self.tick(3)
             self.assertEqual(self.reopened, ["a"])
@@ -184,7 +204,7 @@ class Auto(World):
         self.tick()
         self.tick(3)
         self.assertEqual(self.reopened, ["a"])
-        with mock.patch.object(revive, "look", lambda t, live: ("live", None)):
+        with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(20)
         for _ in range(3):
             self.tick(1)
@@ -199,31 +219,31 @@ class Auto(World):
             self.tick(1)
         self.assertEqual(self.reopened, [])
 
-    def test_a_lead_whose_branch_has_a_pr_or_cannot_be_read_is_not_resumed(self):
-        for has in (True, None):
-            self.branch_pr = has
-            for _ in range(10):
+    def test_an_untracked_dead_lead_costs_no_reason_or_ps_read_and_a_stopped_one_is_still_looked_at(self):
+        self.untracked, asked = {LEAD}, []
+        with mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: asked.append(conv)), \
+                mock.patch.object(effects, "running", lambda native: asked.append(native)):
+            for _ in range(5):
                 self.tick(1)
-        self.assertEqual(self.reopened, [])
-
+        self.assertEqual((asked, self.reopened), ([], []))
+        # Stopped while tracked, then untracked: seen live elsewhere on Reason, it starts over.
+        self.untracked = set()
+        self.tick()
+        for _ in range(40):
+            self.tick(1)
+        self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
+        self.untracked, self.address = {LEAD}, "lp/s-1"
+        self.tick(1)
+        self.untracked, self.address = set(), None
+        self.tick(1)
+        self.tick(3)
+        self.assertEqual(len(self.reopened), 4)
 
     def test_a_session_whose_process_runs_is_live_however_rex_and_reason_read(self):
         self.running = {LEAD}
         for _ in range(10):
             self.tick(1)
         self.assertEqual(self.reopened, [])
-
-
-    def test_a_lead_whose_branch_pr_appears_uses_no_try(self):
-        self.branch_pr = True
-        self.tick()
-        for _ in range(10):
-            self.tick(1)
-        self.branch_pr = False
-        self.tick(1)
-        self.assertEqual(self.reopened, ["a"])
-        self.tick(1)
-        self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
     def test_an_unread_process_table_keeps_the_stop(self):
         self.tick()
@@ -236,12 +256,12 @@ class Auto(World):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 1))
 
-    def test_a_pr_that_appears_after_the_third_resume_stops_nothing_and_pops_up_nobody(self):
+    def test_a_pr_that_merges_after_the_third_resume_stops_nothing_and_pops_up_nobody(self):
         self.tick()
         for _ in range(10):
             self.tick(1)
         self.assertEqual((len(self.reopened), len(self.popups)), (3, 0))
-        self.branch_pr = True
+        self.prs = {"a": (PR, "MERGED")}
         for _ in range(30):
             self.tick(1)
         self.assertEqual(self.popups, [])
@@ -265,13 +285,13 @@ class Auto(World):
             self.tick(3)
         self.assertEqual(self.reopened, [])
 
-    def test_a_pending_pop_up_is_not_sent_once_the_branch_has_a_pr(self):
+    def test_a_pending_pop_up_is_not_sent_once_its_pr_merged(self):
         self.popup_ok = False
         self.tick()
         for _ in range(30):
             self.tick(1)
         sent = len(self.popups)
-        self.branch_pr = True
+        self.prs = {"a": (PR, "MERGED")}
         for _ in range(10):
             self.tick(1)
         self.assertEqual(len(self.popups), sent)
@@ -297,12 +317,223 @@ class Auto(World):
             self.tick(3)
         self.assertEqual(seen, [[self.t]])
 
+    def test_a_slow_rex_agents_is_waited_for_up_to_its_limit_and_its_failure_says_why(self):
+        # Under load, rex-agents status --all took longer than cos waited: each pass saw nothing and resumed nobody.
+        stub = self.tmp / "bin" / "rex-agents"
+        stub.parent.mkdir()
+        stub.write_text("#!/bin/sh\nsleep 1.5\necho '{\"workers\": []}'\n")
+        stub.chmod(0o755)
+        on_path = {"PATH": f"{stub.parent}:{os.environ['PATH']}"}
+        with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
+                mock.patch.object(effects, "SUPERVISOR_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
+            for _ in range(5):
+                self.assertEqual(revive.main(["--auto"]), 1)
+                self.t += MIN
+        self.assertEqual(self.reopened, [])
+        self.assertIn("cos: rex-agents status --all timed out after 1 s\n"
+                      "cos revive --auto: rex-agents status --all failed\n", err.getvalue())
+        with mock.patch.dict(os.environ, on_path), mock.patch.object(effects, "live_workers", LIVE_WORKERS), \
+                mock.patch.object(effects, "SUPERVISOR_S", 5):
+            self.tick()
+            self.tick(3)
+        self.assertEqual(self.reopened, ["a"])
+
+    def test_a_lead_that_died_with_the_machine_is_resumed_at_once_and_told_so(self):
+        self.boot = self.t - 30
+        self.written = {LEAD: self.boot - 600}
+        self.tick()
+        self.assertEqual(self.reopened, ["a"])
+        for words in ("machine restarted", "died with it", "worktree", 'cos pr "$LEDGER_AS"',
+                      'ledger show "$LEDGER_AS"'):
+            self.assertIn(words, self.texts[0])
+        # Back since the boot, it died again: that death waits the grace period and says nothing of a restart.
+        with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
+            self.tick(1)
+        self.written = {}
+        self.tick(1)
+        self.tick(2)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"])
+        self.assertNotIn("restarted", self.texts[1])
+
+    def test_a_hand_run_cos_revive_tells_a_lead_that_last_ran_before_the_boot_the_machine_restarted(self):
+        self.boot = self.t - 30
+        for last in (self.boot - 600, self.t):
+            with mock.patch.object(revive, "written", lambda conv, last=last: (None, last)), \
+                    mock.patch.dict(os.environ, {"LEDGER_DIR": str(self.ledger)}), redirect_stdout(io.StringIO()):
+                self.assertEqual(revive.main([]), 0)
+        self.assertEqual(self.reopened, ["a", "a"])
+        self.assertIn("machine restarted", self.texts[0])
+        self.assertEqual(self.texts[1], revive.TEXT, "one that ran since the boot gets the usual text")
+
+    def test_a_record_from_before_the_boot_neither_skips_the_grace_period_nor_holds_back_a_resume(self):
+        path = self.tmp / ".sessions" / "revives.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.boot = self.t - 30
+        pre = self.boot - 60
+        # Stopped after three resumes in the hour before the boot, it died with the machine: it comes back at once.
+        path.write_text(json.dumps({LEAD: {"ledger": str(self.ledger), "dead": pre - 900, "stopped": pre,
+                                           "popped": pre, "tries": [pre - 900, pre - 840, pre - 540]}}))
+        self.written = {LEAD: pre}
+        self.tick()
+        self.assertEqual((self.reopened, self.popups), (["a"], []))
+        self.assertEqual(json.loads(path.read_text())[LEAD]["tries"], [self.t], "tries count from the boot")
+        # Seen dead before the boot, it ran after it, then died: that death waits the grace period.
+        path.write_text(json.dumps({LEAD: {"ledger": str(self.ledger), "dead": pre, "tries": []}}))
+        self.written = {}
+        self.tick(1)
+        self.tick(2)
+        self.assertEqual(self.reopened, ["a"])
+        self.tick(1)
+        self.assertEqual(self.reopened, ["a", "a"])
+
+
+class Lost(World):
+    """A lead killed before Claude Code wrote its transcript: its rex-agents record names its conversation and when it
+    launched, after this --auto first ran, and no config home holds a transcript of it. tracked() runs for real, on a
+    home with the SessionEnd hook; cos start --recover (recover) is patched."""
+
+    def setUp(self):
+        super().setUp()
+        env = mock.patch.dict(os.environ, {"HOME": str(self.tmp / "home"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
+        env.start()
+        self.addCleanup(env.stop)
+        for name in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
+            os.environ.pop(name, None)
+        self.claude = self.tmp / "home" / ".claude"
+        self.claude.mkdir(parents=True)
+        (self.claude / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
+            {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
+        os.utime(revive.since(), (1000, 1000))
+        self.launch(LEAD)
+        self.recovered = []
+        for p in (mock.patch.object(revive, "tracked", TRACKED),
+                  mock.patch.object(revive, "recover", lambda ledger, t, pane, say: self.recovered.append(t["id"]))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def launch(self, conv, **record):
+        """rex-agents' record of the lead's worker running conv, launched long after this --auto first ran unless
+        record says otherwise, and the task naming conv."""
+        path = self.tmp / "xdg" / "rex-agents" / "workers" / effects.owner_hash(CHIEF) / "a.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"kind": "claude", "id": conv.split(":")[1],
+                                    "launched_at": "2026-12-03T12:53:36Z", **record}))
+        self.board["tasks"][0]["fields"]["lead_conversation"] = conv
+
+    def transcript(self, home, mtime=None):
+        path = home / "projects" / "-wt" / f"{LEAD.split(':')[1]}.jsonl"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n")
+        if mtime:
+            os.utime(path, (mtime, mtime))
+        return path
+
+    def test_a_lead_killed_before_it_wrote_a_transcript_is_relaunched_after_the_grace_period_not_resumed(self):
+        self.tick()
+        self.tick(2)
+        self.assertEqual(self.recovered, [])
+        self.tick(1)
+        self.assertEqual((self.recovered, self.reopened), (["a"], []))
+
+    def test_one_with_a_transcript_an_unknown_or_older_launch_a_refusal_or_a_life_elsewhere_is_not_relaunched(self):
+        work = self.tmp / "work"
+        cases = [
+            ("its transcript is under the task's account, a config cos does not search",
+             lambda: (self.board["tasks"][0]["fields"].update(account=str(work)), self.transcript(work)),
+             lambda: shutil.rmtree(work)),
+            ("launched before this --auto first ran", lambda: self.launch(LEAD, launched_at="1970-01-01T00:10:00Z"),
+             lambda: self.launch(LEAD)),
+            ("a rex-agents record with no launch time", lambda: self.launch(LEAD, launched_at=None),
+             lambda: self.launch(LEAD)),
+            ("its PR merged", lambda: self.prs.update(a=(PR, "MERGED")), self.prs.clear),
+            ("it exited cleanly", lambda: self.end(LEAD), claim.end_mark(LEAD).unlink),
+            ("it runs elsewhere on Reason", lambda: setattr(self, "address", "lp/s-1"),
+             lambda: setattr(self, "address", None)),
+            ("its process runs", lambda: self.running.add(LEAD), self.running.clear),
+            ("a transcript from before this --auto first ran", lambda: self.transcript(self.claude, mtime=500),
+             lambda: None),
+        ]
+        for why, make, undo in cases:
+            make()
+            self.tick()
+            self.tick(5)
+            self.assertEqual((self.recovered, self.reopened), ([], []), why)
+            undo()
+        self.transcript(self.claude)
+        self.tick()
+        self.tick(3)
+        self.assertEqual((self.recovered, self.reopened), ([], ["a"]), "a transcript since then: the resume path")
+
+    def test_a_lead_that_dies_on_every_relaunch_gets_3_in_an_hour_then_one_pop_up_naming_cos_start_recover(self):
+        def relaunch(ledger, t, pane, say):
+            # Each relaunch is a new conversation, killed before its transcript too.
+            self.recovered.append(t["id"])
+            self.launch(f"claude-code:{len(self.recovered):08d}-2222-4333-8444-555555555555")
+        with mock.patch.object(revive, "recover", relaunch):
+            self.tick()
+            for _ in range(60):
+                self.tick(1)
+            self.assertEqual((len(self.recovered), len(self.popups)), (3, 1))
+            self.assertIn("cos-x/a, a lead killed before it wrote a transcript, is still down after 3 relaunch",
+                          self.popups[0])
+            self.assertIn(f"LEDGER_DIR={shlex.quote(str(self.ledger))} cos start --recover a", self.popups[0])
+            # Seen live, then killed again before its transcript: it starts over, after the grace period.
+            with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
+                self.tick(1)
+            self.tick(1)
+            self.tick(2)
+            self.assertEqual(len(self.recovered), 3)
+            self.tick(1)
+            self.assertEqual(len(self.recovered), 4)
+
+
+class Recover(unittest.TestCase):
+    """recover() against a stub cos-start and a patched husk close: what it runs, as whom, and what it says."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        start = self.tmp / "cos-start"
+        start.write_text('#!/bin/sh\nprintf "%s\\n" "$*" "$LEDGER_DIR" "${CLAUDE_CODE_SESSION_ID-}" '
+                         '"${LEDGER_AS-unset}" "$COS_INVOKED_AS" >"$BOX/ran"\n[ -e "$BOX/fails" ] || exit 0\n'
+                         'echo "cos-start: this session has no Reason address" >&2\n'
+                         'echo "cos-start: launch failed: rex-agents: error: Rex is down" >&2\n'
+                         'echo "cos-start: command: python3 leadpane.py rex-agents launch --name a" >&2\n'
+                         'echo "cos-start: rerun: cos start --recover a" >&2\nexit 1\n')
+        start.chmod(0o755)
+        self.closed, self.husk_err = [], ""
+        for p in (mock.patch.dict(os.environ, {"BOX": str(self.tmp), "LEDGER_AS": "chief",
+                                               "CLAUDE_CODE_SESSION_ID": "caller", "COS_INVOKED_AS": "cos revive"}),
+                  mock.patch.object(revive, "START", start),
+                  mock.patch.object(effects, "close_husk", lambda pane, env=None: (
+                      self.closed.append((pane, (self.tmp / "ran").exists())), self.husk_err)[1])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_it_closes_the_husk_then_runs_cos_start_recover_as_the_tasks_owner_and_says_why_it_failed(self):
+        pane, said = {"session": "s", "block": "b"}, []
+        revive.recover("/l/cos-x", lead_task(), pane, said.append)
+        self.assertEqual(self.closed, [(pane, False)])
+        self.assertEqual((self.tmp / "ran").read_text().splitlines(),
+                         ["--recover a", "/l/cos-x", CHIEF.split(":")[1], "unset", "cos start"])
+        self.assertEqual(said, ["relaunched: cos start --recover a"])
+        (self.tmp / "fails").touch()
+        revive.recover("/l/cos-x", lead_task(), None, said.append)
+        self.assertEqual(said[-1], "failed: cos-start: launch failed: rex-agents: error: Rex is down")
+        (self.tmp / "ran").unlink()
+        self.husk_err = "closing its husk: Error: rex is down"
+        revive.recover("/l/cos-x", lead_task(), pane, said.append)
+        self.assertEqual(said[-1], "failed: closing its husk: Error: rex is down")
+        self.assertFalse((self.tmp / "ran").exists(), "cos start --recover refuses a lead whose husk rex-agents lists")
+
 
 NATIVE = CHIEF.split(":")[1]
 
 
-class Chief(World):
-    """The chief pass: a ledger's Claude Code chief that died uncleanly is reopened once a lead wrote to it since."""
+class ChiefWorld(World):
+    """A ledger's Claude Code chief, dead, with its chief.json, transcript and inbox."""
 
     def setUp(self):
         super().setUp()
@@ -337,6 +568,10 @@ class Chief(World):
         for minutes in (0, 3, 10, 30):
             self.tick(minutes)
         self.assertEqual((self.opened, self.popups), ([], []))
+
+
+class Chief(ChiefWorld):
+    """The chief pass: a ledger's Claude Code chief that died uncleanly is reopened once a lead wrote to it since."""
 
     def test_a_chief_dead_with_lead_mail_since_is_reopened_in_a_new_rex_session_after_the_grace_period(self):
         self.tick()
@@ -463,8 +698,94 @@ class Chief(World):
         self.never()
 
 
+class Boot(ChiefWorld):
+    """A restart: the chief and its leads, one active, one in review with an open PR and one blocked, last wrote their
+    transcripts before the machine booted, and no lead wrote to the chief since."""
+
+    def setUp(self):
+        super().setUp()
+        self.inbox = []
+        b, c = "claude-code:b", "claude-code:c"
+        self.tasks = {"tasks": [lead_task(), lead_task(id="b", lead="b", state="review",
+                                                       fields={"lead_conversation": b, "pr": PR}),
+                                lead_task(id="c", lead="c", state="blocked", fields={"lead_conversation": c})]}
+        self.prs = {"b": (PR, "OPEN")}
+        self.leads = {LEAD, b, c}
+
+    def restart(self, *seen):
+        """Passes a minute apart that each saw the chief live or dead, with no lead at work, then a restart."""
+        self.boot, self.board, self.written = 100.0, {"tasks": []}, {}
+        (self.tmp / ".sessions" / "chief-revives.json").unlink(missing_ok=True)
+        for what in seen:
+            self.procs_live = what == "live"
+            self.tick(1)
+        self.procs_live, self.board = False, self.tasks
+        self.t += 10 * MIN
+        self.boot = self.t - 20
+        self.written = {c: self.boot - 60 for c in self.leads}
+
+    def test_passes_that_cannot_read_rex_reason_or_ps_spend_nothing_then_every_session_comes_back(self):
+        self.restart("live")
+        for unread in (mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None),
+                       mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: effects.READ_FAILED),
+                       mock.patch.object(effects, "running", lambda native: None)):
+            with unread, mock.patch("sys.stderr", io.StringIO()), redirect_stdout(io.StringIO()):
+                for _ in range(3):
+                    revive.main(["--auto"])
+                    self.t += MIN
+        self.assertEqual((self.reopened, self.opened, self.popups), ([], [], []))
+        for name in ("revives.json", "chief-revives.json"):
+            self.assertEqual([r for r in revive.peek(name).values() if r.get("tries")], [], name)
+        self.tick()
+        self.assertEqual(sorted(self.reopened), ["a", "b", "c"], "the leads at once: Rex never reruns their commands")
+        self.assertTrue(all("machine restarted" in text for text in self.texts), self.texts)
+        self.assertEqual([r["tries"] for r in revive.peek("revives.json").values()], [[self.t]] * 3)
+        self.tick(2)
+        self.assertEqual(self.opened, [], "the chief waits the grace period: Rex may resume it in its own pane")
+        self.tick(1)
+        self.assertEqual(len(self.opened), 1)
+        self.assertIn("COS_CHIEF_PROMPT=cos: this machine restarted", self.opened[0][-1])
+        self.assertIn("Run ledger board and ledger inbox", self.opened[0][-1])
+        self.assertEqual(revive.peek("chief-revives.json")[self.ledger]["tries"], [self.t])
+
+    def test_a_chief_that_died_with_the_machine_stays_down_once_rex_resumed_it_and_after_that_dies(self):
+        self.restart("live")
+        self.untracked = self.leads
+        self.tick()
+        self.tick(2)
+        self.running = {CHIEF}  # Rex reran claude --resume in the chief's restored pane
+        for _ in range(10):
+            self.tick(1)
+        # Live since the boot, it died since: no longer the machine's death, so only lead mail reopens it.
+        self.running = set()
+        for _ in range(10):
+            self.tick(1)
+        self.assertEqual((self.opened, self.popups), ([], []))
+
+    def test_a_chief_seen_dead_or_never_seen_live_before_the_restart_comes_back_only_for_lead_mail(self):
+        self.untracked = self.leads
+        for seen in ((), ("dead",), ("live", "dead")):
+            self.restart(*seen)
+            self.never()
+        self.inbox = [self.mail]
+        self.tick()
+        self.tick(3)
+        self.assertEqual(len(self.opened), 1)
+        self.assertIn("leads wrote to you since: 1 open in ledger inbox", self.opened[0][-1])
+
+    def test_a_chief_that_died_with_the_machine_stays_down_while_no_lead_is_at_work_or_its_ledger_is_unread(self):
+        self.restart("live")
+        for board in ({"tasks": [lead_task(state="done"), lead_task(id="b", lead="b", state="todo")]}, None):
+            self.board = board
+            self.never()
+        self.board = {"tasks": [lead_task(state="blocked")]}
+        self.tick(1)
+        self.tick(3)
+        self.assertEqual(len(self.opened), 1)
+
+
 class Tracked(unittest.TestCase):
-    def test_only_a_claude_session_written_since_auto_first_ran_is_tracked(self):
+    def test_only_a_claude_session_written_since_this_auto_first_ran_is_tracked(self):
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp)
         native = LEAD.split(":")[1]
@@ -472,17 +793,24 @@ class Tracked(unittest.TestCase):
         transcript.parent.mkdir(parents=True)
         transcript.write_text("{}\n")
         os.utime(transcript, (1000, 1000))
+        # The marker of an --auto that resumed only active no-PR leads, from before the transcript: an upgrade starts
+        # the clock again, so a lead in review, blocked or with a PR that died since then is not resumed now.
+        old = tmp / ".sessions" / "revive-since"
+        old.parent.mkdir(parents=True)
+        old.touch()
+        os.utime(old, (500, 500))
         with mock.patch.dict(os.environ, {"COS_STATE": str(tmp)}), \
                 mock.patch.object(deliver, "transcript_home", lambda n: str(tmp / "home")):
             os.environ.pop("LEDGER_DIR", None)
             (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
                 {"hooks": [{"type": "command", "command": "cos claim-hook"}]}]}}))
-            with mock.patch.object(effects, "live_workers", lambda env=None: []):
+            with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: []):
                 self.assertEqual(revive.main(["--auto"]), 0)
-            self.assertFalse(revive.tracked(LEAD), "ended before --auto first ran")
-            self.assertTrue((tmp / ".sessions" / "revive-since").exists())
+            self.assertIsNone(revive.tracked(LEAD), "ended before this --auto first ran")
+            self.assertTrue((tmp / ".sessions" / "revive-all-leads-since").exists())
             transcript.touch()
-            self.assertTrue(revive.tracked(LEAD), "written after the first pass, then died")
+            self.assertEqual(revive.tracked(LEAD), transcript.stat().st_mtime,
+                             "written after the first pass, then died: when it last wrote")
             (tmp / "home" / "settings.json").write_text("{}")
             self.assertFalse(revive.tracked(LEAD), "a config with no SessionEnd hook records no clean exit")
             (tmp / "home" / "settings.json").write_text(json.dumps({"hooks": {"SessionEnd": [
@@ -494,46 +822,49 @@ class Tracked(unittest.TestCase):
 
 
 class Externals(unittest.TestCase):
-    """branch_has_pr and popup against stub gh, git and reason-network."""
+    """live_workers, booted, running and popup against stub rex-agents and reason-network and this machine."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
         self.bin = self.tmp / "bin"
         self.bin.mkdir()
-        for name, body in (("gh", 'echo "$*" >>"$BOX/gh.log"; [ "$1 $2" = "auth token" ] && exit 1; '
-                                  '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1'),
-                           ("reason-network", 'echo "$*" >>"$BOX/reason.log"; case $1 in '
-                                              'who) cat "$BOX/who.json" ;; '
-                                              'send) [ ! -e "$BOX/send-fails" ] ;; esac')):
-            (self.bin / name).write_text(f"#!/bin/sh\n{body}\n")
-            (self.bin / name).chmod(0o755)
+        reason = self.bin / "reason-network"
+        reason.write_text('#!/bin/sh\necho "$*" >>"$BOX/reason.log"; case $1 in who) cat "$BOX/who.json" ;; '
+                          'send) [ ! -e "$BOX/send-fails" ] ;; esac\n')
+        reason.chmod(0o755)
         env = mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}", "BOX": str(self.tmp)})
         (self.tmp / "who.json").write_text(json.dumps({"person": "me", "sessions": []}))
         env.start()
         self.addCleanup(env.stop)
 
-    def test_branch_has_pr_counts_an_open_pr_or_one_at_the_worktree_head(self):
+    def test_live_workers_says_why_rex_agents_could_not_be_read(self):
+        stub = self.bin / "rex-agents"
+        for body, why in (("echo 'Error: rex is down' >&2; echo 'at /x' >&2; exit 3",
+                           "exit status 3: Error: rex is down at /x"),
+                          ("echo 'rex-agents 1.0'", "printed no worker list: 'rex-agents 1.0'"),
+                          ("exec sleep 3", "timed out after 1 s")):
+            stub.write_text(f"#!/bin/sh\n{body}\n")
+            stub.chmod(0o755)
+            with mock.patch.object(effects, "REX_STATUS_S", 1), mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertIsNone(effects.live_workers())
+            self.assertEqual(err.getvalue(), f"cos: rex-agents status --all {why}\n")
+        stub.write_text("#!/bin/sh\necho '{\"workers\": [{\"name\": \"a\", \"owner\": \"h\"}, 7]}'\n")
+        with mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(effects.live_workers(), [{"name": "a", "owner": "h", "session": "", "block": ""}])
+        self.assertEqual(err.getvalue(), "")
+
+    def test_booted_is_when_this_machine_booted_and_none_when_unread(self):
+        import re
         import subprocess
-        wt = self.tmp / "wt"
-        run = lambda *a: subprocess.run(["git", "-C", str(wt), *a], check=True, capture_output=True, text=True).stdout
-        subprocess.run(["git", "init", "-q", str(wt)], check=True)
-        run("remote", "add", "origin", "https://github.com/o/r.git")
-        run("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x")
-        head = run("rev-parse", "HEAD").strip()
-        t = lead_task(fields={"worktree": str(wt), "branch": "feat-a"})
-        mine = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "O"}}
-        fork = {"headRepository": {"name": "r"}, "headRepositoryOwner": {"login": "someone"}}
-        for prs, want in (([], False), ([dict(mine, state="MERGED", headRefOid="0" * 40)], False),
-                          ([dict(mine, state="OPEN", headRefOid="0" * 40)], True),
-                          ([dict(mine, state="CLOSED", headRefOid=head)], True),
-                          ([dict(fork, state="OPEN", headRefOid="0" * 40)], False), (None, None)):
-            path = self.tmp / "prs.json"
-            path.write_text(json.dumps(prs)) if prs is not None else path.unlink(missing_ok=True)
-            self.assertEqual(effects.branch_has_pr(t), want, prs)
-        self.assertIn("pr list -R o/r --head feat-a --state all --json url,state,headRefOid,headRepository,headRepositoryOwner",
-                      (self.tmp / "gh.log").read_text())
-        self.assertIs(effects.branch_has_pr(lead_task()), False, "no worktree or branch: no PR to find, as lead_pr")
+        if sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "kern.boottime"], check=True, capture_output=True, text=True).stdout
+            want = int(re.search(r"sec = (\d+)", out)[1])
+        else:
+            want = time.time() - float(Path("/proc/uptime").read_text().split()[0])
+        self.assertAlmostEqual(revive.booted(), want, delta=2)
+        with mock.patch.object(sys, "platform", "linux"), mock.patch("builtins.open", side_effect=OSError("denied")):
+            self.assertIsNone(revive.booted())
 
     def test_running_matches_the_id_as_a_whole_argument_not_a_path(self):
         native = LEAD.split(":")[1]

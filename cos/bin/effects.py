@@ -43,13 +43,6 @@ def pr_state(url, timeout=30):
     return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
 
 
-def branch_has_pr(t, timeout=30):
-    """Whether the lead's branch has its PR on GitHub, one its task may not record yet (lead_pr()); None when it
-    cannot be read."""
-    state = lead_pr(dict(t, fields={k: v for k, v in (t.get("fields") or {}).items() if k != "pr"}), timeout)[1]
-    return None if state is None else state != "NONE"
-
-
 def running(native):
     """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
     --session-id); None when ps cannot be read."""
@@ -152,13 +145,36 @@ def read_board(env=None):
                      "ledger", "board", "--all", "--json", env=env, timeout=20)
 
 
-def live_workers(env=None):
-    data = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("workers"), list),
-                     "rex-agents", "status", "--all", env=env, timeout=10)
-    if data is None:
-        return None
-    return [{"name": str(w.get("name")), "owner": str(w.get("owner")), "session": str(w.get("session") or ""),
-             "block": str(w.get("block") or "")} for w in data["workers"] if isinstance(w, dict)]
+# rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A
+# reader someone waits on (cos board, cos side and cos queue, deliver, cos watch) gives up after REX_STATUS_S; the
+# per-minute supervisors cos serve runs in its own threads (revive, watchdog, failover and restart-stale --auto), whom
+# no one waits on, after SUPERVISOR_S.
+REX_STATUS_S, SUPERVISOR_S = 10, 60
+
+
+def live_workers(env=None, timeout=None):
+    """Each worker rex-agents lists in any Rex session, read within timeout seconds (REX_STATUS_S by default); None
+    when that cannot be read, with why on stderr, above its caller's own failure line."""
+    timeout = REX_STATUS_S if timeout is None else timeout
+    try:
+        done = subprocess.run(["rex-agents", "status", "--all"], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        why = f"timed out after {timeout} s"
+    except OSError as exc:
+        why = str(exc)
+    else:
+        try:
+            data = json.loads(done.stdout) if done.returncode == 0 else None
+        except ValueError:
+            data = None
+        if isinstance(data, dict) and isinstance(data.get("workers"), list):
+            return [{"name": str(w.get("name")), "owner": str(w.get("owner")), "session": str(w.get("session") or ""),
+                     "block": str(w.get("block") or "")} for w in data["workers"] if isinstance(w, dict)]
+        why = f"exit status {done.returncode}: {' '.join(done.stderr.split())[-300:]}" if done.returncode \
+            else f"printed no worker list: {done.stdout.strip()[:100]!r}"
+    print(f"cos: rex-agents status --all {why}", file=sys.stderr)
+    return None
 
 
 def pane_records(w, env=None):
@@ -228,10 +244,68 @@ def lead_panes(t, workers):
     return named, [w for w in named if h and w["owner"] == h]
 
 
+def husk(w):
+    """Whether the worker w's pane is a husk, a bare shell with no agent status records (Rex restores a pane so after
+    a restart, still labelled with its worker); None when Rex cannot read it, or its records break Rex's schema."""
+    where = ("-s", w["session"], "-b", w["block"])
+    proc = read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "block", "call", *where, "process",
+                     timeout=PANE_READ_S)
+    records = pane_records(w)
+    if proc is None or records is None:
+        return None
+    name = str((proc.get("foreground") or {}).get("name") or "").lstrip("-")
+    return name in leadpane.SHELLS and not records
+
+
+def look(t, live):
+    """(what, detail) of the task's lead among live, the workers rex-agents lists: ("live", None), ("gone", its husk
+    pane or None), or ("skipped" or "failed", why)."""
+    if not prstate.has_lead(t):
+        return "skipped", "no lead: the chief owns it"
+    if owner_hash((t.get("fields") or {}).get("owner") or "") is None:
+        return "skipped", "no owner recorded"
+    named, mine = lead_panes(t, live)
+    if len(mine) > 1 or (named and not mine):
+        return "skipped", f"a pane named {t.get('lead') or t.get('id')} belongs to another conversation"
+    if not mine:
+        return "gone", None
+    state = husk(mine[0])
+    if state is None:
+        return "failed", "its pane cannot be read"
+    return ("gone", mine[0]) if state else ("live", None)
+
+
+def close_husk(pane, env=None):
+    """Why pane, a lead's husk, is still open: '' once Rex closed it, or for no pane."""
+    if not pane:
+        return ""
+    ok, _, err = run("rex", "--autostart=false", "block", "close", "-s", pane["session"], pane["block"], env=env)
+    return "" if ok else f"closing its husk: {' '.join(err.split())}"
+
+
+def resume_placed(ledger, t, argv, pane, env=None, timeout=None):
+    """(resumed | live | failed, rex-agents' stderr or why) of argv, a rex-agents resume of t's lead, placed by
+    leadpane in its owner's playground and run as the owner (env its base) once pane, the lead's husk if any, is
+    closed: after placement, so a lead with nowhere to go keeps its husk, and never placed beside it, since rex-agents
+    refuses a worker any pane is labelled with (`already has a Rex pane`). live: it failed while the lead's pane runs,
+    so another resume reopened it after its caller saw it gone; a refusal over a pane that runs nothing fails."""
+    owner = t["fields"]["owner"]
+
+    def execute(placed):
+        why = close_husk(pane, env)
+        return (False, why) if why else run(*placed, env=as_conversation(owner, env), timeout=timeout)[::2]
+    ok, err = leadpane.run(ledger, argv, execute, owner, ignore=pane["block"] if pane else None)
+    if ok:
+        return "resumed", err
+    live = live_workers()
+    return ("live" if live is not None and look(t, live)[0] == "live" else "failed"), err
+
+
 def resume_lead(ledger, t, text, conv, timeout=None):
     """(resumed | failed | unknown, why) of refreshing the lead's include files, then reopening conv, the
-    conversation its rex-agents record holds, in the playground as the task's owner, unless refusal() objects before
-    the refresh or after it."""
+    conversation its rex-agents record holds, in the playground as the task's owner, its husk pane closed first,
+    unless refusal() objects before the refresh or after it, or its pane runs (another resume reopened it: unknown,
+    so the wake is offered again and reaches it live)."""
     no = refusal(t, conv, elsewhere=False)
     if no:
         return no
@@ -245,14 +319,24 @@ def resume_lead(ledger, t, text, conv, timeout=None):
     no = refusal(now, conv)
     if no:
         return no
-    owner, lead = t["fields"]["owner"], t.get("lead") or t["id"]
-    resume = ["rex-agents", "resume", "--name", lead, "--task", text]
+    lead = t.get("lead") or t["id"]
+    live = live_workers()
+    what, pane = look(now, live) if live is not None else ("failed", "rex-agents status could not be read")
+    if what == "live":
+        return "unknown", f"{lead} runs in a Rex pane again: another resume reopened it meanwhile"
+    if what != "gone":
+        return ("unknown" if what == "failed" else "failed"), f"{lead}: {pane}"
     try:
-        ok = leadpane.run(ledger, resume, lambda argv: run(*argv, env=as_conversation(owner), timeout=timeout)[0],
-                          owner)
+        got, err = resume_placed(ledger, now, ["rex-agents", "resume", "--name", lead, "--task", text], pane,
+                                 timeout=timeout)
     except (leadpane.Error, OSError) as exc:
         return "failed", f"no place in the playground: {exc}"
-    return ("resumed", f"rex-agents resume of {lead}") if ok else ("failed", f"rex-agents resume of {lead} failed")
+    if got == "resumed":
+        return "resumed", f"rex-agents resume of {lead}"
+    if got == "live":
+        return "unknown", f"{lead} runs in a Rex pane again: another resume reopened it meanwhile"
+    err = err.strip().splitlines()[-1] if err.strip() else "no message"
+    return "failed", f"rex-agents resume of {lead} failed: {err}"
 
 
 READ_FAILED = object()

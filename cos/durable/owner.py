@@ -116,9 +116,9 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner asks the
     cos-actions session of the session's machine (person) to deliver the packet (with its CI round from 2, and the
     footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
-    or resumed as delivered, failed as failed (deliver failed), unknown or none as unread. Its last reply is kept as
-    delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and nothing is sent or
-    reported."""
+    or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as unread.
+    Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and
+    nothing is sent or reported."""
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
@@ -142,7 +142,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
     ctx.set("prs", {**prs, url: dict(e, delivery=dict(reply, to=person, at=now))})
     ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result,
-                                             "why": "deliver failed" if result == "failed" else "", "address": ""},
+                                             "why": "deliver failed" if result == "failed" else "", "address": "",
+                                             "started": reply["result"] == "resumed"},
                     idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
 
 

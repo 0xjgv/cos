@@ -23,8 +23,12 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
-rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback" ]] ||
+rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
+ledger set a state=active" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
+# The start makes the task active once the launch succeeded, so cos revive --auto resumes a lead that dies before its
+# own first ledger set.
+[[ $(cat "$tmp/tasks/a") == active ]] || fail "start: task is $(cat "$tmp/tasks/a"), not active"
 # No playground yet: the lead opens a new one, cos-chief-leads, not the parent's tab.
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name a "*" SendFeedback" ]] ||
   fail "rerun: not in a new playground: $(tail -n 1 "$tmp/argv")"
@@ -42,7 +46,7 @@ rm -f "$tmp/log"
 echo "a $(printf '%s' claude-code:other-chief | shasum -a 256 | cut -c 1-16)" >"$tmp/workers"
 refuses "another conversation's worker" "cos-start: a live worker named a belongs to another conversation: choose another lead name" a "${ok_args[@]}"
 : >"$tmp/workers"
-echo active >"$tmp/tasks/a"
+# The start left a active, so with its worker gone a rerun points at --recover.
 refuses "no worker" "cos-start: task a is active with no live worker: cos start --recover a" a "${ok_args[@]}"
 
 export COS_LEAD_CONFIG="$tmp/work config"
@@ -68,7 +72,7 @@ $out"
 # The dry run digests the terms it would write: the start's file.
 grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") --env COS_TERMS=$(digest "$tmp/brief b.terms.md") --env" <<<"$dry" ||
   fail "dry run: no system prompt file or its digest in $dry"
-[[ $(grep -c "^" <<<"$dry") == 5 ]] || fail "dry run: want 5 commands (task, worktree, fields, terms, launch), got $dry"
+[[ $(grep -c "^" <<<"$dry") == 6 ]] || fail "dry run: want 6 commands (task, worktree, fields, terms, launch, active), got $dry"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
   fail "second parent: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
@@ -177,7 +181,8 @@ dry=$(start c --code-mode --dry-run) || fail "code mode dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/c ]] || fail "code mode dry run: changed state"
 touch "$tmp/launch-down"
 out=$(start c --code-mode 2>/dev/null) && fail "code mode launch down: exited 0"
-[[ $out == "$dry" ]] || fail "code mode dry run printed
+# The failed launch stops before the step that makes the task active, which the dry run prints last.
+[[ $dry == "$out"$'\n'"ledger set c state=active" ]] || fail "code mode dry run printed
 $dry
 but the start ran
 $out"
@@ -231,7 +236,8 @@ dry=$(start p --dry-run) || fail "lead dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "lead dry run: changed state"
 touch "$tmp/launch-down"
 out=$(start p 2>/dev/null) && fail "lead launch down: exited 0"
-[[ $out == "$dry" ]] || fail "lead dry run printed
+# The failed launch stops before the step that makes the task active, which the dry run prints last.
+[[ $dry == "$out"$'\n'"ledger set p state=active" ]] || fail "lead dry run printed
 $dry
 but the start ran
 $out"

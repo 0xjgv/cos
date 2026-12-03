@@ -397,8 +397,9 @@ HELP = (
             "path under the state root's memory/ and profiles/*/memory/ (a shell command is not stopped), and a "
             "Codex lead runs with memories.generate_memories=false, so it adds nothing to the memories every Codex "
             "session of the user shares; the lead gets the caller's state root (COS_STATE)",
-            "the lead's PATH starts with cos/shims: its git refuses a direct `git stash`, since the stash is shared "
-            "by every worktree of a repo, but does not see git by absolute path, git aliases, hooks, --autostash, "
+            "the lead's PATH starts with cos/shims: its git refuses a direct `git stash` but `git stash list`, since the "
+            "stash is shared by every worktree of a repo, and says how to see a test fail before a fix instead, but "
+            "does not see git by absolute path, git aliases, hooks, --autostash, "
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
