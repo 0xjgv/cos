@@ -1,6 +1,7 @@
 """Covers `cos improve` (cos/bin/improve.py) on synthetic transcripts in temp config homes, a stub gh and a stub
 claude: the typed-turn rule, the product and overhead split, the change join and guardrails in metrics, the miner's
-cache, budget cap and failures, the sample's strata and the score's precision and weighted recall."""
+cache, budget cap and failures, the sample's strata and the score's precision and weighted recall; and decisions'
+classes, rows, weekly report, holdout and shadow guesses on ledgers in a temp state root."""
 import fcntl
 import json
 import os
@@ -658,10 +659,300 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
 
     def test_bad_usage(self):
         for args in ([], ["nope"], ["metrics", "--weeks"], ["mine", "--days", "x"], ["mine", "--bogus", "1"],
-                     ["mine", "--batch", "0"], ["score"], ["sample", "--seed", "1", "--seed", "2"]):
+                     ["mine", "--batch", "0"], ["score"], ["sample", "--seed", "1", "--seed", "2"],
+                     ["decisions", "--weeks"], ["decisions", "--weeks", "x"], ["decisions", "--days", "1"]):
             done = self.run_improve(*args)
             self.assertEqual(done.returncode, 2, (args, done.stderr))
             self.assertIn("usage:", done.stderr)
+
+
+CUR = monday(0) + timedelta(seconds=1)  # inside the current, partial week
+
+
+def asked(seq, task="t1", options=("a: ship it", "b: wait"), key=None, at=CUR):
+    return {"v": 3, "seq": seq, "at": iso(at), "kind": "ask", "task": task, "to": "human", "text": "which?",
+            "options": list(options), **({"key": key} if key else {})}
+
+
+def decision(seq, kind, verdict, reason="", ask=None, task="t1", sha="", at=CUR, ledger="cos-x", older=False,
+             by="human"):
+    """A decision as `ledger decide` records it; an older one names its ask only in its item id."""
+    item = f"{ledger}:ask:#{ask}" if kind == "ask" else f"{ledger}:{kind}:{task}"
+    return {"v": 3, "seq": seq, "at": iso(at), "kind": "decision", "by": by, "task": task, "item": item,
+            "item_kind": kind, "verdict": verdict, "reason": reason, "sha": sha,
+            **({"n": ask} if kind == "ask" and not older else {})}
+
+
+class Decisions(unittest.TestCase):
+    """`cos improve decisions` on ledgers in a temp state root."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "state"
+        self.out = self.state / "improve" / "decisions"
+        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        self.env.update(HOME=str(self.tmp / "home"), COS_STATE=str(self.state))
+
+    def ledger(self, name, events):
+        d = self.state / name
+        d.mkdir(parents=True, exist_ok=True)
+        with open(d / "events.jsonl", "a") as fh:
+            fh.writelines(json.dumps(e) + "\n" for e in events)
+
+    def run_decisions(self, weeks="2"):
+        done = subprocess.run([sys.executable, str(SCRIPT), "decisions", "--weeks", weeks], capture_output=True,
+                              text=True, env=self.env, preexec_fn=lambda: os.umask(0o022))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def rows(self):
+        return {r["id"]: r for p in self.out.glob("*-W*.json") for r in json.loads(p.read_text())["rows"]}
+
+    def test_classes(self):
+        opts, shared = ("a: ship it", "b: wait"), ("deploy: staging", "deploy: production")
+        self.ledger("cos-x", [asked(n, options=() if n in (2, 3) else opts) for n in range(1, 11)] + [
+            decision(11, "ready", "approve", task="t1", sha="s1"),
+            decision(12, "ready", "reject", "fix the test", task="t2", sha="s2"),
+            decision(13, "ask", "reject", "not now", ask=1),
+            decision(14, "ask", "approve", "", ask=2),
+            decision(15, "ask", "approve", "yes, and add a test", ask=3),
+            decision(16, "ask", "approve", "a", ask=4),
+            decision(17, "ask", "approve", "a: ship it", ask=5),
+            decision(18, "ask", "approve", "b: after the release", ask=6),
+            decision(19, "ask", "approve", "", ask=7),
+            decision(20, "ask", "approve", "neither, do c", ask=8),
+            decision(21, "ask", "approve", "a", ask=99),
+            decision(22, "ask", "approve", "b", ask=10, older=True),
+            decision(23, "ask", "note", "later", ask=9),
+            decision(24, "stalled", "approve", task="t3", sha="s3"),
+            decision(25, "ready", "approve", task="t4", sha="s4", by="lead"),
+            asked(26, options=()), decision(27, "ask", "reject", "no", ask=26),
+            asked(28, options=shared), decision(29, "ask", "approve", "deploy", ask=28),
+            asked(30, options=shared), decision(31, "ask", "approve", "deploy: production", ask=30)])
+        self.run_decisions()
+        rows = self.rows()
+        for name, seq, cls, option in (("a ready PR merged", 11, "agreed", None),
+                                       ("a ready PR sent back", 12, "rejected", None),
+                                       ("an ask rejected", 13, "rejected", None),
+                                       ("an ask with no options approved bare", 14, "unclear", None),
+                                       ("an ask with no options answered in words", 15, "unclear", None),
+                                       ("an ask with no options rejected", 27, "unclear", None),
+                                       ("an id two options share, as cos queue --next sends it", 29, "unclear", None),
+                                       ("a shared id's whole option", 31, "other", "deploy: production"),
+                                       ("the first option by its id", 16, "agreed", "a: ship it"),
+                                       ("the first option whole", 17, "agreed", "a: ship it"),
+                                       ("another option, with a reason", 18, "other", "b: wait"),
+                                       ("an option ask approved with no reason", 19, "unclear", None),
+                                       ("a reason no option names", 20, "free_text", None),
+                                       ("an ask not in the ledger", 21, "unclear", None),
+                                       ("an older decision found by its item id", 22, "other", "b: wait")):
+            with self.subTest(name):
+                self.assertEqual((rows[f"cos-x:{seq}"]["class"], rows[f"cos-x:{seq}"]["option"]), (cls, option))
+        # a note, a stalled PR and a decision not the human's are no rows
+        self.assertEqual(sorted(rows), sorted(f"cos-x:{n}" for n in (*range(11, 23), 27, 29, 31)))
+
+    def test_options_as_the_queue_shows_them(self):
+        # cos queue shows each option on one line, empty ones dropped, and the human's pick sends that text
+        self.ledger("cos-x", [asked(1, options=("Ship the\nchange", "  ", "hold   it")),
+                              decision(2, "ask", "approve", "Ship the change", ask=1),
+                              asked(3, options=("\n", "Ship the\nchange", "hold   it")),
+                              decision(4, "ask", "approve", "hold it", ask=3)])
+        self.run_decisions()
+        rows = self.rows()
+        self.assertEqual([(rows[k]["class"], rows[k]["option"]) for k in ("cos-x:2", "cos-x:4")],
+                         [("agreed", "Ship the change"), ("other", "hold it")])
+
+    def test_one_row_per_item_and_key(self):
+        abc = ("a: x", "b: y", "c: z")
+        self.ledger("cos-x", [
+            decision(1, "ready", "approve", task="t1", sha="s1"),
+            decision(2, "ready", "approve", task="t1", sha="s1"),  # the same head again: the first wins
+            decision(3, "ready", "approve", task="t1", sha="s2"),  # a new head is its own row
+            asked(4, key="K"), decision(5, "ask", "approve", "a", ask=4),
+            asked(6, key="K"), decision(7, "ask", "approve", "b", ask=6),  # asked again, answered otherwise
+            asked(8, key="L"), decision(9, "ask", "approve", "a", ask=8),
+            asked(10, key="L"), decision(11, "ask", "approve", "a", ask=10),  # asked again, answered alike
+            asked(12, key="M", options=abc), decision(13, "ask", "approve", "b", ask=12),
+            asked(14, key="M", options=abc), decision(15, "ask", "approve", "c", ask=14)])  # another other
+        self.ledger("cos-y", [asked(1, key="K"), decision(2, "ask", "approve", "a", ask=1, ledger="cos-y")])
+        self.run_decisions()
+        rows = self.rows()
+        self.assertEqual(sorted(rows), ["cos-x:1", "cos-x:13", "cos-x:3", "cos-x:5", "cos-x:9", "cos-y:2"])
+        self.assertEqual({k: r["reversed"] for k, r in rows.items()},
+                         {"cos-x:1": False, "cos-x:3": False, "cos-x:5": True, "cos-x:9": False, "cos-x:13": True,
+                          "cos-y:2": False})
+
+    def test_later_lesson(self):
+        def say(seq, task, text):
+            return {"v": 3, "seq": seq, "at": iso(CUR), "kind": "say", "task": task, "text": text}
+        self.ledger("cos-x", [
+            decision(1, "ready", "approve", task="t1", sha="s1"), say(2, "t1", "lesson: ran the tests late"),
+            say(3, "t2", "lesson: before the decision"), decision(4, "ready", "approve", task="t2", sha="s2"),
+            decision(5, "ready", "approve", task="t3", sha="s3"), say(6, "t3", "a note, no lesson"),
+            decision(7, "ready", "approve", task="t4", sha="s4"), say(8, "t5", "lesson: another task's")])
+        self.run_decisions()
+        rows = self.rows()
+        self.assertEqual({k: r["later_lesson"] for k, r in rows.items()},
+                         {"cos-x:1": True, "cos-x:4": False, "cos-x:5": False, "cos-x:7": False})
+        g = json.loads((self.out / f"{week(monday(0))}.json").read_text())["groups"]
+        self.assertEqual([x["later_lesson"] for x in g], [1])
+
+    def test_weekly_report(self):
+        empty = self.run_decisions()
+        self.assertIn(f"{week(monday(1))}: no decisions", empty)
+        last = [asked(n, at=LAST) for n in range(1, 7)]
+        last += [decision(6 + n, "ask", "approve", "a", ask=n, at=LAST) for n in range(1, 5)]
+        self.ledger("cos-x", last + [
+            decision(11, "ask", "approve", "b", ask=5, at=LAST), decision(12, "ask", "approve", "", ask=6, at=LAST),
+            decision(13, "ready", "approve", task="t1", sha="s1"),
+            decision(14, "ready", "approve", task="t2", sha="s2")])
+        out = self.run_decisions()
+        # the last 2 weeks, this one included; no tmp file left
+        self.assertEqual(sorted(p.name for p in self.out.iterdir()),
+                         sorted([f"{week(monday(0))}.json", f"{week(monday(1))}.json", "holdout.json", "shadow.jsonl",
+                                 "run.lock"]))
+        before, now = (json.loads((self.out / f"{week(monday(k))}.json").read_text()) for k in (1, 0))
+        self.assertEqual((before["partial"], now["partial"]), (False, True))
+        self.assertEqual(before["from"], monday(1).strftime("%Y-%m-%d"))
+        # 4 agreed of 5 decided, the unclear one outside the denominator: Wilson 95% of 4/5 is [0.376, 0.964]
+        self.assertEqual(before["groups"], [{"kind": "ask", "ledger": "cos-x", "n": 6, "agreed": 4, "other": 1,
+                                             "free_text": 0, "rejected": 0, "unclear": 1, "agreement": 0.8,
+                                             "wilson95": [0.376, 0.964], "saved": 4, "later_lesson": 0,
+                                             "reversed": 0, "protected": False}])
+        # a merge is protected: no interrupt saved; Wilson 95% of 2/2 is [0.342, 1.0]
+        g = now["groups"][0]
+        self.assertEqual((g["kind"], g["agreement"], g["wilson95"], g["saved"], g["protected"]),
+                         ("ready", 1.0, [0.342, 1.0], None, True))
+        self.assertIn(f"{week(monday(1))} ask cos-x: n 6, agreed 4, other 1, free-text 0, rejected 0, unclear 1, "
+                      "agreement 0.8 [0.376, 0.964], saved 4", out)
+        self.assertIn(f"{week(monday(0))} (partial) ready cos-x: n 2, agreed 2, other 0, free-text 0, rejected 0, "
+                      "unclear 0, agreement 1.0 [0.342, 1.0], protected", out)
+        self.assertEqual(stat.S_IMODE((self.state / "improve").stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(self.out.stat().st_mode), 0o700)
+        self.assertEqual({stat.S_IMODE(p.stat().st_mode) for p in self.out.iterdir()}, {0o600})
+
+    def history(self):
+        """30 decided rows and one unclear, in three ledgers. The oldest 24 train: cos-x's asks agreed 18 times,
+        cos-y's rejected 5, cos-z's agreed once. The newest 6 test: cos-x agreed and other, cos-y agreed, cos-z
+        other, a merge and a merge sent back. The unclear row is the newest of all."""
+        logs, at = {}, [monday(10)]
+
+        def add(ledger, kind, verdict, reason=""):
+            at[0] += timedelta(minutes=1)
+            ev = logs.setdefault(ledger, [])
+            if kind == "ask":
+                ev.append(asked(len(ev) + 1, at=at[0]))
+            ev.append(decision(len(ev) + 1, kind, verdict, reason, ask=len(ev) if kind == "ask" else None,
+                              task=f"t{len(ev)}", at=at[0], ledger=ledger))
+        for _ in range(18):
+            add("cos-x", "ask", "approve", "a")
+        for _ in range(5):
+            add("cos-y", "ask", "reject", "no")
+        add("cos-z", "ask", "approve", "a")
+        add("cos-x", "ask", "approve", "a")
+        add("cos-x", "ask", "approve", "b")
+        add("cos-y", "ask", "approve", "a")
+        add("cos-z", "ask", "approve", "b")
+        add("cos-x", "ready", "approve")
+        add("cos-x", "ready", "reject", "fix it")
+        add("cos-x", "ask", "approve", "")
+        for name, events in logs.items():  # cos-x, read first, holds both the oldest rows and the newest
+            self.ledger(name, events)
+
+    def test_holdout_split(self):
+        self.history()
+        out = self.run_decisions()
+        h = json.loads((self.out / "holdout.json").read_text())
+        self.assertEqual((h["rows"], h["train"], h["test"]), (30, 24, 6))
+        self.assertIn("both predictors see the same split", h["notes"][0])
+        # the baseline takes every recommendation: right on the 3 the human agreed with, wrong on 2 asks and a merge
+        self.assertEqual(h["predictors"]["baseline"], {"n": 6, "guessed": 6, "correct": 3, "abstained": 0,
+                                                       "false_approve": {"merge": 1, "ask": 2}, "saved": 2})
+        # the bucket defers on cos-y (0 of 5 agreed in training) and on merges (none in training), and backs off
+        # to every ask for cos-z (1 row): right on cos-x's agreed ask, wrong on cos-x's and cos-z's other
+        self.assertEqual(h["predictors"]["bucket@1"], {"n": 6, "guessed": 3, "correct": 1, "abstained": 3,
+                                                       "false_approve": {"merge": 0, "ask": 2}, "saved": 1})
+        self.assertIn("holdout baseline: test 6 of 30, guessed 6, correct 3, false approves 1 merge 2 ask, "
+                      "abstained 0, saved 2", out)
+
+    def test_shadow_appends_each_row_once(self):
+        self.history()
+        out = self.run_decisions()
+        path = self.out / "shadow.jsonl"
+        first = [json.loads(x) for x in path.read_text().splitlines()]
+        self.assertEqual(len(first), 31)  # every row, the unclear one too
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual({x["predictor"] for x in first}, {"bucket@1"})
+        self.assertEqual(first[-1]["label"], "unclear")
+        # each guess learns only from the rows before it: cos-x's first 5 asks have too few to guess
+        self.assertEqual([x["guess"] for x in first[:6]], ["ask"] * 5 + ["recommended"])
+        self.assertIn("shadow bucket@1: rows 31 (new 31), guessed 23, correct 15, false approves 0 merge 7 ask", out)
+        again = self.run_decisions()
+        self.assertEqual(path.read_text().splitlines(), [json.dumps(x, sort_keys=True) for x in first])
+        self.assertIn("rows 31 (new 0)", again)
+        self.ledger("cos-z", [asked(5), decision(6, "ask", "approve", "a", ask=5, ledger="cos-z")])
+        self.assertIn("rows 32 (new 1)", self.run_decisions())
+        self.assertEqual(json.loads(path.read_text().splitlines()[-1])["id"], "cos-z:6")
+
+    def test_a_recorded_guess_is_frozen(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        path = self.out / "shadow.jsonl"
+        self.out.mkdir(parents=True)
+        # a guess this version would not make now (it has no history to guess from): a later run keeps it as recorded
+        kept = json.dumps({"id": "cos-x:2", "predictor": "bucket@1", "kind": "ask", "label": "agreed",
+                           "guess": "recommended", "recorded_at": "2026-01-01T00:00:00Z"}) + "\n"
+        path.write_text(kept)
+        self.assertIn("shadow bucket@1: rows 1 (new 0), guessed 1, correct 1", self.run_decisions())
+        self.ledger("cos-x", [asked(3), decision(4, "ask", "approve", "b", ask=3)])
+        self.run_decisions()
+        lines = path.read_text().splitlines(keepends=True)
+        self.assertEqual((lines[0], [json.loads(x)["id"] for x in lines]), (kept, ["cos-x:2", "cos-x:4"]))
+
+    def test_shadow_rows_of_another_predictor_version(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        path = self.out / "shadow.jsonl"
+        self.out.mkdir(parents=True)
+        old = {"id": "cos-x:2", "predictor": "bucket@0", "kind": "ask", "label": "agreed", "guess": "recommended"}
+        path.write_text(json.dumps(old) + "\n")
+        # an older version's row neither stops this version's guess nor counts in its summary
+        self.assertIn("shadow bucket@1: rows 1 (new 1), guessed 0", self.run_decisions())
+        self.assertEqual([json.loads(x)["predictor"] for x in path.read_text().splitlines()], ["bucket@0", "bucket@1"])
+
+    def test_shadow_guesses_as_of_the_ask(self):
+        t = [monday(3) + timedelta(minutes=m) for m in range(8)]
+        events = []
+        for n in range(4):  # 4 agreed: too few to guess
+            events += [asked(2 * n + 1, at=t[n]), decision(2 * n + 2, "ask", "approve", "a", ask=2 * n + 1, at=t[n])]
+        self.ledger("cos-x", events + [
+            asked(9, at=t[4]), asked(10, at=t[4]),  # one dialog asks both
+            decision(11, "ask", "approve", "a", ask=9, at=t[5]),  # the fifth agreed, enough to guess
+            decision(12, "ask", "approve", "a", ask=10, at=t[6]),
+            asked(13, at=t[7]), decision(14, "ask", "approve", "a", ask=13, at=t[7])])
+        self.run_decisions()
+        shadow = [json.loads(x) for x in (self.out / "shadow.jsonl").read_text().splitlines()]
+        # both asks of the dialog guess from the 4 before it; the next ask learns from all 6
+        self.assertEqual([(x["id"], x["guess"]) for x in shadow],
+                         [(f"cos-x:{n}", "ask") for n in (2, 4, 6, 8, 11, 12)] + [("cos-x:14", "recommended")])
+
+    def test_a_second_run_waits(self):
+        self.ledger("cos-x", [asked(1), decision(2, "ask", "approve", "a", ask=1)])
+        self.out.mkdir(parents=True)
+        lock_file = self.out / "run.lock"
+        with open(lock_file, "a") as lock:
+            os.chmod(lock_file, 0o644)
+            fcntl.flock(lock, fcntl.LOCK_EX)  # a first run holds it
+            run = subprocess.Popen([sys.executable, str(SCRIPT), "decisions"], stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, env=self.env)
+            deadline = time.time() + 60
+            # a run makes the lock file 0600, then waits on it: it must not finish meanwhile
+            while run.poll() is None and stat.S_IMODE(lock_file.stat().st_mode) != 0o600 and time.time() < deadline:
+                time.sleep(0.05)
+            self.assertIsNone(run.poll(), "it ran while another run held the lock")
+            self.assertFalse((self.out / "shadow.jsonl").exists())
+        out, err = run.communicate(timeout=60)
+        self.assertEqual(run.returncode, 0, err)
+        self.assertIn("rows 1 (new 1)", out)
 
 
 if __name__ == "__main__":

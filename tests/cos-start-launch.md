@@ -17,7 +17,10 @@ An unknown account (a directory without `.claude.json` included, and a copy such
 A start with no `--profile` runs the `lead` profile: its `profile=lead`, `harness=`, `model=claude-opus-5-5` and `effort=medium` fields, `COS_PROFILE=lead`, its settings and the full terms file.
 The terms go in `x.terms.md` beside brief `x.md`, the harness preface (`cos/agents/harness/claude-code.md`) first, passed as `--append-system-prompt-file` and rewritten whole on a rerun, with `COS_TERMS`, the terms file's digest, in the launch;
 the repo's memory comes last (after the Code Mode terms, and not in a brief that holds the terms): the chiefs' folder `cos-<main checkout dir>` while the test repo has no origin, which no start makes;
-a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`), merged into the profile's.
+a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`),
+merged into the profile's,
+and `remoteControlAtStartup: false`,
+so a lead runs without Remote Control whatever the user's settings say.
 No other task's lesson (this ledger, a sibling one, distill's outcomes) is in a fresh lead's brief or terms.
 `--code-mode` records its mode field, sets the launch variable and appends the code-mode terms once, with `--dry-run` matching the start; a rerun without it clears the mode an earlier failed run recorded, since `cos terms --hook` renders from the task's fields.
 `--requires` records its `requires=` field, none without the flag, and a malformed list is refused before any change; `--check` records its `check=` field, none without the flag, and an empty, blank or multi-line command is refused before any change.
