@@ -56,7 +56,7 @@ The alert: a stale worker cos cannot restart is reported in one line that names 
 a long shell is told once per installed version across 2.1.334 and 2.1.335 flipping back and forth;
 a long shell names the oldest command its Claude Code runs in Claude Code's Bash wrapper (`... && eval '<command>' < /dev/null ...`, its quotes unescaped), cut to 120 characters, with its age from `ps`, past an older MCP server and another session's shell;
 a lead with Remote Control attached by hand gets no key and its chief one line naming `/remote-control in its pane`, again on a new installed version;
-a lead whose folder (its registry's `cwd`) is gone gets no key and its chief one line saying it is orphaned and to close it, and once the folder is there it restarts;
+a lead whose folder (its registry's `cwd`) is gone gets no key and its chief one line saying it is orphaned and to close it with `cos close`, and once the folder is there it restarts;
 with no task, or no chief reached, the human gets one pop-up;
 a status shell held 3600 s alerts, and a shorter one sends nothing;
 3 failed tries alert once with the last failure's why, and a session without `/restart` alerts once;

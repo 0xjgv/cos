@@ -37,7 +37,7 @@ import sys
 import tempfile
 import time
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 import actions
@@ -109,6 +109,64 @@ def registry(pid, config=None):
         if isinstance(reg, dict) and reg.get("pid") == pid and isinstance(reg.get("sessionId"), str):
             return reg
     return None
+
+
+def leftovers(conv, worktree, kept=()):
+    """What cos close stops of a task whose lead is the conversation conv and whose worktree is worktree (either may be
+    ''), as sorted pids: each Claude Code process whose registry entry, under each of actions.homes(), names conv or a
+    cwd in worktree, with all its descendants; each process whose cwd is in worktree, or whose cwd or command line names
+    conv's scratchpad, <tmp>/claude-<uid>/<project>/<sessionId> (a server or a `tail -F` loop its lead left behind);
+    and those of kept that still run (the lead's tree, read before its pane closed). Never this process or its
+    ancestors. A worktree that is a repository's main checkout (its .git a directory) matches nothing: the chief and
+    the human work there. A registry entry outlives a killed process and its pid can be reused: a process that started
+    after the entry's startedAt is another one. None when ps or lsof cannot be read."""
+    ok, table, _ = effects.run("ps", "-A", "-o", "pid=,ppid=,stat=,command=", timeout=60)
+    read, cwds, _ = effects.run("lsof", "-a", "-d", "cwd", "-Fpn", timeout=60)
+    if not (ok and read):
+        return None
+    procs, cwd, pid = {}, {}, None  # procs: {pid: (ppid, command)}, zombies left out; cwd: {pid: cwd}
+    for line in table.splitlines():
+        m = re.fullmatch(r"\s*(\d+)\s+(\d+)\s+(\S+) ?(.*)", line)
+        if m and not m[3].startswith("Z"):
+            procs[int(m[1])] = int(m[2]), m[4]
+    for line in cwds.splitlines():
+        if line[:1] == "p":
+            pid = int(line[1:])
+        elif line[:1] == "n" and pid:
+            cwd[pid] = line[1:]
+    wt = os.path.realpath(worktree) + "/" if worktree and not os.path.isdir(os.path.join(worktree, ".git")) else None
+    sid = actions.CONV.fullmatch(conv)
+    pad = re.compile(rf"/claude-{os.getuid()}/[^/]+/{re.escape(sid[1])}(?![\w-])") if sid else None
+
+    def inside(path):  # path is real, as lsof prints it
+        return bool(wt) and (path + "/").startswith(wt)
+    found = {p for p in kept if p in procs}
+    found |= {p for p, c in cwd.items() if p in procs and (inside(c) or pad and pad.search(c))}
+    found |= {p for p, (_, command) in procs.items() if pad and pad.search(command)}
+    leads = []
+    for home in actions.homes():
+        for f in Path(home).glob("sessions/*.json"):
+            reg = registry(int(f.stem), home) if f.stem.isdigit() else None
+            if not reg or reg["pid"] not in procs or not (
+                    f"claude-code:{reg['sessionId']}" == conv
+                    or isinstance(reg.get("cwd"), str) and inside(os.path.realpath(reg["cwd"]))):
+                continue
+            try:
+                began = datetime.strptime(identities.lstart(reg["pid"], timeout=10) or "", "%a %b %d %H:%M:%S %Y")
+            except ValueError:
+                continue
+            if began.replace(tzinfo=timezone.utc).timestamp() <= started(reg) / 1000:
+                leads.append(reg["pid"])
+    mine, children = ancestors() | {os.getpid()}, {}
+    for p, (parent, _) in procs.items():
+        children.setdefault(parent, []).append(p)
+    tree = set()
+    while leads:  # each lead's tree; an ancestor's holds this process
+        p = leads.pop()
+        if p not in tree and p not in mine:
+            tree.add(p)
+            leads += children.get(p, [])
+    return sorted((found | tree) - mine)
 
 
 def home_of(pid, config=None):
@@ -286,7 +344,7 @@ def blocked(s):
     if s["remote"]:
         return "remote", REMOTE
     if isinstance(s["cwd"], str) and s["cwd"] and not os.path.isdir(s["cwd"]):
-        return "orphan", f"its folder, {s['cwd']}, is gone, so it is orphaned; close it"
+        return "orphan", f"its folder, {s['cwd']}, is gone, so it is orphaned; close it with cos close"
     return None
 
 

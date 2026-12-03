@@ -753,6 +753,12 @@ HELP = (
             "the poller runs it on the lead's machine an ack delay after the lead's end notice (README's Auto-close)",
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
             "the owner has more than one live worker named for the lead",
+            "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "
+            "registry entry, <config>/sessions/<pid>.json, that names the task's lead_conversation or a cwd in its "
+            "worktree) with every descendant, read before its pane closes; each process whose cwd is in the "
+            "worktree; and each whose cwd or command line names the lead's scratchpad, "
+            "<tmp>/claude-<uid>/<project>/<sessionId>",
+            "on a done or dropped task it only stops those, leaving the state, and says when nothing runs",
             "safe to run again after a close that failed halfway: a worktree already gone is skipped")),
         ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]", "revive --auto"), (

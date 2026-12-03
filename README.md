@@ -712,6 +712,11 @@ Four things supervise a lead.
 Auto-close closes it once its PR ends.
 Past that, cos does not chase a quiet lead, release its wait or hold its PR from you until `cos evidence` passes.
 The chief runs `cos evidence` by hand, `cos revive` for what `--auto` leaves, and `cos close` for what Auto-close leaves.
+`cos close` stops what is left of the lead with TERM, then KILL, and never stops its own caller.
+That is the lead's Claude Code process, found by the registry entry (`<config>/sessions/<pid>.json`) that names the task's `lead_conversation` or a cwd in its worktree, with every descendant it has before its pane closes, since closing the pane leaves its children to PID 1.
+It also stops each process whose cwd is in the worktree, and each whose cwd or command line names the lead's scratchpad, `<tmp>/claude-<uid>/<project>/<sessionId>`, such as a server or a `tail -F` loop the lead started there.
+On a task already done or dropped, whose lead's pane may belong to a chief that is gone, it stops only those and leaves the state, so a lead left running is stopped by its task, whoever launched it; with nothing left it says so and exits 0.
+A worktree field that names a repository's main checkout (its `.git` a directory) matches no process, since the chief and you work there.
 Each session's `Owner` keeps its marks per PR in `prs[<url>]`: the offer in flight, the wake, the CI round, re-requests and ready pop-ups.
 Each of its effects runs in a named journaled step, so a replay does not repeat it; a send whose process dies after delivery and before its journal entry repeats once.
 
@@ -1084,7 +1089,7 @@ Claude Code's reply to `/restart` is read from what the session's transcript (`<
 Claude Code refuses `/restart` while Remote Control is connected, and that refusal did not reach the transcript within 30 seconds, so `cos start` launches each Claude lead and role worker with `remoteControlAtStartup: false` in its `--settings`, which beats your own settings' `true`.
 Attach Remote Control to one by hand with `/remote-control` in its pane: the pass then gives it no key and tells its chief once per version to disconnect it the same way or restart it by hand.
 A worker whose folder (its registry's `cwd`) is gone, where `/restart` answers "Can't restart this session here.
-Its folder, <cwd>, can't be found.", gets no key either, and its chief is told once per version that it is orphaned and to close it.
+Its folder, <cwd>, can't be found.", gets no key either, and its chief is told once per version that it is orphaned and to close it with `cos close`.
 A Claude Code without `/restart` (one outside its native install root, `${XDG_DATA_HOME:-~/.local/share}/claude/versions`, hides it) answers `Unknown command: /restart`: the pass reports it, keeps the prompt empty, and never tries that session again on that version.
 A session launched with a flag `/restart` cannot carry over (`--append-system-prompt-file`, a tool allowlist or restricted settings) answers "Can't switch to the new version from inside this session".
 The pass reports it the same way and never tries it again on that version.

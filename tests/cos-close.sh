@@ -46,8 +46,8 @@ exit 0
 SH
 cat >"$tmp/bin/lead-stub" <<'SH'
 #!/bin/sh
-# A lead's tree: a child, which waits on a grandchild; each writes its pid.
-sh -c 'echo $$ >"$STUB/child.new"; mv "$STUB/child.new" "$STUB/child"; sleep 300 & echo $! >"$STUB/grandchild.new"
+# A lead's tree: a child outside the lead's folder, which waits on a grandchild; each writes its pid.
+sh -c 'cd "$STUB"; echo $$ >"$STUB/child.new"; mv "$STUB/child.new" "$STUB/child"; sleep 300 & echo $! >"$STUB/grandchild.new"
   mv "$STUB/grandchild.new" "$STUB/grandchild"; wait' &
 wait
 SH
@@ -152,18 +152,19 @@ ledger set a state=done" && echo survived)
 ! alive "$stubborn" || fail "processes: $stubborn ignoring TERM still runs"
 alive "$outside" || fail "processes: $outside outside the worktree was killed"
 kill "$outside"
+sid=s$$  # this run's session ids: cos close matches a scratchpad on every process of the machine
 # Claude Code's registry entry for the process $1: its session $2, cwd $3 and startedAt $4 (ms, now by default).
 registry() {
   mkdir -p "$HOME/.claude/sessions"
   jq -n --argjson pid "$1" --arg s "$2" --arg cwd "$3" --argjson at "${4:-$(date +%s)000}" \
     '{pid: $pid, sessionId: $s, cwd: $cwd, startedAt: $at}' >"$HOME/.claude/sessions/$1.json"
 }
-# A lead running outside the worktree, with a child and a grandchild, whose registry entry names the session $1 and
-# the cwd $2.
+# A lead running in $3 (default $tmp), with a child and a grandchild outside it, whose registry entry names the
+# session $1 and the cwd $2.
 start_lead() {
   local n=0
   rm -f "$tmp/child" "$tmp/grandchild"
-  (cd "$tmp" && exec lead-stub) </dev/null >/dev/null 2>&1 & lead=$!
+  (cd "${3:-$tmp}" && exec lead-stub) </dev/null >/dev/null 2>&1 & lead=$!
   pids+=("$lead")
   until [[ -s $tmp/child && -s $tmp/grandchild ]]; do
     ((n++ < 100)) || fail "lead-stub $lead started no child and grandchild"
@@ -174,8 +175,8 @@ start_lead() {
   disown -a
   registry "$lead" "$1" "$2"
 }
-task review '.fields.lead_conversation = "claude-code:sid-1"'
-start_lead sid-1 "$wt"
+task review ".fields.lead_conversation = \"claude-code:$sid-1\""
+start_lead "$sid-1" "$wt" "$wt"
 echo "$lead" >"$tmp/pane-pid"
 closes "lead's tree" "closed a: $pr MERGED, state=done, stopped processes: 2" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
@@ -240,34 +241,42 @@ orphan() {
   pids+=("$orphan")
   [[ $(ps -o ppid= -p "$orphan" | tr -d ' ') == 1 ]] || fail "orphan $orphan has a parent"
 }
-task done '.fields.lead_conversation = "claude-code:sid-2" | .fields.worktree += " gone"'
-start_lead sid-2 /elsewhere
+task done ".fields.lead_conversation = \"claude-code:$sid-2\" | .fields.worktree += \" gone\""
+start_lead "$sid-2" /elsewhere
 ends "done, its lead runs" "a is already done; stopped processes: 3"
 for p in "$lead" "$child" "$grandchild"; do ! alive "$p" || fail "done, its lead runs: $p still runs"; done
 task dropped '.fields.worktree += " gone"'
-start_lead sid-4 "$wt gone2"
+start_lead "$sid-4" "$wt gone2"
 spared=("$lead" "$child" "$grandchild")
-start_lead sid-3 "$wt gone/sub"
+start_lead "$sid-3" "$wt gone/sub"
 ends "dropped, a lead in its removed worktree" "a is already dropped; stopped processes: 3"
 for p in "$lead" "$child" "$grandchild"; do ! alive "$p" || fail "removed worktree: $p still runs"; done
 for p in "${spared[@]}"; do alive "$p" || fail "removed worktree: $p of a lead in another folder was stopped"; done
 kill "${spared[@]}"
 uid=$(id -u)
-task done '.fields.lead_conversation = "claude-code:sid-5" | del(.fields.worktree)'
-orphan "/private/tmp/claude-$uid/proj/sid-50/scratchpad/api"
+task done ".fields.lead_conversation = \"claude-code:$sid-5\" | del(.fields.worktree)"
+orphan "/private/tmp/claude-$uid/proj/$sid-50/scratchpad/api"
 other=$orphan
-registry "$other" sid-5 / 1000  # a reused pid: the entry is older than the process
-orphan "/private/tmp/claude-$uid/proj x/sid-5/scratchpad/thumper-api --port 8080"
+registry "$other" "$sid-5" / 1000  # a reused pid: the entry is older than the process
+orphan "/private/tmp/claude-$uid/proj x/$sid-5/scratchpad/thumper-api --port 8080"
 ends "done, a server from its scratchpad runs" "a is already done; stopped processes: 1"
 ! alive "$orphan" || fail "scratchpad: $orphan still runs"
 alive "$other" || fail "scratchpad: $other, another session's and a reused pid, was stopped"
 ends "done, nothing left" "a is already done; no process of its lead runs"
 kill "$other"
-task done '.fields.lead_conversation = "claude-code:sid-6"'
-caller=$(bash -c 'printf "{\"pid\": %s, \"sessionId\": \"sid-6\", \"startedAt\": %s000}" $$ "$(date +%s)" \
-  >"$HOME/.claude/sessions/$$.json" && "$1" a && echo survived' _ "$root/bin/cos-close")
+task done ".fields.lead_conversation = \"claude-code:$sid-6\""
+caller=$(bash -c 'printf "{\"pid\": %s, \"sessionId\": \"%s\", \"startedAt\": %s000}" $$ "$2" "$(date +%s)" \
+  >"$HOME/.claude/sessions/$$.json" && "$1" a && echo survived' _ "$root/bin/cos-close" "$sid-6")
 [[ $caller == "a is already done; no process of its lead runs
 survived" ]] || fail "the caller: got '$caller'"
 task dropped 'del(.fields.worktree)'
 ends "dropped, nothing recorded" "a is already dropped; no process of its lead runs"
+(cd "$repo" && exec sleep 300) </dev/null >/dev/null 2>&1 & checkout=$!
+pids+=("$checkout")
+disown -a
+registry "$checkout" "$sid-7" "$repo"
+task done ".fields.worktree = \"$repo\""
+ends "done, its worktree the main checkout" "a is already done; no process of its lead runs"
+alive "$checkout" || fail "main checkout: $checkout working in it was stopped"
+kill "$checkout"
 echo "cos-close: ok"

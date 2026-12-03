@@ -4,11 +4,10 @@ set -u
 die() { echo "cos-close: $*" >&2; exit 1; }
 [[ $# -eq 1 ]] || die "usage: cos close <task>"
 id=$1
-t=$(ledger show --json "$id" 2>/dev/null) &&
-  jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
-  die "$id: no open task"
+t=$(ledger show --json "$id" 2>/dev/null) && jq -e --arg t "$id" '.id == $t' <<<"$t" >/dev/null 2>&1 ||
+  die "$id: no such task"
 field() { jq -r "$1 // \"\"" <<<"$t"; }
-lead=$(field '.lead // .id')
+lead=$(field '.lead // .id') state=$(field .state) conv=$(field .fields.lead_conversation)
 pr=$(field .fields.pr) branch=$(field .fields.branch) wt=$(field .fields.worktree) owner=$(field .fields.owner)
 # rex-agents closes only the panes of the conversation that launched them.
 # shortcut: acts as that conversation through its id variable; switch to
@@ -18,9 +17,6 @@ if args=$(python3 "$(dirname "$(realpath "$0")")/identities.py" env "$owner" 2>/
   IFS=$'\n' read -r -d '' -a as_owner <<<"$args"
   as_owner=(env "${as_owner[@]}")
 fi
-[[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
-[[ -n ${as_owner[*]-} ]] ||
-  die "$id: no owner field; record the conversation that launched $lead: ledger set $id owner=claude-code:<id>"
 rex_owner=$(printf '%s' "$owner" | shasum -a 256 | cut -c 1-16)
 worker_owners() {
   local all
@@ -28,35 +24,50 @@ worker_owners() {
   jq -r --arg n "$lead" '.workers | if type == "array" then .[] | select(.name == $n) | .owner
       else error("no workers list") end' <<<"$all" 2>/dev/null
 }
-in_worktree() {
-  local real out p=$$ skip=" "
-  real=$(cd "$wt" && pwd -P) || return 1
-  while [[ $p =~ ^[0-9]+$ && $p -gt 1 ]]; do
-    skip+="$p "
-    p=$(ps -o ppid= -p "$p" | tr -d ' ') || break
-  done
-  out=$(cd / && lsof -a -d cwd -Fpn 2>/dev/null) || return 1
-  pids=$(awk -v d="$real" -v skip="$skip" '/^p/ { p = substr($0, 2) }
-    /^n/ { n = substr($0, 2); if ((n == d || index(n, d "/") == 1) && index(skip, " " p " ") == 0) print p }' <<<"$out")
+# Sets pids to what is left of the lead, by restart.leftovers, with the processes in kept that still run; $1 ends
+# the refusal.
+kept=""
+leftovers() {
+  pids=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
+from restart import leftovers
+found = leftovers(sys.argv[2], sys.argv[3], [int(p) for p in sys.argv[4:]])
+if found is None:
+    sys.exit(1)
+print(*found, sep="\n")' "$(dirname "$(realpath "$0")")" "$conv" "$wt" $kept) ||
+    die "$id: ps or lsof could not list processes$1"
 }
 stop_processes() {
   local pids n=0
-  in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
+  leftovers "$1"
   [[ -n $pids ]] || return 0
+  kept+=" $(echo $pids)"
   stopped=$(wc -l <<<"$pids" | tr -d ' ')
   kill -TERM $pids 2>/dev/null
   while :; do
-    in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
+    leftovers "$1"
     [[ -n $pids ]] || return 0
     ((n++ < 15)) || break
     sleep 0.2
   done
   kill -KILL $pids 2>/dev/null
   sleep 0.2
-  in_worktree || die "$id: lsof could not list processes in $wt; its worktree stays"
-  [[ -z $pids ]] || die "$id: processes $(echo $pids) still run in $wt; its worktree stays"
+  leftovers "$1"
+  [[ -z $pids ]] || die "$id: processes $(echo $pids) still run after a KILL$1"
 }
 
+stopped=""
+if [[ $state == done || $state == dropped ]]; then
+  stop_processes ""
+  if [[ -n $stopped ]]; then
+    echo "$id is already $state; stopped processes: $stopped"
+  else
+    echo "$id is already $state; no process of its lead runs"
+  fi
+  exit 0
+fi
+[[ -n $pr && -n $branch && -n $wt ]] || die "$id: needs fields pr, branch and worktree"
+[[ -n ${as_owner[*]-} ]] ||
+  die "$id: no owner field; record the conversation that launched $lead: ledger set $id owner=claude-code:<id>"
 found=$(worker_owners) || die "$id: rex-agents status --all failed"
 others=$(grep -vxF "$rex_owner" <<<"$found")
 [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
@@ -80,12 +91,14 @@ if [[ -n $found ]]; then
   python3 "$(dirname "$(realpath "$0")")/identities.py" "$owner" <<<"$t" ||
     die "$id: could not preserve the lead identity before cleanup"
 fi
+# The lead's tree, read while it runs: closing its pane leaves its children to PID 1, where only kept finds them.
+leftovers "; its worktree stays"
+kept=$(echo $pids)
 "${as_owner[@]}" rex-agents cleanup --name "$lead" >/dev/null 2>&1 || die "$id: rex-agents cleanup --name $lead failed"
 left=$(worker_owners) || die "$id: rex-agents status --all failed after cleanup"
 [[ -z $left ]] || die "$id: worker $lead is still open after cleanup; its worktree stays"
-stopped=""
+stop_processes "; its worktree stays"
 if [[ -d $wt ]]; then
-  stop_processes
   (cd "$(dirname "$repo")" && wt-impl rm "$branch") >/dev/null 2>&1 || die "$id: wt-impl rm $branch failed"
 fi
 ledger set "$id" state=$to >/dev/null 2>&1 || die "$id: ledger set state=$to failed"

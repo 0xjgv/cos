@@ -7,4 +7,12 @@ its Remote Control comes back by itself on the same link, and each failure that 
 The chief's hourly Reason line asking it to disconnect Remote Control and restart itself is gone, and so is `cos failover`'s pop-up to reconnect Remote Control.
 Only a newer installed version makes a session stale: `~/.local/bin/claude` flipped between 2.1.334 and 2.1.335 sixteen times that night, and each flip restarted every lead again and re-sent every notice.
 A notice is now keyed by session, installed version and kind and survives such a flip; a session that was told under an older cos may be told once more after the update.
-A worker whose folder is gone gets no key, and its chief is told once that it is orphaned and to close it; a worker held in a background shell for an hour has its chief told the oldest command it runs and that command's age.
+A worker whose folder is gone gets no key, and its chief is told once that it is orphaned and to close it with `cos close`; a worker held in a background shell for an hour has its chief told the oldest command it runs and that command's age.
+`cos close <task>` on a task already done or dropped no longer refuses with "no open task": it stops what is left of its lead and leaves the state, whatever chief's rex-agents identity launched the lead's pane, and says when nothing runs (an unknown task now reads "no such task").
+On any task it stops the lead's Claude Code process,
+found by its registry entry naming the task's `lead_conversation` or a cwd in its worktree,
+with every descendant it had before its pane closed,
+and each process whose cwd or command line names the lead's scratchpad (`<tmp>/claude-<uid>/<project>/<sessionId>`),
+such as a server or a `tail -F` loop that outlived the lead under PID 1.
+A refusal after a KILL now reads "processes <pids> still run after a KILL; its worktree stays".
+A worktree field that names a repository's main checkout (its `.git` a directory) now matches no process, on any task, since the chief and you work there.
