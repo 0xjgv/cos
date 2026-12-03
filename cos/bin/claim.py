@@ -84,7 +84,8 @@ HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s
 # variable a later command runs (EDITOR).
 INERT = {"grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"), "ledger": (), "cat": (), "echo": (),
          "head": (), "tail": (), "wc": (), "date": (), "true": (), ":": (), "cd": (), "ls": (),
-         "git commit": ("-e", "--edit"), "git log": (), "git show": (), "git diff": (), "git status": (),
+         "git commit": ("-e", "-p", "--edit", "--patch", "--interactive"), "git log": (), "git show": (), "git diff": (),
+         "git status": (),
          "git add": ("-e", "-i", "-p", "--edit", "--interactive", "--patch"), "git blame": ()}
 GATED_REASON = ("the human merges: cos queue (a command that only names a merge or deploy runs when every command in it "
                 "is one of {} or git {}: run it alone)".format(", ".join(w for w in INERT if " " not in w),
@@ -268,7 +269,8 @@ def bodies(lines):
     a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
     A << counts where bash reads one, outside quotes, comments and $((...)), in a command substitution too (echo "a <<b"
     holds none). Its body starts on the line after the next newline outside quotes, and a << whose terminator never
-    comes is not a heredoc, so its lines stay.
+    comes is not a heredoc, so its lines stay. A newline in another command substitution than a pending <<'s
+    leaves its body unread, the key None (commands() reads that as a command, so nothing there is inert).
     shortcut: a ) that ends a case pattern closes a command substitution here, and a comment in backticks runs past
     their close; read them when an agent merges that way."""
     text, inside, stack, ends, i = "\n".join(lines), {}, [""], [], 0
@@ -285,10 +287,12 @@ def bodies(lines):
         elif m[0] in ('"', "`", "$(", "("):
             stack.append(m[0][-1])
         elif m[0].startswith("<<"):
-            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2])))
+            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2]), len(stack)))
+        elif m[0] == "\n" and ends and any(e[3] != len(stack) for e in ends):
+            inside[None], ends = True, []  # a newline in another substitution than its <<: unread, so not inert
         elif m[0] == "\n" and ends:
             k = bisect.bisect(starts, m.start())  # the next line
-            for tabs, end, expands in ends:  # a line's heredocs take their bodies in turn
+            for tabs, end, expands, _ in ends:  # a line's heredocs take their bodies in turn
                 close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
                              None)
                 if close is not None:
@@ -516,6 +520,8 @@ def commands(text):
     its quoting as blanks (QUOTING)."""
     lines = joined(text).split("\n")
     inside = bodies(lines)
+    if inside.pop(None, False):
+        yield ["<<"]
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
     kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
     lexed = tokens(kept, BashLex) or [
@@ -540,7 +546,7 @@ def option_in(word, options):
 
 def inert(words):
     """Whether words run a command INERT holds, as they stand (no assignment or wrapper first, past shell keywords),
-    with none of its options before a --; a lone fi, done, esac or } runs nothing."""
+    with none of its options; a lone fi, done, esac or } runs nothing."""
     while words[:1] and words[0] in KEYWORDS:
         words = words[1:]
     if words in ([], ["fi"], ["done"], ["esac"], ["}"]):
@@ -549,7 +555,6 @@ def inert(words):
         words = words[:1] + words[2:]
     name = words[0] if words[0] in INERT else " ".join(words[:2])
     args = words[len(name.split()):]
-    args = args[:args.index("--")] if "--" in args else args
     return name in INERT and not any(option_in(w, INERT[name]) for w in args)
 
 

@@ -69,7 +69,16 @@ a `<<<` string,
 `<(...)` or a heredoc,
 or `source` or `.` reading one,
 a quoted backslash-newline before it included (bash keeps it in quotes, so a later shell runs the next line).
-It denies it in a command substitution: bare, in double quotes, in backticks nested in backticks, in gh's arguments, as the program, one whose quoted or escaped `)` does not close it, one after a comment holding an apostrophe, one in a heredoc whose word is unquoted (single-quoted there too).
+It denies it in a command substitution: bare,
+in double quotes,
+in backticks nested in backticks,
+in gh's arguments,
+as the program,
+one whose quoted or escaped `)` does not close it,
+one after a comment holding an apostrophe,
+one in a heredoc whose word is unquoted (single-quoted there too),
+one that spans lines while a heredoc waits for its body;
+and `git commit --patch` or `--interactive`, and `rg` with `--pre` after a `--`.
 It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
 It denies a merge after a `<<` in single or double quotes (beside a quoted lone `<<`, in a double quote across lines that closes before the merge, in bash's `$'...'`, in a command substitution, or in an unquoted heredoc's substitution) whose word ends a later line, a heredoc after it included.
 It denies a merge after a heredoc whose body ends at its whole word (`<<true:`, not `true`),
