@@ -4,7 +4,7 @@ an empty week runs the session for ideas with no cause and hands it each idea wi
 An open idea with no cause filed before the window's start starts no session in an empty week, and the triage still asks about it as a row of its own.
 distill records a causes line naming an idea as an `idea` row in `outcomes.jsonl` and refuses one naming an item that is no idea, and an idea's null cause, counting both in the report.
 A run files at most 3 asks, the most sources plus tasks with lessons on the cause first, then the first filed, ideas filed in one second included, and the next run asks the rest;
-none while `cos queue` holds `COS_QUEUE_MAX` items, when it cannot be read, or when the cap is malformed, each said in the report, and as many as a raised cap leaves.
+none while `cos queue` holds `COS_QUEUE_MAX` items, when its output is no JSON list, or when the cap is malformed, each said in the report, and as many as a raised cap leaves, its list counted though it exits 1.
 A row the human drops is settled: its idea answered with the reason, and the source's ledger told once by an item to driver from `ideas`;
 the idea filed again with nothing new folds into the dropped row and is answered, with no ask, and filed with a new evidence path it is asked again, the ask saying why.
 A row keeps its ask through a change of its idea's cause: an open ask on the idea's own row `idea-<seq>` is the open ask of the row the cause puts it in, with no second ask, and dropped, it stays dropped and is settled under a later cause.

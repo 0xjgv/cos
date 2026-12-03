@@ -169,17 +169,18 @@ def latest_ask(ledger, cause, ideas, asks):
 
 def slots():
     """(how many asks this run may file, why that is fewer than MAX_ASKS or ""): COS_QUEUE_MAX, read as cos start reads
-    it, less every item in cos queue now; none when cos queue cannot be read."""
+    it, less every item in cos queue now, whose output counts whenever it is a JSON list, whatever its exit code, as cos
+    start reads it; none when it is not."""
     cap = os.environ.get("COS_QUEUE_MAX") or "5"
     if not re.fullmatch(r"[1-9][0-9]*", cap):
         return 0, f"COS_QUEUE_MAX must be a whole number from 1, not {cap!r}"
-    ok, out, err = effects.run(sys.executable, os.path.join(HERE, "review_queue.py"), "queue", "--json", timeout=120)
+    _, out, err = effects.run(sys.executable, os.path.join(HERE, "review_queue.py"), "queue", "--json", timeout=120)
     try:
-        queued = json.loads(out) if ok else None
+        queued = json.loads(out)
     except ValueError:
         queued = None
     if not isinstance(queued, list):
-        return 0, f"cos queue could not be read: {(err.strip().splitlines() or ['no output'])[-1]}"
+        return 0, f"cos queue could not be read: {((err.strip() or out.strip()).splitlines() or ['no output'])[-1]}"
     n = max(0, min(MAX_ASKS, int(cap) - len(queued)))
     return n, "" if n == MAX_ASKS else f"cos queue holds {len(queued)} items of COS_QUEUE_MAX {cap}"
 

@@ -1550,7 +1550,8 @@ Your answer holds through a change of cause: an ask keyed for a row one of its i
 A run files at most 3 asks,
 the highest ranked first,
 on proposed rows and on later or dropped rows with new evidence (an idea filed after your answer from a new source or with a new evidence path),
-and only as many as `cos queue` has room for under `COS_QUEUE_MAX` (5): none at the cap or when the queue cannot be read.
+and only as many as `cos queue` has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no JSON list,
+whatever its exit code.
 Each ask holds the row's ideas, one a line, its counts, its evidence paths and the report's path, with the options build, later and drop.
 A row you answer build or drop is settled: each open idea of it answered with your decision, and each source ledger on this machine told once by an item to driver from `ideas`, which rings no one.
 A dropped idea filed again folds into its dropped row and is answered there, unless it brings new evidence, which asks you again.

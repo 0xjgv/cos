@@ -117,7 +117,9 @@ class IdeasTests(unittest.TestCase):
                                   for line in events.read_text().splitlines()))
 
     def queue(self, items, exit_code=0):
-        (self.tmp / "queue.json").write_text(json.dumps([{"id": f"q{n}"} for n in range(items)]))
+        """cos queue --json prints items, a count of items or its output as is, and exits exit_code."""
+        (self.tmp / "queue.json").write_text(json.dumps([{"id": f"q{n}"} for n in range(items)])
+                                             if isinstance(items, int) else items)
         (self.tmp / "queue-exit").write_text(str(exit_code))
 
     def distill(self, *args, env=None):
@@ -206,16 +208,18 @@ class IdeasTests(unittest.TestCase):
     def test_no_asks_while_cos_queue_is_at_its_cap_or_unread(self):
         self.cause(self.idea("cos-a/lead-1", "idea aa", "--problem", "p"), "aa")
         for items, code, env, why in ((5, 0, {}, "0 asks of at most 3: cos queue holds 5 items of COS_QUEUE_MAX 5"),
-                                      (0, 1, {}, "cos queue could not be read"),
+                                      ("Traceback", 1, {}, "cos queue could not be read: Traceback"),
                                       (2, 0, {"COS_QUEUE_MAX": "x"}, "COS_QUEUE_MAX must be a whole number from 1")):
             with self.subTest(items=items, code=code, env=env):
                 self.queue(items, code)
                 self.distill(env=env)
                 self.assertEqual(self.asks(), {})
                 self.assertIn(why, self.report())
-        self.queue(5)
+        # Its list counts whatever its exit code, as cos start reads it.
+        self.queue(5, 1)
         self.distill(env={"COS_QUEUE_MAX": "6"})
         self.assertEqual(sorted(self.asks()), ["idea-ask:cos-x:aa"])
+        self.assertIn("1 ask of at most 3: cos queue holds 5 items of COS_QUEUE_MAX 6", self.report())
         self.assertEqual((self.tmp / "queue.log").read_text().splitlines()[-1], "queue --json")
 
     def test_a_dropped_idea_filed_again_folds_into_its_row_and_new_evidence_asks_again(self):
