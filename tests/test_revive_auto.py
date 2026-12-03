@@ -3,9 +3,11 @@ stops and pops up the human. Rex, rex-agents, Reason, the ledger and the clock a
 import io
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -15,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import claim  # noqa: E402
 import deliver  # noqa: E402
 import effects  # noqa: E402
+import leadpane  # noqa: E402
+import restart  # noqa: E402
 import revive  # noqa: E402
 
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
@@ -30,7 +34,7 @@ def lead_task(**kw):
     return {**t, **kw}
 
 
-class Auto(unittest.TestCase):
+class World(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp)
@@ -73,6 +77,8 @@ class Auto(unittest.TestCase):
         claim.end_mark(conv).parent.mkdir(parents=True, exist_ok=True)
         claim.end_mark(conv).write_text("prompt_input_exit")
 
+
+class Auto(World):
     def test_a_no_pr_lead_that_died_uncleanly_is_resumed_after_the_grace_period(self):
         self.tick()
         self.tick(2)
@@ -292,7 +298,169 @@ class Auto(unittest.TestCase):
         self.assertEqual(seen, [[self.t]])
 
 
+NATIVE = CHIEF.split(":")[1]
 
+
+class Chief(World):
+    """The chief pass: a ledger's Claude Code chief that died uncleanly is reopened once a lead wrote to it since."""
+
+    def setUp(self):
+        super().setUp()
+        self.board, self.procs_live, self.opened = {"tasks": []}, False, []
+        self.ledger, self.home, died = f"{self.tmp}/cos-x", self.tmp / "work", 500_000
+        self.transcript = self.home / "projects" / "-repo" / f"{NATIVE}.jsonl"
+        self.transcript.parent.mkdir(parents=True)
+        self.transcript.write_text("{}\n")
+        os.utime(self.transcript, (died, died))
+        self.chief({})
+        self.at = at = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+        self.mail = {"n": 4, "task": "a", "from": "a", "to": "driver", "status": "open", "at": at(died + 60)}
+        self.inbox = [self.mail, dict(self.mail, n=5, at=at(died - 60)), dict(self.mail, n=6, **{"from": "driver"}),
+                      dict(self.mail, n=7, to="human"), dict(self.mail, n=8, status="answered")]
+        read_json = effects.read_json
+        for p in (mock.patch.object(restart, "alive", lambda pid, start: self.procs_live),
+                  mock.patch.object(effects, "read_json", lambda check, *cmd, env=None, timeout=None: (
+                      self.inbox if cmd[:2] == ("ledger", "inbox") and env["LEDGER_DIR"] == self.ledger
+                      else read_json(check, *cmd, env=env, timeout=timeout))),
+                  mock.patch.object(leadpane, "rex", lambda *a, **k: (self.opened.append(a),
+                                                                      {"session_id": "session:new"})[1])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def chief(self, more):
+        rec = {"procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026"}], "conv": NATIVE, "previous": None,
+               "pane": "block:c", "session": None, "cwd": "/repo", "config": str(self.home),
+               "args": ["--session-id", NATIVE, "--model", "opus"], "asks": True, **more}
+        (Path(self.ledger) / "chief.json").write_text(json.dumps(rec))
+
+    def never(self):
+        for minutes in (0, 3, 10, 30):
+            self.tick(minutes)
+        self.assertEqual((self.opened, self.popups), ([], []))
+
+    def test_a_chief_dead_with_lead_mail_since_is_reopened_in_a_new_rex_session_after_the_grace_period(self):
+        self.tick()
+        self.tick(2)
+        self.assertEqual(self.opened, [])
+        out = self.tick(1)
+        text = ("cos: your last session ended uncleanly and leads wrote to you since: 1 open in ledger inbox. "
+                "cos serve reopened it; run ledger inbox and act on them.")
+        # The prompt rides in the environment, so chief.json's args never keep it for the next reopen; and
+        # COS_CHIEF_REVIVE=1 makes cos chief refuse to join a chief that came back since this pass looked.
+        line = "cd /repo && " + shlex.join(["env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={text}",
+                                            f"LEDGER_DIR={self.ledger}", "cos", "chief", "--model", "opus", "--resume",
+                                            NATIVE])
+        self.assertEqual(self.opened, [("new", "cos-x", "--interactive", "--keep-open", "-c", "/repo", "--json", "--",
+                                        "env", "COS_CHIEF_REVIVE=1", "zsh", "-c", line)])
+        self.assertIn("cos-x chief: reopened in Rex session session:new", out)
+        tries = json.loads((self.tmp / ".sessions" / "chief-revives.json").read_text())[self.ledger]["tries"]
+        self.assertEqual(tries, [self.t], "its own record, which the lead pass never prunes")
+
+    def test_a_chief_on_the_default_account_reopens_with_no_claude_config_dir(self):
+        with mock.patch.object(Path, "home", lambda: self.tmp):
+            os.rename(self.home, self.tmp / ".claude")
+            self.chief({"config": str(self.tmp / ".claude")})
+            self.tick()
+            self.tick(3)
+        self.assertIn("env -u CLAUDE_CONFIG_DIR 'COS_CHIEF_PROMPT=", self.opened[0][-1])
+
+    def test_a_chief_reopens_on_the_account_its_record_names_even_one_cos_searches_for_no_transcript(self):
+        with mock.patch.object(deliver, "transcript_home", lambda n: None):
+            self.tick()
+            self.tick(3)
+        self.assertIn(f"env CLAUDE_CONFIG_DIR={self.home} ", self.opened[0][-1])
+
+    def test_no_record_another_harness_or_a_search_term_is_left_to_cos_chief(self):
+        (Path(self.ledger) / "chief.json").write_text("{")
+        self.never()
+        for more in ({"harness": "codex"}, {"harness": "agy"}, {"conv": "some words"}, {"conv": None}):
+            self.chief(more)
+            self.never()
+
+    def test_a_record_from_before_cos_kept_its_flags_is_left_to_cos_chief(self):
+        # chief.json gained args after the chief's SessionEnd hook: without them its clean exits may be unmarked.
+        self.chief({})
+        rec = json.loads((Path(self.ledger) / "chief.json").read_text())
+        del rec["args"]
+        (Path(self.ledger) / "chief.json").write_text(json.dumps(rec))
+        self.never()
+
+    def test_lead_mail_since_the_death_keeps_counting_after_a_reopen_writes_the_transcript_until_seen_live(self):
+        # Filed in the second the chief died: ledger times are whole seconds.
+        os.utime(self.transcript, (500_000.5, 500_000.5))
+        self.inbox = [dict(self.mail, at=self.at(500_000))]
+        self.tick()
+        self.tick(3)
+        self.assertEqual(len(self.opened), 1)
+        # The reopened chief wrote to its transcript and died before it answered.
+        os.utime(self.transcript, (600_000, 600_000))
+        self.tick(1)
+        self.assertEqual(len(self.opened), 2, "the mail still counts")
+        # Seen live, it read the inbox: its next death counts from that death's last write.
+        self.procs_live = True
+        self.tick(1)
+        self.procs_live = False
+        for _ in range(30):
+            self.tick(1)
+        self.assertEqual(len(self.opened), 2)
+
+    def test_a_chief_whose_process_runs_or_that_exited_cleanly_is_not_reopened(self):
+        self.procs_live = True
+        self.never()
+        self.procs_live = False
+        self.end(CHIEF)
+        self.never()
+
+    def test_a_chief_live_elsewhere_or_unread_on_reason_or_ps_is_not_reopened(self):
+        for address, running in (("me/s@m", False), (effects.READ_FAILED, False), (None, True)):
+            self.address, self.running = address, {CHIEF} if running else set()
+            self.never()
+        with mock.patch.object(effects, "running", lambda native: None):
+            self.never()
+
+    def test_a_chief_with_no_lead_mail_since_it_died_or_no_transcript_is_not_reopened(self):
+        mail, self.inbox = self.inbox, self.inbox[1:]
+        self.never()
+        self.inbox = None
+        self.never()
+        self.inbox = mail
+        self.transcript.unlink()
+        self.never()
+
+    def test_a_chief_that_dies_on_every_reopen_gets_3_in_an_hour_then_one_pop_up_naming_the_line(self):
+        self.tick()
+        for _ in range(60):
+            self.tick(1)
+        self.assertEqual((len(self.opened), len(self.popups)), (3, 1))
+        self.assertIn("cos-x's chief", self.popups[0])
+        self.assertIn(self.opened[0][-1], self.popups[0], "the by-hand line")
+        # An unread Reason or process table keeps the stop.
+        self.address = effects.READ_FAILED
+        self.tick(1)
+        self.address = None
+        with mock.patch.object(effects, "running", lambda native: None):
+            self.tick(1)
+        for _ in range(120):
+            self.tick(1)
+        self.assertEqual((len(self.opened), len(self.popups)), (3, 1))
+
+    def test_a_chief_cos_stopped_reopening_starts_over_once_seen_live_by_its_process_or_on_reason(self):
+        for live in ({"procs_live": True}, {"address": "me/s@m"}):
+            self.tick()
+            for _ in range(40):
+                self.tick(1)
+            opened = len(self.opened)
+            self.__dict__.update(live)
+            self.tick(1)
+            self.procs_live, self.address = False, None
+            self.tick(1)
+            self.assertEqual(len(self.opened), opened, "a new death waits the grace period")
+            self.tick(3)
+            self.assertEqual(len(self.opened), opened + 1, live)
+
+    def test_the_switch_off_reopens_nothing(self):
+        (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
+        self.never()
 
 
 class Tracked(unittest.TestCase):
