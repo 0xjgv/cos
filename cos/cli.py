@@ -221,9 +221,9 @@ HELP = (
             "order, an offline one included unless it declined or did not ack); the Owner sends the packet "
             "(`round <k>` from the second CI round on the same checks), naming the next subscriber, to the "
             "`cos teammate host` of the session's machine, which finds the session there (`cos help teammate`), "
-            "and answers PR.report from its reply: delivered (or resumed); failed (`deliver failed`), which marks "
-            "the subscriber offline and offers the wake to the next; or unread (`unknown`, or no reply in "
-            "COS_DELIVER_S seconds), which leaves it to the next read",
+            "and answers PR.report from its reply: delivered (for a host reply of delivered or resumed); "
+            "failed (`deliver failed`), which marks the subscriber offline and offers the wake to the next; "
+            "or unread (`unknown`, or no reply in COS_DELIVER_S seconds), which leaves it to the next read",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
             "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour (the PR's `backoff`): meanwhile the "
             "walk passes over one whose offer failed and holds the wake for one whose offer went unread (a failover "
