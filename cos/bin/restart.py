@@ -33,7 +33,6 @@ import fcntl
 import json
 import os
 import re
-import shlex
 import signal
 import sys
 import tempfile
@@ -74,14 +73,6 @@ FINAL = {UNKNOWN: CANNOT, PINNED: FLAGS}  # the replies no retry changes, and th
 # Why a worker gets no key: /restart refuses a session with Remote Control connected, and cos starts leads without it.
 REMOTE = ("Remote Control is connected, which /restart refuses; disconnect it with /remote-control in its pane, or "
           "restart it by hand")
-# Claude Code 2.1.335's options that take no value (claude --help), and the ones that name the conversation to run.
-NO_VALUE = {"--allow-dangerously-skip-permissions", "--ax-screen-reader", "--bg", "--background", "--bare", "--brief",
-            "--chrome", "-c", "--continue", "--dangerously-skip-permissions", "--desktop", "--disable-slash-commands",
-            "--exclude-dynamic-system-prompt-sections", "--fork-session", "--forward-subagent-text", "-h", "--help",
-            "--ide", "--include-hook-events", "--include-partial-messages", "--no-chrome", "--no-session-persistence",
-            "-p", "--print", "--replay-user-messages", "--restricted", "--safe-mode", "--strict-mcp-config", "--tmux",
-            "--verbose", "-v", "--version"}
-CONVERSATION = {"--resume", "-r", "--session-id", "--continue", "-c", "--fork-session"}
 # A restart-me request, one file per conversation: its Claude Code pid, the registry's startedAt (ms) when it asked,
 # its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries and
 # the last failed one's why. Read with a default, since a request from before them has none: config, its Claude Code
@@ -574,25 +565,6 @@ def restart(s, landed, goal):
         return False, FINAL[got], True
     line = next((l.strip() for l in screen(s["pane"]).splitlines() if "restart" in l.lower() and "⎿" in l), "")
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
-
-
-def flags(args):
-    """The chief's own launch options from chief.json (--model opus, an inline --settings, --chrome, ...) to launch it
-    with again, less the ones that name its conversation, which its resume gives as --resume; a word no option takes
-    is a prompt (an earlier reopen's note), and `--` ends the options, so neither is kept; [] for a record from before
-    cos kept them. shortcut: the word after a flag missing from NO_VALUE reads as its value; add one a chief runs."""
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        return []
-    out, takes = [], None  # takes: the option the next word is the value of
-    for a in args[:args.index("--")] if "--" in args else args:
-        if a.startswith("-"):
-            keep = a.split("=", 1)[0] not in CONVERSATION
-            takes = None if "=" in a or a in NO_VALUE else a
-        else:  # the value of the option before it, or a prompt
-            keep, takes = bool(takes) and takes not in CONVERSATION, None
-        if keep:
-            out.append(a)
-    return out
 
 
 def reopen_chief(s, text, stuck, to=None, config=None, after=None):
