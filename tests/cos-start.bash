@@ -6,8 +6,8 @@ PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 # A Claude lead's terms: its harness preface, lead.md under its parent's address, then the lead profile's terms (PROFILE.md,
-# its Claude overlay, LEAD.md) and the files it inlines; in its settings cos's merge guard and, on SessionStart, cos
-# terms, which compares the terms it would render now with COS_TERMS, the terms file's digest.
+# its Claude overlay, LEAD.md) and the files it inlines; in its settings cos's merge guard, on SessionStart cos terms,
+# which compares the terms it would render now with COS_TERMS, the terms file's digest, and Remote Control off.
 lead_terms() {
   cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
   local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
@@ -16,7 +16,8 @@ lead_terms() {
   awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
 }
 guarded() { jq -c '.hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
-  .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}]' <<<"$1"; }
+  .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}] |
+  .remoteControlAtStartup = false' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
 # tasks/<task>.json): cos terms --hook on the digest of the terms file cos start wrote prints nothing, and on another it

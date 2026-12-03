@@ -20,7 +20,7 @@ start t --profile trial >/dev/null || fail "user profile: exited $?"
 tmemory="$HOME/.config/cos/profiles/trial/memory"
 grep -qF -- "--model claude-sonnet-5-5 --effort high --permission-mode bypassPermissions" "$tmp/log" ||
   fail "user profile: not its harness: $(cat "$tmp/log")"
-grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"cos terms --hook || true\",\"timeout\":30}]}]}} --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--settings {\"skillOverrides\":{\"other\":\"off\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":false},\"autoMemoryDirectory\":\"$tmemory\",\"hooks\":{\"PreToolUse\":[{\"matcher\":\"Bash\",\"hooks\":[{\"type\":\"command\",\"command\":\"cos claim-hook --harness claude-code || true\"}]}],\"SessionStart\":[{\"hooks\":[{\"type\":\"command\",\"command\":\"cos terms --hook || true\",\"timeout\":30}]}]},\"remoteControlAtStartup\":false} --disallowed-tools" "$tmp/log" ||
   fail "user profile: settings $(cat "$tmp/log")"
 grep -qF -- "profile=trial harness=claude:sonnet:high model=claude-sonnet-5-5 effort=high owner=" "$tmp/log" ||
   fail "user profile: no harness, model or effort field: $(cat "$tmp/log")"
