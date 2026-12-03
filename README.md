@@ -740,7 +740,7 @@ Other tools read it through the admin SQL API:
 |---|---|
 | `state` | `OPEN`, `MERGED` or `CLOSED` |
 | `number`, `title`, `url`, `branch`, `sha` | The PR and its full head SHA |
-| `base`, `base_sha` | The base branch and its SHA |
+| `base`, `base_sha` | The base branch and its head's SHA (the PR's `baseRefOid` once the branch is deleted) |
 | `mergeable`, `merge_state`, `review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `requested` | Logins and team slugs with a pending review request |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
@@ -831,7 +831,8 @@ thread: a.py:3 alice: rename this https://github.com/o/r/pull/12#discussion_r1
 do: merge main in and resolve the conflicts; fix the failed checks; reply to and resolve each thread; push once, then end your turn.
 ```
 
-Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, or a new PR comment or review body wakes again; the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
+Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
+the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).

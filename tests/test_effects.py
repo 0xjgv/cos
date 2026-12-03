@@ -190,7 +190,7 @@ class LeadRules(unittest.TestCase):
 def node(**more):
     """A GraphQL PR node: open, mergeable, approved and green at head s1 on base b1, pushed at 01:00."""
     pr = {"state": "OPEN", "number": 1, "headRefOid": "s1", "baseRefOid": "b1", "mergeable": "MERGEABLE",
-          "reviewDecision": "APPROVED", "author": {"login": "lead"},
+          "baseRef": {"target": {"oid": "b1"}}, "reviewDecision": "APPROVED", "author": {"login": "lead"},
           "commits": {"nodes": [{"commit": {"committedDate": "2026-01-01T01:00:00Z", "statusCheckRollup": {
               "state": "SUCCESS", "contexts": {"nodes": [{"name": "unit", "conclusion": "SUCCESS"}]}}}}]}}
     return {**pr, **more}
@@ -229,13 +229,16 @@ class PrState(unittest.TestCase):
             prstate.states([tree])
         self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
 
-    def test_the_base_sha_is_in_a_conflicts_wake_key_alone(self):
+    def test_the_base_branchs_head_is_in_a_conflicts_wake_key_alone(self):
         key = lambda **more: prstate.derive(node(**more))["wake_key"]
-        self.assertNotEqual(key(mergeable="CONFLICTING"), key(mergeable="CONFLICTING", baseRefOid="b2"))
+        moved = {"baseRef": {"target": {"oid": "b2"}}}
         self.assertTrue(key(mergeable="CONFLICTING").endswith("/b1"))
+        self.assertTrue(key(mergeable="CONFLICTING", **moved).endswith("/b2"), "GitHub keeps baseRefOid at b1")
+        self.assertTrue(key(mergeable="CONFLICTING", baseRef=None, baseRefOid="b0").endswith("/b0"),
+                        "a deleted base branch has no head: its baseRefOid stands in")
         red = {"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE", "contexts": {"nodes": [
             {"name": "unit", "conclusion": "FAILURE"}]}}}}]}}
-        self.assertEqual(key(**red), key(**red, baseRefOid="b2"))
+        self.assertEqual(key(**red), key(**red, **moved))
 
 
 OWNER = "claude-code:0wner"
