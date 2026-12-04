@@ -37,6 +37,7 @@ LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
 # RETRY_S[1]; when a 4th would be due (RETRY_S[2] after the 3rd), one pop-up goes to the human instead, and the session
 # stays down until it is seen live or cos revive runs by hand.
 GRACE_S = 180
+ASKER_GRACE_S = 30  # the second pass that sees an asker down: a pane `cos chief` just opened has recorded it by then
 RETRY_S = (60, 300, 900)
 CAP, HOUR = 3, 3600
 
@@ -516,6 +517,48 @@ def auto_chief(ledger, recs, save, boot):
          f"reopen it by hand: {line}", say)
 
 
+def auto_asker(ledger, recs, save):
+    """One --auto pass over a ledger's asker, keyed by the ledger in recs: while its chief, on any harness, runs in a
+    Rex pane Rex has, an asker that does not run is opened beside it as `cos chief` opens it (asker.open_pane), in
+    the chief's directory on the Claude config asker.json records, else, for an asker from before it kept one, the
+    one chief.json does."""
+    # Here, not at the top: restart imports revive, and asker imports restart through review_queue.
+    import asker
+    import restart
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return
+    procs = [p for p in (rec.get("procs") or []) if isinstance(p, dict)
+             and restart.alive(p.get("pid"), str(p.get("start")))] if isinstance(rec, dict) else []
+    # Each live process's pane, else, in a record from before cos kept one per process, the record's.
+    panes = [b for b in ((p if "pane" in p else rec).get("pane") for p in procs) if b]
+    if not panes:  # no live chief (or ps unread), or one outside Rex: nothing to open beside
+        return
+    running = asker.live(ledger)
+    if running is None:  # ps unread: no decision, and the record stays
+        return
+    if running:
+        alive(recs, ledger)
+        return
+    # The first that Rex still has, else the first, which gate's ready() holds back until Rex has it.
+    pane = next((b for b in panes if leadpane.view(b) is not None), panes[0])
+    label, cwd = Path(ledger).name, rec.get("cwd") or str(Path.home())
+    config = asker.account(ledger, rec.get("config"))
+    say = lambda msg: print(f"{label} asker: {msg}")
+
+    def act(r):
+        try:
+            block, how = asker.open_pane(ledger, pane, cwd, config)
+        except leadpane.Error as exc:
+            return say(f"failed: {exc}")
+        say(f"{how} {block} beside its chief ({pane})" if block else "it runs already")
+    gate(recs, save, ledger, ledger, ASKER_GRACE_S, act,
+         f"cos: {label}'s asker keeps closing: cos reopened it {CAP} times in an hour and stopped; start it by hand: "
+         f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(ledger, config))}", say,
+         ready=lambda: leadpane.view(pane) is not None)
+
+
 def main(argv):
     if any(a not in ("--all", "--dry-run") for a in argv) and argv != ["--auto"]:
         print(USAGE, file=sys.stderr)
@@ -536,6 +579,13 @@ def main(argv):
                         auto_chief(ledger, recs, save, boot)
                     except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
                         print(f"{Path(ledger).name} chief: cos revive --auto failed: {type(exc).__name__}: {exc}")
+        with records("asker-revives.json") as (recs, save):
+            since_boot(recs, boot)
+            for ledger in effects.ledgers()[1]:
+                try:
+                    auto_asker(ledger, recs, save)
+                except Exception as exc:  # the next ledgers run, and the record keeps the tries made so far
+                    print(f"{Path(ledger).name} asker: cos revive --auto failed: {type(exc).__name__}: {exc}")
         with records() as (recs, save):
             since_boot(recs, boot)
             for ledger in effects.ledgers()[1]:
