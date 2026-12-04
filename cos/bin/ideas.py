@@ -101,6 +101,23 @@ def ledger_dir(state, name):
         and os.path.isfile(os.path.join(where, "events.jsonl")) else None
 
 
+def ledgers(state):
+    """Each ledger under state once, however many names state lists it by (a symlink beside it, one that is all that is
+    left of a moved ledger, another case of its name on a case-insensitive volume): every name of each, its own
+    entry's first, else the first by name, by its directory's (st_dev, st_ino)."""
+    found = {}
+    for name in sorted(os.listdir(state)):
+        if ledger_dir(state, name):
+            found.setdefault(inode(state, name), []).append(name)
+    return {at: sorted(names, key=lambda n: os.path.islink(os.path.join(state, n))) for at, names in found.items()}
+
+
+def inode(state, name):
+    """(st_dev, st_ino) of the directory name finds under state."""
+    st = os.stat(os.path.join(state, name))
+    return st.st_dev, st.st_ino
+
+
 def causes(rows):
     """Each (ledger, seq)'s outcomes.jsonl row of one kind, the last one winning, as retro reads them."""
     return {(r["ledger"], r["seq"]): r for r in rows if isinstance(r.get("ledger"), str)
@@ -147,18 +164,19 @@ def verdict(ask, decision):
 def read(state, idea_rows):
     """(every idea on the machine, with the cause idea_rows give it last; every ask to the human on the box's key, by
     (ledger, seq), with the idea seqs it covers (None for one that is not the box's), the decision on it and its
-    verdict; by ledger, the key of every item ever asked in it, open or answered), read straight from each ledger's
-    events.jsonl, as distill.closed_tasks does."""
-    given, ideas, asks, keys = causes(idea_rows), [], {}, {}
-    # A ledger the state root names more than once (a symlink beside it, as cos-app for cos-App, or one that is all
-    # that is left of a moved ledger) is read once, under its own name, else its first; an ask keyed under any of its
-    # names is its, and keys holds its keys under each name, so an idea filed by an alias's task is told there.
-    names = {}
-    for name in sorted(os.listdir(state)):
-        if ledger_dir(state, name):
-            names.setdefault(os.path.realpath(os.path.join(state, name)), []).append(name)
-    for every in names.values():
-        name = next((n for n in every if not os.path.islink(os.path.join(state, n))), every[0])
+    verdict; by ledger, the key of every item ever asked in it, open or answered; by ledger, every name it has),
+    read straight from each ledger's events.jsonl, as distill.closed_tasks does. A ledger is read once, under the first
+    of its names (ledgers'), and a ledger name from anywhere else (an idea's sender, a cause row, an ask's key) is
+    taken as that ledger's under any of its names, so one ledger is one ledger whatever it is called."""
+    every = ledgers(state)
+
+    def canon(name):
+        return every.get(inode(state, name), [name])[0] if ledger_dir(state, name) else name
+    given = causes([dict(r, ledger=canon(r["ledger"])) if isinstance(r.get("ledger"), str) else r for r in idea_rows])
+    ideas, asks, keys, names = [], {}, {}, {}
+    for aliases in every.values():
+        name = aliases[0]
+        names[name] = aliases
         items, decisions, earlier = {}, {}, set()
         for e in committed(os.path.join(state, name, "events.jsonl")):
             if e.get("kind") == "ask":
@@ -173,20 +191,20 @@ def read(state, idea_rows):
             elif e.get("kind") == "decision" and e.get("by") == "human" and isinstance(e.get("n"), int):
                 decisions[e["n"]] = e
         keys[name] = {i["key"] for i in items.values() if i["key"]}
-        keys.update((n, keys[name]) for n in every)
         for i in items.values():  # in the order filed: earlier holds the seqs of the ideas filed before i
             said = flag.parse(i["text"])
             if i["to"] == IDEAS and i["task"] is None and i["actor"] == "flag" and said and said["word"] == "IDEA":
                 earlier.add(i["seq"])
-                ideas.append(dict(i, source=said["who"], idea=said["issue"], problem=said["problem"],
+                sender, _, task = said["who"].partition("/")
+                ideas.append(dict(i, source=f"{canon(sender)}/{task}", idea=said["issue"], problem=said["problem"],
                                   evidence=said["evidence"], cause=given.get((name, i["seq"]), {}).get("cause")))
             elif i["to"] == "human" and i["key"].startswith(ASK):
-                covers = next(filter(None, (covered(n, i["key"]) for n in [name, *every])), None)
+                covers = next(filter(None, (covered(n, i["key"]) for n in aliases)), None)
                 ours = (i["actor"], i["task"], i["options"]) == ("driver", None, OPTIONS) and covers \
                     and set(covers) <= earlier
                 a = asks[name, i["seq"]] = dict(i, covers=covers if ours else None, decision=decisions.get(i["seq"]))
                 a["verdict"] = verdict(a, a["decision"])
-    return ideas, asks, keys
+    return ideas, asks, keys, names
 
 
 def items(state, idea_rows):
@@ -352,12 +370,12 @@ def settled_answer(status, reason, n):
     return f"{SETTLED[status][0]} by the human" + (f": {reason}" if reason else "") + f" (ask #{n})"
 
 
-def settle(r, state, keys):
+def settle(r, state, keys, names):
     """For each of row r's open ideas, tell its source ledger's chief the human's decision, by an inbox item to driver
     keyed idea-outcome:<the row ledger's tag>:<the idea's seq>:<the deciding ask's>, which rings no one, unless keys
-    (read's, by ledger) show it was, then answer the idea with it. An idea whose tell or answer fails stays open for a
-    later run; one from a ledger not on this machine is answered untold: (whether every tell and answer was written,
-    what it did, notes)."""
+    (read's, by ledger) show it was, keyed under any of the row ledger's names (read's names), then answer the idea
+    with it. An idea whose tell or answer fails stays open for a later run; one from a ledger not on this machine is
+    answered untold: (whether every tell and answer was written, what it did, notes)."""
     then = SETTLED[r["status"]][1]
     [ask] = r["asks"]
     said = settled_answer(r["status"], r["reason"], ask["seq"])
@@ -370,7 +388,7 @@ def settle(r, state, keys):
         key = f"idea-outcome:{tag(r['ledger'])}:{i['seq']}:{ask['seq']}"
         if where is None:
             notes.append(f"{label}: {i['source']} is in no ledger on this machine, so no one is told about #{i['seq']}")
-        elif key not in keys[name]:
+        elif not {f"idea-outcome:{tag(n)}:{i['seq']}:{ask['seq']}" for n in names[r["ledger"]]} & keys[name]:
             ok, _, err = effects.run("ledger", "ask", "-", f"Suggestion box: your idea #{i['seq']} in {r['ledger']} "
                                      f"({r['cause']}) was {said}. {then.format(ledger=r['ledger'])}", "--to", "driver",
                                      "--as", IDEAS, "--key", key, env=dict(os.environ, LEDGER_DIR=where))
@@ -447,7 +465,7 @@ def triage(state, outcomes, report, dry):
     """The suggestion box's run over every ledger under state: (its report's lines, one line for the main report).
     outcomes(kind) reads outcomes.jsonl's rows of a kind; report, where the report goes, which each ask names. A dry
     run files and answers nothing, and reads cos queue only to count its slots."""
-    ideas, asks, keys = read(state, outcomes("idea"))
+    ideas, asks, keys, names = read(state, outcomes("idea"))
     ranked = rows(ideas, asks, outcomes("lesson"))
     decided = [a for _, a in sorted(asks.items()) if a["status"] == "open" and a["decision"] and a["covers"]]
     answered, notes = complete(decided, keys, state, dry)
@@ -497,7 +515,7 @@ def triage(state, outcomes, report, dry):
             settled.append(f"would settle {r['ledger']} {r['cause']}: answer "
                            f"{seqs([i for i in r['ideas'] if i['status'] == 'open'])}")
         else:
-            every, did, more = settle(r, state, keys)
+            every, did, more = settle(r, state, keys, names)
             whole += 1 if every else 0
             settled.append(f"{'settled' if every else 'settled in part'} {r['ledger']} {r['cause']}: "
                            f"{', '.join(did) or 'nothing'}")

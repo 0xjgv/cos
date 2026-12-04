@@ -454,6 +454,33 @@ class IdeasTests(unittest.TestCase):
         self.distill()
         self.assertEqual([i["key"] for i in self.items("cos-a")], [f"idea-outcome:cos-x:{n}:{ask['n']}"])
 
+    def test_one_task_filing_through_an_alias_of_its_ledger_is_one_source(self):
+        (self.state / "twin").symlink_to(self.state / "cos-a")
+        self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.idea("twin/lead-1", "cache the board", "--problem", "board took 9s")
+        self.distill()
+        self.assertEqual(len(self.asks()), 1)
+
+    def test_a_renamed_ledger_keeps_its_causes_and_tells_no_one_twice(self):
+        first = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(first, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "build")
+        (self.tmp / f"fail-answer-{first}").touch()  # told, but the idea stays open
+        self.distill()
+        told = self.items("cos-a")
+        self.assertEqual(len(told), 1)
+        (self.tmp / f"fail-answer-{first}").unlink()
+        more = self.idea("cos-b/lead-2", "cache the board reads", "--evidence", "two.log")
+        self.cause(more, "slow-board")
+        (self.state / "cos-x").rename(self.state / "cache")
+        (self.state / "cos-x").symlink_to(self.state / "cache")
+        self.distill()
+        said = f"approved to build by the human (ask #{ask['n']})"
+        self.assertEqual((self.item(first, "cache"), self.item(more, "cache")), (("answered", said), ("answered", said)))
+        self.assertEqual(self.items("cos-a"), told)
+
     def test_rows_never_share_an_ask_whatever_their_names(self):
         (self.state / "cos y").mkdir()
         (self.state / "cos y/events.jsonl").write_text("")
