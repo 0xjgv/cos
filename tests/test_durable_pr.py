@@ -1357,10 +1357,12 @@ class StopGateTests(Stops, unittest.TestCase):
     def test_a_wake_a_hook_gave_up_on_is_owed_again_and_one_it_recorded_is_not(self):
         self.subscribe(521, 1)
         s = self.observe(521)
-        stop = lambda *seen: self.h.call("Owner", conv(521, 1), "stop", {"seen": list(seen)})
+        stop = lambda *seen: self.h.call("Owner", conv(521, 1), "stop", {"seen": [{"pr": URL.format(n), "key": k}
+                                                                                 for n, k in seen]})
         self.assertEqual(stop()["owed"], self.owed((521, s)))
         self.assertEqual(stop()["owed"], self.owed((521, s)), "the hook that asked recorded no row: owed again")
-        self.assertEqual(stop("other", s["wake_key"]), NOTHING)
+        self.assertEqual(stop((522, s["wake_key"]))["owed"], self.owed((521, s)), "the same key on another PR")
+        self.assertEqual(stop((521, "other"), (521, s["wake_key"])), NOTHING)
 
     def test_a_push_that_acks_the_wake_leaves_nothing_owed(self):
         self.subscribe(502, 1)

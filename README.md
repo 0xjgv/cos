@@ -1012,7 +1012,7 @@ Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
 The hook waits for `Owner.stop` 5 s from its start in all, under Codex's 10 s hook cap, with a 10 ms minimum; an error costs one `hook.log` line, and the stop stands.
-A hook that gave up waiting writes no row, so the next stop names that wake again; a lock on `stops.jsonl.lock` makes a second hook on the same stop wait for the first one's rows.
+A hook that gave up waiting writes no row, so the next stop names that wake again; a lock per session (`.sessions/stops-<hash>.lock`) makes a second hook on the same stop wait for the first one's rows, within its own budget.
 An earlier build's hook sends no `seen`, and `Owner.stop` marks each wake it names for it, as before.
 
 **Re-request.** When a reviewer's latest review commented or requested changes on an older head,

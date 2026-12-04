@@ -32,7 +32,7 @@ a session id holding a path stays one file under `.sessions/ended`;
 `startup` and a bad session id send nothing;
 a hanging `/query` or send (30 s) ends the `SessionEnd` hook within 5 s, a bound a loaded machine keeps, with one `timed out` line;
 a refusing or unreachable admin API costs one `hook.log` line, no output and exit 0.
-As a `Stop` hook: one `Owner.stop` call (`/restate/call/Owner/<conv>/stop`, its body `{seen}` the keys of the session's earlier `stops.jsonl` rows and not another session's, no idempotency key);
+As a `Stop` hook: one `Owner.stop` call (`/restate/call/Owner/<conv>/stop`, its body `{seen}` the `{pr, key}` of the session's earlier `stops.jsonl` rows and not another session's, no idempotency key);
 a reply with a `reason` printing one `{"decision": "block", "reason"}` and writing one `blocked: true` row to `.sessions/stops.jsonl` with its `at`;
 a reply owing two wakes with no reason writing one `blocked: false` row each and printing nothing;
 a reply owing nothing writing and printing nothing;

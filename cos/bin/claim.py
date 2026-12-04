@@ -522,13 +522,21 @@ def chiefs_own(pids):
 def stopped(conv, decision="block"):
     """Owner.stop names each wake the session leaves unanswered and its stops.jsonl rows do not: one row each, written
     once its reason is out, and with that reason the stop is refused. A hook that gave up waiting writes no row, so the
-    next stop names the wake again; the lock makes a second hook on the same stop wait for the first one's rows."""
+    next stop names the wake again; the session's lock makes a second hook on the same stop wait for the first one's
+    rows, within its own budget."""
+    left = lambda: STARTED + STOP_S - time.monotonic()
     path = Path(state_root()) / ".sessions" / "stops.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path.with_name("stops.jsonl.lock"), "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        seen = sorted(named(path, conv))
-        got = ingress.call("Owner", conv, "stop", {"seen": seen}, timeout=max(STARTED + STOP_S - time.monotonic(), 0.01))
+    with open(path.with_name(f"stops-{owner_hash(conv)}.lock"), "a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if left() <= 0:
+                    raise ingress.Error("another Stop hook of this session held its lock past the budget")
+                time.sleep(0.05)
+        got = ingress.call("Owner", conv, "stop", {"seen": named(path, conv)}, timeout=max(left(), 0.01))
         owed = got.get("owed") if isinstance(got, dict) else None
         if not isinstance(owed, list):
             raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
@@ -536,26 +544,35 @@ def stopped(conv, decision="block"):
         if reason:
             print(json.dumps({"decision": decision, "reason": reason}), flush=True)
         if owed:
+            torn = False
+            try:  # a row a killed hook cut short would swallow the next one
+                with open(path, "rb") as f:
+                    f.seek(-1, os.SEEK_END)
+                    torn = f.read(1) != b"\n"
+            except OSError:  # no file, or an empty one
+                pass
             with open(path, "a") as f:
-                f.write("".join(json.dumps({"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"],
-                                            "flags": o["flags"], "blocked": bool(reason)}) + "\n" for o in owed))
+                f.write(("\n" if torn else "") + "".join(json.dumps(
+                    {"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"], "flags": o["flags"],
+                     "blocked": bool(reason)}) + "\n" for o in owed))
 
 
 def named(path, conv):
-    """The wake keys stops.jsonl records as named to the session conv."""
+    """The wakes ({pr, key}) stops.jsonl records as named to the session conv."""
     try:
-        lines = path.read_text().splitlines()
-    except OSError:
-        return set()
-    keys = set()
+        lines = path.read_bytes().decode(errors="replace").splitlines()
+    except FileNotFoundError:
+        return []
+    seen = []
     for line in lines:
         try:
             row = json.loads(line)
         except ValueError:
             continue
-        if isinstance(row, dict) and row.get("conv") == conv and isinstance(row.get("key"), str):
-            keys.add(row["key"])
-    return keys
+        wake = {"pr": row.get("pr"), "key": row.get("key")} if isinstance(row, dict) and row.get("conv") == conv else {}
+        if all(isinstance(v, str) for v in wake.values()) and wake and wake not in seen:
+            seen.append(wake)
+    return seen
 
 
 def typed(prompt):

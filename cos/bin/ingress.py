@@ -66,23 +66,38 @@ class _Deadline:
         return getattr(self._sock, name)
 
 
-class _Connection(http.client.HTTPConnection):
-    def __init__(self, *args, deadline, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._deadline = deadline
+def _deadlined(base):
+    class Connection(base):
+        def __init__(self, *args, deadline, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._deadline = deadline
 
-    def connect(self):
-        super().connect()
-        self.sock = _Deadline(self.sock, self._deadline)
+        def connect(self):
+            self.timeout = max(self._deadline - time.monotonic(), 0.001)
+            super().connect()
+            self.sock = _Deadline(self.sock, self._deadline)
+    return Connection
 
 
-class _Handler(urllib.request.HTTPHandler):
+_HTTP, _HTTPS = _deadlined(http.client.HTTPConnection), _deadlined(http.client.HTTPSConnection)
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
     def __init__(self, deadline):
         super().__init__()
         self._deadline = deadline
 
     def http_open(self, req):
-        return self.do_open(functools.partial(_Connection, deadline=self._deadline), req)
+        return self.do_open(functools.partial(_HTTP, deadline=self._deadline), req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def https_open(self, req):
+        return self.do_open(functools.partial(_HTTPS, deadline=self._deadline), req, context=self._context)
 
 
 def request(url, body=None, headers=None, method="POST", timeout=5):
@@ -93,14 +108,15 @@ def request(url, body=None, headers=None, method="POST", timeout=5):
     if data is not None:
         headers["content-type"] = "application/json"
     try:
-        with urllib.request.build_opener(_Handler(deadline)).open(
+        with urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline)).open(
                 urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as done:
             text = done.read().decode()
     except urllib.error.HTTPError as e:
-        try:
-            why = e.read().decode(errors="replace")[:300].strip()
-        except (OSError, http.client.HTTPException) as unread:
-            why = f"(its body unread: {unread!r})"
+        with e:
+            try:
+                why = e.read().decode(errors="replace")[:300].strip()
+            except (OSError, http.client.HTTPException) as unread:
+                why = f"(its body unread: {unread!r})"
         raise Error(f"{method} {url}: HTTP {e.code}: {why}", e.code)
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")

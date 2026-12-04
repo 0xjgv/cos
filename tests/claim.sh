@@ -329,7 +329,7 @@ out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reas
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
 rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true)]"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: {seen: ["k0"]}}' "$log" >/dev/null ||
+[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: {seen: [{pr: "https://github.com/o/r/pull/0", key: "k0"}]}}' "$log" >/dev/null ||
   fail "Stop: sent $(cat "$log")"
 session "Stop owing two wakes, no reason" "$(payload s-2)" ""
 rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
