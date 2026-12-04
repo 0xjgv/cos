@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 from ..bin.identities import conversation
 from ..bin.ingress import (LEGACY, LIVE, OFFER, Subscriber, ack_s, answered_by, answers, current, deliver_s,
                            held, subscribers, wakes_of, walk, watched)
-from ..bin.prstate import epoch, flags_since, no_checks, pr_key, wake_due
+from ..bin.prstate import epoch, flags_since, no_checks, packet_source, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -259,6 +259,15 @@ def ask_reviewers(url: str, number: int, who: list) -> bool:
 
 def build_packet(s: dict) -> str:
     return effects.packet(s)
+
+
+async def built(ctx, rec, s):
+    """rec with its packet built from the read s, kept from an earlier read with the same inputs (packet_source), so
+    an offer or a handoff carries what the PR says now."""
+    source = packet_source(s)
+    if rec["packet"] and rec.get("source") == source:
+        return rec
+    return dict(rec, packet=await ctx.run_typed(f"packet:{s['wake_key']}", build_packet, RUN, s), source=source)
 
 
 def keep(marks, key, value):
@@ -621,8 +630,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if rec:
         wakes[wake_key] = rec  # the current key is the newest kept
     # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles,
-    # with a packet built from the read that settled it and kept while the key stays.
+    # with a packet built from the read that settled it and kept while the key and its inputs stay (built).
     if not wake_key or rec and rec["phase"] not in ("stale", "missed"):
+        if rec and rec["phase"] in LIVE:
+            wakes[wake_key] = await built(ctx, rec, s)
         # A key that needs no offer still moves an unsettled key's settle to it, so that key settles anew if it comes
         # back; the time the hold began stays (wake_due).
         if rec and settle and not settle.get("due") and settle["key"] != wake_key:
@@ -632,10 +643,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if not await settled(ctx, key, s):
         await save(ctx, wakes)
         return
-    rec = rec or {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}}
-    if not rec["packet"]:
-        rec = dict(rec, packet=await ctx.run_typed(f"packet:{wake_key}", build_packet, RUN, s))
-    wakes[wake_key] = rec
+    wakes[wake_key] = await built(ctx, rec or {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}}, s)
     await offer_again(ctx, wakes, wake_key)
 
 

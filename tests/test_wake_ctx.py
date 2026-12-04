@@ -268,6 +268,17 @@ class SettleTests(unittest.TestCase):
                     ["observe", {"s": read(), "cycle": "c3"}, 220])
         self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [A]])
 
+    def test_a_wake_read_again_with_other_failed_checks_goes_on_with_a_packet_built_from_them(self):
+        for why, then in (("unread", [reported(A, "inv_0", "unread", 110)]),
+                          ("held past its ack delay", [reported(A, "inv_0", at=110)])):
+            with self.subTest(why):
+                got = steps(dict(due(), subscribers=[entry(A), entry(B)]),
+                            ["observe", {"s": read(failed=("lint",), note="lint"), "cycle": "c1"}, 100], *then,
+                            ["observe", {"s": read(failed=("unit",), note="unit"), "cycle": "c2"}, 160],
+                            ["timeout", {"key": K, "to": A, "gen": "inv_0"}, 710])
+                self.assertEqual([offers(s) for s in got], [[(A, f"WAKE {K} lint")], [], [(B, f"WAKE {K} unit")], []]
+                                 if why == "unread" else [[(A, f"WAKE {K} lint")], [], [], [(B, f"WAKE {K} unit")]])
+
     def test_a_resume_while_a_missed_key_is_back_settling_prints_nothing(self):
         state = dict(due(packet="WAKE lint", phase="missed", sent={A: 0}, read={A: 0}),
                      subscribers=[entry(A, "offline", "no ack")])
@@ -277,10 +288,11 @@ class SettleTests(unittest.TestCase):
         self.assertIsNone(got[-1]["returned"]["packet"])
 
     def test_reads_of_a_missed_key_build_its_packet_no_more(self):
-        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}),
-                     subscribers=[entry(A, "offline", "no ack")], notified={"aaaaaaa1": True})
+        state = dict(due(sent={A: 0}, read={A: 0}), subscribers=[entry(A, "offline", "no ack")],
+                     notified={"aaaaaaa1": True})
         got = steps(state, *(["observe", {"s": read(), "cycle": f"c{t}"}, t] for t in (1000, 1060, 1120)))
-        self.assertEqual([(s["runs"], offers(s)) for s in got], [([], [])] * 3)
+        self.assertEqual([(s["runs"], offers(s)) for s in got], [([f"packet:{K}"], [])] + [([], [])] * 2)
+        self.assertEqual(got[0]["state"]["wakes"][K]["phase"], "missed")
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")

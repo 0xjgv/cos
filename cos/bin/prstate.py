@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -372,6 +373,14 @@ def packet(s, ci_round=0):
         lines += [f"{c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
     lines.append(f"do: {'; '.join(todo(s))}; push once, then end your turn.")
     return "\n".join(lines)
+
+
+def packet_source(s):
+    """A digest of what packet() reads of s, the CI logs it fetches aside: a read of one wake key with another (a check
+    that failed another way on the same head, a thread's text edited) builds another packet."""
+    read = [s.get(k) for k in ("number", "sha", "flags", "branch", "base", "base_sha", "url", "threads", "comments")]
+    text = json.dumps([read, (s.get("checks") or {}).get("failed")], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 def round_line(k):
