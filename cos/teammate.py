@@ -4,14 +4,15 @@ answering one question per `cos teammate ask`, in the asker's process, with no l
 `ask` finds the nearest teammates/<name> at or above the cwd or its repo's main checkout (a worktree resolves to the
 main checkout), else the global one, and answers with one run of its harness in the teammate's directory: a
 `claude -p` (its auto-memory in `memory/` beside PROFILE.md, its `.claude/settings.json` and `.mcp.json` loaded), a
-`codex exec` or an `agy -p`, each fenced to read and to write only `memory/` (RUNNERS). Each reads a scoped
+`codex exec` or an `agy -p`, each fenced to write only its run's copy of `memory/` (RUNNERS). Each reads a scoped
 teammate's repo (codex and agy a snapshot of its tracked files), and a global one asked here reads the asker's
 worktree (none outside one). The run gets the asker's environment without its agent session variables. `ask`
 prints the answer, then `thread: <id>`; `ask --thread <id>`
 within a day of that thread's last answer resumes its session, and any other question starts clean, so only memory
 carries over. A question that starts `lesson:` is logged, never run (a global teammate's with the asker's
 worktree); `tidy` hands the lessons to one run as the teammate, which reads those worktrees and checks each lesson
-before it changes a note. run.lock keeps two runs from writing memory/ at once.
+before it changes a note. Up to RUNS runs of one teammate run at once on a machine, each on its own copy of memory/,
+whose changes merge back into memory/ under run.lock (scratch).
 
 A teammate whose PROFILE.md names a `machine:` lives on that Reason Network machine only: there it answers as above,
 and on any other machine `ask` sends the question to that machine's `teammates` Reason session and prints the reply,
@@ -34,6 +35,7 @@ import stat
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tomllib
@@ -51,6 +53,7 @@ ROLES = CONTRACT.with_name("teammates")  # the packaged roles, <name>.md, that `
 INDEX_LINES = 200
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 ANSWER_TIMEOUT_S = 1800  # a max-effort review of a branch runs past 15 minutes
+RUNS = 4  # runs of one teammate at once on this machine (a codex run: ~250 MB, under 0.2 core); more wait
 TOOLS = "Read,Grep,Glob,Edit,Write,Bash,Agent,Skill"
 SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.reason/**)", "Read(~/.codex/**)",
            "Read(~/.docker/**)", "Read(~/.claude.json)", "Read(~/.netrc)", "Read(**/.credentials.json)",
@@ -369,14 +372,13 @@ def secret_paths(home, repos):
     return list(dict.fromkeys(paths))
 
 
-def notes(home):
-    """Where a harness with no auto-memory keeps its notes, then their index as it stands, so a run starts from them.
-    cos reads the index outside the sandbox, so it follows no link (the teammate's shell can make memory/ or MEMORY.md
-    one, to ~/.ssh/id_x say) and reads only a regular file (a FIFO would hang it)."""
+def notes(memory):
+    """Where a harness with no auto-memory keeps its notes, memory, then their index as it stands, so a run starts
+    from them. cos reads the index outside the sandbox, so it follows no link (the teammate's shell can make memory or
+    MEMORY.md one, to ~/.ssh/id_x say) and reads only a regular file (a FIFO would hang it)."""
     text = ""
-    (home / "memory").mkdir(exist_ok=True)  # their fence writes memory/ only as it exists
     with contextlib.suppress(OSError):
-        folder = os.open(home / "memory", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        folder = os.open(memory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             fd = os.open("MEMORY.md", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
         finally:
@@ -384,24 +386,26 @@ def notes(home):
         with open(fd) as index:
             if stat.S_ISREG(os.fstat(fd).st_mode):
                 text = "\n".join(index.read().splitlines()[:INDEX_LINES])
-    return (f"\n\n## Your memory\nYour memory is {home / 'memory'}: save each note there as its own file, and keep "
+    return (f"\n\n## Your memory\nYour memory is {memory}: save each note there as its own file, and keep "
             f"MEMORY.md there the index of your notes, one line each. Write a note with your file or patch tool, never a "
             f"shell redirect: one that fails has already emptied the file."
             + (f" Your MEMORY.md now reads:\n\n{text}" if text else " It holds no notes yet."))
 
 
-def claude_argv(home, terms, harness, prompt, resume, repos):
+def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
     # Each repo it reads is a working directory, so the teammate reads it under dontAsk and the
     # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
+    # The run's memory/ is one too, and the one Edit allow (// is an absolute path), so it writes nowhere else.
     # The teammate's own settings ride --settings: Claude Code ignores a project's .claude/settings.json in a dir
     # nobody trusted, as a global teammate's is.
     own = json.loads((home / ".claude/settings.json").read_text()) if (home / ".claude/settings.json").is_file() else {}
-    grants = own.get("permissions", {})
-    settings = {**own, "autoMemoryDirectory": str(home / "memory"),
-                "permissions": {**grants, "allow": ["Edit(./memory/**)", *grants.get("allow", [])],
+    grants, memory = own.get("permissions", {}), run_dir / "memory"
+    settings = {**own, "autoMemoryDirectory": str(memory),
+                "permissions": {**grants, "allow": [f"Edit(/{memory}/**)", *grants.get("allow", [])],
                                 "deny": [*denied(home), *grants.get("deny", [])]}}
     return ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
-            *(["--resume", resume] if resume else []), *[arg for repo in repos for arg in ("--add-dir", str(repo))],
+            *(["--resume", resume] if resume else []),
+            *[arg for folder in [*repos, memory] for arg in ("--add-dir", str(folder))],
             f"--append-system-prompt={terms}", "--permission-mode", "dontAsk", "--tools", TOOLS,
             "--strict-mcp-config", *(["--mcp-config", str(home / ".mcp.json")] if (home / ".mcp.json").is_file() else []),
             "--settings", json.dumps(settings)]
@@ -413,23 +417,23 @@ def claude_reply(done):
         result.get("session_id"), done.stderr or str(result)
 
 
-def codex_argv(home, terms, harness, prompt, resume, copies):
+def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
     """codex exec with no user config, rules (an allow there runs outside the sandbox), apps, hooks or web search,
-    refused while CODEX_SYSTEM gives it an MCP server. It writes only memory/ and a fresh tmp/, and reads / but the
+    refused while CODEX_SYSTEM gives it an MCP server. It writes only its run's memory/ and tmp/, and reads / but the
     secrets, each worktree and git dir (git_dirs) of the repos the snapshots copy, which hold other branches and every
-    commit, and each mounted volume; of ~ only the snapshots, its folder, CODEX_READS and the codex on PATH. The most
-    specific rule wins, so a dir above what it reads is denied entry by entry (beside), since git stats it, and a path
-    codex cannot fence refuses the run. Each -c value is TOML; a thread resumes with `resume <id>` after the options."""
+    commit, and each mounted volume; of ~ only the snapshots, its folder, its run's memory/ and tmp/, CODEX_READS and
+    the codex on PATH. The most specific rule wins, so a dir above what it reads is denied entry by entry (beside),
+    since git stats it, and a path codex cannot fence refuses the run. Each -c value is TOML; a thread resumes with
+    `resume <id>` after the options."""
     for path in CODEX_SYSTEM:
         if path.exists() and "mcp_servers" in tomllib.loads(path.read_text()):
             raise profiles.Error(f"{path} gives codex an MCP server, which a codex teammate would keep, since no flag "
                                  f"drops one that file defines; remove it there, or run the teammate on claude or agy")
     toml = lambda value: json.dumps(value, ensure_ascii=False)
-    tmp = state(home.name) / "tmp"
-    shutil.rmtree(tmp, ignore_errors=True)  # what the last run left: under run.lock no other run has one
-    tmp.mkdir(parents=True)
+    memory, tmp = run_dir / "memory", run_dir / "tmp"
+    tmp.mkdir()
     exe = shutil.which("codex")
-    reads = [*copies, home, tmp, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
+    reads = [*copies, home, memory, tmp, *(Path.home() / p for p in CODEX_READS), *([Path(exe)] if exe else [])]
     repos = list(map(Path, copies.values()))
     # A --separate-git-dir checkout lists its git dir as its main worktree, so each repo is named too.
     trees = [*repos, *(Path(field[len("worktree "):]) for repo in repos
@@ -447,7 +451,7 @@ def codex_argv(home, terms, harness, prompt, resume, copies):
                              f"teammate on claude")
     filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
                   **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), str(tmp): "write",
-                  str(home / "memory"): "write"}
+                  str(memory): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
     # git dies on a global config it cannot read. codex's own temp dir is the asker's $TMPDIR, which may be unset or in
     # a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.
@@ -456,7 +460,7 @@ def codex_argv(home, terms, harness, prompt, resume, copies):
     return ["codex", "exec", "-m", harness["model"], "-c", f"model_reasoning_effort={toml(harness['effort'])}",
             "--skip-git-repo-check", "--ignore-user-config", "--ignore-rules", "--disable", "apps", "--disable", "hooks",
             "-c", 'web_search="disabled"', "-c", f"shell_environment_policy.set={{{env}}}",
-            "-c", 'approval_policy="never"', "-c", f"developer_instructions={toml(terms + notes(home))}",
+            "-c", 'approval_policy="never"', "-c", f"developer_instructions={toml(terms + notes(memory))}",
             "-c", 'default_permissions="teammate"', "-c", f"permissions.teammate.filesystem={{{table}}}",
             "-C", str(home), "--json", *(["resume", resume] if resume else []), prompt]
 
@@ -471,17 +475,18 @@ def codex_reply(done):
     return (None if failed or not said else said[-1]), None, thread, (failed[-1] if failed else done.stderr)
 
 
-def agy_argv(home, terms, harness, prompt, resume, repos):
-    """agy -p as AGY_AGENT, written into the teammate's state folder, in the terminal sandbox: print mode refuses
-    each edit no allow rule names, so memory/ is the one write, and no MCP tool runs. No `command(...)` allow and no
+def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
+    """agy -p as AGY_AGENT, written into its run's dir, in the terminal sandbox: print mode refuses each edit no allow
+    rule names, so the run's memory/ is the one write, and no MCP tool runs. No `command(...)` allow and no
     --dangerously-skip-permissions: either runs a command outside the sandbox. The repos are snapshots, each a clone
     with its own .git; agy reads a file a read_file deny glob names, so of the secrets it gets only the paths."""
-    folder = state(home.name) / "agy"
-    (folder / ".agents/agents").mkdir(parents=True, exist_ok=True)
-    (folder / ".agents/agents/cos-teammate.md").write_text(AGY_AGENT + terms + notes(home) + "\n")
+    folder, memory = run_dir / "agy", run_dir / "memory"
+    (folder / ".agents/agents").mkdir(parents=True)
+    (folder / ".agents/agents/cos-teammate.md").write_text(AGY_AGENT + terms + notes(memory) + "\n")
     settings = {"agentMode": "", "toolPermission": "proceed-in-sandbox", "enableTerminalSandbox": True,
                 "allowNonWorkspaceAccess": False,
-                "permissions": {"allow": [*(f"read_file({path})" for path in repos), f"write_file({home / 'memory'})"],
+                "permissions": {"allow": [*(f"read_file({path})" for path in repos), f"read_file({memory})",
+                                          f"write_file({memory})"],
                                 "deny": ["mcp(*)", f"write_file({home / 'PROFILE.md'})", f"write_file({folder})",
                                          *(f"read_file({p})" for p in secret_paths(home, repos) if "*" not in p)]}}
     return ["agy", "-p", prompt, "--add-dir", str(folder), "--agent", "cos-teammate", "--model", harness["model"],
@@ -498,16 +503,15 @@ def agy_reply(done):
 
 
 @contextlib.contextmanager
-def snapshots(home, repos):
+def snapshots(home, run_dir, repos):
     """{snapshot: repo} for each repo a codex or agy teammate reads, since agy cannot be kept from a file in a dir it
-    reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the teammate's
-    state folder, with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit,
-    stash, remote URL or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the
-    harness starts when tracked refuses a repo or the teammate's own folder holds a secret. Each is removed after the
-    run, and those a killed run left, at the next."""
-    root = state(home.name) / "snapshots"
-    shutil.rmtree(root, ignore_errors=True)  # those a killed run left: under run.lock no other run has one
-    root.mkdir(parents=True)
+    reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the run's dir,
+    with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit, stash, remote URL
+    or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the harness starts
+    when tracked refuses a repo or the teammate's own folder holds a secret. Each is removed after the run, and those
+    a killed run left go with its dir (scratch)."""
+    root = run_dir / "snapshots"
+    root.mkdir()
     refuse_secrets(secret_files(home))
     changes = {repo: tracked(repo) for repo in map(Path, repos)}
     made = {}
@@ -601,10 +605,11 @@ def tracked(repo):
     return head, changed
 
 
-# Each harness: its name in a failure, argv(home, terms, harness, prompt, resume, copies), reply(done) -> (answer, cost,
-# session, why), stdin (claude -p reads what is piped to ask), env it adds, and a context of {dir it reads: its repo}.
+# Each harness: its name in a failure, argv(home, run_dir, terms, harness, prompt, resume, copies), reply(done) ->
+# (answer, cost, session, why), stdin (claude -p reads what is piped to ask), env it adds, and a context
+# (home, run_dir, repos) of {dir it reads: its repo}.
 RUNNERS = {"claude": ("claude -p", claude_argv, claude_reply, None, {},
-                      lambda home, repos: contextlib.nullcontext(dict(zip(repos, repos)))),
+                      lambda home, run_dir, repos: contextlib.nullcontext(dict(zip(repos, repos)))),
            "codex": ("codex exec", codex_argv, codex_reply, subprocess.DEVNULL, {}, snapshots),
            "agy": ("agy -p", agy_argv, agy_reply, subprocess.DEVNULL, {"GIT_CONFIG_GLOBAL": "/dev/null"}, snapshots)}
 
@@ -617,33 +622,173 @@ def without_shims(env):
     return env
 
 
+def locked(path, flags=0):
+    """path opened and flocked exclusively; with fcntl.LOCK_NB, BlockingIOError while another open file holds it."""
+    held = path.open("a")
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | flags)
+    except BaseException:
+        held.close()
+        raise
+    return held
+
+
+def slot(folder):
+    """An open file holding one of the teammate's RUNS slots on this machine, waiting while runs hold them all."""
+    (folder / "slots").mkdir(exist_ok=True)
+    while True:
+        for i in range(RUNS):
+            with contextlib.suppress(BlockingIOError):
+                return locked(folder / "slots" / str(i), fcntl.LOCK_NB)
+        time.sleep(1)
+
+
+def sweep(runs):
+    """Remove each run dir in runs whose lock no run holds: one a killed run left."""
+    for left in runs.iterdir():
+        try:
+            dead = locked(left / "lock", fcntl.LOCK_NB)
+        except OSError:  # a live run's, or no dir
+            continue
+        with dead:
+            shutil.rmtree(left, ignore_errors=True)
+
+
+def regular_files(top):
+    """{path under top: its bytes} for each regular file in top and the dirs under it, each opened without following a
+    link, so a link, FIFO or device a run left in its copy reads as nothing; {} when top is missing or a link."""
+    found = {}
+
+    def walk(folder, prefix):
+        with os.scandir(folder) as listed:
+            entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed]
+        for name, is_dir in entries:
+            with contextlib.suppress(OSError):
+                fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if is_dir else 0),
+                             dir_fd=folder)
+                try:
+                    if is_dir:
+                        walk(fd, f"{prefix}{name}/")
+                    elif stat.S_ISREG(os.fstat(fd).st_mode):
+                        with open(fd, "rb", closefd=False) as f:
+                            found[prefix + name] = f.read()
+                finally:
+                    os.close(fd)
+    with contextlib.suppress(OSError):
+        fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            walk(fd, "")
+        finally:
+            os.close(fd)
+    return found
+
+
+def put(memory, name, data):
+    """memory/name holds data, or is gone when data is None. Refused when memory or a dir on the way is a link, so
+    nothing is written through one; a new file replaces the old, so a link there is replaced, never followed."""
+    target = memory / name
+    if memory.is_symlink() or target.parent.resolve() != memory.resolve() / PurePosixPath(name).parent:
+        raise OSError(f"a link lies on the way to {target}")
+    if data is None:
+        target.unlink(missing_ok=True)
+        return
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fresh = target.with_name(f".{target.name}.{uuid.uuid4().hex[:12]}")
+    fresh.write_bytes(data)
+    try:
+        os.replace(fresh, target)
+    except OSError:
+        fresh.unlink()
+        raise
+
+
+def union(current, base, mine):
+    """git merge-file --union: base with the changes of both current and mine, each side's lines kept where they
+    differ."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, data in (("current", current), ("base", base), ("mine", mine)):
+            Path(tmp, name).write_bytes(data)
+        done = subprocess.run(["git", "merge-file", "-p", "--union", "current", "base", "mine"], cwd=tmp,
+                              capture_output=True)
+    if done.returncode:
+        raise RuntimeError(f"git merge-file: {' '.join(done.stderr.decode(errors='replace').split())[-200:]}")
+    return done.stdout
+
+
+def merge(memory, base, mine):
+    """Save in memory what one run changed from base, the notes it was given, to mine, its copy now. A note it added or
+    changed is taken whole while memory holds base's (or none), else merged with memory's (union); one it removed goes
+    only while memory holds base's. A note that fails is named on stderr and the others still go."""
+    current = regular_files(memory)
+    for name in sorted(base.keys() | mine.keys()):
+        old, new, now = base.get(name), mine.get(name), current.get(name)
+        if new == old or new is None and now != old:
+            continue
+        try:
+            put(memory, name, new if now in (None, old) else union(now, old or b"", new))
+        except (OSError, RuntimeError) as e:
+            print(f"cos teammate: {memory / name} not saved: {e}", file=sys.stderr, flush=True)
+
+
+@contextlib.contextmanager
+def scratch(name, memory):
+    """A dir of its own for one run of the teammate: runs/<id> in its state folder, its memory/ a copy of the
+    regular files in memory (the teammate's memory/), each harness's one write. When the run ends, answered or not
+    (a note saved before a failure still holds), what it changed there merges into memory (merge) and the dir goes.
+    The run holds one of RUNS slots throughout, and run.lock while it copies and while it merges, so a copy never
+    reads half a merge, nor memory while an older cos, which holds run.lock for its whole run, writes it. The dir's
+    lock, taken under run.lock and held for the dir's life, tells each start's sweep that it is live; a killed run's
+    lock is free, so the next start removes its dir and its notes."""
+    folder = state(name)
+    runs = folder / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    with slot(folder):
+        with locked(folder / "run.lock"):
+            sweep(runs)
+            own = runs / uuid.uuid4().hex[:12]
+            (own / "memory").mkdir(parents=True)
+            base = regular_files(memory)
+            for note, data in base.items():
+                (own / "memory" / note).parent.mkdir(parents=True, exist_ok=True)
+                (own / "memory" / note).write_bytes(data)
+            live = locked(own / "lock")
+        with live:
+            try:
+                yield own
+            finally:
+                with locked(folder / "run.lock"):
+                    merge(memory, base, regular_files(own / "memory"))
+                    shutil.rmtree(own, ignore_errors=True)
+
+
 def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
-    """One run of the teammate's harness in its directory, under run.lock so two runs never write memory/ at once,
-    reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a copy of a repo is
-    told so, and its answer names the repo instead. The run gets the asker's environment without its session
-    variables or the lead's shims, which a codex teammate's fence denies (git would exit 126)."""
+    """One run of the teammate's harness in its directory, on its own copy of memory/ (scratch), so runs of one
+    teammate overlap, reading its repo; a global teammate, which has none, reads asker_dirs. A harness that reads a
+    copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
+    by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
+    teammate's fence denies (git would exit 126)."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
-    folder = state(home.name)
-    folder.mkdir(parents=True, exist_ok=True)
-    with (folder / "run.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        with reads(home, repos) as copies:
-            told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
-                           f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
-                           f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
-                           f"fails, or ends your run with no answer."
-                           for copy, repo in copies.items() if copy != repo)
-            done = subprocess.run(argv(home, terms, harness, prompt + told, resume, copies), cwd=home,
-                                  stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
-                                  env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
-                                       **env})
+    with scratch(home.name, home / "memory") as run_dir, reads(home, run_dir, repos) as copies:
+        told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
+                       f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
+                       f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
+                       f"fails, or ends your run with no answer."
+                       for copy, repo in copies.items() if copy != repo)
+        # Each run's copy of memory/ is new: without this line a resumed agy run tried a write its settings refuse, and
+        # failed (measured on agy 1.5.24).
+        told += (f"\n\nYour memory directory is now {run_dir / 'memory'}; the one this thread named before is gone, so "
+                 f"save your notes there." if resume else "")
+        done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
+                              stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
+                              env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
+                                   **env})
     answer, cost, session, why = reply(done)
     if done.returncode != 0 or not answer:
         raise RuntimeError(f"{label} exit {done.returncode}: {str(why)[-300:]}")  # agy's error may be an object
-    for copy, repo in copies.items():
-        answer = answer.replace(str(copy), str(repo))
+    for copy, original in [*copies.items(), (run_dir / "memory", home / "memory")]:
+        answer = answer.replace(str(copy), str(original))
     return answer, cost, session
 
 
