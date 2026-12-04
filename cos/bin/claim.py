@@ -28,8 +28,8 @@ except ImportError:
 
 FRESH_S = 600
 END_S = 0.8
-# Stop's budget from the hook's start, under Codex's 10 s hook cap: Owner.stop holds each wake it names until then, and
-# a wake whose reply came too late is named again at the next stop.
+# Stop's budget from the hook's start, under Codex's 10 s hook cap; a wake whose reply came too late is named again at
+# the next stop.
 STOP_S = 5
 PROMPT_S = 3
 ASK_MIN = 10  # how long a chief's question waits on the human before the hook closes it (COS_ASK_MIN)
@@ -520,24 +520,42 @@ def chiefs_own(pids):
 
 
 def stopped(conv, decision="block"):
-    """Owner.stop names each wake the session leaves unanswered: one stops.jsonl row each, and with its reason the
-    stop is refused. The hook confirms each wake it got in time (Owner.named), so a hook that gave up names none."""
-    left = lambda: max(STARTED + STOP_S - time.monotonic(), 0.01)
-    got = ingress.call("Owner", conv, "stop", {"within": round(left(), 3)}, timeout=left())
-    owed = got.get("owed") if isinstance(got, dict) else None
-    if not isinstance(owed, list):
-        raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
-    reason = got["reason"] if isinstance(got.get("reason"), str) else None
-    if owed:
-        path = Path(state_root()) / ".sessions" / "stops.jsonl"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with open(path, "a") as f:
-            f.write("".join(json.dumps({"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"],
-                                        "flags": o["flags"], "blocked": bool(reason)}) + "\n" for o in owed))
-    if reason:
-        print(json.dumps({"decision": decision, "reason": reason}))
-    if owed:
-        ingress.send("Owner", conv, "named", {"owed": [{"pr": o["pr"], "key": o["key"]} for o in owed]}, timeout=left())
+    """Owner.stop names each wake the session leaves unanswered and its stops.jsonl rows do not: one row each, written
+    once its reason is out, and with that reason the stop is refused. A hook that gave up waiting writes no row, so the
+    next stop names the wake again; the lock makes a second hook on the same stop wait for the first one's rows."""
+    path = Path(state_root()) / ".sessions" / "stops.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name("stops.jsonl.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        seen = sorted(named(path, conv))
+        got = ingress.call("Owner", conv, "stop", {"seen": seen}, timeout=max(STARTED + STOP_S - time.monotonic(), 0.01))
+        owed = got.get("owed") if isinstance(got, dict) else None
+        if not isinstance(owed, list):
+            raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
+        reason = got["reason"] if isinstance(got.get("reason"), str) else None
+        if reason:
+            print(json.dumps({"decision": decision, "reason": reason}), flush=True)
+        if owed:
+            with open(path, "a") as f:
+                f.write("".join(json.dumps({"v": 1, "at": now_iso(), "conv": conv, "pr": o["pr"], "key": o["key"],
+                                            "flags": o["flags"], "blocked": bool(reason)}) + "\n" for o in owed))
+
+
+def named(path, conv):
+    """The wake keys stops.jsonl records as named to the session conv."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return set()
+    keys = set()
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict) and row.get("conv") == conv and isinstance(row.get("key"), str):
+            keys.add(row["key"])
+    return keys
 
 
 def typed(prompt):

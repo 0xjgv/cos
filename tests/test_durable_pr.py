@@ -1353,21 +1353,14 @@ class StopGateTests(Stops, unittest.TestCase):
         self.assertEqual(json.loads(second)["decision"], "block")
         rows = [json.loads(r) for r in (Path(self.h.env["COS_STATE"]) / ".sessions" / "stops.jsonl").read_text().splitlines()]
         self.assertEqual([r["key"] for r in rows if r["conv"] == conv(520, 1)], [s["wake_key"]])
-        wait_until(lambda: "confirm_by" not in self.h.state("Owner", conv(520, 1))["prs"][URL.format(520)])
-        self.assertEqual(self.h.state("Owner", conv(520, 1))["prs"][URL.format(520)]["nudged"], s["wake_key"],
-                         "the hook that got the reply confirms the wake named")
 
-    def test_a_wake_whose_hook_gave_up_is_named_again_and_one_it_confirmed_is_not(self):
+    def test_a_wake_a_hook_gave_up_on_is_owed_again_and_one_it_recorded_is_not(self):
         self.subscribe(521, 1)
         s = self.observe(521)
-        stop = lambda: self.h.call("Owner", conv(521, 1), "stop", {"within": 1})
+        stop = lambda *seen: self.h.call("Owner", conv(521, 1), "stop", {"seen": list(seen)})
         self.assertEqual(stop()["owed"], self.owed((521, s)))
-        self.assertEqual(stop(), NOTHING, "held while that hook still waits")
-        time.sleep(1.2)
-        self.assertEqual(stop()["owed"], self.owed((521, s)), "that hook gave up unconfirmed: named again")
-        self.h.call("Owner", conv(521, 1), "named", {"owed": [{"pr": URL.format(521), "key": s["wake_key"]}]})
-        time.sleep(1.2)
-        self.assertEqual(stop(), NOTHING, "this hook confirmed it")
+        self.assertEqual(stop()["owed"], self.owed((521, s)), "the hook that asked recorded no row: owed again")
+        self.assertEqual(stop("other", s["wake_key"]), NOTHING)
 
     def test_a_push_that_acks_the_wake_leaves_nothing_owed(self):
         self.subscribe(502, 1)

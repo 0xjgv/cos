@@ -234,49 +234,31 @@ async def stop(ctx: restate.ObjectContext, arg=None) -> dict:
     """The session's Stop hook: each wake it holds unanswered (unanswered()), once per wake key, {owed: [{pr, key,
     flags}], reason}. reason, the text the hook refuses the stop with, only while machine.json's stop_gate is block
     (cos machine --write --stop-gate block), read at each stop that owes one; else None.
-    arg {within}, the seconds the hook still waits for this reply: a wake it names is held from a stop until then, and
-    stays named only once the hook confirms it got the reply (Owner.named); a hook that gave up confirms nothing, so the
-    next stop names the wake again. With no arg, as an earlier build's hook sends, the wake stays named at once."""
+    arg {seen: [key]}: the wake keys the hook already named to its session, which are not owed again; the hook keeps
+    that record, so a wake named to a hook that gave up waiting is owed at the next stop. With no arg, as an earlier
+    build's hook sends, each wake owed is marked named here."""
     session_key(ctx.key(), "stop")
-    within = arg.get("within") if isinstance(arg, dict) else None
-    if not (within is None or isinstance(within, (int, float)) and not isinstance(within, bool) and within >= 0):
-        raise restate.TerminalError(f"Owner.stop: {arg!r} is not {{within}}")
+    seen = arg.get("seen") if isinstance(arg, dict) else None
+    if arg is not None and not (isinstance(seen, list) and all(isinstance(k, str) for k in seen)):
+        raise restate.TerminalError(f"Owner.stop: {arg!r} is not {{seen: [key]}}")
     prs = await ctx.get("prs", type_hint=dict) or {}
-    now = await ctx.time()
     owed = []
     for url, e in prs.items():
         if not e.get("wake"):
             continue
         state = await ctx.object_call(pr_get, key=url, arg=None)
         key = unanswered(state, ctx.key())
-        if key and not (key == e.get("nudged") and now < e.get("confirm_by", now + 1)):
+        if key and key != e.get("nudged") and key not in (seen or ()):
             owed.append({"pr": url, "key": key, "flags": state["last"]["flags"]})
     if not owed:
         return {"owed": [], "reason": None}
-    hold = {} if within is None else {"confirm_by": now + within}
-    ctx.set("prs", {**prs, **{o["pr"]: dict({k: v for k, v in prs[o["pr"]].items() if k != "confirm_by"},
-                                            nudged=o["key"], **hold) for o in owed}})
+    if seen is None:
+        ctx.set("prs", {**prs, **{o["pr"]: dict(prs[o["pr"]], nudged=o["key"]) for o in owed}})
     wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
     reason = (f"cos: the WAKE packet above for {wakes} is not answered.\n"
               "If you already handled it on GitHub, stop again; otherwise push once, or answer with "
               'cos ack <PR url> "<why>" (--ask to put a question to your human), then stop.')
     return {"owed": owed, "reason": reason if await ctx.run_typed("gate", blocks, RUN) else None}
-
-
-@owner.handler()
-async def named(ctx: restate.ObjectContext, arg: dict) -> None:
-    """The Stop hook got Owner.stop's reply in time: {owed: [{pr, key}]}. Each wake it names stays named, unless a
-    later stop already named it again."""
-    session_key(ctx.key(), "named")
-    owed = arg.get("owed") if isinstance(arg, dict) else None
-    if not isinstance(owed, list) or not all(isinstance(o, dict) and isinstance(o.get("pr"), str)
-                                             and isinstance(o.get("key"), str) for o in owed):
-        raise restate.TerminalError(f"Owner.named: {arg!r} is not {{owed: [{{pr, key}}]}}")
-    prs = await ctx.get("prs", type_hint=dict) or {}
-    confirmed = {o["pr"]: {k: v for k, v in prs[o["pr"]].items() if k != "confirm_by"} for o in owed
-                 if (prs.get(o["pr"]) or {}).get("nudged") == o["key"] and "confirm_by" in prs[o["pr"]]}
-    if confirmed:
-        ctx.set("prs", {**prs, **confirmed})
 
 
 @owner.handler(name="get", kind="shared")

@@ -67,8 +67,8 @@ A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook a
   - `pending.to` is this conversation and `pending.phase` is `delivered`. A `pending` with no `phase` reads as `delivered`.
   - `pending.key` equals `last.wake_key`, `last.state` is `OPEN`, and `last.flags` is not empty.
   - The session has not pushed since `pending.at`. A push that lands while the offer is still `offered` cannot ack it.
-  - `prs[url].nudged` is not this key.
-- It marks `prs[url].nudged = key`, held until `confirm_by` (now plus the hook's `within`) and kept once the hook confirms it with `Owner.named`, and answers `{"owed": [{"pr", "key", "flags"}], "reason": text | null}`. `reason` is set only in block mode.
+  - `prs[url].nudged` is not this key, and the hook's `seen` (the keys of its `stops.jsonl` rows for the session) does not hold it.
+- With no `seen` (an earlier hook) it marks `prs[url].nudged = key`. It answers `{"owed": [{"pr", "key", "flags"}], "reason": text | null}`. `reason` is set only in block mode.
 - The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl`: `{"v": 1, "at", "conv", "pr", "key", "flags", "blocked"}`. With a `reason` it prints `{"decision": "block", "reason": text}`. It always exits 0.
 - With `stop_hook_active` true the hook sends nothing. With the mini slow or down, it waits for `Owner.stop` 5 s from its start in all (10 ms minimum); then it prints nothing, and the stop stands.
 - The reason is two lines. It names the PR and the flags, says the packet is above, and says: if you already handled this, stop again. It does not repeat the packet or its `WAKE` header, which `cos/bin/actions.py` would count as a second receipt.
@@ -76,7 +76,7 @@ A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook a
 Known limits, accepted:
 
 - A reply or a resolved thread needs no push, and `last` keeps the old flags until the next read. The gate then refuses a stop it should allow, once. The reason tells the session to stop again.
-- A hook that confirms the mark but whose confirmation arrives late can see the wake named again at the next stop, once.
+- The hook writes its row only after it prints the reason, so a hook that times out names nothing and the next stop names the wake again.
 
 Checked by prototype: Claude Code's `Stop` hook refused one stop, the agent continued with the reason as its next prompt, and the second stop arrived with `stop_hook_active: true`.
 

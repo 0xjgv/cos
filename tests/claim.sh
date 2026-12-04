@@ -315,24 +315,25 @@ rows() {
     fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
 }
 row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
+# The rows a hook wrote before: the session's own keys go to Owner.stop as seen, another session's do not.
+mkdir -p "${stops%/*}"
+printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \
+  "$(row s-9 9 9 '[]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
 out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
-rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 1 1 '["ci-failed"]' true)]"
-# Owner.stop with the seconds the hook still waits, then the confirmation that it got the reply in time.
-jq -se '.[0].path == "/restate/call/Owner/claude-code%3As-1/stop" and (.[0].body.within | . > 0 and . <= 5)
-  and .[1] == {path: "/restate/send/Owner/claude-code%3As-1/named", idem: null,
-               body: {owed: [{pr: "https://github.com/o/r/pull/1", key: "k1"}]}} and length == 2' "$log" >/dev/null ||
+rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true)]"
+[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: {seen: ["k0"]}}' "$log" >/dev/null ||
   fail "Stop: sent $(cat "$log")"
 session "Stop owing two wakes, no reason" "$(payload s-2)" ""
 rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
   "[$(row s-2 1 1 '["ci-failed"]' false), $(row s-2 2 2 '["review-threads", "conflict"]' false)]"
 session "Stop owing nothing" "$(payload s-3)" ""
-[[ $(grep -c . "$stops") == 3 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
+[[ $(grep -c . "$stops") == 5 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
 : >"$log"
 session "Stop with stop_hook_active" "$(payload s-1 true)" ""
 session "Stop, a bad session id" "$(payload "bad id")" ""
-[[ ! -s $log && $(grep -c . "$stops") == 3 && ! -e $hooklog ]] ||
+[[ ! -s $log && $(grep -c . "$stops") == 5 && ! -e $hooklog ]] ||
   fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
 printf %s /restate/call/ >"$log.hang"
 session "Stop, restate-server hangs" "$(payload s-1)" ""
@@ -351,7 +352,7 @@ session "Stop, restate-server refuses" "$(payload s-1)" ""
 rm "$log.down"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 session "Stop, restate-server down" "$(payload s-1)" ""
-[[ $(grep -c . "$hooklog") == 4 && $(grep -c . "$stops") == 3 ]] &&
+[[ $(grep -c . "$hooklog") == 4 && $(grep -c . "$stops") == 5 ]] &&
   sed -n 1,2p "$hooklog" | grep -cE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" | grep -qx 2 &&
   sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
   sed -n 4p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
@@ -472,7 +473,7 @@ session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse"
 session "agy Stop with a reason" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
-jq -se 'map(.path) == ["/restate/call/Owner/antigravity%3Ag-1/stop", "/restate/send/Owner/antigravity%3Ag-1/named"]' "$log" >/dev/null ||
+[[ $(grep -c . "$log") == 1 ]] && jq -e '.path == "/restate/call/Owner/antigravity%3Ag-1/stop"' "$log" >/dev/null ||
   fail "agy Stop: sent $(cat "$log")"
 : >"$log"
 session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""
