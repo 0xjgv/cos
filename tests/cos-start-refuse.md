@@ -21,7 +21,7 @@ under `--dry-run` too,
 ending with the promise to file,
 `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`,
 one shell line whose text is the rerun line even when an argument holds a single quote;
-a cap of 0 or past 999999 refuses, and a start under the cap runs.
+a bad cap refuses, and a start under the cap runs.
 A 1-minute load at or over `COS_LOAD_MAX` (3 by default, 2.5 set) a core,
 read from a stub `os.getloadavg` and `os.cpu_count` (4 cores) that `tests/cos-start.bash` loads as `sitecustomize`,
 refuses the start with the load,

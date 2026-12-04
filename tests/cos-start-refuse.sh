@@ -72,8 +72,7 @@ eval "set -- ${got##*then: }"
 [[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when queue<2 --" && $7 == "held: ${rerun% }" ]] ||
   fail "queue full, a quote: the promise reads $# words: $*"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
-COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1 to 999999: '0'" a "${ok_args[@]}"
-COS_QUEUE_MAX=1000000 refuses "a cap past 999999" "cos-start: COS_QUEUE_MAX must be a whole number from 1 to 999999: '1000000'" a "${ok_args[@]}"
+COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
 rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.json"
 
