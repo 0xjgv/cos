@@ -1680,6 +1680,11 @@ class Questions(unittest.TestCase):
             f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n")
         self.assertEqual(question({"worktree": "", "brief": str(tmp / "brief.md")}), warned)
         os.chdir(cwd)
+        # A stored worktree or brief that is no string warns for its own item and leaves the others' questions be.
+        for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7}):
+            qs = review_queue.questions([dict(ready, t={"id": "r", "fields": fields}),
+                                         dict(ready, id="cos-x:ready:s", task="s", t={"id": "s", "fields": {}})])
+            self.assertEqual(len(qs), 2, fields)
         # Headers missing after a valid row, or (none) beside a rule: incomplete too.
         brief = {"worktree": str(tmp), "brief": str(tmp / "brief.md")}
         for text in (f'# sha: {"1" * 40}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',
@@ -1710,7 +1715,8 @@ class Questions(unittest.TestCase):
         # A no-break space is no rule text, and a NUL after the Writers that ends Rules makes it another heading.
         # So is a citation of a NUL alone or rule text of a zero-width space.
         for rules in ("- R2: \xa0 | UNASKED", "(none)\n## Writers\0\n- R2: a 404 drops the row | UNASKED",
-                      '- R2: a 404 drops the row | asked by: "\0"', "- R2: \u200b | UNASKED"):
+                      '- R2: a 404 drops the row | asked by: "\0"', "- R2: \u200b | UNASKED",
+                      '- R2: a 404 drops the row | asked by: "\x1b[0m"', "- R2: \x1b[0m | UNASKED"):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
                 f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n", encoding="utf-8")
             self.assertEqual(question(brief), warned, rules)

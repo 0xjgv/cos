@@ -769,13 +769,15 @@ def unasked(item):
     fields = (item.get("t") or {}).get("fields") or {}
     brief, worktree = fields.get("brief") or "", fields.get("worktree")
     try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
-        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+        gated = isinstance(brief, str) and bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
     except (OSError, ValueError):
         gated = False
     if not gated:
         return ""
     missing = " No brief check names this head's rules."
-    if not worktree:  # Path("") is the chief's own directory, which may hold another task's file for this head
+    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
+    # no string must not stop the other items' questions.
+    if not isinstance(worktree, str) or not worktree:
         return missing
     try:
         events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])

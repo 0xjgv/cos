@@ -323,6 +323,15 @@ rules: 1 asked, 1 unasked
 unasked: R2 (assumption): a 404 drops the row
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "an UNASKED rule the evidence carries: got '$got'"
+# Many rules read in linear time: 200 UNASKED rules, each carried, pass in seconds on macOS's bash 3.2.
+mapfile_rows=() i=0
+while (( i < 200 )); do i=$((i + 1)) mapfile_rows+=("- R$i: rule number $i of a long brief check | UNASKED"); done
+briefcheck "${mapfile_rows[@]}"
+evidence '.rules = [range(1; 201) | {id: "R\(.)", rule: "x", decision: "assumption"}]'
+start=$SECONDS
+got=$("$root/bin/cos-evidence" a) || fail "200 rules: exited $?"
+grep -qx "rules: 0 asked, 200 unasked" <<<"$got" || fail "200 rules: got '$got'"
+(( SECONDS - start < 20 )) || fail "200 rules: took $((SECONDS - start))s"
 briefcheck "- R2: a 404 from the API drops the row | UNASKED" "- R3: an empty page ends the sync | UNASKED"
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "asked #12"},
   {id: "R3", rule: "an empty page ends the sync", decision: "removed"}]'
@@ -361,6 +370,12 @@ printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404$(printf '\001') drops the ro
   "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
 refuses "a NUL inside rule text" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: \
 <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404\\0 drops the row | UNASKED"
+esc=$(printf '\033[0m')
+for row in "- R2: a 404 drops the row | asked by: \"$esc\"" "- R2: $esc | UNASKED"; do  # a terminal escape is no text
+  briefcheck "$row"
+  refuses "a terminal escape in a Rules line: $row" "cos-evidence: a: rules: $bcf has a Rules line that is neither \
+(none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $row"
+done
 briefcheck "- R2: $(printf '\342\200\213') | UNASKED"
 refuses "rule text of a zero-width space" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
 - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: $(printf '\342\200\213') | UNASKED"

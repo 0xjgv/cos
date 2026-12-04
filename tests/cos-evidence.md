@@ -60,5 +60,6 @@ a heading after Rules that is not exactly `## Writers` (a no-break space or a NU
 as does a header with a no-break space under `LANG=en_US.UTF-8`,
 and rule text or a citation that is only a no-break space,
 a zero-width space or a NUL,
-or a NUL anywhere in a Rules line,
-is a malformed line.
+or a control character but tab (a NUL, a terminal escape) anywhere in a Rules line,
+is a malformed line;
+200 rules read in a few seconds, since the gate reads briefcheck.py's report in one pass and checks its last `end` line.

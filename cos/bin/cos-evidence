@@ -123,12 +123,16 @@ else
     problem "rules: $read_rules"
   else
     # briefcheck.py reads the file, as the merge question does; what follows judges its rules against the evidence.
-    asked=0 unasked=0 events=0 nl=${read_rules//[!$'\n']/}
+    asked=0 unasked=0 events=0 ended=
     while IFS=$'\x1f' read -r kind rid rule; do
-      events=$((events + 1))
       case $kind in
-        head | problem) problem "rules: $bc$rid" ;;
+        end) ended=$rid ;;
+        head | problem)
+          events=$((events + 1))
+          problem "rules: $bc$rid"
+          ;;
         asked | unasked)
+          events=$((events + 1))
           decision=$(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null)
           if [[ $kind == asked ]]; then
             asked=$((asked + 1))
@@ -146,8 +150,8 @@ else
           ;;
       esac
     done <<<"$read_rules"
-    # A here-string bash failed to write runs no line, so each line of the report must have been read.
-    [[ -z $read_rules ]] || (( events == ${#nl} + 1 )) || problem "rules: could not read briefcheck.py's report on $bc"
+    # A here-string bash failed to write runs no line, so the report's last line must have been read, after the rest.
+    [[ $ended == "$events" ]] || problem "rules: could not read briefcheck.py's report on $bc"
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
 fi

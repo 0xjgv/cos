@@ -5,14 +5,16 @@
 
 The file is a `# sha: <head>` line, then `## Rules`, `## Writers` and `## Deleting paths`, in that order. Rules holds
 `(none)` alone, or lines `- R<n>: <rule> | asked by: "<line>"` and `- R<n>: <rule> | UNASKED`; the other two sections
-go unread but for their headings. Each line loses its trailing ASCII blanks and CR; a Rules line holds no NUL, and
-its rule text and citation each need a character one can see (visible()).
+go unread but for their headings. Each line loses its trailing ASCII blanks and CR; a Rules line holds no control
+character but tab (no NUL, no terminal escape), and its rule text and citation each need a character one can see
+(visible()).
 
 It prints, in the file's order, one event a line, its fields split by \\x1f:
   head <that it names another head, worded to follow the file's path>; the only event then
   problem <what is wrong, worded alike>
   asked <id>
   unasked <id> <rule>
+  end <how many events came before it>, always last, so a reader knows it read the whole report
 Exit 0, or 2 when the file cannot be read. review_queue.py imports parse().
 
 Runs under the system python3 (3.9); stdlib only.
@@ -65,7 +67,7 @@ def parse(data, head):
         if line == "(none)":
             none = True
             continue
-        bad = "\0" in line or re.search("[\udc80-\udcff]", line)
+        bad = re.search("[\x00-\x08\x0a-\x1f\x7f-\x9f\udc80-\udcff]", line)  # a control character but tab, or no UTF-8
         if bad or not m or not visible(m[2]) or m[3] is not None and not visible(m[3]):
             events.append(("problem", f" has a Rules line that is neither {SHAPE}: {line}"))
             continue
@@ -91,7 +93,9 @@ def main(argv):
     except OSError as e:
         print(f"briefcheck.py: {e}", file=sys.stderr)
         return 2
-    for event in parse(data, argv[1]):  # UTF-8 bytes whatever the locale; a byte that is none shows escaped
+    events = parse(data, argv[1])
+    events.append(("end", str(len(events))))
+    for event in events:  # UTF-8 bytes whatever the locale; a byte that is none shows escaped
         line = "\x1f".join(f.replace("\x1f", " ").replace("\0", "\\0") for f in event)  # bash holds no NUL
         sys.stdout.buffer.write((line + "\n").encode("utf-8", "backslashreplace"))
     return 0
