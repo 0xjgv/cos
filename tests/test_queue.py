@@ -1305,7 +1305,8 @@ class Queue(unittest.TestCase):
                         "- R3: three \t spaced | UNASKED", "- R4: four | UNASKED", "- R5: five | UNASKED")
         qs = tagged(self.asked("p1"))
         self.assertEqual(qs["cos-x:ready:r]"], "Merge #1 PR 1? Adds 1 rule the ticket did not ask for: a 404 drops the "
-                                               f"row. https://github.com/o/r/pull/1 into main at {'1' * 40}. Type "
+                                               "row. Its brief check is incomplete, so there may be more. "
+                                               f"https://github.com/o/r/pull/1 into main at {'1' * 40}. Type "
                                                "something to send it back to its lead with your words as the reason. "
                                                "[cos cos-x:ready:r]")
         self.assertEqual(qs["cos-x:ready:g]"], "Merge #2 PR 2? Adds 5 rules the ticket did not ask for: one; a retry "
@@ -1697,6 +1698,17 @@ class Questions(unittest.TestCase):
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
             f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R1: a retry | asked by: \"caf\xe9\"\n"
             "## Writers\n(none)\n## Deleting paths\n(none)\n".encode("latin-1"))
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
+        # A second `## Rules`, fenced under Writers, is no Rules section; one id on two lines is incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n```\n## Rules\n- R9: an example | UNASKED\n```\n"
+            "## Deleting paths\n(none)\n")
+        self.assertEqual(question(brief), want)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R2: a 404 drops it | UNASKED\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n")
         self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
                                                        "the row. Its brief check is incomplete, so there may be more. "
                                                        "https"))

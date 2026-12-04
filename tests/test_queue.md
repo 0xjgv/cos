@@ -110,7 +110,7 @@ and recording nothing once the PR's base is another than the question's text sho
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a ready PR's question naming the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
-before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.` for one id on two lines (one with trailing blanks and a CR) beside an asked rule,
+before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.` with ` Its brief check is incomplete, so there may be more.` for one id on two lines (one with trailing blanks and a CR) beside an asked rule,
 and for 5 the first 3 joined by `; `,
 each on one line and cut to 80 characters,
 a cut one ending in `…`,
@@ -146,3 +146,4 @@ A gated lead's question says ` No brief check names this head's rules.` when the
 with a valid UNASKED rule beside a line of another shape, it names the rule and adds ` Its brief check is incomplete, so there may be more.`;
 a brief path with a NUL reads no rules and still asks;
 the terms marker is read as bytes, so terms that are not UTF-8 still gate.
+A second `## Rules` fenced under Writers adds nothing; one id on two Rules lines names the rule once and marks the count incomplete; a literal U+FFFD is a rule like any other.

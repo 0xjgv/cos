@@ -335,6 +335,10 @@ unasked: R2 (asked #12): a 404 from the API drops the row"
 briefcheck "(none)"
 evidence
 rules "no rule" "rules: 0 asked, 0 unasked"
+# A second `## Rules`, as in an example fenced under Writers, is Writers' content, which goes ungated.
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers" '```' "## Rules" "- R9: an example | UNASKED" '```' \
+  "## Deleting paths" "(none)" >"$bcf"
+rules "a fenced example under Writers" "rules: 0 asked, 0 unasked"
 briefcheck $'- R2: a 404 drops the row | UNASKED \r'
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
 rules "trailing blanks and a CR" "rules: 0 asked, 1 unasked

@@ -784,30 +784,30 @@ def unasked(item):
         return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
         return missing
-    rules, section, rows, none, bad = {}, "", 0, False, False
+    rules, section, ids, none, bad = {}, "", [], False, False
     headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"}  # whole lines, as cos evidence's grep -x
     for line in lines[1:]:
         line = line.rstrip()
-        if line.startswith("## "):
-            section = line
-        elif section != "## Rules" or not line:
+        if line.startswith("## "):  # Rules runs from the first `## Rules` to the next heading, as in cos evidence
+            section = "done" if section == "rules" else "rules" if not section and line == "## Rules" else section
+        elif section != "rules" or not line:
             continue
         elif re.search("[\udc80-\udcff]", line):  # a byte that is no UTF-8: cos evidence refuses the line, so the count
             # is incomplete
             bad = True
         elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
-            rows += 1
+            ids.append(m[1])
             rule = prstate.one_line(m[2])
             rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
-        elif re.fullmatch(r'- R[0-9]+: .*\S.* \| asked by: ".*\S.*"', line):
-            rows += 1
+        elif m := re.fullmatch(r'- (R[0-9]+): .*\S.* \| asked by: ".*\S.*"', line):
+            ids.append(m[1])
         elif line == "(none)":
             none = True
         else:
             bad = True
     # Incomplete as cos evidence would refuse it: a header missing, a line of another shape, (none) beside a rule,
-    # or nothing under Rules. The rules that did parse are still named.
-    incomplete = not headers or bad or (none and rows) or not (none or rows)
+    # an id on two lines, or nothing under Rules. The rules that did parse are still named.
+    incomplete = not headers or bad or (none and ids) or not (none or ids) or len(set(ids)) < len(ids)
     if not rules:
         return missing if incomplete else ""
     shown = list(rules.values())[:3]
