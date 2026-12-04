@@ -12,6 +12,8 @@ It loops on `cos asker --wait`, which blocks with no model turn until a decision
 The chief no longer asks you anything: `cos chief` launches Claude Code with `AskUserQuestion` disallowed, so its turn, and every lead waiting on it, never waits on you, and your answer to its own task-less ask reaches it over Reason.
 `ledger decide --dialog` now records only from under the process `asker.json` records, not `chief.json`'s, and only while the asker's answer hook records that call; a tagged question in any other session is denied.
 Gone with the chief's dialog: the decisions its prompt hook handed it, the hold while its leads waited on it, the `PermissionRequest` hook 0.16.0 added to close a dialog left unanswered after `COS_ASK_MIN` minutes, and `asks` in `chief.json`.
+Gone too from 0.17.0: the chief's overdue questions (`COS_ASK_AFTER_MIN`), the doorbell beside a Claude Code chief (`COS_BELL_MIN`), `overdue` in `chief.json` and the `closes HH:MM` stamp on a chief's question;
+`cos side` still lists every ledger's waiting decisions and marks one waiting 15 minutes or more.
 The side pane decides whether or not an asker runs, so a dismissed or interrupted asker never leaves you without a way to decide.
 A chief started before this build keeps its old hooks until its next `cos chief`: cos denies the questions it would ask, so its decisions wait for the asker; start one with `cos asker` meanwhile.
 A chief dialog left open across the update records nothing when answered: answer or close open chief dialogs before updating, then restart the chief.

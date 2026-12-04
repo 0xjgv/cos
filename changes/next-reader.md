@@ -1,1 +1,0 @@
-The chief re-reads each brief as the lead and each question for the human as the human, who have only that text; a lead writes each `DONE:`, `QUESTION:` and `FAILED:` for a chief that saw none of its session.
