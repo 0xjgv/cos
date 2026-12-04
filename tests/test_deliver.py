@@ -1,5 +1,6 @@
 """`cos teammate host`'s deliver action (cos/bin/deliver.py) through the cos-actions listener, against stub rex,
 rex-agents, ledger, claude and reason-network that read one world file and log every call."""
+import fcntl
 import hashlib
 import http.server
 import json
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import threading
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -47,6 +49,8 @@ if cmd == "reason-network":
     if args[:2] == ["who", "--json"]:
         if world.get("who_fails"):
             sys.exit(1)
+        if "who_writes" in world:  # [path, text]: another write lands while this one probes
+            pathlib.Path(world["who_writes"][0]).write_text(world["who_writes"][1])
         if "who" in world:
             out(world["who"])
         live = conv in world.get("live", [])
@@ -871,7 +875,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_failover": None, "auto_promises": None, "auto_canary": None, "auto_chief_revive": None}
+                "auto_failover": None, "auto_promises": None, "auto_canary": None, "auto_merge": None,
+                "auto_chief_revive": None, "merge_repos": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -912,11 +917,24 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_canary="off")), "a later write keeps it")
         want["auto_canary"] = "off"
+        self.assertEqual((run("--write", "--auto-merge", "off").returncode, written()),
+                         (0, dict(want, auto_merge="off")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, auto_merge="off")), "a later write keeps it")
+        want["auto_merge"] = "off"
         self.assertEqual((run("--write", "--auto-chief-revive", "off").returncode, written()),
                          (0, dict(want, auto_chief_revive="off")))
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_chief_revive="off")), "a later write keeps it")
         want["auto_chief_revive"] = "off"
+        # The merge list's repos each hold a slash, which no other value may; only the human adds one.
+        self.assertEqual((self.machine(self.human(), "--write", "--merge-repos", "0xjgv/cos,o/r").returncode,
+                          written()), (0, dict(want, merge_repos="0xjgv/cos,o/r")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, merge_repos="0xjgv/cos,o/r")), "a later write keeps it")
+        self.assertEqual((run("--write", "--merge-repos", "off").returncode, written()),
+                         (0, dict(want, merge_repos="off")))
+        want["merge_repos"] = "off"
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
@@ -927,6 +945,8 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-failover", "no"], ["--write", "--auto-promises"],
                      ["--write", "--auto-promises", "1"],
                      ["--write", "--auto-canary"], ["--write", "--auto-canary", "1"],
+                     ["--write", "--auto-merge", "yes"], ["--write", "--merge-repos"],
+                     ["--write", "--merge-repos", "-o/r"],
                      ["--write", "--auto-chief-revive"], ["--write", "--auto-chief-revive", "yes"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), want, "a refused write changes nothing")
@@ -934,6 +954,98 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--auto-restart", "on").returncode, written()),
                          (0, dict(want, auto_restart="on")),
                          "with Reason down a write keeps the recorded identity")
+
+    def human(self):
+        """The environment of a write the human runs: no agent marker, and the fixture ps showing a terminal."""
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")}
+        return dict(env, PATH=f"{Path(__file__).resolve().parent / 'fixtures' / 'bin'}:{env['PATH']}")
+
+    def machine(self, env, *args):
+        machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
+        return subprocess.run([sys.executable, str(machine), *args], env=env, capture_output=True, text=True)
+
+    def test_only_the_human_adds_a_repo_to_the_merge_list_and_anyone_removes_one(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        written = lambda: json.loads((self.state / "machine.json").read_text())
+        agent = dict(self.human(), CLAUDECODE="1")
+        self.assertEqual(self.machine(self.human(), "--write", "--merge-repos", "o/r,o/s").returncode, 0)
+        before = written()
+        for listed, added in (("o/r,o/s,o/t", "o/t"), ("o/t", "o/t"), ("o/r,X/Y", "x/y")):
+            got = self.machine(agent, "--write", "--notify", "phone", "--merge-repos", listed)
+            self.assertEqual((got.returncode, got.stderr, written()),
+                             (1, f"cos machine: only the human adds {added} to the merge list, and CLAUDECODE is set "
+                                 "(a Claude Code session); nothing written\n", before), listed)
+        # Naming a listed repo again, in any case, removing one, and off are open to anyone.
+        for listed in ("O/R,o/s", "o/r", "off"):
+            self.assertEqual((self.machine(agent, "--write", "--merge-repos", listed).returncode,
+                              written()["merge_repos"]), (0, listed))
+        self.assertEqual(self.machine(agent, "--write", "--merge-repos", "o/r").returncode, 1)
+        self.assertEqual(written()["merge_repos"], "off")
+        self.assertEqual((self.machine(self.human(), "--write", "--merge-repos", "o/r").returncode,
+                          written()["merge_repos"]), (0, "o/r"))
+        # cos never merges a Corgea repo's PR (its owner or its name corgea), so no one lists one, in any case,
+        # beside another or not.
+        before = written()
+        for listed, named in (("o/r,Corgea/x", "Corgea/x"), (" CORGEA/y,corgea/z", "CORGEA/y, corgea/z"),
+                              ("corgea/r", "corgea/r"), ("Corgea/fusion", "Corgea/fusion"),
+                              ("o/r,juangaitanv/corgea", "juangaitanv/corgea"), ("x/CORGEA", "x/CORGEA")):
+            got = self.machine(self.human(), "--write", "--notify", "tablet", "--merge-repos", listed)
+            self.assertEqual((got.returncode, got.stdout, got.stderr, written()),
+                             (1, "", f"cos machine: cos never merges a Corgea repo's PRs, so {named} goes on no merge "
+                                     "list; nothing written\n", before), listed)
+
+    def test_a_write_judges_the_merge_list_it_replaces_not_the_one_before_its_probe(self):
+        # The human turns the list off while an agent's write probes Reason: the agent's shrink would add a/x back.
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        written = lambda: json.loads((self.state / "machine.json").read_text())
+        self.assertEqual(self.machine(self.human(), "--write", "--merge-repos", "a/x,b/y").returncode, 0)
+        off = dict(written(), merge_repos="off")
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"},
+                    "who_writes": [str(self.state / "machine.json"), json.dumps(off)]})
+        got = self.machine(dict(self.human(), CLAUDECODE="1"), "--write", "--merge-repos", "a/x")
+        self.assertEqual((got.returncode, got.stderr, written()),
+                         (1, "cos machine: only the human adds a/x to the merge list, and CLAUDECODE is set "
+                             "(a Claude Code session); nothing written\n", off))
+
+    def test_a_write_waits_for_the_lock_beside_machine_json(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        before = (self.state / "machine.json").read_text()
+        machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
+        with open(self.state / "machine.lock", "a") as held:  # another write, between its read and its replace
+            fcntl.flock(held, fcntl.LOCK_EX)
+            proc = subprocess.Popen([sys.executable, str(machine), "--write", "--notify", "phone"],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            self.addCleanup(proc.kill)
+            calls, deadline = self.box / "calls.jsonl", time.monotonic() + 30
+            while not (calls.exists() and "whoami" in calls.read_text()) and time.monotonic() < deadline:
+                time.sleep(0.05)  # until its probe is done and the write is at the lock
+            with self.assertRaises(subprocess.TimeoutExpired):
+                proc.wait(timeout=1)
+            self.assertEqual((self.state / "machine.json").read_text(), before)
+        _, err = proc.communicate(timeout=30)
+        self.assertEqual((proc.returncode, err, json.loads((self.state / "machine.json").read_text())["notify"]),
+                         (0, "", "phone"))
+
+    def test_cos_machine_and_the_merge_list_take_the_state_root_a_linked_ledger_is_named_under(self):
+        # A ledger linked into the state root from elsewhere: its state root is the link's parent, not its target's.
+        import human
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        elsewhere = self.tmp / "elsewhere"
+        (elsewhere / "cos-x").mkdir(parents=True)
+        (elsewhere / "cos-x" / "events.jsonl").touch()
+        decoy = json.dumps({"reason": "decoy", "merge_repos": "d/d"})
+        (elsewhere / "machine.json").write_text(decoy)
+        link = self.state / "cos-x"
+        link.symlink_to(elsewhere / "cos-x")
+        env = dict(self.human(), LEDGER_DIR=str(link))
+        read = lambda: json.loads(self.machine(env).stdout)
+        self.assertEqual(read()["reason"], "laptop")
+        self.assertEqual(self.machine(env, "--write", "--merge-repos", "o/r").returncode, 0)
+        self.assertEqual((read()["merge_repos"], human.merge_repos(str(link)),
+                          (elsewhere / "machine.json").read_text()), ("o/r", {"o/r"}, decoy))
+        with mock.patch.dict(os.environ, {"LEDGER_DIR": str(link)}):
+            self.assertEqual(effects.ledgers(), (str(self.state), [str(link)]))
 
 
 class TranscriptHome(unittest.TestCase):

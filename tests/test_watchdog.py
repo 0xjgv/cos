@@ -634,6 +634,30 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual(self.to(), [CHIEF_AT], "once per head")
 
+    def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
+        # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The
+        # rex-agents record of a former lead named after it stays, and is not its lead.
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        former = self.tmp / "xdg/rex-agents/workers" / identities.owner_hash(CHIEF) / "a.json"
+        former.parent.mkdir(parents=True)
+        former.write_text(json.dumps({"kind": "claude", "id": SID}))
+        mine = {"lead": "", "lead_conversation": ""}
+        self.ledger(("a", mine))
+        self.assertEqual((self.tick(), self.sent()), ("", []), "no PR: no lead to watch")
+        self.ledger(("a", dict(mine, pr=self.PR)))
+        watch = {"conv": CHIEF, "status": "active", "via": "watch"}
+        self.restate.prs[self.PR] = dict(last=dict(self.read(), ready=True), subscribers=[watch])
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.sent(), self.subscribes()), ([], [], []), "ready: no lead to be gone")
+        missed = "b" * 40 + "/conflict/"
+        self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40),
+                                         subscribers=[dict(watch, status="offline")],
+                                         missed={"key": missed, "packet": "WAKE conflict"})
+        self.tick(MIN)
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
+        self.assertEqual(self.sent()[0][1], f"cos watchdog: {self.PR} needs conflict and no session can take its wake "
+                                            f"(task cos-x/a, wake {missed}). Take the PR: cos watch {self.PR} --take.")
+
     def test_a_wake_another_active_subscriber_owns_is_no_orphan(self):
         last, other = self.read(flags=("conflict",)), {"conv": "codex:other", "status": "active"}
         self.pr_task(last=last, owner="codex:other", subscribers=[{"conv": LEAD}, other])

@@ -13,6 +13,7 @@ import time
 from datetime import datetime
 
 import actions
+import ideas
 import prstate
 
 HERE = os.path.dirname(os.path.realpath(__file__))
@@ -144,6 +145,8 @@ class Distill:
         self.manifest, self.causes = f"{out}/{day}.prs.jsonl", f"{out}/{day}.causes.jsonl"
         self.all_records, self.outcomes = f"{out}/{day}.all.jsonl", f"{out}/outcomes.jsonl"
         self.actions, self.teammates = f"{out}/{day}.actions.md", f"{out}/{day}.teammates.jsonl"
+        self.ideas, self.suggestions = f"{out}/{day}.ideas.jsonl", f"{out}/{day}.suggestions.md"
+        self.triaged = False
 
     def append(self, rows):
         if not rows:
@@ -354,7 +357,10 @@ class Distill:
         with open(self.report, "a", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
 
-    def cause_rows(self, tasks):
+    def cause_rows(self, tasks, box):
+        """A row for outcomes.jsonl per line of the causes file: a lesson's, an idea's (box holds the key of each idea
+        item; an idea takes a slug, never null), or a claimed fix's (cause, pr); False for a bad line, "unknown" for a
+        seq that is neither a lesson of tasks nor an idea."""
         ids = {key(t.get("ledger"), lesson.get("seq")): {"task": t.get("task"), "created": t.get("created"),
                                                           "said": lesson.get("at")}
                for t in tasks for lesson in t["lessons"]}
@@ -377,6 +383,9 @@ class Distill:
             elif not isinstance(c, dict) or not {"ledger", "seq", "cause"} <= c.keys() or \
                     c["cause"] is not None and not slug(c["cause"]):
                 out.append(False)
+            elif key(c["ledger"], c["seq"]) in box:
+                out.append({"v": 1, "at": self.now, "kind": "idea", "ledger": c["ledger"], "seq": c["seq"],
+                            "cause": c["cause"]} if c["cause"] is not None else False)
             else:
                 found = ids.get(key(c["ledger"], c["seq"]))
                 out.append({"v": 1, "at": self.now, "kind": "lesson", "ledger": c["ledger"], "seq": c["seq"],
@@ -385,15 +394,16 @@ class Distill:
 
     def record_causes(self):
         tasks = json_stream(read(self.records))
+        box = {key(i["ledger"], i["seq"]) for i in ideas.items(self.state, [])}
         new = []
         if nonempty(self.causes):
-            new = self.cause_rows(tasks)
+            new = self.cause_rows(tasks, box)
             # shortcut: an older lesson is checked against a retro of every closed task,
             # two gh calls each; give retro a switch to skip PR counts if that gets slow.
             if "unknown" in new:
                 with open(self.log, "ab") as log, open(self.all_records, "wb") as out:
                     subprocess.run([RETRO], stdout=out, stderr=log, check=True)
-                new = self.cause_rows(json_stream(read(self.all_records)))
+                new = self.cause_rows(json_stream(read(self.all_records)), box)
             self.append([r for r in new if isinstance(r, dict)])
         done = {key(r.get("ledger"), r.get("seq")) for r in self.outcome_rows("lesson")}
         window = [key(t.get("ledger"), lesson.get("seq")) for t in tasks for lesson in t["lessons"]]
@@ -475,9 +485,24 @@ class Distill:
             notes.append(f"- {self.teammates}: not written, {type(exc).__name__}")
         return notes
 
+    def triage(self):
+        """The suggestion box's triage (ideas.py) on the causes outcomes.jsonl holds: printed on a dry run, else its
+        asks and settles filed and its report written beside the main report, which links it, an empty box's too."""
+        self.triaged = True
+        lines, summary = ideas.triage(self.state, self.outcome_rows, self.suggestions, self.dry)
+        if self.dry:
+            print("\n".join(lines))
+        else:
+            with open(self.suggestions, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            self.write_report(["", "## Suggestion box", "", f"- {summary}"])
+
     def run(self):
         self.since = self.read_cursor()
-        if not self.dry:
+        if self.dry:
+            # The box does not wait on the window's tasks: preview it before the tasks part can return.
+            self.triage()
+        else:
             if os.path.exists(self.outcomes) and not os.access(self.outcomes, os.R_OK | os.W_OK):
                 notify(f"distill: cannot read or write {self.outcomes}")
                 return 1
@@ -510,8 +535,35 @@ class Distill:
                 print(" ".join(raw(t.get(k)) for k in ("ledger", "task", "outcome", "title")))
         # A teammate's lessons do not wait on tasks closing: tidy them in an empty week too.
         teammate_notes = self.teammate_runs()
-        if not nonempty(self.records):
+        # Nor do ideas: an open one with no cause filed in the window starts the session in an empty week too, to name
+        # its cause; one the session skipped or whose line was refused waits in the ideas file of later sessions.
+        box = ideas.items(self.state, self.outcome_rows("idea"))
+        code = 1  # what review returns; a run that raises fails too
+        try:
+            code = self.review(box, repeated, notes, teammate_notes)
+            return code
+        finally:
+            # A run that fails or returns once its session would start still triages, on the causes recorded so far;
+            # a failed triage then goes in the log under the run's own failure, which stands, with its one notice.
+            if not self.dry and not self.triaged:
+                try:
+                    self.triage()
+                except Exception as exc:
+                    if code == 0:
+                        raise
+                    with contextlib.suppress(OSError), open(self.log, "a", encoding="utf-8") as f:
+                        f.write(f"distill: suggestion box: {type(exc).__name__}: {exc}\n")
+
+    def review(self, box, repeated, notes, teammate_notes):
+        """The run once the window's records are read: the session, its PRs and causes, the suggestion box's triage and
+        the cursor, or the dry run's prompt; its exit code. box, every idea item as the session's ideas file holds it."""
+        # shortcut: times are to the second, so an idea filed in the second the last run started is in this window
+        # too, and one the session left with no cause starts one more session; keep the last seq read per ledger if
+        # that costs.
+        if not nonempty(self.records) and \
+                not any(i["status"] == "open" and not i["cause"] and i["at"] >= self.since for i in box):
             if not self.dry:
+                self.triage()
                 self.write_cursor()
             print(f"distill: no closed tasks since {self.since}")
             for note in notes:
@@ -526,7 +578,8 @@ class Distill:
             read(os.path.join(HERE, "..", "agents", "distill.md")).rstrip("\n"), "",
             f"Records: {self.records}", f"Report: {self.report}",
             f"Window start: {self.since}", f"PR manifest: {self.manifest}", f"Outcomes: {self.outcomes}",
-            f"Causes: {self.causes}", f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
+            f"Causes: {self.causes}", f"Ideas: {self.ideas}",
+            f"PR cap: {MAX_PRS} PRs, each at most {MAX_LINES} changed lines",
             f"Repeated fixes: {self.actions}", f"Teammates: {self.teammates}",
             "Earlier distill commits:", earlier or "none"])
         if self.dry:
@@ -549,6 +602,8 @@ class Distill:
         for path in (self.manifest, self.causes):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(path)
+        with open(self.ideas, "w", encoding="utf-8") as f:
+            f.writelines(json.dumps(i, ensure_ascii=False) + "\n" for i in box)
         with open(self.log, "wb") as log:
             status = subprocess.run(["claude", "-p", prompt, "--model", "opus", "--effort", "high",
                                      "--permission-mode", "dontAsk", "--allowedTools", *ALLOWED,
@@ -567,6 +622,7 @@ class Distill:
             notify(f"distill failed: {tally(listed, urls, lines)}; see {self.report}")
             return 1
         self.record_causes()
+        self.triage()
         suffix = self.failed_fixes()
         if listed and not urls:
             notice = f"distill {tally(listed, urls, lines)}; see {self.report}{suffix}"

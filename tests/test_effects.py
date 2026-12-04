@@ -150,6 +150,8 @@ class LeadRules(unittest.TestCase):
         self.assertEqual(effects.lead_panes(t, [pane("a"), pane("a", "claude-code:x"), pane("b")]),
                          ([pane("a"), pane("a", "claude-code:x")], [pane("a")]))
         self.assertEqual(effects.lead_panes(task("a", owner=None), [pane("a")]), ([pane("a")], []))
+        # The chief's own task (no lead) has no pane, not one named after its id.
+        self.assertEqual(effects.lead_panes(task("a", lead=None), [pane("a")]), ([], []))
 
     def test_open_rows_give_each_open_tasks_after_and_wait(self):
         def waits(*tasks):
@@ -158,9 +160,9 @@ class LeadRules(unittest.TestCase):
             row = task(name, state=state)
             row["fields"].update(fields)
             return row
-        self.assertEqual(waits(t("a"), t("d", state="done")), {"a": ("-", "none")})
-        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b")), {"a": ("-", "waiting"), "b": ("-", "none")})
-        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "done"))["a"], ("-", "ready"))
+        self.assertEqual(waits(t("a"), t("d", state="done")), {"a": (None, "none")})
+        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b")), {"a": (None, "waiting"), "b": (None, "none")})
+        self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "done"))["a"], (None, "ready"))
         for why, rows in (("a dropped dependency", [t("a", "blocked", wait_for="b"), t("b", "dropped")]),
                           ("a missing one", [t("a", "blocked", wait_for="x")]),
                           ("a wait on a task that is not blocked", [t("a", wait_for="b"), t("b")]),
@@ -168,11 +170,21 @@ class LeadRules(unittest.TestCase):
                           ("a cycle", [t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="a")]),
                           ("a chain to an invalid wait", [t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="x")])):
             with self.subTest(why):
-                self.assertEqual(waits(*rows)["a"], ("-", "invalid"))
+                self.assertEqual(waits(*rows)["a"], (None, "invalid"))
         self.assertEqual(waits(t("a", "blocked", wait_for="b"), t("b", "blocked", wait_for="c"), t("c"))["a"],
-                         ("-", "waiting"))
+                         (None, "waiting"))
         self.assertEqual(waits(t("a", after="b"), t("b"))["a"], ("b", "none"))
-        self.assertEqual(waits(t("a", after="b"), t("b", "done"))["a"], ("-", "none"), "an after on a done task is over")
+        for state in ("done", "dropped"):
+            self.assertEqual(waits(t("a", after="b"), t("b", state))["a"], (None, "none"), f"an after on a {state} task "
+                                                                                          "is over")
+        # A name no task has, - among them, holds it: no name can be None, the value for no after.
+        for name in ("ghost", "-"):
+            self.assertEqual(waits(t("a", after=name))["a"], (name, "none"))
+        # Over once its task's PR reads merged, before cos closes the task.
+        rows = (t("a", after="b"), t("b"))
+        for state, after in (("MERGED", None), ("OPEN", "b"), ("CLOSED", "b")):
+            got = {r[0]["id"]: r[1] for r in effects.open_rows({"tasks": list(rows)}, {"b": {"state": state}})}
+            self.assertEqual(got["a"], after, state)
 
     def test_ci_round_counts_a_shared_failed_check_for_the_same_owner(self):
         def red(sha, *checks, flags=("ci-failed",)):

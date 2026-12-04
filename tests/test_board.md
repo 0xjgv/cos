@@ -1,6 +1,8 @@
 `tests/test_board.py`: `cos board` (`cos/bin/board.py`) from a stub admin `/query`,
 the package's `ledger` and stub `gh`,
 `rex-agents` and `rex` that log each call: the groups with each PR as its `PR` object's `last` (an earlier build's lifecycle-only read `not read yet`) and each worker from its Rex pane (working, idle, a waiting lead's prompt on one line, hung, error, gone),
+a task with no lead (the chief's own) as `worker=chief`,
+never `gone` or `next: resume` (no PR: `next: chief working` under quiet; a PR: its PR's next),
 a lead with no PR whose pane is hung,
 idle or in error under leads stuck (`next: lead hung`, `lead idle`, `lead error`),
 the inbox line,
@@ -10,6 +12,9 @@ a done task's merge in the last 24h,
 the oldest PR read on its first line,
 then each open task whose PR was never read (an earlier build's lifecycle-only read counts as none, unless it found the PR merged or closed) or not in two polls (`<task> never read`, `<task> not read <age>`),
 no mark from a session's `Owner` holding a wake on the same PR,
+a PR with a live standing approval,
+its repo on the merge list (`machine.json`'s `merge_repos`),
+under quiet with `next: merging when verified: waits on <why>` from its `standing-waits:` note at its head,
 one `SELECT`,
 no `gh` call and no write;
 `--all` (a section per ledger from one query, `no open tasks`, `no ledgers under`);

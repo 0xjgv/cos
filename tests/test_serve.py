@@ -225,7 +225,8 @@ class ServeTests(unittest.TestCase):
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
                                                          "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
-                                                         "COS_AUTO_FAILOVER", "COS_AUTO_CANARY", "COS_AUTO_PROMISES")}
+                                                         "COS_AUTO_FAILOVER", "COS_AUTO_CANARY", "COS_AUTO_PROMISES",
+                                                         "COS_AUTO_MERGE")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -245,9 +246,10 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
-        # A canary stamp from when this machine was the orchestrator, which no loop here renews.
+        # The canary's and the merger's stamps from when this machine was the orchestrator, which no loop here renews.
         (self.dir / "state/.sweeps").mkdir(parents=True)
-        (self.dir / "state/.sweeps/canary").write_text("5400 0\n")
+        for name in ("canary", "merge-verified"):
+            (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
         wait_for(lambda: any(c.startswith("send --notify the-human cos doctor: machine.json names no orchestrator")
@@ -256,8 +258,9 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         self.assertFalse((self.dir / "state/.distill-ran").exists())
-        self.assertFalse((self.dir / "state/.sweeps/canary").exists(),
-                         "the canary runs only on the orchestrator, and its old stamp goes")
+        for name in ("canary", "merge-verified"):
+            self.assertFalse((self.dir / "state/.sweeps" / name).exists(),
+                             f"{name} runs only on the orchestrator, and its old stamp goes")
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
         proc = self.spawn("--host-only")
@@ -276,6 +279,8 @@ class ServeTests(unittest.TestCase):
 
     def test_the_orchestrator_also_runs_the_endpoint_and_distill(self):
         log = self.dir / "ran.log"
+        want = ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "improve decisions",
+                "merge-verified --auto", "promises --auto", "revive --auto", "watchdog --auto"]
         code = f"""import sys, threading, time, types
 from pathlib import Path
 from cos import serve, teammate
@@ -286,7 +291,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 9 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < {len(want)} or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -301,9 +306,7 @@ sys.exit(serve.main([]))
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
-        self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "improve decisions",
-                          "promises --auto", "revive --auto", "watchdog --auto"])
+        self.assertEqual(sorted(log.read_text().splitlines()), want)
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
