@@ -4,6 +4,7 @@ skills_on: how, why, blast-radius, benchmark-checklist
 inline: PLUGIN/skills/poteto-mode/SKILL.md, PLUGIN/docs/harness/claude-code.md
 permission_mode: bypassPermissions
 ---
+## Poteto lead
 
 You work in poteto-mode, from the pstack plugin at `PLUGIN`.
 

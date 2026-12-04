@@ -268,6 +268,7 @@ class Promises(unittest.TestCase):
         self.l("new", "b", "B", "--lead", "bo")
         self.l("new", "c", "C")
         self.queue = [{"kind": k} for k in ("ready", "stalled", "ready", "ask", "prompt")]
+        self.queue.append({"kind": "ready", "merging": "not judged at abc1234 yet"})
         self.load = 4.0
         out = self.sweep()
         self.assertEqual(out, f"cos-x/{q}: queue<3 waits (3 wait on the human); waits\n"

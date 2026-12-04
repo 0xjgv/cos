@@ -170,10 +170,12 @@ class Render(unittest.TestCase):
     def test_a_claude_code_chiefs_pane_shows_the_to_do_and_one_line_counting_what_waits(self):
         mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
         asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
-        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
+        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True),
+                                         self.item(5, kind="ready", merging="waits on CI")],
+                                 asked, ["restate unreachable"], "", (100, 12))
         self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
                                  "─" * 100,
-                                 "2 here: answered in the chief, or `cos queue --next` · 2 more in `cos queue`",
+                                 "2 here: answered in the chief, or `cos queue --next` · 3 more in `cos queue`",
                                  "restate unreachable", "q quit"])
         self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
         # Never more rows than the pane has: the to-do gives way.
@@ -203,9 +205,16 @@ class Render(unittest.TestCase):
                                                                              objects)]
         self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
 
+    def test_an_after_on_a_task_whose_pr_merged_ends_though_cos_has_not_closed_that_task_yet(self):
+        task = lambda tid, **f: {"id": tid, "title": tid, "state": "review", "fields": f}
+        found = {"tasks": [task("c", pr=pr_url(10)), task("a", pr=pr_url(5), after="c")], "requests": []}
+        objects = {("PR", pr_url(10)): {"last": pr_last(10, "c", state="MERGED")},
+                   ("PR", pr_url(5)): {"last": pr_last(5, "a", ready=True)}}
+        self.assertEqual([(r["number"], r["status"]) for r in side.merge_order(found, objects)], [(5, "ready")])
+
     def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
         found, objects = merge_fixture()
-        verdicts = lambda task, sha: {"reject"} if (task, sha) == ("c", "a" * 40) else {"approve"}
+        verdicts = lambda task, sha, pr: {"reject"} if (task, sha, pr) == ("c", "a" * 40, pr_url(11)) else {"approve"}
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects, verdicts)]
         # Approved at its head, #10 still waits on b; rejected at its head, #11 ranks with the PRs not ready.
         self.assertEqual(got, [(11, "sent back"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
@@ -345,6 +354,8 @@ class Render(unittest.TestCase):
                         (self.item(1, kind="ready", task="g", pr=PR + "184"), "Next: a then y → merge #184"),
                         (self.item(1, kind="ready", task="g", pr=PR + "184", held=True),
                          "Next: nothing to press: #184 is held until its lead pushes again"),
+                        (self.item(1, kind="ready", task="g", pr=PR + "184", merging="waits on CI"),
+                         "Next: nothing to press: cos merges #184 when verified; r sends it back"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "Next: answer it in its pane: rex block focus -s session:s -b block:b"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"),
@@ -500,6 +511,7 @@ class Render(unittest.TestCase):
                         (self.item(1, options=[]), "a approve · r reject · n note · s skip · ? keys"),
                         (ready, "a merge · r send back · s skip · ? keys"),
                         (dict(ready, held=True), "r send back · s skip · ? keys"),
+                        (dict(ready, merging="waits on CI"), "r send back · s skip · ? keys"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "answer in its pane · s skip · ? keys"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"), "n note · r reject · s skip · ? keys")):

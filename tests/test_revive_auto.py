@@ -125,6 +125,20 @@ class Auto(World):
         self.tick(1)
         self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
+    def test_a_lead_whose_task_changed_hands_during_the_pass_is_not_resumed(self):
+        # The pass read the task led by a; by the resume, the chief took it over (lead cleared), gave it to b, or
+        # another chief took it (owner changed, lead kept). The ledger drops the lead's conversation as either changes.
+        for lead, owner in ((None, CHIEF), ("b", CHIEF), ("a", "claude-code:other-chief")):
+            with self.subTest(lead=lead, owner=owner):
+                def taken(conv):
+                    self.board = {"tasks": [lead_task(lead=lead, fields={"lead_conversation": "", "owner": owner})]}
+                    return self.t
+                with mock.patch.object(revive, "tracked", taken):
+                    for minutes in (60, 3):
+                        self.board = {"tasks": [lead_task()]}
+                        self.tick(minutes)
+                self.assertEqual(self.reopened, [])
+
     def test_a_lead_live_elsewhere_or_unread_on_reason_is_not_resumed(self):
         for address in ("lp/s-1", effects.READ_FAILED):
             self.address = address
@@ -655,6 +669,9 @@ class Chief(ChiefWorld):
 
     def test_a_chief_with_no_lead_mail_since_it_died_or_no_transcript_is_not_reopened(self):
         mail, self.inbox = self.inbox, self.inbox[1:]
+        self.never()
+        # The suggestion box's taskless items (an idea's outcome, a decision's copy) are no lead's mail.
+        self.inbox += [dict(self.mail, n=9, task=None, **{"from": "ideas"})]
         self.never()
         self.inbox = None
         self.never()

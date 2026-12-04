@@ -33,6 +33,7 @@ A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` it
 the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
-With no admin API, a missed wake read through the ingress is filed and rung.
+A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) is no quiet lead, gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
+its missed wake is filed and rung with no word of a lead: `Take the PR: cos watch <PR> --take.` With no admin API, a missed wake read through the ingress is filed and rung.
 A `PR.get` that fails prints one line for its task and the next task's wake is still filed; a Restate that does not answer prints one line per PR task and the no-PR leads are still watched.
 `cos watchdog` alone prints each lead's observation and what `--auto` would do, then what it told and when, and for a PR task the subscribe or the item for the chief it would send, and writes and sends nothing; bad usage is refused.

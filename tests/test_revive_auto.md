@@ -14,7 +14,7 @@ a PR that merges after the third resume stops nothing and pops up nobody;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;
 a lead whose task and rex-agents record name different conversations, or whose recorded one is malformed, is skipped and the ledger's next lead still resumes;
-a task dropped during a pass is not resumed (a fresh read when the resume is due);
+a task dropped during a pass, or whose lead the chief cleared or changed during it, or whose owner changed with the lead kept, is not resumed (a fresh read when the resume is due);
 a pending pop-up is not sent once the lead's PR merged;
 a stub `rex-agents status --all` slower than `effects.SUPERVISOR_S` leaves every pass blind (exit 1, nothing resumed) with `cos: rex-agents status --all timed out after <n> s` above the pass's own failure line, and one within it lets the pass resume the lead;
 a lead that last wrote its transcript before the machine booted is resumed at the first pass, with no grace period, told the machine restarted, that what it had running died, and to check its worktree, `cos pr` and `ledger show`;
@@ -67,7 +67,8 @@ an unread inbox,
 no transcript under its recorded config,
 and mail that is answered,
 to someone else,
-from `driver` or from before the second of the transcript's last write.
+from `driver`,
+from `ideas` on no task (the suggestion box's) or from before the second of the transcript's last write.
 Mail filed in the second the chief died counts, and keeps counting after a reopen writes to the transcript and dies before it answers; once the chief is seen live, its next death counts from that death's last write.
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
