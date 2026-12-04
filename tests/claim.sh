@@ -143,6 +143,12 @@ for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input"
   [[ -z $out ]] || fail "bad payload printed '$out': $bad"
 done
 none "bad payloads" 3
+# A hook that raises still exits 0 and prints nothing, but leaves its traceback: only the payload that is not JSON raises.
+grep -q "^[0-9T:-]*Z cos claim-hook: Traceback" "$tmp/state/.sessions/hook.log" &&
+  [[ $(grep -c "cos claim-hook: " "$tmp/state/.sessions/hook.log") == 1 ]] &&
+  tail -n 1 "$tmp/state/.sessions/hook.log" | grep -q "^json.decoder.JSONDecodeError: " ||
+  fail "a hook that raises: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
+rm "$tmp/state/.sessions/hook.log"
 
 git -C "$tmp/wt" commit -q --allow-empty -m five
 hook "a non-GitHub remote" s-6 "$tmp/wt" "git push lab $branch"

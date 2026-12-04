@@ -19,11 +19,11 @@ from urllib.parse import quote
 
 try:
     import ingress
-    from identities import HARNESSES, conversation
+    from identities import HARNESSES, conversation, owner_hash
     from prstate import now_iso
 except ImportError:
     from . import ingress
-    from .identities import HARNESSES, conversation
+    from .identities import HARNESSES, conversation, owner_hash
     from .prstate import now_iso
 
 FRESH_S = 600
@@ -853,5 +853,10 @@ if __name__ == "__main__":
     try:
         main(sys.argv[2] if sys.argv[1:] else None)
     except Exception:
-        pass
+        # A hook never fails its session's turn, but a failure it hides would refuse nothing and leave no trace.
+        try:
+            import traceback
+            log(f"cos claim-hook: {traceback.format_exc().rstrip()}")
+        except Exception:
+            pass
     sys.exit(0)
