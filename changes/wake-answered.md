@@ -5,7 +5,7 @@ An answered wake never comes again, and an unanswered one comes again when its k
 A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued.
 `cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder, a session whose delivery reported after another took the wake included.
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
-A session back live is offered afresh a wake it read before a read moved past it, once its key comes back.
+A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, or while its key is back and settling.
 A wake offered again to a session inside its ack delay keeps that deadline, though its delivery reports after it, while one offered after the delay ran out, or asked for with `cos watch --take`, gets a new one;
 no offer the PR makes by itself (a read, a timer, a decline, a session's end, a failed delivery) goes to a session whose ack delay for that wake ran out.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.

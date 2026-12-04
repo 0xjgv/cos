@@ -239,6 +239,13 @@ class SettleTests(unittest.TestCase):
 class OfferTests(unittest.TestCase):
     """Who an offer goes to, and the next it names."""
 
+    def test_a_resume_while_its_key_is_back_settling_gets_the_wake(self):
+        state = {"subscribers": [entry(A)], "last": last(read(pending=True)), "settle": {"key": K, "first_seen": 900},
+                 "wakes": {K: record(sent={A: 0}, read={A: 0})}}
+        got = steps(state, ["session", {"conv": A, "live": True, "person": "me", "pane": "block:c1", "cwd": "/w"}, 1000],
+                    ["observe", {"s": read(), "cycle": "c1"}, 1060])
+        self.assertEqual([to for to, _ in offers(got[-1])], [A])
+
     def test_a_reader_whose_delivery_failed_gets_its_wake_again_once_its_backoff_is_up(self):
         state = dict(due(packet="P", sent={A: 900}, read={A: 900}, backoff={A: {"n": 1, "until": 950}}),
                      subscribers=[entry(A, "offline", "deliver failed")])

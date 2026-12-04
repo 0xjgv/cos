@@ -755,10 +755,10 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
     forgive(wakes, me)
-    # A session back live has not read the wakes a read has since moved past: one whose key comes back is offered to
-    # it afresh rather than counting it gone.
+    # A session back live has not read the wakes left stale (a read moved past, or its key is back and settling): each
+    # is offered to it afresh rather than counting it gone.
     for k, r in wakes.items():
-        if k != key and r["phase"] in ("stale", "missed") and me in r["read"]:
+        if r["phase"] == "stale" and me in r["read"]:
             wakes[k] = dict(r, read={c: at for c, at in r["read"].items() if c != me})
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)

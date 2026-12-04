@@ -910,7 +910,7 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 
 `PR` keeps one record per wake key in `wakes`: the last 20 read, a key read again counting as the newest, and the current key's and the live offer's however old.
 An answered key 20 newer keys pushed out is offered again should it come back.
-A record holds the wake's packet, when it was first sent to and read by each session (a session back live forgets the reads of wakes the PR moved past), and each session's backoff.
+A record holds the wake's packet, when it was first sent to and read by each session (a session back live forgets its reads of the wakes left `stale`, the current one included while its key is back and settling), and each session's backoff.
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late report, timer or offer of a key the PR has moved past changes nothing.

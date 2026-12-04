@@ -7,7 +7,8 @@ A due key that an answered key's read came between settles again before it goes;
 a key back after a read with no flags, its checks still running, not handed out by a `--take` and offered, once a read settles it, with that read's packet;
 a resume while a missed key is back and settling printing nothing;
 and reads of a missed key that no session can take building its packet no more.
-A read offering the wake to a reader whose delivery failed once its backoff is up, inside its ack delay;
+A session resumed while its wake's key is back and settling offered it at the read that settles it;
+a read offering the wake to a reader whose delivery failed once its backoff is up, inside its ack delay;
 the packet's footer naming the candidate the handoff would take, not one backed off;
 a read and a retry timer offering the wake to the candidate that missed it fewer times first;
 and an ack timer's handoff passing over a reader whose ack delay ran out, which goes `no ack`.
