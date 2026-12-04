@@ -483,6 +483,10 @@ true' \
 gh pr merge 7
 )\"
 x
+A" "cat <<'A' <(
+gh pr merge 7
+)
+x
 A" \
            "printf 'a\\
 gh pr merge 7\\n' | tail -n1 | sh" "printf 'a\\
@@ -538,7 +542,11 @@ pkill -f x" "git commit -m 'a
 b' && pkill x" "echo \$'don\\'t'; pkill -f x" "echo \"a <<END\"
 pkill -f x" "echo \"a <<END\"
 pkill -f x
-END" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
+END" "cat <<NOTES: \"\$(
+pkill -f x
+)\"
+note
+NOTES:" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
            "nice -n 5 pkill x" "setsid pkill x" "stdbuf -o L pkill x" "stdbuf -oL pkill x" "doas -u root pkill x" \
            "caffeinate -t 5 pkill x" "eval 'pkill -f x'" "env -S 'pkill -f x'" "kill -1" "kill -9 -1" "kill -- -1" \
            "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \

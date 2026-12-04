@@ -129,7 +129,7 @@ BACKTICK = re.compile(r"(?<!\\)`")
 PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|" + COMMENT + "|[()]")
 # What bodies() reads on its way to a heredoc: an arithmetic $((...)) whole (its << shifts), bash's $'...' whole (its \'
 # escapes), what substitutions() reads, a ( or ), a newline, and a << with its word.
-SYNTAX = re.compile(r"\$\(\(.*?(?:\)\)|\Z)|\$'(?:\\.|[^\\'])*'|" + SUBSTITUTION.pattern + r"|[()\n]|" + HEREDOC.pattern,
+SYNTAX = re.compile(r"\$\(\(.*?(?:\)\)|\Z)|\$'(?:\\.|[^\\'])*'|" + SUBSTITUTION.pattern + r"|[<>]?\(|[)\n]|" + HEREDOC.pattern,
                     re.S)
 # A question the chief asks the human for cos queue's item <id> (review_queue.questions) ends with this tag.
 TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
@@ -268,38 +268,38 @@ def bodies(lines):
     """The indexes of lines inside a heredoc, terminator included, each to whether bash expands it (an unquoted word):
     a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
     A << counts where bash reads one, outside quotes, comments and $((...)), in a command substitution too (echo "a <<b"
-    holds none). Its body starts on the line after the next newline outside quotes, and a << whose terminator never
-    comes is not a heredoc, so its lines stay. A newline in another command substitution than a pending <<'s
-    leaves its body unread, the key None (commands() reads that as a command, so nothing there is inert).
+    holds none). Its body starts on the line after the next newline outside quotes in its own command or process
+    substitution, and a << whose terminator never comes is not a heredoc, so its lines stay.
     shortcut: a ) that ends a case pattern closes a command substitution here, and a comment in backticks runs past
     their close; read them when an agent merges that way."""
-    text, inside, stack, ends, i = "\n".join(lines), {}, [""], [], 0
+    text, inside, stack, ends, i = "\n".join(lines), {}, [("", 0)], [], 0
     starts = [*itertools.accumulate((len(line) + 1 for line in lines), initial=0)]  # each line's offset in text
-    owner = lambda: sum(s in ("$(", "`") for s in stack)  # the command substitution a << or newline is in
+    # The command or process substitution a << or a newline is in, by the order it opened (0 for none).
+    owner = lambda: next(n for opener, n in reversed(stack) if opener in ("", "$(", "`", "<(", ">("))
     while True:
         m = SYNTAX.search(text, i)
         if not m:
             return inside
-        i, top = m.end(), stack[-1]
+        i, top = m.end(), stack[-1][0]
         if top == '"' and m[0] not in ('"', "`", "$(") and m[0][0] != "\\":
             i = m.start() + 1  # text in double quotes: read on past its first character
-        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top in ("(", "$("):
+        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top in ("(", "$(", "<(", ">("):
             stack.pop()
-        elif m[0] in ('"', "`", "$(", "("):
-            stack.append(m[0])
+        elif m[0] in ('"', "`", "$(", "(", "<(", ">("):
+            stack.append((m[0], m.start() + 1))
         elif m[0].startswith("<<"):
             ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2]), owner()))
-        elif m[0] == "\n" and ends:
-            if any(e[3] != owner() for e in ends):
-                inside[None] = True  # a newline in another command substitution than its <<: commands() denies
-            k = bisect.bisect(starts, m.start())  # the next line
-            for tabs, end, expands, _ in ends:  # a line's heredocs take their bodies in turn
+        elif m[0] == "\n" and any(e[3] == owner() for e in ends):
+            # A << takes its body after the next newline in its own substitution, as bash reads it: lines in
+            # another (echo <<A "$(<newline>cmd<newline>)") still run.
+            k, here = bisect.bisect(starts, m.start()), owner()  # the next line
+            for tabs, end, expands, _ in [e for e in ends if e[3] == here]:  # a line's heredocs take bodies in turn
                 close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
                              None)
                 if close is not None:
                     inside.update(dict.fromkeys(range(k, close + 1), expands))
                     k = close + 1
-            ends, i = [], starts[k]
+            ends, i = [e for e in ends if e[3] != here], starts[k]
 
 
 def pushes(command, cwd):
@@ -522,8 +522,6 @@ def commands(text):
     its quoting as blanks (QUOTING)."""
     lines = joined(text).split("\n")
     inside = bodies(lines)
-    if inside.pop(None, False):
-        yield ["<<"]
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
     kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
     lexed = tokens(kept, BashLex) or [
