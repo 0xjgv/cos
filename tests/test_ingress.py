@@ -1,4 +1,6 @@
+import errno
 import http.server
+import os
 import socket
 import threading
 import time
@@ -63,7 +65,7 @@ class DeadlineTests(unittest.TestCase):
 
         def no_ipv6(family=socket.AF_INET, *args, **kwargs):
             if family == socket.AF_INET6:
-                raise OSError(47, "Address family not supported by protocol family")
+                raise OSError(errno.EAFNOSUPPORT, os.strerror(errno.EAFNOSUPPORT))
             return real(family, *args, **kwargs)
 
         with mock.patch.object(socket, "getaddrinfo", return_value=both), mock.patch.object(socket, "socket", no_ipv6):
