@@ -582,12 +582,12 @@ class BackoffTests(Wakes, unittest.TestCase):
         self.subscribe(510, 1)
         self.live(510, 1, live=False)
         self.flag("fail---notify")
-        self.observe(510)
+        s = self.observe(510)
         self.assertNotIn("notified", self.state(510))
         self.flag("fail---notify", False)
         self.observe(510, "c2")
         self.assertEqual((len(self.deliveries(510)), len(self.popups(510))), (1, 2))
-        self.assertEqual(self.state(510)["notified"], {"aaaaaaa1": True})
+        self.assertEqual(self.state(510)["notified"], {s["wake_key"]: True})
 
     def test_a_long_run_of_misses_stays_at_the_cap(self):
         self.subscribe(512, 1)
@@ -698,7 +698,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertEqual([e.split()[1] for e in self.woken(120)], ["a120/s1", "a120/s2"])
         self.assertEqual(self.statuses(120), [("1", "declined", None), ("2", "offline", "no ack")])
 
-    def test_nobody_left_sets_missed_and_pops_up_once_per_head(self):
+    def test_nobody_left_sets_missed_and_pops_up_once_per_wake_key(self):
         self.subscribe(109, 1, push={"sha": "aaaaaaa1", "at": 5})
         s = self.observe(109)
         self.settled(109, 1)
@@ -706,21 +706,23 @@ class AckTests(Wakes, unittest.TestCase):
         st, w = self.state(109), self.wake(109)
         self.assertEqual(self.statuses(109), [("1", "offline", "no ack")])
         self.assertEqual((ingress.missed(st), st["notified"], "owner" in st, "to" in w),
-                         (s["wake_key"], {"aaaaaaa1": True}, False, False))
+                         (s["wake_key"], {s["wake_key"]: True}, False, False))
         self.assertTrue(w["packet"].startswith("WAKE ci-failed"))
         self.assertNotIn("You own this wake", w["packet"])
         pops = [e for e in self.sends(109) if e.startswith("send --notify me ")]
         self.assertEqual(len(pops), 1)
         self.assertIn("cd /w/109/1 && claude --resume c109-1", pops[0])
-        self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
+        self.observe(109, "c1b")
+        self.assertEqual(len(self.popups(109)), 1, "the same key pops up no more")
+        s2 = self.observe(109, "c2", sha="aaaaaaa1", flags=("ci-failed", "conflict"))
         self.settled(109, 2)
         wait_until(lambda: ingress.missed(self.state(109)) not in (None, s["wake_key"]))
-        self.assertEqual(len([e for e in self.sends(109) if e.startswith("send --notify")]), 1)
+        wait_until(lambda: len(self.popups(109)) == 2)
         self.assertEqual(len([e for e in self.sends(109) if e.startswith("send a109")]), 2, "a new key reaches it")
-        self.observe(109, "c3", sha="ccccccc3")
+        s3 = self.observe(109, "c3", sha="ccccccc3")
         self.settled(109, 3)
-        wait_until(lambda: len([e for e in self.sends(109) if e.startswith("send --notify")]) == 2)
-        self.assertEqual(set(self.state(109)["notified"]), {"aaaaaaa1", "ccccccc3"})
+        wait_until(lambda: len(self.popups(109)) == 3)
+        self.assertEqual(set(self.state(109)["notified"]), {s["wake_key"], s2["wake_key"], s3["wake_key"]})
 
     def test_a_pr_that_turns_healthy_before_the_timeout_does_not_fail_over(self):
         self.subscribe(125, 1, 2)

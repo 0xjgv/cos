@@ -1612,7 +1612,7 @@ When no live chief is reached, the lead also sends the message to you with `noti
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.
-With no subscriber left to take a wake, you get one pop-up per head listing each subscriber's resume line (`claude --resume <id>` or `codex resume <id>`).
+With no subscriber left to take a wake, you get one pop-up per wake key listing each subscriber's resume line (`claude --resume <id>` or `codex resume <id>`), and again for that key once the PR closes and reopens.
 `cos unwatch <PR url>` declines it, and another session takes it over with `cos watch <PR url> --take`.
 The `solo` ledger that `cos watch` wrote before stays as history: `cos directory` shows its tasks, and with no open task it gives the other commands nothing to act on.
 

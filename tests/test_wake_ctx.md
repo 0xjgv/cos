@@ -24,6 +24,7 @@ a resume that took a missed wake keeping that wake's backoff cleared, so the wak
 a session back live while another holds its wake, or while the wake waits on a retry, offered it at that timer, its read before still letting it ack;
 an unread offer in a failover retried once the first candidate is out of its backoff, at once when one is, never at once at an ack delay of 0;
 and its retry waiting past a candidate whose ack delay ran out or runs out before its backoff, and, with none it could take, until each is out of its backoff.
+The pop-up for a wake no session can take going once per wake key, so another key at that head pops up again, and that key does too once the PR closes and reopens.
 README's known limits, each wake still reaching a live session or going missed with a pop-up: a take by a retry's target whose read ran out going missed and popping up the human;
 a wake two sessions took going to the earlier taker, then to the later one an ack delay on;
 a promoted push back to the wake's head answering nothing, so the wake fails over, where a push of another head answers it;

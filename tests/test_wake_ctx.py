@@ -340,7 +340,7 @@ class SettleTests(unittest.TestCase):
 
     def test_reads_of_a_missed_key_build_its_packet_no_more(self):
         state = dict(due(sent={A: 0}, read={A: 0}), subscribers=[entry(A, "offline", "no ack")],
-                     notified={"aaaaaaa1": True})
+                     notified={K: True})
         got = steps(state, *(["observe", {"s": read(), "cycle": f"c{t}"}, t] for t in (1000, 1060, 1120)))
         self.assertEqual([(s["runs"], offers(s)) for s in got], [([f"packet:{K}"], [])] + [([], [])] * 2)
         self.assertEqual(got[0]["state"]["wakes"][K]["phase"], "missed")
@@ -476,7 +476,7 @@ class LimitTests(unittest.TestCase):
                      subscribers=[entry(A, "offline", "no ack"), entry(B)])
         got = steps(state, took(B, 500), ["timeout", {"key": K, "to": B, "gen": "g1"}, 1060])
         self.assertEqual([offers(s) for s in got], [[], []])
-        self.assertEqual((got[-1]["state"]["wakes"][K]["phase"], got[-1]["runs"]), ("missed", ["popup:aaaaaaa1"]))
+        self.assertEqual((got[-1]["state"]["wakes"][K]["phase"], got[-1]["runs"]), ("missed", [f"popup:{K}"]))
 
     def test_a_wake_two_sessions_took_goes_to_the_earlier_taker_then_the_later_one_an_ack_delay_on(self):
         state = {"subscribers": [entry(A), entry(B)], "last": last(read(flags=())),
@@ -506,6 +506,35 @@ class LimitTests(unittest.TestCase):
                     ["observe", {"s": read(failed=("unit",), note="unit"), "cycle": "c1"}, 1060],
                     ["timeout", {"key": K, "to": B, "gen": "inv_0"}, 1610])
         self.assertEqual([offers(s) for s in got], [[(B, "WAKE lint")], [], [], [(A, f"WAKE {K} unit")]])
+
+
+def failed(who, key, gen, at):
+    return ["report", {"owner": who, "key": key, "gen": gen, "result": "failed", "why": "deliver failed", "address": "",
+                       "started": False}, at]
+
+
+def popups(step):
+    return [r for r in step["runs"] if r.startswith("popup")]
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class PopupTests(unittest.TestCase):
+    """The human's pop-up for a wake no session can take: once per wake key in each lifetime of the PR."""
+
+    def test_a_wake_key_no_session_takes_pops_up_once_however_its_head_and_the_prs_close_went(self):
+        # A's session is gone and each delivery to it fails, so each wake key goes missed.
+        conflict = read(flags=("conflict",))
+        kc = conflict["wake_key"]
+        state = {"subscribers": [entry(A, "offline", "no ack")], "last": last(read(flags=()))}
+        missed = [["observe", {"s": conflict, "cycle": "c1"}, 1000], failed(A, kc, "inv_0", 1010)]
+        other_key = [["observe", {"s": read(), "cycle": "c2"}, 1100], ["observe", {"s": read(), "cycle": "c3"}, 1160],
+                     failed(A, K, "inv_3", 1170)]
+        reopened = [["observe", {"s": dict(conflict, state="CLOSED"), "cycle": "c2"}, 1100],
+                    ["observe", {"s": conflict, "cycle": "c3"}, 1200], failed(A, kc, "inv_3", 1210)]
+        for why, then in (("another key at that head", other_key), ("its key after a close and reopen", reopened)):
+            with self.subTest(why):
+                got = steps(state, *missed, *then)
+                self.assertEqual([bool(popups(s)) for s in got], [False, True, False, False, True])
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")

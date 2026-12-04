@@ -40,7 +40,7 @@ a failed `who` during failover holding the wake at the candidate tried in phase 
 a malformed `wake_key` failing terminally,
 a declined owner's wake handed to the next at once,
 the owner staying declined when its timeout fires,
-nobody left making the wake `missed` with one pop-up per head listing the resume lines,
+nobody left making the wake `missed` with one pop-up per wake key listing the resume lines,
 a session its machine can neither reach nor resume marked `deliver failed`,
 the first subscriber back getting the missed packet,
 a subscriber seen live staying `offline` while the owner takes the wake,

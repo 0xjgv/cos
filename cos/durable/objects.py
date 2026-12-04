@@ -324,17 +324,17 @@ async def nobody(ctx, wakes, key, subs):
     ctx.clear("owner")
     wakes[key] = phased(wakes[key], "missed")
     await save(ctx, wakes)
-    sha, flags = key.split("/")[:2]
+    flags = key.split("/")[1]
     notified = await ctx.get("notified", type_hint=dict) or {}
     gone = sorted((s for s in subs if s["status"] == "offline"),
                   key=lambda s: -((s.get("push") or {}).get("at") or 0))
-    if sha in notified or not gone:
+    if key in notified or not gone:
         return False
     hints = [effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone]
     text = f"cos {ctx.key()} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: " \
         + "; ".join(hints)
-    if await ctx.run_typed(f"popup:{sha}", popup, RUN, text):
-        ctx.set("notified", keep(notified, sha, True))
+    if await ctx.run_typed(f"popup:{key}", popup, RUN, text):
+        ctx.set("notified", keep(notified, key, True))
     return False
 
 
@@ -619,7 +619,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     # A read that finds the PR reopened clears what the PR kept from before it closed, however its end notices went,
     # an earlier build's fields and settle too: each key settles anew.
     if s["state"] == "OPEN" and prev.get("state") in ("MERGED", "CLOSED"):
-        for name in ("ended", "told", "telling", "settle", "wakes", *LEGACY):
+        for name in ("ended", "told", "telling", "settle", "notified", "wakes", *LEGACY):
             ctx.clear(name)
     since = flags_since(s, prev, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
@@ -629,8 +629,8 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
     if s["state"] in ("MERGED", "CLOSED"):
-        # The PR's wakes and settle end with it, an earlier build's fields too: a reopen settles each key anew.
-        for name in ("ready", "settle", "wakes", *LEGACY):
+        # The PR's wakes, settle and pop-ups end with it, an earlier build's fields too: a reopen settles each key anew.
+        for name in ("ready", "settle", "notified", "wakes", *LEGACY):
             ctx.clear(name)
         if await ctx.get("ended", type_hint=dict):
             unwatch_key(ctx)

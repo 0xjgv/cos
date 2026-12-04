@@ -13,6 +13,7 @@ no offer the PR makes by itself (a read, a timer, a decline, a session's end, a 
 and an ack or retry timer passes over the sessions tried before that left,
 while one whose delivery failed or went unread is offered the wake again once its backoff is up or it is back.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
+The pop-up for a wake no subscriber can take goes once per wake key, where it went once per head, and again for that key once the PR closes and reopens; an earlier build's mark of a head matches no key, so a wake missed at the upgrade can pop up once more.
 A `git push --dry-run`, a prefix git takes for it (`--dr`, `--dry-ru`), `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 As in git, the last of `--dry-run`, `--no-dry-run` and `-n` wins, so `git push -n --no-dry-run` subscribes, and a prefix of a value-taking option takes its value (`-n --push-opt --no-dry-run` is a dry run).
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
