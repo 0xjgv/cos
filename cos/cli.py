@@ -934,6 +934,8 @@ HELP = (
             "in another repo, a merge queue or auto-merge, or a check log at H' now failed or of another command or "
             "head, which lapse it; open risk: a base moved or retargeted between that read and the merge is not "
             "judged",
+            "it merges by squash or merge commit alone: a repo whose merge method reads rebase, which replays commits, "
+            "lapses the approval, telling you `the repo merges by rebase, which replays commits; merge it yourself`",
             "a merge is recorded and told once GitHub reads the PR merged at H'; one GitHub took but has not made (a "
             "merge queue's) lapses the approval at once, telling you `GitHub queued #<n> to merge at <sha7>; watch it "
             "or dequeue it`: no run waits on it or submits it again",

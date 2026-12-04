@@ -36,8 +36,9 @@ own repo (https://github.com/<owner>/<repo>.git, never the lead's origin) into t
          then the ledger last (the task's held, pr, after, worktree, evidence and check fields and its live approval,
          its repo still listed, as judged): nothing is read between that and cos decide's merge at H'
          (--match-head-commit H'). A change waits, but for another repo (a moved one), another base, an open review
-         thread or changes requested, a merge queue or auto-merge, or a check log at H' now failed or of another head
-         or command, which lapse. Then, once GitHub reads the PR merged at H', a standing-merged:<seq> note on the
+         thread or changes requested, a merge queue or auto-merge, a repo that merges by rebase (which replays
+         commits, so it can land other than git's merge of H' with B), or a check log at H' now failed or of another
+         head or command, which lapse. Then, once GitHub reads the PR merged at H', a standing-merged:<seq> note on the
          task, an item for its lead (sent to its session as cos decide sends one) and one for the human, each naming
          H, H' and the method.
 After the merge exits 0 GitHub is read once: a PR not merged at H' (its merge queue took it, say) lapses the approval
@@ -550,9 +551,9 @@ def recheck(env, t, after, d, s, objects, tip):
     no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, every page of its review
     threads resolved), task t's check log at s["sha"] for the check field judged (checked), then the ledger last (t's
     held, pr, after, worktree, evidence and check, and the live approval d that covers it). (lapse, why) when GitHub
-    names the PR in another repo, reads an objection to d (objection), holds it to merge later (queued) or merges its
-    base through a merge queue, a later page holds an open review thread (threads), or the check log now lapses it;
-    else Wait."""
+    names the PR in another repo, reads an objection to d (objection), holds it to merge later (queued), merges its
+    base through a merge queue or merges by rebase, a later page holds an open review thread (threads), or the check
+    log now lapses it; else Wait."""
     f, url = t["fields"], t["fields"]["pr"]
     # Read whole, unlike the poller's read, which keeps the rest of an answer with a GraphQL error (on its review
     # threads, say).
@@ -580,6 +581,9 @@ def recheck(env, t, after, d, s, objects, tip):
     if repo.get("mergeQueue"):
         return "lapse", (f"its base {d['base']} merges through GitHub's merge queue, which cos never submits to; "
                          f"merge #{human.pr_ref(url)[2]} yourself")
+    # A rebase replays H''s commits onto the base, which can land other than git's merge of H' with B judged here.
+    if method == "rebase":
+        return "lapse", "the repo merges by rebase, which replays commits; merge it yourself"
     objected = threads(url, page)
     if objected:
         return "lapse", objected
@@ -590,7 +594,7 @@ def recheck(env, t, after, d, s, objects, tip):
         raise Wait(f"not merged: GitHub reads it {live['state']} at {live['sha'][:7]}, "
                    f"{'ready' if live['ready'] else 'not ready'}"
                    + (f" ({'+'.join(live['flags'])})" if live["flags"] else ""))
-    if method not in ("merge", "squash", "rebase"):
+    if method not in ("merge", "squash"):
         raise Wait(f"not merged: unknown merge method {method!r}")
     got = checked(f.get("worktree") or "", s["sha"], f.get("check") or "")
     if got and got[0] == "wait":

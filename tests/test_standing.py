@@ -1409,6 +1409,15 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
         self.assertEqual(self.merges(), [])
 
+    def test_a_repo_that_merges_by_rebase_lapses_unsubmitted_and_a_dry_run_says_so(self):
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        self.live(1, self.head, repo={"viewerDefaultMergeMethod": "REBASE"})
+        why = "the repo merges by rebase, which replays commits; merge it yourself"
+        self.assertEqual(self.verdicts(), {"a": f"lapse: {why}"})
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
+        self.assertEqual(self.merges(), [])
+
     def test_a_dry_run_reads_what_the_merge_reads_right_before_it(self):
         # An open review thread on the second page, which only the read right before the merge reads.
         self.live(1, self.head, reviewThreads={"pageInfo": {"hasNextPage": True, "endCursor": "p2"},

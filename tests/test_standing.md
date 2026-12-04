@@ -125,6 +125,7 @@ check log and review there while it reads waits (`cos evidence read another head
 and a check log at H rewritten for another head during GitHub's read lapses (`its check log at <H> is for another head (<J>)`).
 A lapse whose ask fails: its note written, stdout saying the human is not told yet, the thread resolving merging nothing, the next run asking (`told the human: ...`) and noting `standing-told:<seq>:`, and the run after writing nothing.
 A base whose branch merges through GitHub's merge queue (`mergeQueue`) lapsing unsubmitted, `--dry-run` saying the same.
+A repo whose merge method reads `REBASE` lapsing unsubmitted (`the repo merges by rebase, which replays commits; merge it yourself`), `--dry-run` saying the same.
 `--dry-run` reading the review thread page the merge reads, an open thread there lapsing, noting nothing.
 Review thread pages whose cursor does not advance waiting (`GitHub's review thread pages do not advance`), the page asked once, and the next PR merged in the same sweep.
 An after= that names no task waiting (`after ghost, which names no task`), `cos queue` showing it as merging; then, with a task by that name open, `whose PR has not merged`; and once it is done, merging.

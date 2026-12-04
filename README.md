@@ -356,6 +356,7 @@ a cursor that does not advance or more pages wait,
 while the sweep goes on to the next PR.
 A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
 cos never submits a merge GitHub would make later: a base that merges through GitHub's merge queue lapses the approval, `its base <base> merges through GitHub's merge queue, which cos never submits to; merge #<n> yourself`.
+It merges by squash or merge commit alone: a repo whose merge method reads rebase, which replays commits and can land other than git's merge of H' with B, lapses the approval, `the repo merges by rebase, which replays commits; merge it yourself`.
 It merges as `cos decide` does, by the method that read gave, at H' alone (`--match-head-commit`), then reads the PR again and, once GitHub reads it merged at H', tells the lead and you, naming H, H' and the merge method.
 A merge GitHub takes but has not made,
 as when its merge queue takes the PR,

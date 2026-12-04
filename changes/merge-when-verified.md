@@ -58,6 +58,7 @@ a merge queue or auto-merge,
 or a check log now failed or of another command or head,
 which end the approval;
 a base moved or retargeted between that read and the merge stays an open risk.
+It merges by squash or merge commit alone: a repo whose merge method reads rebase, which replays commits, ends the approval, telling you `the repo merges by rebase, which replays commits; merge it yourself`.
 It refuses unless you run it (`--auto`, from `cos serve`, skips only the terminal check);
 once GitHub reads the PR merged at H' it tells the lead and you, naming both heads and the method;
 a merge GitHub took but has not made (a merge queue's) ends the approval at once, telling you `GitHub queued #<n> to merge at <sha7>; watch it or dequeue it`, and the PR stays in `cos queue`: no run waits on it or submits it again.
