@@ -197,6 +197,24 @@ class Deliver(unittest.TestCase):
         who = next(c for c in calls if c["argv"][:1] == ["who"])
         self.assertEqual(who["conv"], NATIVE, "the address is looked up as the session's own conversation")
 
+    def test_a_wake_typed_to_a_live_session_is_typed_again_only_past_the_ack_delay(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        wake, typed = {"pr": PR, "key": "a" * 40 + "/ci-failed/"}, ["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]
+        with mock.patch.dict(os.environ, {"COS_ACK_S": "600"}):
+            _, calls, _ = self.deliver(wake=wake)
+            self.assertEqual([c["argv"] for c in self.acts(calls)], [typed])
+            reply, calls, _ = self.deliver(id="d-2", wake=wake)
+            self.assertEqual((reply["result"], self.acts(calls)), ("delivered", []), "a repeat inside the ack delay")
+            for other in (dict(wake, key="b" * 40 + "/ci-failed/"), dict(wake, pr=PR + "0")):
+                _, calls, _ = self.deliver(id=f"d-{other['key'][0]}{other['pr'][-1]}", wake=other)
+                self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], other)
+            seen = json.loads((self.state / "deliveries.json").read_text())
+            for mark in seen.values():
+                mark["at"] -= 600
+            (self.state / "deliveries.json").write_text(json.dumps(seen))
+            _, calls, _ = self.deliver(id="d-3", wake=wake)
+            self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], "past the ack delay")
+
     def off_reason(self, calls):
         """(the ledger asks, the human's pop-ups) in calls."""
         return ([c for c in calls if c["cmd"] == "ledger" and c["argv"][:1] == ["ask"]],

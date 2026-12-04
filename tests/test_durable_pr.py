@@ -169,6 +169,30 @@ class Wakes:
     def popups(self, n):
         return [e for e in self.sends(n) if e.startswith("send --notify me ")]
 
+    def unread(self, n, k):
+        """k's host replies unknown, so its offers report unread, until the file this returns goes."""
+        path = self.h.stubs / f"reply-c{n}-{k}"
+        path.write_text("unknown")
+        self.addCleanup(path.unlink, missing_ok=True)
+        return path
+
+    def missed(self, n, *ks):
+        self.subscribe(n, *ks)
+        s = self.observe(n)
+        self.settled(n, len(ks))
+        wait_until(lambda: "missed" in self.state(n))
+        return s
+
+    def woken(self, n):
+        return [e for e in self.sends(n) if e.startswith(f"send a{n}/")]
+
+    def push(self, n, k, sha, branch=True, at=None):
+        """k pushes sha, now unless at: the subscribe Branch.subscribe forwards (branch), else the one Branch.promote
+        sends."""
+        self.live(n, k)
+        self.call(n, "subscribe", {"sub": sub(n, k, push={"sha": sha, "at": at or int(time.time())}), "take": False,
+                                   **({"branch": True} if branch else {})})
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class PRWakeTests(Wakes, unittest.TestCase):
@@ -399,12 +423,6 @@ class PRWakeTests(Wakes, unittest.TestCase):
 class BackoffTests(Wakes, unittest.TestCase):
     """A target that cannot be reached gets the same wake again at a doubling delay from COS_POLL_HOT_S (60 here)."""
     POLL_S, DELIVER_S = "3600", "2"
-
-    def unread(self, n, k):
-        path = self.h.stubs / f"reply-c{n}-{k}"
-        path.write_text("unknown")
-        self.addCleanup(path.unlink, missing_ok=True)
-        return path
 
     def backoff(self, n, k):
         return ((self.state(n).get("backoff") or {}).get("to") or {}).get(conv(n, k))
@@ -681,16 +699,6 @@ class AckTests(Wakes, unittest.TestCase):
         self.observe(141, "c3", sha="bbbbbbb2")
         self.assertEqual([e.split()[1] for e in self.sends(141)], ["a141/s1", "a141/s1"], "a new state does")
 
-    def missed(self, n, *ks):
-        self.subscribe(n, *ks)
-        s = self.observe(n)
-        self.settled(n, len(ks))
-        wait_until(lambda: "missed" in self.state(n))
-        return s
-
-    def woken(self, n):
-        return [e for e in self.sends(n) if e.startswith(f"send a{n}/")]
-
     def test_a_late_ack_after_no_ack_counts_and_the_next_wake_reaches_its_session(self):
         why = "it took a while, but nothing to push"
         s = self.missed(170, 1)
@@ -720,12 +728,6 @@ class AckTests(Wakes, unittest.TestCase):
         wait_until(lambda: len(self.woken(175)) == 2)
         self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
         self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
-
-    def push(self, n, k, sha, branch=True):
-        """k pushes sha now: the subscribe Branch.subscribe forwards (branch), else the one Branch.promote sends."""
-        self.live(n, k)
-        self.call(n, "subscribe", {"sub": sub(n, k, push={"sha": sha, "at": int(time.time())}), "take": False,
-                                   **({"branch": True} if branch else {})})
 
     def test_a_push_of_another_head_by_the_session_the_missed_wake_went_to_answers_it(self):
         s = self.missed(176, 1)
@@ -810,6 +812,142 @@ class AckTests(Wakes, unittest.TestCase):
                 before = self.state(n)
                 self.assertEqual(self.ack(n, k), {"acked": False})
                 self.assertEqual(self.state(n), before)
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class AnsweredTests(Wakes, unittest.TestCase):
+    """A push of another head by a session a wake was sent to, after it was sent, answers that wake; an answered wake
+    is never offered again."""
+    ACK_S = "1"
+
+    def test_an_unread_wake_its_session_pushed_past_is_not_offered_again(self):
+        # corgea/fusion#836: the host reported unread a wake its session read and pushed for.
+        self.subscribe(601, 1)
+        reply = self.unread(601, 1)
+        self.observe(601)
+        reply.unlink()
+        self.push(601, 1, "bbbbbbb2")
+        self.observe(601, "c2")
+        self.assertEqual([r["reply"]["result"] for r in self.deliveries(601)], ["unknown"])
+
+    def test_a_push_that_answers_a_missed_wake_makes_the_pusher_the_owner(self):
+        self.subscribe(602, 2, 1)
+        self.live(602, 2, live=False)
+        self.observe(602)
+        self.settled(602, 1)
+        self.assertEqual(self.statuses(602), [("2", "offline", "deliver failed"), ("1", "offline", "no ack")])
+        self.push(602, 1, "bbbbbbb2")
+        self.assertEqual(self.state(602).get("owner"), conv(602, 1))
+        self.live(602, 2)
+        self.observe(602, "c2", sha="bbbbbbb2")
+        self.assertEqual(self.deliveries(602)[-1]["request"]["conv"], conv(602, 1), "the next wake goes to its owner")
+
+    def test_a_push_from_before_a_wake_was_offered_does_not_answer_it(self):
+        self.missed(603, 1)
+        self.push(603, 1, "bbbbbbb2", at=int(time.time()) - 600)
+        wait_until(lambda: len(self.woken(603)) == 2)
+        self.assertEqual([e.split(" · ")[0] for e in self.woken(603)], ["send a603/s1 WAKE ci-failed"] * 2)
+
+    def test_an_offer_queued_before_its_wake_was_answered_is_not_delivered(self):
+        s = self.missed(606, 1)
+        self.push(606, 1, "bbbbbbb2")
+        sent = len(self.deliveries(606))
+        self.h.call("Owner", conv(606, 1), "offer", {
+            "pr": URL.format(606), "key": s["wake_key"], "gen": "inv_queued", "packet": "WAKE ci-failed · PR #606",
+            "next": "none", "s": None, "person": "me", "pane": "block:606-1", "cwd": "/w/606/1"})
+        self.wait_undelayed(606)
+        self.assertEqual(len(self.deliveries(606)), sent)
+
+    def test_a_take_from_a_session_already_active_gets_the_missed_wake(self):
+        self.missed(607, 1)
+        reply = self.unread(607, 1)
+        self.call(607, "subscribe", {"sub": sub(607, 1)})
+        reply.unlink()
+        self.call(607, "subscribe", {"sub": sub(607, 1), "take": True})
+        self.assertEqual([r["reply"]["result"] for r in self.deliveries(607)], ["delivered", "unknown", "delivered"])
+
+    def seed(self, n, state):
+        ingress.request(ingress.admin_url() + "/services/PR/state", {"object_key": URL.format(n), "new_state": {
+            k: list(json.dumps(v).encode()) for k, v in state.items()}}, method="POST", timeout=10)
+        wait_until(lambda: self.state(n) == state)
+
+    def test_an_earlier_builds_missed_wake_is_answered_by_its_sessions_push_or_late_ack(self):
+        for n, answer in ((608, "push"), (609, "ack")):
+            with self.subTest(answer=answer):
+                s = pr_state(n)
+                packet = {"key": s["wake_key"], "packet": f"WAKE ci-failed · PR #{n}"}
+                gone = dict(sub(n, 1), owner=conv(n, 1), status="offline", since="2026-11-01T00:00:00Z", push=None,
+                            offline={"why": "no ack", "at": "2026-11-01T00:15:00Z"})
+                self.seed(n, {"subscribers": [gone], "last": dict(s, read_at="2026-11-01T00:00:00Z"),
+                              "missed": packet, "wake": packet, "delivered": {s["wake_key"]: conv(n, 1)},
+                              "notified": {s["sha"]: True}})
+                if answer == "push":
+                    self.push(n, 1, "bbbbbbb2")
+                else:
+                    self.assertEqual(self.ack(n, 1), {"acked": True, "key": s["wake_key"], "popped": None})
+                self.assertEqual((self.woken(n), self.state(n).get("owner")), ([], conv(n, 1)))
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class FlipTests(Wakes, unittest.TestCase):
+    """A read that moves past a wake (another key, or no flags) and back again: the wake is neither offered from a
+    timer it outlived, nor lost, nor held past its holder's ack delay."""
+    ACK_S = "3"
+
+    def test_a_wake_a_read_moved_past_is_not_handed_on_by_its_timer(self):
+        self.subscribe(611, 1, 2)
+        self.observe(611)
+        self.assertTrue(self.ack(611, 1)["acked"])
+        self.observe(611, "c2", flags=("ci-failed", "review-threads"), threads=[THREAD])
+        self.observe(611, "c3")
+        self.settled(611, 2)
+        self.assertEqual([e.split(" · ")[0] for e in self.woken(611)],
+                         ["send a611/s1 WAKE ci-failed", "send a611/s1 WAKE ci-failed+review-threads"])
+        self.assertEqual(self.statuses(611), [("1", "active", None), ("2", "active", None)])
+
+    def test_a_missed_conflict_still_wakes_after_a_read_that_could_not_tell_mergeable(self):
+        self.subscribe(612, 1)
+        self.observe(612, flags=("conflict",))
+        self.settled(612, 1)
+        self.observe(612, "c2", flags=())  # mergeable UNKNOWN for one read after the base moved
+        self.observe(612, "c3", flags=("conflict",))
+        got = self.call(612, "session", {"conv": conv(612, 1), "live": True, "person": "me", "pane": "block:612-1",
+                                         "cwd": "/w/612/1"})
+        self.assertTrue((got["packet"] or "").startswith("WAKE conflict"), got)
+
+    def test_a_wake_read_after_a_read_moved_past_it_fails_over_once_its_ack_delay_is_up(self):
+        url, s = URL.format(613), pr_state(613)
+        self.subscribe(613, 1, 2)
+        self.flag("slow-a613_s1")
+        self.h.send("PR", url, "observe", {"s": s, "cycle": "c1"}, f"observe:{url}:c1")
+        wait_until(lambda: self.sends(613))
+        self.observe(613, "c2", flags=())
+        self.wait_undelayed(613)
+        self.flag("slow-a613_s1", False)
+        time.sleep(int(self.ACK_S) + 1)
+        self.observe(613, "c3")
+        self.assertEqual([e.split()[1] for e in self.woken(613)], ["a613/s1", "a613/s2"])
+        self.assertEqual(self.statuses(613), [("1", "offline", "no ack"), ("2", "active", None)])
+
+    def test_a_wake_that_keeps_coming_back_still_fails_over_at_its_ack_delay(self):
+        # A CI re-run: red, then running (no flags), then red again, faster than the ack delay.
+        self.subscribe(614, 1, 2)
+        self.observe(614)
+        deadline, c = time.monotonic() + int(self.ACK_S) + 2, 1
+        while time.monotonic() < deadline:
+            self.observe(614, f"c{c + 1}", flags=())
+            self.observe(614, f"c{c + 2}")
+            c += 2
+        wait_until(lambda: any(e.startswith("send a614/s2 ") for e in self.woken(614)))
+        self.assertEqual(self.statuses(614)[0], ("1", "offline", "no ack"))
+
+    def test_the_session_a_wake_reached_acks_it_while_its_failover_waits_on_another(self):
+        self.subscribe(615, 1, 2)
+        s = self.observe(615)
+        self.unread(615, 2)
+        self.settled(615, 1)
+        self.assertEqual(self.ack(615, 1), {"acked": True, "key": s["wake_key"], "popped": None})
+        self.assertEqual(self.state(615)["owner"], conv(615, 1))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -921,6 +1059,16 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.session(208, 1, False), {"changed": True, "packet": None})
         st = self.state(208)
         self.assertEqual(("owner" in st, "pending" in st, len(self.sends(208))), (False, False, 1))
+
+    def test_a_wake_back_after_a_read_with_no_flags_goes_again_to_the_session_that_read_it(self):
+        self.subscribe(240, 1)
+        self.observe(240)
+        self.live(240, 1, live=False)
+        self.flag("resume-c240-1")
+        self.observe(240, "c2", flags=())
+        self.observe(240, "c3")
+        self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(240)],
+                         [(conv(240, 1), "delivered"), (conv(240, 1), "resumed")])
 
     def test_an_ended_session_seen_live_at_the_next_wake_is_revived(self):
         self.subscribe(209, 1)
@@ -1617,6 +1765,16 @@ class BranchPushTests(Wakes, unittest.TestCase):
         self.promote(303, branch="reuse")
         wait_until(lambda: self.state(303).get("subscribers"))
         self.assertEqual(self.state(303)["subscribers"][0]["push"], {"sha": "q2", "at": 20})
+
+    def test_a_push_branch_promote_carries_answers_the_missed_wake_only_when_it_came_after_the_offer(self):
+        for n, ago, woken in ((307, 0, 1), (308, 600, 2)):
+            with self.subTest(pushed_before_the_offer=bool(ago)):
+                self.missed(n, 1)
+                self.push(n, 1, "bbbbbbb2", int(time.time()) - ago, branch=f"promoted-{n}")
+                self.promote(n, branch=f"promoted-{n}")
+                self.wait_undelayed(n)
+                wait_until(lambda: len(self.woken(n)) >= woken)
+                self.assertEqual(len(self.woken(n)), woken)
 
     def test_prune_clears_a_promoted_branch_a_week_after_its_last_push(self):
         self.push(304, 1, "r1", 100, branch="idle")

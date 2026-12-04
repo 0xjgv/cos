@@ -137,6 +137,13 @@ for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input"
 done
 none "bad payloads" 3
 
+# A push with no hook (the human's, in a terminal), then a session's dry run: the reflog shows only the human's push.
+git -C "$tmp/wt" commit -q --allow-empty -m hookless
+git -C "$tmp/wt" push -q origin "$branch"
+hook "a dry run after a hookless push" s-14 "$tmp/wt" "git push --dry-run origin $branch"
+hook "-n after a hookless push" s-14 "$tmp/wt" "git push -n origin $branch"
+none "a dry run pushes nothing" 3
+
 git -C "$tmp/wt" commit -q --allow-empty -m five
 hook "a non-GitHub remote" s-6 "$tmp/wt" "git push lab $branch"
 none "a non-GitHub remote" 3
