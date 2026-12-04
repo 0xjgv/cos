@@ -26,7 +26,8 @@ whatever row either is in now. Status is never stored: a row is asked while an a
 the human, else takes the latest decision of the human's on the asks reaching its ideas, else the latest plain answer,
 else is proposed, or closed when none of its ideas is open.
 
-A run asks about at most 3 rows, the highest ranked first: proposed ones, and later or dropped ones with new evidence
+The box asks about at most 3 rows a week, counting every ask it filed in the last 7 days in any ledger, the
+highest ranked first: proposed ones, and later or dropped ones with new evidence
 (an open idea no ask covered, from a source or with an evidence path that none of the ideas the human saw for it has:
 those the deciding ask covered, and those of each ask the human decided that reaches its identity); fewer as cos queue
 nears COS_QUEUE_MAX items (5), and none when it cannot be read. An ask covers as many of its row's ideas as its key and
@@ -42,6 +43,7 @@ import os
 import re
 import shlex
 import sys
+import time
 
 import effects
 import flag
@@ -49,7 +51,8 @@ import prstate
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 IDEAS = "ideas"  # an idea item's recipient, and the name the triage writes as
-MAX_ASKS = 3
+MAX_ASKS = 3  # the box's asks to the human a week (WEEK_S), and a run
+WEEK_S = 7 * 86400
 ASK = "idea-ask:"  # the key prefix of the box's asks to the human
 KEY_MAX = 128  # the ledger's longest key (cos/ledger/cli.py KEY)
 TEXT_MAX = 4000  # the most of a question cos queue shows whole (review_queue.full)
@@ -445,7 +448,15 @@ def triage(state, outcomes, report, dry):
     eligible = [r for r in ranked if r["eligible"]]
     # cos queue lists the asks a dry run would answer, which a run answers before it reads the queue.
     gone = {f"{a['ledger']}:ask:#{a['seq']}" for a in decided} if dry else set()
-    n, why = slots(state, gone) if eligible else (0, "")
+    # The human sees at most MAX_ASKS of the box's asks a week, whichever runs filed them (distill runs Saturday and
+    # Sunday, and retries a failed day).
+    week = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - WEEK_S))
+    budget = MAX_ASKS - sum(1 for a in asks.values() if a["covers"] and a["at"] >= week)
+    n, why = (0, "") if not eligible else \
+        (0, f"{many(MAX_ASKS - budget, 'ask')} of the box's filed in the last 7 days") if budget <= 0 else \
+        slots(state, gone)
+    if 0 < budget < n:
+        n, why = budget, f"{many(MAX_ASKS - budget, 'ask')} of the box's filed in the last 7 days"
     asked, settled, whole, tries, reached = [], [], 0, 0, {}
     # shortcut: the queue is counted once, before the asks, so an ask another writer files meanwhile can take cos queue
     # past COS_QUEUE_MAX, as cos start's read-then-write can; serialize the queue's writers if that ever matters.

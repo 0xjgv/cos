@@ -1567,7 +1567,8 @@ An ask answered with no decision of yours reads as later with a note, and only w
 Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause, an idea the run settled with a row you decided included.
 Only the run's own answer to an idea carries your decision so: one written after the decision, in the words the run writes for it.
 A row's status is never stored: asked while an ask reaching one of its ideas waits on you, else your latest decision on the asks reaching its ideas (building, later or dropped), else proposed.
-A run files at most 3 asks,
+The box files at most 3 asks a week,
+counting each it filed in the last 7 days in any ledger (distill runs Saturday and Sunday, and retries a failed day),
 the highest ranked first,
 on proposed rows and on later or dropped rows with new evidence (an open idea no ask covered, from a source or with an evidence path that none of the ideas you saw for it has: those the deciding ask showed you, and those of each ask you decided that reaches its identity),
 and only as many as `cos queue`,

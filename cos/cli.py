@@ -691,7 +691,7 @@ HELP = (
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
             "`--idea` files an improvement idea in the repo's suggestion box instead, `ledger ask - --to ideas`, "
             "keyed idea:<hash>, and rings no one: the weekly `cos distill` folds the ideas by cause and asks you about "
-            "the top 3 at most in `cos queue`; it needs `--problem`, what you observed, or `--evidence`, and "
+            "the top 3 at most a week in `cos queue`; it needs `--problem`, what you observed, or `--evidence`, and "
             "`--problem` needs `--idea` (exit 2)",
             "exits 1 when the ledger refuses the write")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
@@ -919,7 +919,7 @@ HELP = (
             "first, and opens and files nothing",
             "triages the suggestion box (`cos flag --idea`) each run, an empty week included: folds the ideas by "
             "cause, writes the ranked backlog to <state root>/distill/<date>.suggestions.md, and asks you about the "
-            "top 3 at most in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
+            "top 3 at most a week in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
             "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
             "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "

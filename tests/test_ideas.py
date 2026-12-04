@@ -147,6 +147,15 @@ class IdeasTests(unittest.TestCase):
         events.write_text("".join(json.dumps(dict(json.loads(line), at=at)) + "\n"
                                   for line in events.read_text().splitlines()))
 
+    def week_on(self):
+        """Every ask of the box's so far, in every ledger, filed over a week ago, so it no longer counts against the
+        week's 3."""
+        for events in self.state.glob("*/events.jsonl"):
+            lines = [json.loads(line) for line in events.read_text().splitlines()]
+            events.write_text("".join(json.dumps(dict(e, at="2026-11-01T00:00:00Z") if e.get("kind") == "ask"
+                                                 and str(e.get("key") or "").startswith("idea-ask:") else e) + "\n"
+                                      for e in lines))
+
     def queue(self, items, exit_code=0):
         """cos queue --json prints items, a count of items or its output as is, and exits exit_code."""
         (self.tmp / "queue.json").write_text(json.dumps([{"id": f"q{n}"} for n in range(items)])
@@ -223,7 +232,7 @@ class IdeasTests(unittest.TestCase):
                          [{"v": 1, "kind": "idea", "ledger": "cos-x", "seq": n, "cause": "slow-board"}])
         self.assertIn("- cause lines refused: 2", self.report("md").splitlines())
 
-    def test_at_most_three_asks_a_run_the_highest_ranked_first(self):
+    def test_at_most_three_asks_a_week_the_highest_ranked_first(self):
         old = self.idea("cos-a/lead-1", "idea zz", "--problem", "p")
         b1 = self.idea("cos-a/lead-1", "idea bb", "--problem", "p")
         b2 = self.idea("cos-b/lead-2", "idea bb too", "--problem", "p")
@@ -239,6 +248,12 @@ class IdeasTests(unittest.TestCase):
         # dd: 1 source and 2 tasks with lessons; bb: 2 sources; zz and cc: 1 source each, zz filed first.
         self.assertEqual(sorted(self.asked()), [(old,), (b1, b2), (lessons,)])
         self.assertIn("1. cos-x dd: asked", self.report())
+        # The next day's run, with room in cos queue, asks nothing: the week's 3 are filed.
+        self.distill()
+        self.assertEqual(sorted(self.asked()), [(old,), (b1, b2), (lessons,)])
+        self.assertIn("0 asks of at most 3: 3 asks of the box's filed in the last 7 days", self.report())
+        # A week on, it asks the next.
+        self.filed_at("2026-11-01T00:00:00Z")
         self.distill()
         self.assertEqual(sorted(self.asked()), [(old,), (b1, b2), (new,), (lessons,)])
 
@@ -412,6 +427,7 @@ class IdeasTests(unittest.TestCase):
         self.cause(two, f"{long}-two")
         self.cause(named, f"idea-{bare}")
         self.distill()
+        self.week_on()
         self.distill()
         self.assertEqual((len(self.asks()), len(self.asks("cos y"))), (4, 1))
         self.assertEqual(sorted(self.asked()), [(one,), (two,), (bare,), (named,)])
@@ -588,6 +604,7 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual(self.item(board), ("answered", f"approved to build by the human (ask #{ask['n']})"))
         # Filed again, each is asked about: the human's build on the board reaches none of them.
         again = [self.idea("cos-b/lead-2", w, "--problem", "p") for w in words]
+        self.week_on()
         self.distill()
         self.assertEqual([self.item(n) for n in again], [("open", None)] * 3)
         self.assertEqual(sorted(self.asked()), [(own, again[0]), (early, again[1]), (wrong, again[2])])
@@ -1012,9 +1029,10 @@ class IdeasTests(unittest.TestCase):
             strays[name] = stray(name, "-", covers.format(*ideas[name]), "--as", "driver", *options)
         self.outcomes(*({"kind": "idea", "ledger": name, "seq": n, "cause": "logs"}
                         for name, seqs in ideas.items() for n in seqs))
-        # Seven rows, three asked a run.
+        # Seven rows, three asked a week.
         for _ in range(3):
             self.distill()
+            self.week_on()
         for name, n in strays.items():
             with self.subTest(name=name):
                 [ignored] = [a for a in self.asks(name) if a["n"] == n]

@@ -13,7 +13,7 @@ its first line the counts and each idea on a line;
 an empty week runs the session for ideas with no cause and hands it each idea with its source, evidence and status, and a rerun asks nothing again and starts no session.
 An open idea with no cause filed before the window's start starts no session in an empty week, and the triage still asks about it as a row of its own, `#<seq>`.
 distill records a causes line naming an idea as an `idea` row in `outcomes.jsonl` and refuses one naming an item that is no idea, and an idea's null cause, counting both in the report.
-A run files at most 3 asks, the most sources plus tasks with lessons on the cause first, then the first filed, ideas filed in one second included, and the next run asks the rest;
+The box files at most 3 asks a week, the most sources plus tasks with lessons on the cause first, then the first filed, ideas filed in one second included, the next day's run none, and a run a week on asks the rest;
 none while `cos queue` holds `COS_QUEUE_MAX` items, items whose ids are no strings included, when its output is no JSON list, or when the cap is malformed, each said in the report, and as many as a raised cap leaves, its list counted though it exits 1;
 `cos queue` is read under the triage's state root, not the root of a `LEDGER_DIR` set elsewhere.
 A row the human drops is settled: its idea answered with the reason, and the source's ledger told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>:<ask>`;
