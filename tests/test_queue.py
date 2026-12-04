@@ -256,7 +256,8 @@ class Queue(unittest.TestCase):
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
         verify = self.tmp / "state/verify"
         verify.mkdir()
-        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
+        (verify / f"{sha}.running").touch()  # the marker a run makes before its record
+        record ={"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
                   "units": {"removed": []}}
         passed = dict(record, exit=0, verdict="pass", why=[])
         (verify / f"{sha}.json").write_text(json.dumps(record))
@@ -287,6 +288,8 @@ class Queue(unittest.TestCase):
         import review_queue
         import verify
         self.append(kind="set", task="r", fields={"check": "make test"})
+        (self.tmp / "state/verify").mkdir(parents=True)
+        (self.tmp / "state/verify" / f"{'1' * 40}.running").touch()  # the marker a run makes before its record
         passed = {"sha": "1" * 40, "command": "make test", "exit": 0, "verdict": "pass", "why": [],
                   "units": {"removed": ["test_b.B2"]}, "skipped": 2}
         reads = [passed]

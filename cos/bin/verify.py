@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """cos verify: run a task's check at its worktree's HEAD in a clean worktree of cos's own, audit the units it ran by
-the merge-base's test runner, and record the verdict at that commit: the record cos evidence, cos queue and cos
+the default branch's test runner, and record the verdict at that commit: the record cos evidence, cos queue and cos
 merge-verified read.
 
 usage: cos verify [<task>]
@@ -15,35 +15,38 @@ first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the 
     leaves it, is no run;
   - fetches origin's default branch (origin/HEAD, else main) into a ref of its own: its tip B is the base, and M,
     the merge-base of B and H, is where H forked from it;
-  - checks H out, and M when M has a scripts/test.py, with git worktree add --detach under work/ (hooks and sparse
-    checkout off), and removes each with git worktree remove --force when it ends, interrupted or not; no git
-    command, nor ledger show, nor the check, sees the caller's repository-local git variables (git rev-parse
-    --local-env-vars: GIT_DIR, GIT_INDEX_FILE, GIT_SHALLOW_FILE, ...) or GIT_NAMESPACE, and replace objects are off;
-  - lists the units with M's own scripts/test.py, run in M's checkout beside the modules it imports, before the check
-    can change either tree: required, its list of M's tree, so a unit B gained after H forked is not H's to run;
-    listed, its list of H's tree. A runner that predates --list (argparse's `unrecognized arguments: --list`), or
-    none at M, leaves units null, and the exit alone judges; one that cannot list a tree otherwise fails H, units
-    null (the base's runner could not list the merge-base's|the head's units: <its stderr's last line>);
-  - runs the check there as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process group, its
-    output to H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a run that
-    writes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
+  - checks H out with git worktree add --detach under work/ (hooks and sparse checkout off) for the check, and, when B
+    has a scripts/test.py, B, M and H again, one checkout per commit, for the listings, and removes each with git
+    worktree remove --force when it ends, interrupted or not; no git command, nor ledger show, nor the check, sees
+    the caller's repository-local git variables (git rev-parse --local-env-vars: GIT_DIR, GIT_INDEX_FILE,
+    GIT_SHALLOW_FILE, ...) or GIT_NAMESPACE, and replace objects are off;
+  - lists the units with B's own scripts/test.py, run from B's checkout beside the modules it imports, before the
+    check runs: required, its list of M's tree, so a unit B gained after H forked is not H's to run; listed, its list
+    of H's own checkout, not the check's, so nothing discovery writes reaches the check. A runner that predates
+    --list (exit 2, its stderr's last line argparse's `<prog>: error: unrecognized arguments: --list ...`), or none at
+    B, leaves units null, and the exit alone judges; one that cannot list a tree otherwise fails H, units null (the
+    base's runner could not list the merge-base's|the head's units: <its stderr's last line>);
+  - runs the check in its checkout as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process
+    group, its output to H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a
+    run that publishes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
   - fails when the check exits non-zero, moves HEAD or changes tracked files, or leaves a checkout whose HEAD or
-    status git cannot read (could not read the checkout after the check: <git's error>); and, when units were listed,
-    when no unit ran while M requires some, a listed unit has no `ok <secs>s <unit>` line (not run or failed: <unit>),
-    or a required unit is not listed while the diff M..H (renames as a delete and an add) neither changes nor deletes
-    its file (dropped: <unit>; x.sh is tests/x.sh, test_m and test_m.Class are tests/test_m.py); a required unit
-    whose file the diff changes or deletes is removed in diff, which passes;
+    status git cannot read or cannot start on (could not read the checkout after the check: <the error>); and, when
+    units were listed, when no unit ran while M requires some, a listed unit has no `ok <secs>s <unit>` line (not run
+    or failed: <unit>), or a required unit is not listed while the diff M..H (renames as a delete and an add) neither
+    changes nor deletes its file (dropped: <unit>; x.sh is tests/x.sh, test_m and test_m.Class are tests/test_m.py);
+    a required unit whose file the diff changes or deletes is removed in diff, which passes;
   - writes H.json through a temp file: sha, base (B), merge_base (M), verifier (<cos version>@<commit>), command,
     exit, verdict (pass or fail), why (each failure), units ({required, listed, ok} counts and {not_run, dropped,
     removed} names, or null), skipped (the tests every runner summary in the log counts as skipped, else null),
     wall_s, load (the 1-minute load average before and after the check), log (its path) and at (UTC).
 It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests it
 skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no
-record).
+record, unless one was published right before the interrupt).
 
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py and standing.py
-import, and cos/cli.py's doctor, which reads wall_s. judge reads the record once, holding a shared flock on its marker
-that no run can take meanwhile, for both its verdict and its notes (the units removed in diff and the tests skipped).
+import, and cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes
+before it writes one; else it reads the record once, holding a shared flock on the marker that no run can take
+meanwhile, for both its verdict and its notes (the units removed in diff and the tests skipped).
 --judge exits 0 printing the record's path and its notes when no run holds the marker's lock at sha and the record at
 exactly sha is a pass of command throughout (verdict pass, exit 0, no why, and no unit not run or dropped), else 1
 printing why: running (a run holds the lock, whatever the record says), no record, for another head, for another
@@ -74,8 +77,10 @@ SKIPPED = re.compile(r"^\d+ units(?: \(interrupted\))?, \d+ failed, (\d+) tests 
 SHA = re.compile(r"[0-9a-f]{40,64}")
 # The runner's line for a unit that passed: ok, its seconds, its name.
 OK = re.compile(r"^ok\s+[0-9.]+s (\S+)$", re.M)
-# argparse's refusal of --list, by a runner that predates it.
-PREDATES = "error: unrecognized arguments: --list"
+# argparse's refusal of --list itself, the last line of a runner that predates it (exit 2); an option that only begins
+# with --list is another's.
+REFUSES_LIST = re.compile(r"\S+: error: unrecognized arguments: --list(?: |$)")
+PREDATES = "the base's runner predates --list"
 # shortcut: python3.13 is the interpreter cos's Makefile runs scripts/test.py with, and a module an older python cannot
 # import lists as one unit, not its classes; read the base's own choice once another repo adopts the runner.
 PYTHON = shutil.which("python3.13") or sys.executable
@@ -117,21 +122,22 @@ def read(sha):
 
 def judge(sha, command):
     """(why, notes) of one read of the record at sha, under a shared lock on sha's marker that no run can take while it
-    reads: why is None when no run holds the marker and the record at exactly sha is a pass of command throughout,
-    else one line; notes are what that pass passed with that weakens a test (notes), else none."""
+    reads, and no record with no marker: why is None when no run holds the marker and the record at exactly sha is a
+    pass of command throughout, else one line; notes are what that pass passed with that weakens a test (notes), else
+    none."""
     try:
         fd = os.open(records() / f"{sha}.running", os.O_RDONLY) if SHA.fullmatch(sha) else None
     except OSError:
-        fd = None  # no run began at sha
+        fd = None
+    if fd is None:  # a run makes its marker before its record: read with none, a record could be a run's mid-way
+        return NO_RECORD, []
     try:
-        if fd is not None:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
         r = read(sha)
     except BlockingIOError:
         return RUNNING, []
     finally:
-        if fd is not None:
-            os.close(fd)
+        os.close(fd)
     if r is None:
         return NO_RECORD, []
     if r.get("sha") != sha:
@@ -248,11 +254,14 @@ def execute(check, tree, log):
 
 
 def listed(runner, tree, whose):
-    """(the unit names runner lists in tree, None), else (None, why it cannot, naming whose units they are)."""
-    done = subprocess.run([PYTHON, str(runner), "--list", "--root", str(tree)], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, env=env())
+    """(the unit names runner, B's checkout, lists in tree, None), else (None, why it cannot, naming whose units they
+    are): PREDATES when its scripts/test.py refuses --list as argparse does."""
+    done = subprocess.run([PYTHON, str(runner / "scripts/test.py"), "--list", "--root", str(tree)], cwd=runner,
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env())
+    last = (done.stderr.strip().splitlines() or ["no output"])[-1]
+    if done.returncode == 2 and REFUSES_LIST.match(last):
+        return None, PREDATES
     if done.returncode:
-        last = (done.stderr.strip().splitlines() or ["no output"])[-1]
         return None, f"the base's runner could not list {whose} units: {last}"
     return done.stdout.split(), None
 
@@ -308,16 +317,19 @@ def run(name):
         fork = git("-C", wt, "merge-base", base, sha)
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
         check_out(wt, work, sha, added)
-        # The merge-base's own runner judges the units: the merge-base is a commit of the default branch, never one of
-        # the lead's. Run in its checkout, beside the modules it imports, it lists both trees before the check runs in
-        # one of them; one that predates --list, or none, lists nothing, and the exit alone judges.
-        if git("-C", wt, "ls-tree", "--name-only", fork, "--", "scripts/test.py"):
-            fork_tree = work.with_name(work.name + "-base")
-            check_out(wt, fork_tree, fork, added)
-            runner = fork_tree / "scripts/test.py"
-            required = listed(runner, fork_tree, "the merge-base's")
-            if PREDATES not in (required[1] or ""):
-                lists = [required, listed(runner, work, "the head's")]
+        # B's own runner judges the units: the default branch's tip is never a commit of the lead's and holds the newest
+        # policy, so a head forked before the runner took --list is audited all the same. Run from B's checkout, beside
+        # the modules it imports, it lists the merge-base's tree and the head's, each a checkout of its own, so nothing
+        # discovery writes reaches the check's. One that predates --list, or none, lists nothing, and the exit alone
+        # judges.
+        if git("-C", wt, "ls-tree", "--name-only", base, "--", "scripts/test.py"):
+            trees = {c: work.with_name(f"{work.name}-{i}") for i, c in enumerate(dict.fromkeys((base, fork, sha)))}
+            for commit, tree in trees.items():
+                check_out(wt, tree, commit, added)
+            runner = trees[base]
+            required = listed(runner, trees[fork], "the merge-base's")
+            if required[1] != PREDATES:
+                lists = [required, listed(runner, trees[sha], "the head's")]
                 changed = set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, sha).splitlines())
         load = [os.getloadavg()[0]]
         start = time.monotonic()
@@ -328,13 +340,14 @@ def run(name):
         units, audited = audit(lists, changed, text) if lists else (None, [])
         # The check ran sha only if it left the commit as it found it. A file it writes that git does not track (a
         # build, a cache) is its output, not the commit's: the units it had to run were listed before it ran. Once it
-        # ran, a checkout git cannot read fails the record too: raising here would leave an earlier record standing.
+        # ran, a checkout git cannot read, or a git that cannot start, fails the record too: raising here would leave an
+        # earlier record standing.
         try:
             now = git("-C", work, "rev-parse", "--verify", "HEAD")
             left = ([f"the check moved HEAD from {sha[:7]} to {now[:7]}"] if now != sha else []) \
                 + (["the check changed tracked files"]
                    if git("-C", work, "status", "--porcelain", "--untracked-files=no") else [])
-        except Refused as e:
+        except (Refused, OSError) as e:
             left = [f"could not read the checkout after the check: {e}"]
         why = ([f"the check exited {code}"] if code else []) + left + audited
         record = {"sha": sha, "base": base, "merge_base": fork, "verifier": verifier(), "command": check, "exit": code,
@@ -347,7 +360,9 @@ def run(name):
         os.replace(tmp, path)
         return record, path
     except BaseException:
-        log.unlink(missing_ok=True)  # no record names it
+        # The log goes unless the record names it: an interrupt can land right after this run published it.
+        if (read(sha) or {}).get("log") != str(log):
+            log.unlink(missing_ok=True)
         raise
     finally:
         for tree in added:

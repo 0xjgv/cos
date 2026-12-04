@@ -263,6 +263,7 @@ jq '.fields.check = "make test"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp
 rec="$COS_STATE/verify/$sha.json"
 record() {  # record <command> <verdict> [<sha>]: cos verify's record where it writes the PR head's, naming sha
   mkdir -p "${rec%/*}"
+  touch "${rec%.json}.running"  # the marker a run makes before its record
   jq -n --arg s "${3:-$sha}" --arg c "$1" --arg v "$2" '{sha: $s, command: $c, verdict: $v,
     exit: (if $v == "pass" then 0 else 2 end),
     why: (if $v == "pass" then [] else ["not run or failed: a.sh"] end), units: null}' >"$rec"

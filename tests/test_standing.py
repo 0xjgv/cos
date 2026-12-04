@@ -276,9 +276,10 @@ class MergeVerified(unittest.TestCase):
         self.verify_record(sha).write_text(passed(sha))
 
     def verify_record(self, sha):
-        """Where cos verify writes its record at sha."""
+        """Where cos verify writes its record at sha, beside the marker its run makes first."""
         path = self.tmp / "state/verify" / f"{sha}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
+        path.with_suffix(".running").touch()
         return path
 
     def read(self, n, sha, **over):

@@ -1,4 +1,5 @@
 """Covers cos verify (cos/bin/verify.py) on a scratch repo: its record, its unit audit by the base's runner, judge."""
+import errno
 import fcntl
 import json
 import os
@@ -39,6 +40,8 @@ class B3(unittest.TestCase):
     def test_three(self):
         pass
 """
+# A runner that predates --list, as every base before cos verify has: argparse refuses it, though its text names it.
+PREDATES_LIST = "import argparse\n\n# --list is no option here.\nargparse.ArgumentParser().parse_args()\n"
 
 
 class Verify(unittest.TestCase):
@@ -97,8 +100,17 @@ class Verify(unittest.TestCase):
         return self.git(self.wt, "rev-parse", "HEAD")
 
     def verify(self, *args, env=None):
-        """cos verify run as cos runs it: the file itself, under its shebang's python3."""
-        return subprocess.run([str(VERIFY), *args], env=env or self.env, capture_output=True, text=True, timeout=300)
+        """cos verify run as cos runs it: the file itself, under its shebang's python3, from a directory of the
+        caller's own."""
+        return subprocess.run([str(VERIFY), *args], env=env or self.env, cwd=self.tmp, capture_output=True, text=True,
+                              timeout=300)
+
+    def injected(self, fault):
+        """cos verify a, run in a python3 that first runs fault, Python patching its own process."""
+        code = (f"import runpy, sys\n{fault}\nsys.path.insert(0, {str(VERIFY.parent)!r})\n"
+                f"sys.argv = [{str(VERIFY)!r}, 'a']\nrunpy.run_path(sys.argv[0], run_name='__main__')\n")
+        return subprocess.run(["python3", "-c", code], env=self.env, cwd=self.tmp, capture_output=True, text=True,
+                              timeout=300)
 
     def record(self, sha):
         return json.loads((self.tmp / "state/verify" / f"{sha}.json").read_text())
@@ -227,10 +239,7 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.record(sha)["units"]["removed"], [])
 
     def test_a_base_whose_runner_predates_list_or_has_none_judges_by_the_exit_alone(self):
-        # main moves to a runner that predates --list, as every base before cos verify has: argparse rejects it, though
-        # the runner's text names it.
-        self.main_moves_on({"scripts/test.py": "import argparse\n\n# --list is no option here.\n"
-                                               "argparse.ArgumentParser().parse_args()\n"})
+        self.main_moves_on({"scripts/test.py": PREDATES_LIST})
         self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
         sha = self.commit()
         r = self.verify("a")
@@ -249,9 +258,59 @@ class Verify(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIsNone(self.record(sha)["units"])
 
-    def test_the_merge_bases_runner_lists_beside_its_modules_and_a_listing_that_fails_fails_the_head(self):
-        # main's runner hands its work to a module beside it, so its own text never names --list: run in the
-        # merge-base's checkout, it lists all the same, and a head whose make test runs a.sh alone fails.
+    def test_a_head_forked_before_main_took_list_is_audited_by_mains_runner(self):
+        # The lead forked from a main whose runner predates --list, as every PR open at the rollout did, and main took
+        # it after: main's runner lists the merge-base's tree, so a head whose make test runs a.sh alone fails.
+        runner = (ROOT / "scripts/test.py").read_text()
+        fork = self.main_moves_on({"scripts/test.py": PREDATES_LIST})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        self.main_moves_on({"scripts/test.py": runner})
+        sha = self.commit({"scripts/test.py": runner, "Makefile": "test:\n\tpython3 scripts/test.py a.sh\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
+                         (1, ["not run or failed: test_b.B1", "not run or failed: test_b.B2"]))
+        self.assertEqual((self.record(sha)["merge_base"], self.record(sha)["units"]["required"]), (fork, 3))
+
+    def test_mains_runner_lists_from_its_own_checkout_wherever_cos_verify_runs(self):
+        # main's runner loads its work from a path relative to the cwd; cos verify runs from a directory with no such
+        # file.
+        self.main_moves_on({"scripts/impl.py": (ROOT / "scripts/test.py").read_text(),
+                            "scripts/test.py": "import runpy\n\n"
+                                               "runpy.run_path('scripts/impl.py', run_name='__main__')\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit()
+        r = self.verify("a")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.record(sha)["units"],
+                         {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [], "removed": []})
+
+    def test_only_argparse_refusing_list_itself_leaves_the_exit_alone_to_judge(self):
+        # main's runner takes --list, but the helper it lists through refuses --list-classes as argparse does, exit 2.
+        self.main_moves_on({
+            "scripts/helper.py": "import argparse\n\nargparse.ArgumentParser().parse_args()\n",
+            "scripts/test.py": "import argparse, subprocess, sys\nfrom pathlib import Path\n\n"
+                               "p = argparse.ArgumentParser()\np.add_argument('--list', action='store_true')\n"
+                               "p.add_argument('--root')\np.parse_args()\n"
+                               "sys.exit(subprocess.run([sys.executable, str(Path(__file__).with_name('helper.py')), "
+                               "'--list-classes']).returncode)\n"})
+        self.commit()
+        r = self.verify("a")
+        refused = "helper.py: error: unrecognized arguments: --list-classes"
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
+                         (1, [f"the base's runner could not list the merge-base's units: {refused}",
+                              f"the base's runner could not list the head's units: {refused}"]))
+        # argparse's own refusal of --list, word for word, from a runner that exits 1.
+        refused = "test.py: error: unrecognized arguments: --list --root"
+        self.main_moves_on({"scripts/test.py": f"import sys\n\nsys.exit({refused!r})\n"})
+        self.commit({"y.txt": "y\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
+                         (1, [f"the base's runner could not list the merge-base's units: {refused}",
+                              f"the base's runner could not list the head's units: {refused}"]))
+
+    def test_the_base_runner_lists_beside_its_modules_and_a_listing_that_fails_fails_the_head(self):
+        # main's runner hands its work to a module beside it, so its own text never names --list: run from its own
+        # checkout, it lists all the same, and a head whose make test runs a.sh alone fails.
         runner = (ROOT / "scripts/test.py").read_text()
         self.main_moves_on({"scripts/impl.py": runner, "scripts/test.py": "import impl\n\nimpl.main()\n"})
         self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
@@ -259,7 +318,7 @@ class Verify(unittest.TestCase):
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
                          (1, ["not run or failed: test_b.B1", "not run or failed: test_b.B2"]))
-        # git failing to read the merge-base's tree is no runner absent: the run refuses, and the record stays failed.
+        # git failing to read main's tree is no runner absent: the run refuses, and the record stays failed.
         fails = self.tmp / "gitfails"
         fails.mkdir()
         (fails / "git").write_text(f'#!/bin/sh\ncase " $* " in *" ls-tree "*) echo "fatal: injected" >&2; exit 128 ;; '
@@ -307,12 +366,33 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.judge(sha), (1, "the check exited 2"))
         self.assertEqual(list((self.tmp / "state/verify/work").iterdir()), [])
 
-    def test_listing_the_units_leaves_the_heads_checkout_as_clean_as_a_fresh_one(self):
-        # A check that wants no untracked file before it runs a unit: discovery's imports write no bytecode there.
-        self.commit({"Makefile": 'test:\n\ttest -z "$$(git status --porcelain --untracked-files=all)"\n'
-                                 "\tpython3 scripts/test.py\n"})
+    def test_a_git_that_cannot_be_started_after_the_check_fails_the_record_an_earlier_pass_stood_on(self):
+        flag = self.tmp / "flag"
+        sha = self.commit({"Makefile": f"test:\n\t[ ! -e {flag} ]\n\tpython3 scripts/test.py\n"})
+        self.assertEqual(self.verify("a").returncode, 0)
+        flag.touch()
+        # The rerun's check exits 2, and the git status after it cannot start: fork fails, EAGAIN.
+        r = self.injected("import errno, subprocess\nrun = subprocess.run\n\n"
+                          "def fails(args, *a, **k):\n"
+                          "    if '--untracked-files=no' in args:\n"
+                          "        raise BlockingIOError(errno.EAGAIN, 'Resource temporarily unavailable')\n"
+                          "    return run(args, *a, **k)\n\n"
+                          "subprocess.run = fails\n")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:3]),
+                         (1, ["the check exited 2", "could not read the checkout after the check: "
+                                                    f"[Errno {errno.EAGAIN}] Resource temporarily unavailable"]))
+        self.assertEqual(self.judge(sha), (1, "the check exited 2"))
+
+    def test_what_discovery_writes_never_reaches_the_checkout_the_check_runs_in(self):
+        # A test module writes a cache when imported, and the check wants it before it runs a unit: in a fresh checkout
+        # of the head the check fails, so under cos verify, whose discovery imported that module, it fails too.
+        sha = self.commit({"tests/test_d.py": "import pathlib\nimport unittest\n\n"
+                                              "(pathlib.Path(__file__).parent / 'schema.cache').touch()\n\n\n"
+                                              "class D(unittest.TestCase):\n    def test_d(self):\n        pass\n",
+                           "Makefile": "test:\n\ttest -e tests/schema.cache\n\tpython3 scripts/test.py\n"})
         r = self.verify("a")
-        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:2]), (1, ["the check exited 2"]))
+        self.assertEqual(self.record(sha)["units"]["listed"], 4)
 
     def test_no_command_of_its_own_reads_a_callers_git_variables_or_a_replace_object(self):
         sha = self.commit()
@@ -384,6 +464,17 @@ class Verify(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in root.glob("*.log")), [log.name], "no log of the rerun's")
         self.assertEqual(self.judge(sha), (0, str(root / f"{sha}.json")))
 
+    def test_a_run_interrupted_right_after_it_publishes_its_record_leaves_the_log_that_record_names(self):
+        sha = self.commit()
+        r = self.injected("import os, signal\nreplace = os.replace\n\n"
+                          "def interrupted(src, dst):\n"
+                          "    replace(src, dst)\n"
+                          "    os.kill(os.getpid(), signal.SIGTERM)\n\n"
+                          "os.replace = interrupted\n")
+        self.assertEqual(r.returncode, 130, r.stdout + r.stderr)
+        self.assertTrue(Path(self.record(sha)["log"]).exists())
+        self.assertEqual(self.judge(sha), (0, str(self.tmp / "state/verify" / f"{sha}.json")))
+
     def test_judge_passes_only_a_record_that_is_a_pass_throughout(self):
         sha = self.commit()
         self.assertEqual(self.verify("a").returncode, 0)
@@ -413,9 +504,11 @@ class Verify(unittest.TestCase):
         with marker.open() as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(self.judge(sha), (1, "running"))
-        # A record copied to another SHA's name is for another head.
+        # A record copied to another SHA's name is no record, and beside a marker there, for another head.
         other = self.commit({"y.txt": "y\n"})
         shutil.copy(self.tmp / "state/verify" / f"{sha}.json", self.tmp / "state/verify" / f"{other}.json")
+        self.assertEqual(self.judge(other), (1, "no record"))
+        (self.tmp / "state/verify" / f"{other}.running").touch()
         self.assertEqual(self.judge(other), (1, "for another head"))
 
     def test_it_refuses_a_task_it_cannot_verify(self):
@@ -452,15 +545,13 @@ class Marker(unittest.TestCase):
         sha = "1" * 40
         (state / "verify").mkdir()
         marker, path = state / "verify" / f"{sha}.running", state / "verify" / f"{sha}.json"
-        marker.touch()
         failed = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["the check exited 2"],
                   "units": None}
-        path.write_text(json.dumps(failed))
         real, took = verify.read, []
 
         def racing(s):
-            # A run takes the marker and publishes a pass, keeping its lock, right as judge reads.
-            fd = os.open(marker, os.O_RDWR)
+            # A run makes the marker, takes it and publishes a pass, keeping its lock, right as judge reads.
+            fd = os.open(marker, os.O_RDWR | os.O_CREAT)
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
@@ -472,6 +563,11 @@ class Marker(unittest.TestCase):
             return real(s)
 
         with mock.patch.dict(os.environ, COS_STATE=str(state)), mock.patch.object(verify, "read", racing):
+            # The first judge at sha, before any run made its marker, reads no record at all.
+            self.assertEqual(verify.judge(sha, "make test"), ("no record", []))
+            self.assertEqual(took, [], "judge read a record with no marker beside it")
+            marker.touch()
+            path.write_text(json.dumps(failed))
             self.assertEqual(verify.judge(sha, "make test"), ("the check exited 2", []))
         self.assertEqual(took, [], "a run took the marker while judge read")
         # A judge's shared lock, let go 0.2 s later, does not refuse a run that starts meanwhile.
