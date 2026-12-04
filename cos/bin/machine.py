@@ -9,10 +9,13 @@ the canary or `cos merge-verified --auto`; else on>, "auto_chief_revive": <off: 
 chief; else on>, "merge_repos": <the repos, <owner>/<repo> comma-separated, whose PRs the human may approve to merge
 when verified and `cos merge-verified` merges (human.merge_repos), never a Corgea one, which a write refuses; off or
 null: none; a write that adds one passes human.not_human, one that removes them does not>}, kept in
-<state root>/machine.json so the hooks and the host name their machine with no network call.
+<state root>/machine.json so the hooks and the host name their machine with no network call. A write probes first,
+then holds the flock on machine.lock beside it from its read to its replace, so the merge list check judges the file
+it replaces.
 
 usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
 """
+import fcntl
 import json
 import os
 import sys
@@ -82,7 +85,6 @@ def probe():
 
 def write(m):
     target = path()
-    target.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".machine.")
     with os.fdopen(fd, "w") as f:
         json.dump(m, f, sort_keys=True)
@@ -106,22 +108,33 @@ def main(args):
         print(f"cos machine: cos never merges a Corgea repo's PRs, so {', '.join(corgea)} goes on no merge list; "
               "nothing written", file=sys.stderr)
         return 1
-    # Shrinking the merge list is safe; only the human widens it.
-    added = human.repos(named.get(flag("merge_repos"))) - human.repos((read() or {}).get("merge_repos"))
-    why = human.not_human() if added else None
-    if why:
-        print(f"cos machine: only the human adds {', '.join(sorted(added))} to the merge list, and {why}; "
-              "nothing written", file=sys.stderr)
-        return 1
-    # A write with Reason down keeps the recorded identity, so a switch still lands.
-    m = (probe() or read() if args else read() or probe())
-    if m is None:
+    if not args:
+        m = read() or probe()
+    else:
+        # Probe before the lock: Reason and Rex take up to 20 s each, which no other write should wait on.
+        probed = probe()
+        target = path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # One write at a time from its read to its replace, so the merge list check judges the file it replaces: an
+        # agent's shrink judged before the human's off would add the human's revoked repos back.
+        with open(target.with_suffix(".lock"), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            kept = read() or {}
+            # Shrinking the merge list is safe; only the human widens it.
+            added = human.repos(named.get(flag("merge_repos"))) - human.repos(kept.get("merge_repos"))
+            why = human.not_human() if added else None
+            if why:
+                print(f"cos machine: only the human adds {', '.join(sorted(added))} to the merge list, and {why}; "
+                      "nothing written", file=sys.stderr)
+                return 1
+            # A write with Reason down keeps the recorded identity, so a switch still lands.
+            m = probed or kept
+            if m:
+                m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
+                write(m)
+    if not m:
         print("cos machine: reason-network who --json names no machine", file=sys.stderr)
         return 1
-    if args:
-        kept = read() or {}
-        m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
-        write(m)
     print(json.dumps(m, sort_keys=True))
     return 0
 

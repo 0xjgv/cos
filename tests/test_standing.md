@@ -1,40 +1,51 @@
 `tests/test_standing.py`: `cos merge-verified` (`cos/bin/standing.py`) on real git repos (a bare origin whose PR heads live at `refs/pull/<n>/head` as on GitHub, a clone that moves main, and each task's worktree),
+GitHub's own repo of o/r and x/r that origin under `COS_GITHUB_URL`,
+which the merger fetches from,
 a real ledger,
 a stub admin `/query` holding each PR's `last`,
 a `machine.json` beside the ledgers whose `merge_repos` lists o/r,
 each task's claude lead's consult of a gpt reviewer answered at its head in the teammate log under `COS_STATE` (its independent review),
-stub `gh` (its GraphQL read of a PR, the merge's recheck and its read after the merge, from `live/<n>`, `MERGED` once `merged-<n>` exists, failing on a marker file;
+stub `gh` (its GraphQL read of a PR, the merge's recheck and its read after the merge, from `live/<n>`, its base branch's tip origin's main when read, `MERGED` once `merged-<n>` exists, failing on a marker file, after running the shell in `on-graphql` once;
 a page of review threads after cursor `c` from `pages/<c>`, failing when there is none;
-`cos evidence`'s read of the PR's head, from `heads/<n>`, and base, from `bases/<n>` if it exists;
+`cos evidence`'s read of the PR's head, from `heads/<n>`, and base, from `bases/<n>` if it exists, else origin's main;
 its merge failing while `merge-fails` exists, printing it, else making `merged-<n>`, unless `merge-queues` exists, as a merge queue takes it, and failing every GraphQL read after it while `merge-unreads` exists),
 a stub `ledger` that fails `ask`,
 the history read `show <task> --json`,
 or `cos evidence`'s `show --json <task>`,
 on a marker file,
+and runs the shell in `on-show` once on `cos evidence`'s,
 `rex-agents` and `reason-network`,
 and `tests/fixtures/bin/ps` first on `PATH`.
 A standing approval at head H merging at a later head H' that only merges main (`--match-head-commit H'`, the say `standing-merged:<seq>:`, the lead's and the human's notices naming both heads and the method, nothing more on the next run);
-a merge of main that resolves a conflict beside the PR's change, keeping both sides, merging, and one whose resolution rewrites the PR's own change, a line main changed too, lapsing (`merge <C>: a.txt conflicts where both parents change the same lines`);
-an evil merge (a path with no conflict changed) lapsing (`merge <C>: b.txt is not git's merge of its parents`), and one that moves a submodule with no conflict lapsing with `diff.ignoreSubmodules=all` in the lead's config;
+a merge of main that resolves a conflict beside the PR's change, keeping both sides, merging, and one whose resolution rewrites the PR's own change, a line main changed too, lapsing (`landing <H'> on main: a.txt conflicts where both sides change the same lines`);
+an evil merge (a path with no conflict changed) lapsing (`landing <H'> on main: b.txt is not as git merges <H> with main`), and one that moves a submodule with no conflict lapsing with `diff.ignoreSubmodules=all` in the lead's config;
 a merge of anything but the base lapsing: of a merge commit never in main whose own conflict resolution stays in its conflicted path, or the PR merged into main's tip (its first parent main's);
 a commit of the lead's own lapsing, even inside a series of merges of main;
 the task naming another PR than the one approved, or Restate's read another base, lapsing;
-in one sweep, both made with plumbing, a merge that also changes a path that differs from the PR's only by a CR lapsing, naming it as git quotes it, and a merge of main into a PR whose change is to a path that is not UTF-8 merging;
-a lapse asking the human under `standing-lapsed:<seq>`, then noting `standing-lapsed:<seq>:` on the task, leaving no live approval and writing nothing on the next run, a new standing approval at the new head live again;
-a lapse whose ask fails ending nothing, with its stderr line and a wait's, the next run asking, then ending the approval;
+in one sweep,
+both made with plumbing,
+a merge that also changes a path that differs from the PR's only by a CR lapsing,
+naming it as git quotes it,
+and a merge of main into a PR whose change is to a path that is not UTF-8 merging,
+its review at the earlier head judged by `cos evidence` in the merger's own repo,
+where GitHub's base commit is,
+though the worktree lacks it;
+a lapse noting `standing-lapsed:<seq>:` on the task, then asking the human under `standing-lapsed:<seq>`, then noting `standing-told:<seq>:`, leaving no live approval and writing nothing on the next run, a new standing approval at the new head live again;
 the human's reject of another of the task's items leaving the approval live, a later reject of the approved item ending it, a standing approval after it live;
 evidence not yet at H' waiting and failing there lapsing, a review waiver the lead set itself too;
 `cos evidence` unable to read the open task ("no open task") waiting, with one stderr line, nothing lapsed, its wait noted without `cos evidence`'s own words (`cos evidence could not read the PR, the task or the repo`);
-a gpt reviewer's answer to the claude lead at the approved head keeping the approval through a clean merge of main, and, once GitHub's base commit is one the worktree lacks, `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
+a gpt reviewer's answer to the claude lead at the approved head keeping the approval through a clean merge of main, and, once GitHub's base commit is one the merger's repo lacks, `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
 a check log not yet written at H' waiting, a failed one lapsing, a passing one merging;
 a task with no check field lapsing, and a check log holding bytes that are not UTF-8 read to its footer, the next task judged too;
 open review threads, changes requested, a closed PR and the chief's held= at H' lapsing;
 CONFLICTING, UNKNOWN, checks pending and a stale read waiting, the stale one naming when it was read;
-what a wait waits on noted once (`standing-waits:<seq>@<sha7>: <why>`) until it changes, by bare and `--auto` runs alike and never by `--dry-run`, a failed fetch noted as `git fetch failed` while each run prints git's own words, a stale read noted once over two runs, and no wait asking anyone;
-a head past the last read waiting, and a failed fetch waiting with one stderr line;
-the PR's head and base fetched into `refs/cos/verify/<n>/`, the lead's `FETCH_HEAD` and `origin/main` left as they were;
-the base the commit Restate read with the head, not what the lead's origin serves: a lead whose origin is a copy whose main holds its own commit too lapsing on that commit;
-a read with no base commit, or one the fetch did not bring, waiting, then merging;
+what a wait waits on noted once (`standing-waits:<seq>@<sha7>: <why>`) until it changes,
+by bare and `--auto` runs alike and never by `--dry-run`,
+a failed fetch from GitHub noted as `git fetch failed` while each run prints git's own words,
+a stale read noted once over two runs,
+and no wait asking anyone;
+a head past the last read waiting, and a failed fetch from GitHub waiting with one stderr line;
+the base GitHub's main, not what the lead's origin serves: a lead whose origin is a copy whose main holds its own commit too lapsing on that commit;
 a PR after another merging once that one merged, though its read names main from before that merge (GitHub's `baseRefOid` moves only when the PR is updated);
 a merge waiting, with one stderr line and nothing merged, when held= or a reject is written while `cos evidence` reads, or GitHub reads another head, then merging once GitHub reads it as judged;
 that GitHub read lapsing the approval on another base, an open thread or changes requested;
@@ -54,12 +65,12 @@ with no reviewer's answer,
 lapsing on `cos evidence --strict`'s exit (`independent review: none at <sha7>, and --strict takes no waiver (...)`),
 though `cos evidence`'s output holds a line like a reviewer's answer (the lead's brief-check Agent call names a subagent type that holds one),
 and a reviewer's answer beside the waiver merging;
-a check field changed while `cos evidence` reads lapsing on the read right before the merge (`its check is make full, and its check log at <sha7> ran make test`), unmerged, and judged with the new field lapsing the same way;
-a check log at H' whose `# sha:` header names H lapsing on `cos evidence`'s `is for another head`;
+a check field changed while `cos evidence` reads waiting on the ledger's read right before the merge (`its task changed since it was judged`), unmerged, and the next run, judging with the new field, lapsing (`its check is make full, and its check log at <sha7> ran make test`);
+a check log at H' whose `# sha:` header names H lapsing (`its check log at <H'> is for another head (<H>)`);
 101 review threads, the first 100 resolved on the PR's read: the next page (asked for by its `endCursor`) unreadable waiting, its thread 101 open lapsing, and resolved merging;
-GitHub's last read waiting when it reads the base at another commit than the one judged, then merging once it reads that one;
+GitHub's last read waiting when it reads main's tip at another commit than the one judged, then merging once it reads that one;
 that read naming the PR in another repo (a moved one), Corgea's or another listed one, lapsing;
-a ledger linked into the state root from elsewhere judged by the root's merge list (none), not the one beside its target (o/r): nothing judged or merged;
+a ledger linked into the state root from elsewhere judged by the root's merge list (none), not the one beside its target (o/r): nothing judged or merged, found under the root or named by `LEDGER_DIR`, the link;
 a `* merge=union` line in the lead's `.git/info/attributes`, or one naming a merge driver of the lead's config, leaving a conflict on the PR's own line a conflict, so a merge that keeps both lines or the PR's alone lapses;
 a system attributes file that picks the union driver leaving that conflict a conflict too: git reads that file at a path fixed when it was built (`git var GIT_ATTR_SYSTEM`), which no test can write, so a `git` first on `PATH` reads a stand-in unless `GIT_ATTR_NOSYSTEM` is 1, as git does;
 a `standing` field set by `ledger set` and a plain approve approving nothing;
@@ -73,25 +84,25 @@ a clean merge of main (H as 7 characters, H' as `HEAD`, the base as a ref or an 
 `void:` and exit 1 for the evil merge,
 a merge that rewrites the PR's change to resolve a conflict,
 a commit of the lead's own (also once the PR merged into main, and one a replace ref in the lead's repo dresses as a clean merge of main),
-a merge that moves the line the PR inserts past the base's (`merge <C>: f is not git's merge of its parents`) and an H the repo does not hold;
+a merge that moves the line the PR inserts past the base's (`landing <H'> on m2: f is not as git merges <H> with m2`) and an H the repo does not hold;
 exit 2 and one stderr line for a base or head git cannot read, no repo, or one argument.
-`--covers` on commits made with plumbing in main's repo, `--base` the base's commit: a merge of the base keeps the approval only as git's merge of its parents.
+`--covers` on commits made with plumbing in main's repo, `--base` the base's commit: a merge of the base keeps the approval only as git's merge of H with it.
 Where git merges cleanly it keeps git's tree alone: a line the base adds inside an `if` the PR wraps in another,
 moved one `fi` lower,
-voids (`run.sh is not git's merge of its parents`),
+voids (`run.sh is not as git merges <H> with m`),
 as does `a b a` for git's `b a a` (fork `a`, PR `a a`, base `b a`),
 and a path git merges cleanly changed,
 added or dropped.
-Where git conflicts on edits to adjacent lines, both applied keep it and any other resolution voids (`f is not both parents' changes applied to their merge-base`);
-edits to one line by both, or insertions by both at one place, void however resolved (`f conflicts where both parents change the same lines`);
+Where git conflicts on edits to adjacent lines, both applied keep it and any other resolution voids (`f is not both sides' changes applied to their merge-base`);
+edits to one line by both, or insertions by both at one place, void however resolved (`f conflicts where both sides change the same lines`);
 a conflicted path whose mode one side or the merge changes,
 or that both add,
-voids (`f conflicts and is not a regular file of one mode in the merge-base, both parents and the merge`),
+voids (`f conflicts and is not a regular file of one mode in the merge-base, both sides and what lands`),
 one holding a NUL byte in its first 8000 voids as git reports it (`f is in a conflict git reports as CONFLICT (binary)`),
 and one holding one past them,
 which git merges as text,
 voids by the line rule (`f conflicts and is not text`),
-parents with two merge-bases void (`f conflicts and its parents have 2 merge-bases`),
+H and the base with two merge-bases void (`f conflicts and <H> and m have 2 merge-bases`),
 a line the PR leaves with no newline at its end and one the base adds after it,
 run together,
 void (`f conflicts where a line with no newline at its end would run into the next`),
@@ -99,3 +110,22 @@ and a merge git conflicts on in no one file (the base splits a directory evenly 
 though its tree is git's own,
 voids (`d is in a conflict git reports as CONFLICT(directory rename unclear split)`),
 and so does that split beside a text conflict in another file resolved keeping both sides (git names that file alone conflicted).
+What lands judged,
+not each merge: H turns `colour` red to blue and adds a note,
+the base turns it blue,
+then red again,
+and H' merges each base commit in turn as git does,
+landing red where git's merge of H with the base is blue: `--covers` voids it (`landing <H'> on m: colour is not as git merges <H> with m`),
+and so does the merger against GitHub's main.
+The merger fetching the PR's head and main from GitHub into `<state root>/.verify/o/r.git` (no `hooks`), merging though the lead's origin is gone, its `reference-transaction` hook never run and its refs as they were.
+A PR URL with a query, a fragment holding a second PR's URL, or a trailing slash never judged, listed or merged.
+The ledger read last, right before the merge, after GitHub's: a reject or a changed evidence field written during GitHub's read waits (`its standing approval changed since it was judged`, `its task changed since it was judged`), unmerged.
+`cos evidence --strict` judging the head judged: GitHub's head moved with evidence,
+check log and review there while it reads waits (`cos evidence read another head or PR than the one judged: cos-evidence: a: head: GitHub reads <J>, not <H>`),
+and a check log at H rewritten for another head during GitHub's read lapses (`its check log at <H> is for another head (<J>)`).
+A lapse whose ask fails: its note written, stdout saying the human is not told yet, the thread resolving merging nothing, the next run asking (`told the human: ...`) and noting `standing-told:<seq>:`, and the run after writing nothing.
+A base whose branch merges through GitHub's merge queue (`mergeQueue`) lapsing unsubmitted, `--dry-run` saying the same.
+`--dry-run` reading the review thread page the merge reads, an open thread there lapsing, noting nothing.
+Review thread pages whose cursor does not advance waiting (`GitHub's review thread pages do not advance`), the page asked once, and the next PR merged in the same sweep.
+An after= that names no task waiting (`after ghost, which names no task`), `cos queue` showing it as merging; then, with a task by that name open, `whose PR has not merged`; and once it is done, merging.
+A reject of the PR's stalled row ending its approval; and a lapsed PR with no PR read in Restate listed by `cos queue` as a stalled row, with its URL and why.

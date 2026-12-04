@@ -269,7 +269,7 @@ class Board(unittest.TestCase):
     def test_an_unreachable_restate_is_one_line_and_exit_1(self):
         self.admin.shutdown()
         self.admin.server_close()
-        for args, out in ((("board",), ""), (("board", "--all"), f"== cos-x ({self.ledger.resolve()})\n")):
+        for args, out in ((("board",), ""), (("board", "--all"), f"== cos-x ({self.ledger})\n")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
             self.assertEqual((got.returncode, got.stdout), (1, out), args)
             self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: POST \S+/query: [^\n]*\n\Z")
@@ -340,7 +340,7 @@ class Board(unittest.TestCase):
         self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
         every = self.cos("board", "--all", env=env)
         self.assertEqual((every.returncode, every.stdout.splitlines()),
-                         (1, [f"== cos-x ({self.ledger.resolve()})", *section]))
+                         (1, [f"== cos-x ({self.ledger})", *section]))
         self.assertEqual(self.calls(), "", "no Rex or gh call")
 
     def test_live_reads_github_and_rex_and_writes_nothing(self):

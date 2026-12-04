@@ -15,7 +15,7 @@ which is no review;
 it passes a `reviewer`'s answer by another family at the PR head with an `independent review: <teammate> <thread> (<model>) at <sha7>` line;
 a task whose `model` names no family takes its `harness`'s: an `opus` lead on `claude:opus:high` is refused a `claude-opus-5-5` answer, a codex lead a `gpt` one while a `reviewer-claude`'s passes, an `agy` lead on gemini a gemini one, and an `agy` lead on another model has no family and is refused.
 In a git worktree whose PR base commit (`baseRefOid`) moved,
-an answer at an older head passes when each commit since is a merge of that base and git's merge of its parents (`cos merge-verified --covers`): one merge,
+an answer at an older head H passes when each commit since is a merge of that base and what the head lands on it is git's merge of H with it (`cos merge-verified --covers`): one merge,
 two (the second of a base edit two lines below the change),
 one of a base commit older than the PR's,
 and one that resolves a conflict beside the change keeping both sides;
@@ -27,9 +27,10 @@ or when the head dropped the reviewed commit or the worktree lacks it;
 a base commit the worktree lacks fails git, so it is refused as `could not judge`, which `cos merge-verified` waits on.
 The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it);
 one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason (a space or one newline) are refused with the missing review.
-`--strict`, as `cos merge-verified` runs it, refuses the chief's waiver alone (`independent review: none at <sha7>, and --strict takes no waiver (...)`) and passes a reviewer's answer beside it.
+`--strict <head> <PR URL>`, as `cos merge-verified` runs it, refuses the chief's waiver alone (`independent review: none at <sha7>, and --strict takes no waiver (...)`) and passes a reviewer's answer beside it;
+it fails first when GitHub's head is not the one named (`head: GitHub reads <sha>, not <head>`) or the task's PR not the one named (`pr: the task's is <url>, not <PR URL>`).
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
-No task, two tasks, `--strict` with no task, or another flag before the task prints the usage line, `cos evidence [--strict] <task>`.
+No task, two tasks, `--strict` with no head, PR or task, a head that is not 40 hex digits, or another flag before the task prints the usage line, `cos evidence [--strict <40-hex head> <PR URL>] <task>`.
 With a `check` field it refuses a PR head with no `cos check` log, a red log, a log for another command and a passing log whose `# sha:` header names another head, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line;
 a log `cos check` itself wrote passes, end to end.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.

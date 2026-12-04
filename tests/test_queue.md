@@ -50,7 +50,8 @@ a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<s
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
-`cos decide --standing` on several ids recording a standing approval at each one's head, PR and base with no merge, telling a reachable lead that a commit of its own ends it, refused on an ask and inside an agent;
+`cos decide --standing` on several ids, each `<id>@<head>`, recording a standing approval at each one's head, PR and base with no merge, telling a reachable lead that a commit of its own ends it, refused on an ask and inside an agent;
+refused with nothing written for an id that names no head, `--sha` beside two ids, or a head of 6 characters, another head or not hex (`head is <sha7> now, not <shown> as shown`), and `--sha <sha7>` with one id recording the whole head;
 with `tests/fixtures/bin/ps` first on `PATH` (every case's), `codex` among its parents with the markers empty refused by `cos decide` and `claude` with them unset refused by `--next`, with nothing written, and the human's decision recorded with `via: terminal`;
 `tests/test_human.py` runs every marker, parent and missing terminal through the check itself.
 `cos queue --next` showing one item in full with the recommended option,
@@ -65,7 +66,7 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
-its Merge when verified (`standing: true`) recording a standing approval at the head, PR and base shown with no merge, a `standing` that is not a boolean refused;
+its Merge when verified (`standing: true`) recording a standing approval at the head, PR and base shown with no merge, a `standing` that is not a boolean, or no `pr` or `base`, refused (400), and another base, PR or a head of 7 characters refused (409) with nothing written;
 its `/items` marking `when_verified` only the ready PRs whose repo is on the merge list, none once the list names another, and its page hiding the Merge when verified button for an item not so marked.
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
@@ -97,6 +98,7 @@ refused with nothing recorded and no `gh pr merge` once the head moved,
 Hold recording nothing,
 Merge when verified recording a standing approval at the head its label names,
 its PR and its base (`via: dialog`) with no merge,
+and recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`),
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 and a session with no `COS_ROLE` recording nothing.
@@ -111,6 +113,8 @@ not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
 an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
+its text showing the PR,
+base and whole head that approves,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma), never for no list, another repo or an entry that is no <owner>/<repo>, and never for a Corgea repo, listed in any case.

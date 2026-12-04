@@ -86,4 +86,8 @@ a write that adds a repo to the merge list (in any case, or after `off`) refused
 the other keys in the same write included,
 while naming a listed repo again,
 removing one and `off` go through for anyone and the human (no marker, the fixture `ps` showing a terminal) adds one.
+A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.
+An agent's shrink of the merge list (`a/x,b/y` to `a/x`) is judged against the file it replaces: with the human's `off` written during its probe (the stub `reason-network who` writes it) it is refused as adding `a/x`, and `off` stays.
+With `LEDGER_DIR` a ledger linked into the state root from elsewhere, `cos machine` and `cos machine --write` read and write the state root's `machine.json`, the one `human.merge_repos` reads for that ledger, never the one beside the link's target.
+`effects.ledgers()` then finds that state root and the link in it.
 `transcript_home` skips a transcript the glob finds but stat does not (a dangling link) and returns the account whose copy exists.

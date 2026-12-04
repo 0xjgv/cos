@@ -185,14 +185,24 @@ got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "waived by the chief: exit
 [[ $got == "review waived by driver: doc-only: a README line" ]] || fail "waived by the chief: got '$got'"
 # --strict, as cos merge-verified runs it, takes no waiver: only a reviewer's answer passes.
 status=0
-"$root/bin/cos-evidence" --strict a >"$tmp/out" 2>"$tmp/err" || status=$?
+"$root/bin/cos-evidence" --strict "$sha" "$pr" a >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: independent review: none at 1111111, and \
 --strict takes no waiver (review waived by driver: doc-only: a README line)" ]] ||
   fail "--strict, the chief's waiver alone: exited $status, stderr '$(cat "$tmp/err")'"
 evidence "$cites"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
-got=$("$root/bin/cos-evidence" --strict a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
+got=$("$root/bin/cos-evidence" --strict "$sha" "$pr" a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
 [[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111" ]] || fail "--strict, a reviewer's answer: got '$got'"
+# --strict judges only the head and PR it names: GitHub's head or the task's PR another fails before anything else.
+other=2222222222222222222222222222222222222222
+for args in "$other $pr|head: GitHub reads $sha, not $other" \
+  "$sha https://github.com/o/r/pull/2|pr: the task's is $pr, not https://github.com/o/r/pull/2"; do
+  status=0
+  # shellcheck disable=SC2086
+  "$root/bin/cos-evidence" --strict ${args%%|*} a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${args#*|}" ]] ||
+    fail "--strict ${args%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
+done
 evidence
 waive a "mine"
 refuses "waived by the lead, after the chief" "cos-evidence: a: review_waived set by a; only the chief (driver) may waive
@@ -308,9 +318,11 @@ task "" "" done
 refuses "done task" "cos-evidence: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-evidence: a: no open task"
-for args in "" "--strict" "--strict a b" "--x a"; do
+for args in "" "--strict" "--strict a b" "--strict $sha $pr" "--strict 1111111 $pr a" "--strict $sha $pr a b" \
+  "--x a"; do
   # shellcheck disable=SC2086
-  [[ $("$root/bin/cos-evidence" $args 2>&1 || true) == "cos-evidence: usage: cos evidence [--strict] <task>" ]] ||
+  [[ $("$root/bin/cos-evidence" $args 2>&1 || true) == \
+    "cos-evidence: usage: cos evidence [--strict <40-hex head> <PR URL>] <task>" ]] ||
     fail "usage: '$args'"
 done
 

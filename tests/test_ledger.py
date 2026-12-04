@@ -112,7 +112,7 @@ class Ledger(unittest.TestCase):
 
     def test_field_clears(self):
         self.run_l("new", "x", "X", "--lead", "ana")
-        self.run_l("set", "x", "pr=12", "lead=")
+        self.run_l("set", "x", "pr=https://github.com/o/r/pull/12", "lead=")
         self.run_l("set", "x", "pr=")
         t = self.json("show", "x")
         self.assertEqual((t["lead"], t["fields"]), (None, {}))
@@ -308,7 +308,7 @@ class Ledger(unittest.TestCase):
 
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")
-        self.run_l("set", "login", "pr=https://x/pull/7")
+        self.run_l("set", "login", "pr=https://github.com/o/r/pull/7")
         self.run_l("say", "login", "running the suite again")
         self.run_l("say", "login", "Decision: keep sessions in Postgres", who="ana")
         self.run_l("say", "login", "lesson: the cookie TTL hid the bug")
@@ -319,13 +319,14 @@ class Ledger(unittest.TestCase):
         self.assertEqual([(n["task"], n["tag"], n["text"]) for n in out["notes"]], [
             ("login", "decision", "keep sessions in Postgres"), ("login", "lesson", "the cookie TTL hid the bug"),
             ("cache", "decision", "no Redis on-prem")])
-        self.assertEqual(out["tasks"]["login"], {"title": "Fix login", "state": "todo", "pr": "https://x/pull/7"})
+        self.assertEqual(out["tasks"]["login"],
+                         {"title": "Fix login", "state": "todo", "pr": "https://github.com/o/r/pull/7"})
         self.assertEqual([n["text"] for n in self.json("recall", "postgres")["notes"]], ["keep sessions in Postgres"])
         self.assertEqual([n["task"] for n in self.json("recall", "cache")["notes"]], ["cache"])  # task id matches
         self.assertEqual([n["tag"] for n in self.json("recall", "--tag", "status")["notes"]], ["status"])
         self.assertEqual(self.json("recall", "--tag", "lesson", "redis")["notes"], [])
         text = self.run_l("recall").stdout
-        self.assertIn("login (todo) Fix login https://x/pull/7", text)
+        self.assertIn("login (todo) Fix login https://github.com/o/r/pull/7", text)
         self.assertIn("ana decision: keep sessions in Postgres", text)
         self.assertNotIn("running the suite", text)
         self.assertIn("nothing recalled", self.run_l("recall", "nope").stdout)
@@ -468,7 +469,7 @@ class Ledger(unittest.TestCase):
                     ("approve", *ready, "--sha", "a" * 40, "--base", "main", "--standing"),
                     ("approve", *ready, "--sha", "a" * 40, "--pr", url, "--standing"),
                     ("approve", *ready, "--sha", "a" * 40, *pr, "--base", "", "--standing"),
-                    ("approve", *ready, "--sha", "a" * 40, "--pr", url),
+                    ("approve", "--id", "l:ask:#2", "--kind", "ask", "--sha", "a" * 40, "--pr", url),
                     ("approve", *ready, "--sha", "a" * 40, "--base", "main")):
             r = self.run_l("decide", "x", *bad, "--json", ok=False)
             self.assertEqual(json.loads(r.stderr)["error"], "bad_standing", bad)
@@ -482,14 +483,54 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("standing", e)
         r = self.run_l(*argv, "--json", ok=False)
         self.assertEqual(json.loads(r.stderr)["error"], "decided")
-        # A head decided before the item's latest standing approval is the human's to decide again (its approval
-        # lapsed at a head the human had rejected), once.
+        # A head decided before a standing approval's lapse (cos merge-verified's standing-lapsed:<seq> note) is the
+        # human's to decide again, once: not before the lapse, whatever approval came since.
         reject = ("decide", "x", "reject", "--reason", "again", "--id", "l:ready:x", "--kind", "ready", "--sha")
         self.json(*reject, "b" * 40)
-        self.json(*argv[:7], "--sha", "c" * 40, "--pr", url, "--base", "main", "--standing")
+        seq = self.json(*argv[:7], "--sha", "c" * 40, "--pr", url, "--base", "main", "--standing")["seq"]
+        r = self.run_l(*reject, "b" * 40, "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "decided")
+        self.run_l("say", "x", f"standing-lapsed:{seq}: its lead committed 9999999")
         self.json(*reject, "b" * 40)
         r = self.run_l(*reject, "b" * 40, "--json", ok=False)
         self.assertEqual(json.loads(r.stderr)["error"], "decided")
+
+    def test_decide_keys_a_prs_decisions_by_task_and_pr_whether_its_row_was_ready_or_stalled(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        self.allow("o/r")
+        url = "https://github.com/o/r/pull/1"
+        stalled = ("decide", "x", "reject", "--reason", "no", "--id", "l:stalled:x", "--kind", "stalled", "--pr", url)
+        ready = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr", url)
+        # A stalled row's reject decides the PR at that head for its ready row too.
+        e = self.json(*stalled, "--sha", "a" * 40)
+        self.assertEqual((e["item"], e["pr"]), ("l:stalled:x", url))
+        r = self.run_l(*ready, "--sha", "a" * 40, "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "decided")
+        # Approved standing at another head, then lapsed: the stalled row the PR returns as is the human's to decide.
+        seq = self.json(*ready, "--sha", "b" * 40, "--base", "main", "--standing")["seq"]
+        self.run_l("say", "x", f"standing-lapsed:{seq}: its lead committed 9999999")
+        self.json(*stalled, "--sha", "a" * 40)
+        # Another PR's decisions are its own.
+        other = "https://github.com/o/r/pull/2"
+        self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr", other, "--sha", "a" * 40)
+
+    def test_a_pr_url_is_exactly_githubs_or_refused(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        self.allow("o/r, x/r")
+        for url in ("https://github.com/o/r/pull/1?x=1", "https://github.com/o/r/pull/1#https://github.com/x/r/pull/2",
+                    "https://github.com/x/r/pull/2/../../../o/r/pull/1", "https://github.com/o/r/pull/1/",
+                    "http://github.com/o/r/pull/1", "https://github.com/o/r/pull/01"):
+            with self.subTest(url=url):
+                r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40,
+                               "--pr", url, "--base", "main", "--standing", "--json", ok=False)
+                self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
+                r = self.run_l("set", "x", f"pr={url}", "--json", ok=False)
+                self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
+        self.assertEqual([e["kind"] for e in self.log()], ["new"])
+        self.json("set", "x", "pr=https://github.com/o/r/pull/1")
+        self.json("set", "x", "pr=")
 
     def test_decide_standing_refuses_a_repo_off_the_merge_list_and_every_corgea_one(self):
         self.human()

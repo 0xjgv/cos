@@ -1,6 +1,7 @@
 """Whether the human runs this process: the check every cos decision passes (ledger decide, and through it cos decide,
-cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the chief; and
-the repos the human lets cos merge a PR of when verified (merge_repos), which ledger decide checks too.
+cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the chief; the
+repos the human lets cos merge a PR of when verified (merge_repos), which ledger decide checks too; and the one form of
+PR URL those checks and the merge take (pr_ref).
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -77,6 +78,15 @@ def not_human(terminal=True):
     if broken:
         return f"pid {broken}'s parents cannot be traced"
     return None
+
+
+def pr_ref(url):
+    """(owner, repo, number) of url when it is exactly https://github.com/<owner>/<repo>/pull/<n>, no more: no query,
+    fragment, trailing slash or second PR reference, so the repo the merge list admits is the one every read and the
+    merge name; else None."""
+    m = re.fullmatch(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,9})", url or "") \
+        if isinstance(url, str) else None
+    return (m[1], m[2], int(m[3])) if m and m[2] not in (".", "..") else None
 
 
 def merge_repos(ledger):

@@ -26,7 +26,10 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
-PR_REPO = re.compile(r"github\.com/([^/]+/[^/]+)/pull/")
+# cos merge-verified's note that ends a standing approval (standing-lapsed:<seq>: why): a PR decided before it is the
+# human's to decide again.
+LAPSED = "standing-lapsed:"
+BAD_PR = "is not a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more"
 
 
 class Refuse(Exception):
@@ -160,6 +163,8 @@ def cmd_set(store, a):
             closed = s.tasks[req]["state"]
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
+        # The one form cos merge-verified, cos queue and cos decide judge a PR by (human.pr_ref).
+        need(not fields.get("pr") or human.pr_ref(fields["pr"]), "bad_pr", f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
@@ -230,9 +235,9 @@ def cleared(store, tid, item):
 
 
 def repo_of(url):
-    """<owner>/<repo>, lowercase, of a GitHub PR URL; "" for anything else."""
-    m = PR_REPO.search(url or "")
-    return m[1].lower() if m else ""
+    """<owner>/<repo>, lowercase, of a GitHub PR URL (human.pr_ref); "" for anything else."""
+    ref = human.pr_ref(url)
+    return f"{ref[0]}/{ref[1]}".lower() if ref else ""
 
 
 def under_chief(store):
@@ -257,8 +262,9 @@ def cmd_decide(store, a):
     need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
          and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "
                                               "--sha <its 40-hex head> --pr <its URL> --base <its base branch>.")
-    need(a.pr is None and a.base is None or a.standing, "bad_standing",
-         "--pr and --base name the PR and the base a --standing approval approves.")
+    need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
+         "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
+    need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one.
     need(not a.standing or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
          f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
@@ -274,12 +280,20 @@ def cmd_decide(store, a):
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
         if a.verdict != "note" and a.sha:
-            # A standing approval decides no head, and the item's latest one reopens each head decided before it: once
-            # it lapses, its head, or one the PR returned to, is the human's to decide again (cos queue lists it).
-            mine = [e for e in events if e.get("kind") == "decision" and e.get("item") == a.id]
-            since = max((i + 1 for i, e in enumerate(mine) if e.get("standing")), default=0)
-            need(not any(not e.get("standing") and e.get("sha") == a.sha and e.get("verdict") != "note"
-                         for e in mine[since:]),
+            # A PR's decisions are the task's on that PR, from its ready item or its stalled one (a decision that
+            # names no PR is of the task's). A standing approval decides no head, and its lapse reopens each head
+            # decided before that lapse: the human's to decide again (cos queue lists it).
+            pr = a.kind in ("ready", "stalled")
+
+            def same(e):
+                if not pr:
+                    return e.get("item") == a.id
+                return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
+                    and (not e.get("pr") or not a.pr or e["pr"] == a.pr)
+            since = max((e.get("seq", 0) for e in events if pr and e.get("kind") == "say" and e.get("task") == task
+                         and str(e.get("text")).startswith(LAPSED)), default=0)
+            need(not any(e.get("kind") == "decision" and e.get("seq", 0) > since and same(e) and not e.get("standing")
+                         and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
             return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
@@ -287,7 +301,8 @@ def cmd_decide(store, a):
                                         "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
                                         "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {}),
-                                        **({"standing": True, "pr": a.pr, "base": a.base} if a.standing else {})})
+                                        **({"pr": a.pr} if a.pr else {}),
+                                        **({"standing": True, "base": a.base} if a.standing else {})})
         written = [e]
         if a.answer is not None:
             written.append(store.append(events + written, 0, {
@@ -527,7 +542,7 @@ def parser():
           help="approve a ready PR to merge when verified, at a later head that only merges its base too (cos "
                "merge-verified): with its full --sha, --pr and --base, its repo on the merge list (machine.json's "
                "merge_repos)"),
-        A("--pr", help="the PR URL a --standing approval approves"),
+        A("--pr", help="the PR URL of a ready or stalled item, which a --standing approval approves"),
         A("--base", help="the base branch a --standing approval approves"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
