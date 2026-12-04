@@ -909,7 +909,7 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 
 `PR` keeps one record per wake key in `wakes`: the last 20 read, a key read again counting as the newest, and the current key's and the live offer's however old.
 An answered key 20 newer keys pushed out is offered again should it come back.
-A record holds the wake's packet, when it was first sent to and read by each session, and each session's backoff.
+A record holds the wake's packet, when it was first sent to and read by each session (a session back live forgets the reads of wakes the PR moved past), and each session's backoff.
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late report, timer or offer of a key the PR has moved past changes nothing.
@@ -926,7 +926,7 @@ the `cos teammate host` of that machine,
 and waits up to `COS_DELIVER_S` seconds (90) for the host to resolve the awakeable with its reply (`{id, result, why}`) at the orchestrator's ingress.
 The host sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
 It types a wake into one session at most once per ack delay, the `ack_s` the request carries from the orchestrator: a request for the same PR and wake key within it replies `delivered` and sends nothing.
-`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack;
+`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack (from this read once that first delay ran out);
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
 `unknown`, no reply, or a reply to another `id` backs the candidate off from that wake and holds it for the next read, which offers it with a new `id` to the first candidate not backed off, that one again once its backoff is up.
 A failover (an ack timer, a session's end) gives it to an active candidate even backed off.

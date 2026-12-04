@@ -1021,6 +1021,22 @@ class FlipTests(Wakes, unittest.TestCase):
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(616)], [conv(616, 1)] * 2)
         self.assertEqual(self.wake(616)["phase"], "held")
 
+    def test_a_session_back_live_while_its_wake_was_away_gets_it_afresh_when_it_comes_back(self):
+        self.subscribe(617, 1)
+        self.observe(617)
+        self.observe(617, "c2", flags=())
+        self.session(617, 1, True)
+        time.sleep(int(self.ACK_S) + 1)
+        self.observe(617, "c3")
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(617)], [conv(617, 1)] * 2)
+        self.assertEqual((self.statuses(617), self.wake(617)["phase"]), ([("1", "active", None)], "held"))
+
+    def test_a_take_of_a_missed_wake_its_session_read_starts_a_new_ack_delay(self):
+        self.missed(618, 1)
+        self.call(618, "subscribe", {"sub": sub(618, 1), "take": True})
+        self.assertEqual((self.statuses(618), self.wake(618)["phase"], self.state(618).get("owner")),
+                         ([("1", "active", None)], "held", conv(618, 1)))
+
     def test_the_session_a_wake_reached_acks_it_while_its_failover_waits_on_another(self):
         self.subscribe(615, 1, 2)
         s = self.observe(615)
@@ -1325,6 +1341,19 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((self.state(292)["owner"], w["to"], w["phase"]), (conv(292, 2), conv(292, 2), "held"),
                          "the first offer's late delivered report changes nothing")
         self.assertEqual([e.split()[1] for e in self.sends(292)], ["a292/s1", "a292/s2"])
+
+    def test_a_delivery_of_an_offer_another_session_took_since_lets_its_session_ack(self):
+        self.subscribe(294, 1, 2)
+        self.flag("slow-a294_s1")
+        url, s = URL.format(294), pr_state(294)
+        self.h.send("PR", url, "observe", {"s": s, "cycle": "c1"}, f"observe:{url}:c1")
+        wait_until(lambda: self.sends(294))
+        self.call(294, "subscribe", {"sub": sub(294, 2), "take": True})
+        wait_until(lambda: conv(294, 1) in self.wake(294).get("read", {}))
+        self.wait_undelayed(294)
+        w = self.wake(294)
+        self.assertEqual((self.state(294)["owner"], w["to"], w["phase"]), (conv(294, 2), conv(294, 2), "held"))
+        self.assertEqual(self.ack(294, 1), {"acked": True, "key": s["wake_key"], "popped": None})
 
     def test_a_late_report_for_an_older_offer_changes_nothing(self):
         self.subscribe(210, 1, 2)

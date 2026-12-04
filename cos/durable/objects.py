@@ -179,6 +179,13 @@ def forgive(wakes, who):
             wakes[key] = dict(rec, backoff={k: v for k, v in rec["backoff"].items() if k != who})
 
 
+def began(rec, who, now):
+    """When who's ack delay for the wake rec began: at its read while that is still inside the ack delay, so a wake
+    that reaches it again gets only the time it had left, else now."""
+    read = rec["read"].get(who)
+    return read if read is not None and read + ack_s() > now else now
+
+
 def backed_off(rec, who, now):
     return (rec["backoff"].get(who) or {}).get("until", 0) > now
 
@@ -603,9 +610,9 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     """An Owner's answer to an offer, {owner, key, gen, result, why, address, started}: delivered makes it the owner
     and arms its ack timer (started: its machine resumed it with the wake); failed marks it offline with why and
     offers the wake to the next; unread (its machine replied unknown, or not at all) leaves the wake to the next
-    read, or, in a failover, to a retry timer. Or to an end notice, {owner, end: true, ok}. A delivered report for an
-    offer a read moved past records only that it reached its session; one for any other offer than the live one
-    changes nothing."""
+    read, or, in a failover, to a retry timer. Or to an end notice, {owner, end: true, ok}. A delivered report of an
+    offer no longer the live one (a read moved past it, another session took it) records only that it reached its
+    session, which can then ack the wake; any other report of such an offer changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
     if not isinstance(who, str) or not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
@@ -634,12 +641,10 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address}}")
     wakes, now = await load(ctx), await ctx.time()
     rec = wakes.get(key)
-    if rec and rec["phase"] == "stale" and result == "delivered" and who in rec["sent"]:
-        # A read moved past the wake while it was on its way: it reached who all the same.
-        wakes[key] = dict(rec, read={who: now, **rec["read"]})
-        await save(ctx, wakes)
-        return
     if not rec or (rec["phase"], rec.get("gen"), rec.get("to")) != ("offered", gen, who):
+        if rec and rec["phase"] != "answered" and result == "delivered" and who in rec["sent"]:
+            wakes[key] = dict(rec, read={**rec["read"], who: began(rec, who, now)})
+            await save(ctx, wakes)
         return
     subs = await entries_of(ctx)
     entry = next((s for s in subs if s["owner"] == who), None)
@@ -649,13 +654,10 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
         forgive(wakes, who)
-        rec = wakes[key]
-        # who's ack delay runs from its first read of the wake, so one that comes back after a read moved past it
-        # gets only the time it had left.
-        read = rec["read"].get(who, now)
+        rec, read = wakes[key], began(wakes[key], who, now)
         started = {"started": True} if arg.get("started") is True else {}
         await hold(ctx, wakes, key, dict(rec, phase="held", read={**rec["read"], who: read}, **started),
-                   timedelta(seconds=max(read + ack_s() - now, 0)))
+                   timedelta(seconds=read + ack_s() - now))
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(now)))
         wakes[key] = back_off(rec, who, now)
@@ -727,11 +729,11 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
     forgive(wakes, me)
-    # A session back live gets a new ack delay for each wake it read that a read has since moved past, so a wake
-    # whose key comes back reaches it again rather than counting it gone.
+    # A session back live has not read the wakes a read has since moved past: one whose key comes back is offered to
+    # it afresh rather than counting it gone.
     for k, r in wakes.items():
         if k != key and r["phase"] in ("stale", "missed") and me in r["read"]:
-            wakes[k] = dict(r, read={**r["read"], me: int(now)})
+            wakes[k] = dict(r, read={c: at for c, at in r["read"].items() if c != me})
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:
