@@ -150,11 +150,15 @@ def read(state, idea_rows):
     verdict; by ledger, the key of every item ever asked in it, open or answered), read straight from each ledger's
     events.jsonl, as distill.closed_tasks does."""
     given, ideas, asks, keys = causes(idea_rows), [], {}, {}
-    # A ledger a symlink beside it also names (cos-app for cos-App) is read once, under its own name, so its asks are
-    # filed under one key.
+    # A ledger the state root names more than once (a symlink beside it, as cos-app for cos-App, or one that is all
+    # that is left of a moved ledger) is read once, under its own name, else its first; an ask keyed under any of its
+    # names is its, and keys holds its keys under each name, so an idea filed by an alias's task is told there.
+    names = {}
     for name in sorted(os.listdir(state)):
-        if not ledger_dir(state, name) or os.path.islink(os.path.join(state, name)):
-            continue
+        if ledger_dir(state, name):
+            names.setdefault(os.path.realpath(os.path.join(state, name)), []).append(name)
+    for every in names.values():
+        name = next((n for n in every if not os.path.islink(os.path.join(state, n))), every[0])
         items, decisions, earlier = {}, {}, set()
         for e in committed(os.path.join(state, name, "events.jsonl")):
             if e.get("kind") == "ask":
@@ -169,6 +173,7 @@ def read(state, idea_rows):
             elif e.get("kind") == "decision" and e.get("by") == "human" and isinstance(e.get("n"), int):
                 decisions[e["n"]] = e
         keys[name] = {i["key"] for i in items.values() if i["key"]}
+        keys.update((n, keys[name]) for n in every)
         for i in items.values():  # in the order filed: earlier holds the seqs of the ideas filed before i
             said = flag.parse(i["text"])
             if i["to"] == IDEAS and i["task"] is None and i["actor"] == "flag" and said and said["word"] == "IDEA":
@@ -176,7 +181,7 @@ def read(state, idea_rows):
                 ideas.append(dict(i, source=said["who"], idea=said["issue"], problem=said["problem"],
                                   evidence=said["evidence"], cause=given.get((name, i["seq"]), {}).get("cause")))
             elif i["to"] == "human" and i["key"].startswith(ASK):
-                covers = covered(name, i["key"])
+                covers = next(filter(None, (covered(n, i["key"]) for n in [name, *every])), None)
                 ours = (i["actor"], i["task"], i["options"]) == ("driver", None, OPTIONS) and covers \
                     and set(covers) <= earlier
                 a = asks[name, i["seq"]] = dict(i, covers=covers if ours else None, decision=decisions.get(i["seq"]))

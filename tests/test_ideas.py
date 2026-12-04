@@ -421,6 +421,39 @@ class IdeasTests(unittest.TestCase):
         self.assertEqual([a["key"] for a in self.asks()], [f"idea-ask:cos-x:{n}"])
         self.assertNotIn("twin", self.report())
 
+    def test_a_ledger_renamed_with_its_old_name_left_as_a_symlink_keeps_its_decisions(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "later")
+        (self.state / "cos-x").rename(self.state / "cache")
+        (self.state / "cos-x").symlink_to(self.state / "cache")
+        self.distill()
+        self.assertEqual(self.asks("cache"), [])
+
+    def test_a_ledger_whose_only_name_is_a_symlink_is_still_read(self):
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "drop")
+        (self.state / "cos-x").rename(self.tmp / "moved")
+        (self.state / "cos-x").symlink_to(self.tmp / "moved")
+        self.distill()
+        self.assertEqual(self.item(n), ("answered", f"dropped by the human (ask #{ask['n']})"))
+        self.assertEqual(self.asks(), [])
+
+    def test_an_idea_filed_from_an_alias_of_its_ledger_tells_that_ledger(self):
+        (self.state / "twin").symlink_to(self.state / "cos-a")
+        n = self.idea("twin/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
+        self.distill()
+        [ask] = self.asks()
+        self.decide(ask["n"], "approve", "build")
+        self.distill()
+        self.assertEqual([i["key"] for i in self.items("cos-a")], [f"idea-outcome:cos-x:{n}:{ask['n']}"])
+
     def test_rows_never_share_an_ask_whatever_their_names(self):
         (self.state / "cos y").mkdir()
         (self.state / "cos y/events.jsonl").write_text("")

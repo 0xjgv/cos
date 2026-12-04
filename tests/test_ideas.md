@@ -66,3 +66,4 @@ a triage that fails after the run returned its failure adds no notice of its own
 A run with an empty box writes its report, saying so, and links it from the day's report.
 A dry run over a state with no closed task prints the triage, the ask it would file, the row it would settle and the decided rows, and writes no ledger, no `outcomes.jsonl` row and no report;
 at `COS_QUEUE_MAX` 1, with `cos queue` listing an ask decided but open, it counts the slot its answer would free and would ask.
+A ledger the state root names more than once (a symlink beside it, or a symlink that is all that is left of a moved ledger) is read once, so it gets one ask per idea, keeps its decisions under any of its names, and an idea filed from an alias's task tells the ledger behind it.
