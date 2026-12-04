@@ -1575,13 +1575,29 @@ it prints `ok` only when that file parses,
 matches the task's PR and its current head (a SHA of 7 or more characters matches as a prefix),
 every criterion passed,
 it names its review places,
-the lead's transcript shows a fresh-context `Agent` call after that SHA was committed and the head had an independent review or the chief's waiver (below),
+the lead's transcript shows a fresh-context `Agent` call after that SHA was committed,
+the evidence carries each rule the brief check marked UNASKED (Rules list, below) and the head had an independent review or the chief's waiver (below),
 then a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when it cannot read the transcript or the commit here),
 an `independent review: <teammate> <thread> (<model>) at <sha7>` or `review waived by <actor>: <reason>` line,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
+a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task>'s terms predate the rules list`),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
+
+**Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
+The brief check writes `.cos/brief-check/<head>.md` in the worktree: a `# sha: <head>` line, then `## Rules`, one line per behaviour rule the diff adds or changes, `- R<n>: <rule> | asked by: "<the brief or ticket line>"` or `- R<n>: <rule> | UNASKED`;
+`## Writers`, each writer of a stored field or state transition whose meaning changed;
+and `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, with `(none)` in a section that has nothing.
+The lead carries each UNASKED rule into the evidence's `rules` by its id,
+`{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
+its decision `asked <item>` (a product rule it asked its chief),
+`assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
+`cos evidence` fails when that file is missing at the head, names another head, lacks one of the three headers or holds a Rules line of another shape, and when the evidence's `rules` lack an UNASKED rule's id; it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
+It reads the Writers and Deleting paths sections' headers alone, not what they say.
+It checks a `rules` list's shape whenever the evidence has one.
+It holds a lead to the file only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`.
+The chief's merge question lists the unasked rules ([Decisions in the chief](#decisions-in-the-chief)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
