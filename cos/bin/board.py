@@ -5,8 +5,9 @@ changed in the last 24h, then the open requests.
   cos board [--live] [--all]
 
 It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
-pane) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
-(PR.last); the requests, grouped by owner, come from the ledger alone. No gh call and no write;
+pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, and a hung pane reads working) and one
+admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
+grouped by owner, come from the ledger alone. No gh call and no write;
 when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
 open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
 exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
@@ -25,6 +26,7 @@ from pathlib import Path
 import effects
 import ingress
 import prstate
+import waiting as teammate_waits  # board's waiting() is the human's
 
 USAGE = "usage: cos board [--live] [--all]"
 
@@ -121,14 +123,14 @@ def show(ledger, objects, live, one_line):
 
 def show_tasks(board, env, objects, live, one_line):
     """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
-    rows = effects.open_rows(board)
+    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
+    prs = reads(objects or {}, board["tasks"])
+    rows = effects.open_rows(board, prs)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:
         print("no open tasks" + pending + "".join(["\nneeds the human:"] * bool(human) + ["\n  " + h for h in human]))
         return 0
-    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
-    prs = reads(objects or {}, board["tasks"])
     workers = effects.live_workers(env)
     if workers is None:
         print("cos board: Rex read failed", file=sys.stderr)
@@ -152,8 +154,32 @@ def show_tasks(board, env, objects, live, one_line):
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
-    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))
+    in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
+    for t, *_ in rows:
+        w = prstate.has_lead(t) and teammate_waits.current(in_flight, env["LEDGER_DIR"], t["lead"], time.time())
+        if w:
+            # A lead in a teammate ask sits in one tool call, which Rex reads as hung: it waits, and is not stuck.
+            shown, prompt, state = activity.get(t["id"], (None, "", "unknown"))
+            state = "working" if state in ("hung", "unknown") else state
+            line = teammate_waits.line(w)
+            activity[t["id"]] = (f"{pane_line(state)}, {line}" if shown else line, prompt, state)
+    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human, merging(rows, prs, env)))
     return 0
+
+
+def merging(rows, prs, env):
+    """{task: what cos merge-verified waits on to merge its open PR, as cos queue says it (review_queue.waits)} for
+    each open task whose PR a live approval covers: a ledger show of each task with an open PR read, one unread
+    left out."""
+    import review_queue  # here, since it imports this module
+    got = {}
+    for t, *_ in rows:
+        s = review_queue.matched(prs.get(t["id"]), (t.get("fields") or {}).get("pr"))
+        events = review_queue.history(t["id"], env) if s.get("state") == "OPEN" else None
+        d = events and review_queue.covering(env["LEDGER_DIR"], t, events)
+        if d and (why := review_queue.waits(d, s["sha"], events)):
+            got[t["id"]] = why
+    return got
 
 
 def waiting(env):

@@ -27,35 +27,87 @@ got=$("$root/bin/cos-start" 2>&1) || status=$?
 [[ $status -eq 2 && $got == "$usage" ]] || fail "no args: exited $status with '$got'"
 refuses "missing done" "cos-start: $usage" a --repo "$repo" --branch feat-a --title T --brief "$tmp/brief a.md"
 LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_args[@]}"
+gone="cos-start: --profile is gone: every lead is the poteto lead; for lean work that needs no PR, use your harness's native subagents"
+refuses "--profile" "$gone" a "${ok_args[@]}" --profile tester
+refuses "--profile, no name" "$gone" a "${ok_args[@]}" --profile
+refuses "--recover --profile" "$gone" --recover a --profile lead
+printf '%s\n' '{"id":"job","state":"todo","lead":"alice","fields":{},"history":[]}' >"$tmp/tasks/job.json"
+another="cos-start: task job names lead alice: cos start never replaces a task's lead; clear it first (ledger set job lead=) to start job on it"
+refuses "another lead" "$another" job "${ok_args[@]}"
+refuses "another lead, --recover" "$another" --recover job
+rm "$tmp/tasks/job.json"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "refusals changed state"
 
 seed_ledgers
 
-jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
-  fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
-# Two stalled PRs, as their PR objects last read them.
-jq -n '{rows: [range(1; 3) as $n | {service_name: "PR", service_key: "https://github.com/o/r/pull/\($n)", key: "last",
-  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)",
+# Two stalled PRs, as their PR objects last read them, and a third the human approved to merge when verified, its
+# repo o/g on the merge list: it waits on cos merge-verified, not on the human.
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {tasks: [range(1; 4) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}]}' \
+  >"$tmp/board"
+jq -n '{id: "w3", history: [{seq: 9, kind: "decision", verdict: "approve", item: "cos-chief:ready:w3",
+  sha: ("3" * 40), standing: true, pr: "https://github.com/o/g/pull/3", base: "main"}]}' >"$tmp/history.w3.json"
+echo '{"merge_repos": "o/g"}' >"$tmp/state/machine.json"
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {rows: [range(1; 4) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
+  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
   checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
   >"$tmp/query.json"
-held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
+# held [COS_LOAD_MAX=<cap>] <the start's args>: its refusal at COS_QUEUE_MAX=2, the rerun line keeping each cap set.
+held() { local s pre=(); [[ $1 != COS_LOAD_MAX=* ]] || { pre=("$1"); shift; }
+  s=$(printf '%q ' COS_QUEUE_MAX=2 ${pre[@]+"${pre[@]}"} "$root/bin/cos-start" "$@")
   printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
     "cos-start: hold a as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<2' -- 'held: ${s% }'"; }
 COS_QUEUE_MAX=2 refuses "queue full" "$(held a "${ok_args[@]}")" a "${ok_args[@]}"
 COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-run)" a "${ok_args[@]}" --dry-run
+# A load cap set for the start stays on the queue hold's rerun line too, so the rerun is held against it.
+COS_QUEUE_MAX=2 COS_LOAD_MAX=1 refuses "queue full, a load cap set" "$(held COS_LOAD_MAX=1 a "${ok_args[@]}")" \
+  a "${ok_args[@]}"
 # The promise it prints is one shell line whose text is the rerun line, a quote in an argument included.
 got=$(COS_QUEUE_MAX=2 "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D 2>&1) &&
   fail "queue full, a quote: started"
-rerun=$(printf '%q ' "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D)
+rerun=$(printf '%q ' COS_QUEUE_MAX=2 "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D)
 eval "set -- ${got##*then: }"
 [[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when queue<2 --" && $7 == "held: ${rerun% }" ]] ||
   fail "queue full, a quote: the promise reads $# words: $*"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-rm "$tmp/query.json"
-rm "$tmp/board"
+rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.json"
+
+# A start holds while the 1-minute load is at or over COS_LOAD_MAX (3 by default) a core, 12 on the stub's 4 cores,
+# with the promise whose load<N trigger fires below it; a dry run previews it whatever the load.
+# loaded <load> <cap> <N> [<the rerun line's prefix>]
+loaded() { local s; s=$(printf '%q ' ${4:+"$4"} "$root/bin/cos-start" a "${ok_args[@]}")
+  printf '%s\n%s' "cos-start: load $1 on 4 cores is at or over COS_LOAD_MAX=$2 a core ($3)" \
+    "cos-start: hold a as a promise that fires when the load drops below $3, and rerun its line then: ledger request --promise --when 'load<$3' -- 'held: ${s% }'"; }
+echo 12 >"$tmp/load"
+refuses "load at the cap" "$(loaded 12.00 3 12)" a "${ok_args[@]}"
+echo 60.56 >"$tmp/load"
+# A cap set for the start stays on its rerun line, so the rerun holds against the cap the promise waited on.
+COS_LOAD_MAX=2.5 refuses "load over a set cap" "$(loaded 60.56 2.5 10 COS_LOAD_MAX=2.5)" a "${ok_args[@]}"
+# N is the cap times the cores exactly, and the hold compares the same N.
+echo 3.0078125 >"$tmp/load"
+COS_LOAD_MAX=.7515 refuses "load over a cap of 3 decimals" "$(loaded 3.01 .7515 3.006 COS_LOAD_MAX=.7515)" a "${ok_args[@]}"
+echo 0.5 >"$tmp/load"
+COS_LOAD_MAX=.001 refuses "a tiny cap" "$(loaded 0.50 .001 0.004 COS_LOAD_MAX=.001)" a "${ok_args[@]}"
+echo 60.56 >"$tmp/load"
+got=$("$root/bin/cos-start" a "${ok_args[@]}" 2>&1) && fail "load over the cap: started"
+eval "set -- ${got##*then: }"
+[[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when load<12 --" ]] ||
+  fail "load over the cap: the promise reads $# words: $*"
+for n in 12 3.006 0.004; do
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import when; when.parse(sys.argv[2])' \
+    "$root/bin" "load<$n" || fail "load over the cap: when.py refuses load<$n"
+done
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "load over the cap: changed state"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "load over the cap, dry run: $(cat "$tmp/err")"
+COS_LOAD_MAX=0 refuses "bad load cap" "cos-start: COS_LOAD_MAX must be a number above 0 with at most 6 digits before the point and 4 after, the 1-minute load per core: '0'" a "${ok_args[@]}"
+COS_LOAD_MAX=3.00001 refuses "bad load cap, 5 decimals" "cos-start: COS_LOAD_MAX must be a number above 0 with at most 6 digits before the point and 4 after, the 1-minute load per core: '3.00001'" a "${ok_args[@]}"
+COS_LOAD_MAX=x refuses "bad load cap, x" "cos-start: COS_LOAD_MAX must be a number above 0 with at most 6 digits before the point and 4 after, the 1-minute load per core: 'x'" a "${ok_args[@]}"
+# Just under the cap, a start gets past the hold to the branch check below.
+echo 11.99 >"$tmp/load"
 
 # A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
 # the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.

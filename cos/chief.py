@@ -373,22 +373,21 @@ def editor_mode(args):
     return None
 
 
-def doorbell(ledger, env, path):
-    """`cos doorbell` as a child of this process, which becomes the chief: it rings the chief's pane, agy's when Reason
-    holds mail for it, Claude Code's when a decision is overdue, logs to path, and exits once the chief does. Its own
-    session, so the pane's keys never signal it."""
-    chief = os.getpid()
+def doorbell(ledger, env):
+    """`cos doorbell` as a child of this process, which becomes agy: it rings the chief's pane when Reason holds mail
+    for it, and exits once agy does. Its own session, so the pane's keys never signal it."""
+    agy = os.getpid()
     if os.fork():
         return
     try:
         os.setsid()
-        log = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+        log = os.open(ledger / "agy" / "doorbell.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
         null = os.open(os.devnull, os.O_RDONLY)
         os.dup2(null, 0)
         os.dup2(log, 1)
         os.dup2(log, 2)
         # cos from PATH, never the cos package of the directory the chief runs in.
-        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(chief), os.environ["REX_BLOCK"],
+        os.execvpe("cos", ["cos", "doorbell", str(ledger), str(agy), os.environ["REX_BLOCK"],
                            *([os.environ["REX_SESSION"]] if os.environ.get("REX_SESSION") else [])], env)
     finally:
         os._exit(1)
@@ -400,6 +399,15 @@ def open_side(ledger, block):
     sys.path.insert(0, str(PKG / "bin"))
     import side
     return side.open_pane(str(ledger), block)
+
+
+def open_asker(ledger, block, config):
+    """`cos asker` beside the chief's Rex pane block (below its side pane) on the Claude Code config asker.json
+    records, else config, the chief's (None: the default account), unless the ledger's asker runs (README's The
+    asker): asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
+    sys.path.insert(0, str(PKG / "bin"))
+    import asker
+    return asker.open_pane(str(ledger), block, os.getcwd(), asker.account(ledger, config))
 
 
 def side_open(args):
@@ -533,7 +541,7 @@ def launch(args):
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
-            if BACKGROUND & set(args):
+            if BACKGROUND & set(args[:args.index("--")] if "--" in args else args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.
@@ -576,14 +584,18 @@ def launch(args):
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args,
-                    # asks: its hooks read AskUserQuestion, so it asks the human the ledger's decisions itself;
-                    # overdue: its terms and PermissionRequest hook let it ask the overdue ones on any turn.
-                    **({"harness": harness} if harness != "claude" else {"asks": True, "overdue": True})})
+                    **({"harness": harness} if harness != "claude" else {})})
             if with_side and os.environ.get("REX_BLOCK"):
                 try:
                     open_side(ledger, os.environ["REX_BLOCK"])
                 except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
                     print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
+            if os.environ.get("REX_BLOCK"):
+                try:
+                    open_asker(ledger, os.environ["REX_BLOCK"], env.get("CLAUDE_CONFIG_DIR"))
+                except Exception as exc:  # nothing about it may stop a chief either: `cos asker` starts it by hand
+                    print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
+                          "cos asker` starts it", file=sys.stderr)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
@@ -600,32 +612,27 @@ def launch(args):
                        *first]
             if os.environ.get("REX_BLOCK") and session:
                 mode = editor_mode(command)
-                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env,
-                         ledger / "agy" / "doorbell.log")
+                doorbell(ledger, dict(env, COS_AGY_EDITOR=mode) if isinstance(mode, str) else env)
             os.execvpe(command[0], command, env)
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code and Codex read
         # as a PreToolUse refusal of every shell command; the guard fails open instead, as agy's does.
-        # AskUserQuestion: the hook records the human's answers to the chief's questions (cos queue's decisions).
-        # timeout: a merge's gh calls take up to 3 minutes and one AskUserQuestion holds up to 4; a hook killed
-        # between a merge and its record loses the record.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         settings = {"outputStyle": "Concise", "advisorModel": "off",
                     **({"autoMemoryDirectory": str(memory_dir)} if memory_dir else {}),
-                    "hooks": {e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]} if e.endswith("ToolUse")
-                                  else {"hooks": [hook]}]
+                    "hooks": {e: [{"matcher": "Bash", "hooks": [hook]} if e.endswith("ToolUse") else {"hooks": [hook]}]
                               for e in CHIEF_HOOKS}}
-        # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN), within its timeout.
-        settings["hooks"]["PermissionRequest"] = [{"matcher": "AskUserQuestion", "hooks": [hook]}]
         # /restart and /compact replay the terms passed here: cos terms --hook points the chief at the installed
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
         env["COS_TERMS"] = digest(prompt)
-        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
+        # No dialog of its own: one would hold its turn, and every lead waiting on it, until the human answers. The
+        # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
+        # caller's `--`, after which claude reads none.
+        end = args.index("--") if "--" in args else len(args)
+        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args[:end], "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
-                   *([first_prompt] if first_prompt else [])]
-        if os.environ.get("REX_BLOCK") and session:
-            doorbell(ledger, env, ledger / "doorbell.log")
+                   "--disallowedTools=AskUserQuestion", *args[end:], *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

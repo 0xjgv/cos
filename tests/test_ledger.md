@@ -1,4 +1,6 @@
-`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` in a fresh interpreter on a temp repo: task lifecycle and checked transitions,
+`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` in a fresh interpreter on a temp repo,
+its `LEDGER_DIR` the repo's `.git/ledger` and Git's repository overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) cleared,
+so a direct run under another checkout's writes only its own ledger: task lifecycle and checked transitions,
 `wait_for` naming a live other task,
 field clears,
 `set --if` (conditions on state, lead, title and fields, an empty value as unset, a failed one writing nothing),
@@ -7,7 +9,9 @@ the `head:` line,
 the removed `--wait`,
 `--timeout` and `--after` refused,
 a task blocked from review and unblocked back to review leaving `reworks` at 0,
-`LEDGER_DIR` (bad dirs refused),
+`LEDGER_DIR` (bad dirs refused) and,
+with none,
+the checkout's ledger in its git common dir,
 bad names,
 a torn tail repaired and a sequence gap refused,
 the SessionStart hook,
@@ -19,9 +23,36 @@ the removed `remind` refused as an unknown verb,
 an old `remind` event in the log still loading (no `reminders` on the board, `show` rendering it),
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
 a `decision` event with `by: human` and `via: terminal` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` and `COS_ROLE` too) refused with nothing written, `show` rendering it;
+another verdict or reason with `--answer` on an item whose decision lost its answer (the ledger stopped between the two writes) refused as `decided` with nothing written,
+a note on it still recorded,
+and the same decision again (every field it records but who and how) writing the answer and `--tell` item it lost under that decision,
+even a standing approval whose repo has since left the merge list,
+while another id or head is refused,
+with no second one;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
-`--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only an item a call cleared in `<ledger>/asks/` asked (a torn state file skipped), and only under the `claude` `chief.json` records;
-refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `chief.json`, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`)),
+`--dialog <tool_use_id>`,
+under `claude` with no terminal and the asker's markers set,
+recording with `via: dialog` only an item a call both cleared and answering in `<ledger>/asks/<conversation>.json` asked,
+for the conversation `asker.json` records (a call cleared but not answering, as a dismissed dialog leaves it, refused, and one cleared and answering in another conversation's state, as a hook killed in an earlier asker leaves it, refused),
+and only under the `claude` `asker.json` records;
+refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `asker.json`, a `claude` only `chief.json` records, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
+`--standing` refused with `not_human` for a lead (`LEDGER_AS`),
+no terminal or a `claude` parent,
+refused with `bad_standing` but on an approve of a ready item with a 40-hex `--sha` (not `HEAD`, 7 characters or upper case),
+`--pr` and a `--base` that is not empty,
+`--base` refused without `--standing` and `--pr` on an ask,
+recorded as `standing: true` with its `pr` and `base` and shown as `decision approve standing`,
+and holding no head: a plain approve at its head records,
+and a second standing one there is `decided`;
+a head decided before a standing approval refused still, and before that approval's lapse (`standing-lapsed:<seq>:`) taking one decision more, then `decided`;
+a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there),
+a lapse reopening the stalled row's head,
+another PR's decisions its own,
+its owner and repo in capitals naming the same PR (`decided`),
+and a lapse of another PR's approval reopening none of its heads;
+a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --standing` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set;
+refused with `not_listed` and nothing written for a PR whose repo the `machine.json` beside the ledger does not list (none written, another repo) and for a Corgea repo (owner or name corgea, `juangaitanv/corgea` and `Corgea/fusion` among them) listed in any case,
+and recorded once it lists the repo in another case),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);

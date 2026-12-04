@@ -13,7 +13,6 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -167,20 +166,6 @@ class Render(unittest.TestCase):
                size=(100, 40)):
         return side.render(mine, sel, others or {}, list(asked), keys, list(problems), note, size)
 
-    def test_a_claude_code_chiefs_pane_shows_the_to_do_and_one_line_counting_what_waits(self):
-        mine = [self.item(1), self.item(2, kind="ready"), self.item(3, kind="prompt")]
-        asked = ["driver:", "  req-1 ship it", "  req-2 fix the side pane"]
-        lines = side.todo_layout(mine + [self.item(4, kind="ready", held=True)], asked, ["restate unreachable"], "", (100, 12))
-        self.assertEqual(lines, ["TO-DO  driver 2", "driver:", "  req-1 ship it", "  req-2 fix the side pane",
-                                 "─" * 100,
-                                 "2 here: answered in the chief, or `cos queue --next` · 2 more in `cos queue`",
-                                 "restate unreachable", "q quit"])
-        self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 12))[-2:], ["No decision waits", "q quit"])
-        # Never more rows than the pane has: the to-do gives way.
-        short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], [], "", (80, 8))
-        self.assertLessEqual(len(short), 7)
-        self.assertEqual((short[0], short[-1]), ("TO-DO  driver 20", "q quit"))
-
     def test_the_merge_order_lists_ready_prs_first_then_each_after_the_task_it_waits_on(self):
         found, objects = merge_fixture()
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects)]
@@ -203,9 +188,16 @@ class Render(unittest.TestCase):
                                                                              objects)]
         self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
 
+    def test_an_after_on_a_task_whose_pr_merged_ends_though_cos_has_not_closed_that_task_yet(self):
+        task = lambda tid, **f: {"id": tid, "title": tid, "state": "review", "fields": f}
+        found = {"tasks": [task("c", pr=pr_url(10)), task("a", pr=pr_url(5), after="c")], "requests": []}
+        objects = {("PR", pr_url(10)): {"last": pr_last(10, "c", state="MERGED")},
+                   ("PR", pr_url(5)): {"last": pr_last(5, "a", ready=True)}}
+        self.assertEqual([(r["number"], r["status"]) for r in side.merge_order(found, objects)], [(5, "ready")])
+
     def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
         found, objects = merge_fixture()
-        verdicts = lambda task, sha: {"reject"} if (task, sha) == ("c", "a" * 40) else {"approve"}
+        verdicts = lambda task, sha, pr: {"reject"} if (task, sha, pr) == ("c", "a" * 40, pr_url(11)) else {"approve"}
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects, verdicts)]
         # Approved at its head, #10 still waits on b; rejected at its head, #11 ranks with the PRs not ready.
         self.assertEqual(got, [(11, "sent back"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),
@@ -254,68 +246,42 @@ class Render(unittest.TestCase):
         self.assertIn("MERGE ORDER (6)", tall)
         self.assertIn("  … 2 more", tall)
 
-    def test_a_claude_code_chiefs_pane_shows_the_merge_order_under_the_to_do(self):
-        prs = side.merge_order(*merge_fixture())
-        lines = side.todo_layout([], ["driver:", "  req-1 ship it"], [], "", (80, 20), prs)
-        self.assertEqual(lines[:4], ["TO-DO  driver 1", "driver:", "  req-1 ship it", "─" * 80])
-        self.assertEqual(lines[4], "MERGE ORDER (6)")
-        self.assertEqual(lines[-2:], ["No decision waits", "q quit"])
-
     def queued(self):
         """Every ledger's queue items: this ledger's ask (5m), prompt and ask of unknown age, another ledger's ask
-        (5h), ready PR (2d) and held one, and a cos watch PR (4h)."""
+        (5h), ready PR (2d), held one and one merging when verified, and a cos watch PR (4h)."""
         return [self.item(1, age="5m", age_s=300), self.item(2, kind="prompt", age="3d", age_s=3 * 86400),
                 self.item(85, ledger="cos-dx-go", age="5h", age_s=5 * 3600, ask="Deploy tonight? It is late"),
                 self.item(718, kind="ready", ledger="cos-corgea", age="2d", age_s=2 * 86400,
                           ask="merge #718 Harness fixes (review APPROVED, checks SUCCESS)"),
                 self.item(9, kind="ready", ledger="cos-corgea", held=True, age="9d", age_s=9 * 86400),
+                self.item(10, kind="ready", ledger="cos-corgea", merging="waits on CI", age="8d", age_s=8 * 86400),
                 self.item(214, kind="ready", ledger="watch", age="4h", age_s=4 * 3600,
                           ask="merge #214 add the cli (review NONE, checks SUCCESS)"),
                 self.item(3, age="-", age_s=None)]
 
-    def test_a_claude_code_chiefs_pane_lists_every_ledgers_decisions_oldest_first_and_marks_the_overdue(self):
-        items = self.queued()
-        waiting = side.decisions(items)
-        # Decisions only (asks, ready PRs not held), every ledger's and cos watch's, oldest first, unknown age last.
+    def test_the_waiting_decisions_list_every_ledgers_oldest_first_and_mark_the_late(self):
+        waiting = side.decisions(self.queued())
+        # Decisions only (asks, ready PRs neither held nor merging when verified), every ledger's and cos watch's, oldest first, unknown age last.
         self.assertEqual([i["id"] for i in waiting], ["cos-corgea:ready:#718", "cos-dx-go:ask:#85", "watch:ready:#214",
                                                       "cos-x:ask:#1", "cos-x:ask:#3"])
-        mine = [i for i in items if i["ledger"] == "cos-x"]
-        lines = side.todo_layout(mine, ["no open requests"], [], "", (80, 20), (), False, waiting)
-        self.assertEqual(lines, ["TO-DO  no open requests", "─" * 80,
-                                 side.spread("WAITING ON YOU (5)", "! past 15m: 3", 80),
+        lines, late = side.waiting_rows(waiting, 80, 20)
+        self.assertEqual(lines, [side.spread("WAITING ON YOU (5)", "! past 15m: 3", 80),
                                  "! 2d  cos-corgea  ⇡ merge #718 Harness fixes",
                                  "! 5h  cos-dx-go   ? Deploy tonight?",
                                  "! 4h  watch       ⇡ merge #214 add the cli",
                                  "  5m  cos-x       ? question 1",
-                                 "   -  cos-x       ? question 3",
-                                 "2 here: answered in the chief, or `cos queue --next` · 1 more in `cos queue`",
-                                 "q quit"])
-        # None here, some elsewhere.
-        self.assertEqual(side.todo_layout([], ["no open requests"], [], "", (80, 20), (), False, waiting)[-2],
-                         "None here: answered in their chiefs, or `cos queue --next`")
-        # On a terminal an overdue row is bold red, the rest as drawn.
-        styled = side.todo_layout(mine, ["no open requests"], [], "", (80, 20), (), True, waiting)
-        self.assertEqual(styled[3], "\x1b[1;31m! 2d  cos-corgea  ⇡ merge #718 Harness fixes\x1b[0m")
+                                 "   -  cos-x       ? question 3"])
+        # On a terminal a late row is bold red, the rest as drawn.
+        styled = side.styled(lines, [], late)
+        self.assertEqual(styled[1], "\x1b[1;31m! 2d  cos-corgea  ⇡ merge #718 Harness fixes\x1b[0m")
         self.assertEqual([re.sub(r"\x1b\[[0-9;]*m", "", line) for line in styled], lines)
-        self.assertEqual(styled[6], "  5m  cos-x       ? question 1")
-        # The threshold is COS_ASK_AFTER_MIN minutes, 15 when unset or not a number.
-        for value, marked in (("1", 4), ("x", 3), ("", 3)):
-            with mock.patch.dict(os.environ, COS_ASK_AFTER_MIN=value):
-                got = side.todo_layout(mine, ["no open requests"], [], "", (80, 20), (), False, waiting)
-            self.assertEqual(sum(line.startswith("! ") for line in got), marked, value)
-        # A short pane keeps the oldest, counts the rest, and never draws more rows than it has.
-        for size in ((80, 8), (40, 8), (20, 6)):
-            short = side.todo_layout(mine, ["driver:"] + [f"  req-{n} work" for n in range(20)], ["p1"], "", size, (),
-                                     False, waiting)
-            self.assertLessEqual(len(short), size[1] - 1, size)
-            self.assertTrue(all(len(line) <= max(size[0], 20) for line in short), short)
-            self.assertEqual(short[-1], "q quit")
-        short = side.todo_layout(mine, ["no open requests"], [], "", (80, 10), (), False, waiting)
-        at = short.index(side.spread("WAITING ON YOU (5)", "! past 15m: 3", 80))
-        self.assertTrue(short[at + 1].startswith("! 2d  cos-corgea"), short)
-        more = next(n for n, line in enumerate(short) if line.startswith("  … "))
-        self.assertEqual(short[more], f"  … {5 - (more - at - 1)} more")
-        self.assertLess(more - at - 1, 5)
+        self.assertEqual(styled[4], "  5m  cos-x       ? question 1")
+        # Late from 15 minutes on.
+        mark = lambda age_s: side.waiting_rows([self.item(1, age="15m", age_s=age_s)], 80, 20)[0][1][0]
+        self.assertEqual((mark(15 * 60), mark(15 * 60 - 1)), ("!", " "))
+        # Cut to its rows: the oldest, then a row counting the rest; nothing when not one fits.
+        self.assertEqual(side.waiting_rows(waiting, 80, 4)[0], lines[:3] + ["  … 3 more"])
+        self.assertEqual(side.waiting_rows(waiting, 80, 2), ([], set()))
 
     def test_a_pane_that_decides_lists_every_ledgers_decisions_too_in_the_rows_left(self):
         waiting, prs = side.decisions(self.queued()), side.merge_order(*merge_fixture())
@@ -333,9 +299,10 @@ class Render(unittest.TestCase):
         self.assertIn(side.spread("WAITING ON YOU (5)", "! past 15m: 3", 40),
                       side.render([self.item(1)], 0, {}, ["r1"], False, [], "", (40, 40), (), waiting))
         ask = self.item(1, options=["yes: do it", "no", "later"])
-        for size in ((80, 24), (80, 12), (40, 20), (40, 10)):
+        for size in ((80, 24), (80, 12), (40, 20), (40, 10), (20, 12)):
             lines = side.render([ask], 0, {}, ["no open requests"], False, [], "", size, prs, waiting)
             self.assertLessEqual(len(lines), size[1] - 1, size)
+            self.assertTrue(all(len(line) <= max(size[0], 20) for line in lines), (size, lines))
             for want in ("yes: do it", "no", "later"):
                 self.assertTrue(any(want in line for line in lines), (size, want))
 
@@ -345,6 +312,8 @@ class Render(unittest.TestCase):
                         (self.item(1, kind="ready", task="g", pr=PR + "184"), "Next: a then y → merge #184"),
                         (self.item(1, kind="ready", task="g", pr=PR + "184", held=True),
                          "Next: nothing to press: #184 is held until its lead pushes again"),
+                        (self.item(1, kind="ready", task="g", pr=PR + "184", merging="waits on CI"),
+                         "Next: nothing to press: cos merges #184 when verified; r sends it back"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "Next: answer it in its pane: rex block focus -s session:s -b block:b"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"),
@@ -500,6 +469,7 @@ class Render(unittest.TestCase):
                         (self.item(1, options=[]), "a approve · r reject · n note · s skip · ? keys"),
                         (ready, "a merge · r send back · s skip · ? keys"),
                         (dict(ready, held=True), "r send back · s skip · ? keys"),
+                        (dict(ready, merging="waits on CI"), "r send back · s skip · ? keys"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "answer in its pane · s skip · ? keys"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"), "n note · r reject · s skip · ? keys")):
@@ -805,28 +775,25 @@ class Pane(unittest.TestCase):
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         self.until(lambda: "other ledgers: 1 (cos-y 1)" in screen(), seconds=side.READ_S / 4)
 
-    def test_on_a_claude_code_chiefs_ledger_it_shows_the_to_do_and_decides_nothing(self):
-        # A chief.json with asks is a Claude Code chief's whose hooks read its questions: it asks the decisions.
-        rec = json.loads((self.ledger / "chief.json").read_text())
-        rec["asks"] = True
-        (self.ledger / "chief.json").write_text(json.dumps(rec))
-        # Every ledger's decisions, read-only, each with its ledger and age; past COS_ASK_AFTER_MIN (0 here) marked
-        # with ! and bold red on the terminal.
+    def test_while_the_ledgers_asker_runs_it_lists_every_ledgers_decisions_and_decides_its_own(self):
+        # The ledger's asker.json names a live process (this one, with its start time): a dismissed or interrupted
+        # asker asks nothing, so the pane stays the human's way to decide.
+        (self.ledger / "asker.json").write_text(json.dumps(
+            {"procs": json.loads((self.ledger / "chief.json").read_text())["procs"], "conv": "conv-asker"}))
+        # Every ledger's decisions, read-only, each with its ledger and age; late (from 0 minutes here) marked with !
+        # and bold red on the terminal.
         self.ask("Rotate keys?", ledger=self.tmp / "state/cos-y")
         out = []
-        press, screen, p = self.side(env=dict(self.env, COS_ASK_AFTER_MIN="0"), patch=f"side.GRACE_S = {self.GRACE}",
-                                     raw=out)
-        self.until(lambda: "1 here: answered in the chief, or `cos queue --next`" in screen())
+        press, screen, p = self.side(patch=f"side.GRACE_S = {self.GRACE}; side.LATE_MIN = 0", raw=out)
+        self.until(lambda: "Which port?" in screen())
         self.until(lambda: re.search(r"WAITING ON YOU \(2\) +! past 0m: 2", screen()))
         self.until(lambda: re.search(r"! +\d+s  cos-x  \? Which port\?", screen()))
         self.assertRegex(screen(), r"! +\d+s  cos-y  \? Rotate keys\?")
         self.assertRegex(b"".join(out).decode(errors="replace"), r"\x1b\[1;31m! +\d+s  cos-\w  \? ")
         time.sleep(self.GRACE)
-        for k in ("a", "\n", "1", "r", "j"):
-            press(k)
-        time.sleep(1)
-        self.assertNotIn("reason: ", screen())
-        self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        press("a")
+        self.until(lambda: "told the chief: sent to its session" in screen())
+        self.assertEqual([e["verdict"] for e in self.log() if e["kind"] == "decision"], ["approve"])
         press("q")
         self.assertEqual(p.wait(timeout=10), 0)
 

@@ -14,7 +14,7 @@ a PR that merges after the third resume stops nothing and pops up nobody;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;
 a lead whose task and rex-agents record name different conversations, or whose recorded one is malformed, is skipped and the ledger's next lead still resumes;
-a task dropped during a pass is not resumed (a fresh read when the resume is due);
+a task dropped during a pass, or whose lead the chief cleared or changed during it, or whose owner changed with the lead kept, is not resumed (a fresh read when the resume is due);
 a pending pop-up is not sent once the lead's PR merged;
 a stub `rex-agents status --all` slower than `effects.SUPERVISOR_S` leaves every pass blind (exit 1, nothing resumed) with `cos: rex-agents status --all timed out after <n> s` above the pass's own failure line, and one within it lets the pass resume the lead;
 a lead that last wrote its transcript before the machine booted is resumed at the first pass, with no grace period, told the machine restarted, that what it had running died, and to check its worktree, `cos pr` and `ledger show`;
@@ -67,7 +67,8 @@ an unread inbox,
 no transcript under its recorded config,
 and mail that is answered,
 to someone else,
-from `driver` or from before the second of the transcript's last write.
+from `driver`,
+from `ideas` on no task (the suggestion box's) or from before the second of the transcript's last write.
 Mail filed in the second the chief died counts, and keeps counting after a reopen writes to the transcript and dies before it answers; once the chief is seen live, its next death counts from that death's last write.
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
@@ -78,3 +79,16 @@ the first pass that reads them all resumes the three leads at once, each told th
 A chief Rex resumed in that wait (its id runs) is not reopened, nor once it dies after that without lead mail.
 Seen dead before the boot, live then dead, or never seen, a chief stays down without lead mail, and comes back for it with the usual text.
 A chief that died with the machine stays down while its ledger has no task active, in review or blocked, or cannot be read, then comes back once one is blocked.
+The asker pass runs against `tests/test_side.py`'s stateful fake Rex, with `chief.json` and `asker.json` on disk and `restart.alive` and the asker's `ps` read patched; every other test sees the asker running.
+A chief whose recorded process runs in a Rex pane Rex has,
+with its asker down,
+gets one asker pane on the second pass that sees it so: `rex split -b <the side pane> --split=below --ratio 50 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env CLAUDE_CONFIG_DIR=<chief.json's config> LEDGER_DIR=<ledger> cos asker`,
+its try in `asker-revives.json`;
+while that pane runs and the asker has not recorded itself, the next pass reuses it and opens no second one;
+a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with `env -u CLAUDE_CONFIG_DIR`.
+An `asker.json` that records a `config` wins over `chief.json`'s: a Codex chief's asker that ran on `/cfg-work` reopens there, and one that ran on the default account (`config: null`) reopens with `env -u CLAUDE_CONFIG_DIR` though `chief.json` records `/cfg`.
+With two live chief processes, the first outside Rex or in a pane Rex no longer has, the asker opens beside the second's pane.
+Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.
+An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env CLAUDE_CONFIG_DIR=... LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.
+A stop from before the machine booted is lifted: the asker, first seen down since the boot, waits the grace again, then reopens.
+With `auto_chief_revive: off` in `machine.json`, a live chief's asker that is down still gets one pane on the second pass.

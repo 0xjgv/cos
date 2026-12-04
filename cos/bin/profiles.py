@@ -1,10 +1,11 @@
-"""Session profiles: one directory per profile, holding PROFILE.md (frontmatter, then the profile's terms), and
-optionally an overlay per harness kind, `on-claude.md` or `on-codex.md`: its keys merge over PROFILE.md's and its terms follow
-them when a launch runs on that harness. A profile with overlays runs on their harnesses alone.
+"""The launch of the one kind of lead, the poteto lead, and the helpers every launch shares: the harness grammar, the
+human's limits, the state root and a repo's memory.
 
-`profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start needs, as
-JSON, for profile <name> (the lead when none); `--task -` reads the task's `ledger show --json` from stdin, for the
-efforts a human allowed it.
+The lead's files are in cos/agents/poteto/: one overlay per harness kind, `on-claude.md` and `on-codex.md`, each its
+frontmatter keys then its terms, and LEAD.md, the lead-only terms that follow them (`cos profile` opens the same shape
+without them). `profiles.py resolve [--harness <spec>] [--worktree <dir>] [--task -]` prints the launch cos start
+needs, as JSON, on the harness given, else DEFAULT_HARNESS; `--task -` reads the task's `ledger show --json` from stdin,
+for the efforts a human allowed it.
 """
 import fnmatch
 import json
@@ -15,12 +16,9 @@ import sys
 from pathlib import Path
 
 PKG = Path(__file__).resolve().parent.parent
+LEAD = PKG / "agents/poteto"  # the lead's overlays and LEAD.md
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
-LEAD = "lead"  # the profile of a lead whose cos start names none
-# shortcut: the profiles open tasks recorded before poteto became the lead, as (profile, harness when the task records
-# none); drop one once no open task records it.
-ALIASES = {"poteto": (LEAD, None), "poteto-sol": (LEAD, "codex:gpt-6.2-sol:high")}
 KINDS = ("claude", "codex")
 AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
@@ -33,20 +31,10 @@ RETIRED = ("claude-2*", "claude-instant-*", "claude-3-*")
 # shortcut: hand map, update when a model ships.
 CLAUDE_MODELS = {"fable": "claude-fable-5-2", "opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5",
                  "haiku": "claude-haiku-5-5"}
-# Skills every lead may need whatever its profile: the capture skills the lead terms (agents/lead.md) name,
-# and `teammates`. A profile's skills list never turns them off.
-BASE_SKILLS = ("agent-browser", "agent-browser-core", "teammates")
-CLAUDE_ONLY = ("skills", "skills_on", "plugins", "permission_mode")
-# shortcut: the choices `claude --help` lists for --permission-mode; update when Claude Code adds one.
-PERMISSION_MODES = ("acceptEdits", "auto", "bypassPermissions", "dontAsk", "manual", "plan")
 
 
 class Error(Exception):
     pass
-
-
-class ModeError(Error):
-    """An unknown permission_mode: profiles.py resolve exits 3, so cos start --recover can refuse it alone."""
 
 
 class Unavailable(Error):
@@ -57,22 +45,9 @@ def user_config():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "cos"
 
 
-def roots():
-    """The profile directories, the user's first: a user profile wins on a name clash."""
-    return [(user_config() / "profiles", True), (PKG / "agents/profiles", False)]
-
-
-def find(name):
-    if NAME.fullmatch(name):
-        for root, _ in roots():
-            if (root / name / "PROFILE.md").is_file():
-                return root / name / "PROFILE.md"
-    raise Error(f"no profile '{name}': cos profiles lists them")
-
-
 def parse(path):
-    """Read the frontmatter and terms. Split the skills, skills_on, plugins and inline lists on commas. An overlay may
-    hold keys alone; PROFILE.md needs terms."""
+    """Read the frontmatter and terms. Split the skills_on, plugins and inline lists on commas. A PROFILE.md (a
+    teammate's) needs terms."""
     text = path.read_text()
     head, sep, body = text.partition("\n---\n")
     if not text.startswith("---\n") or not sep:
@@ -83,28 +58,12 @@ def parse(path):
         if not sep:
             raise Error(f"frontmatter line is not 'key: value' in {path}: {line}")
         meta[key.strip()] = value.strip()
-    # Before the terms and every other field, so cos start --recover tells this error from the rest.
-    mode = meta.get("permission_mode")
-    if mode and mode not in PERMISSION_MODES:
-        raise ModeError(f"profile {path.parent.name}: unknown permission_mode '{mode}': "
-                        f"use one of {', '.join(PERMISSION_MODES)}")
-    for key in ("skills", "skills_on", "plugins", "inline"):
+    for key in ("skills_on", "plugins", "inline"):
         if key in meta:
             meta[key] = [v.strip() for v in meta[key].split(",") if v.strip()]
     if path.name == "PROFILE.md" and not body.strip():
         raise Error(f"no terms in {path}")
     return meta, body
-
-
-def listing():
-    """Every profile, sorted by name; a user profile hides a packaged one of the same name."""
-    seen = {}
-    for root, user in roots():
-        for path in sorted(root.glob("*/PROFILE.md")) if root.is_dir() else ():
-            name = path.parent.name
-            if NAME.fullmatch(name) and name not in seen:
-                seen[name] = {"name": name, "path": str(path), "user": user}
-    return [seen[n] for n in sorted(seen)]
 
 
 def parse_harness(spec):
@@ -162,7 +121,7 @@ def approved(task):
     """The (pattern, effort) pairs a human allowed for this task: each `limit_override=<pattern>:<effort>` in an ask to
     the human, with no options, that a human decision (cos decide) approved with no reason. A task field grants
     nothing, nor an ask with options (cos queue records picking any of them as an approve), nor an approve with a
-    reason (the chief's AskUserQuestion records the human's own text as one)."""
+    reason (the asker's AskUserQuestion records the human's own text as one)."""
     history = (task or {}).get("history") or []
     asks = {e.get("seq"): e.get("text") or "" for e in history
             if e.get("kind") == "ask" and e.get("to") == "human" and not e.get("options")}
@@ -252,26 +211,14 @@ def installed_plugins():
         return {}
 
 
-def settings(meta, worktree):
-    """Claude Code settings to layer over the user's settings for this session, a lead's or `cos profile`'s: no memory
-    of Claude Code's own, and no edit to the chiefs' memory or a profile's old one, since only chiefs write memory."""
+def settings(meta):
+    """Claude Code settings to layer over the user's settings for a Claude session of the lead, a lead's or `cos
+    profile`'s: its skills_on and plugins, no memory of Claude Code's own, and no edit to the chiefs' memory or a
+    profile's old one, since only chiefs write memory."""
     out = {}
-    if "skills" in meta:
-        keep = set(meta["skills"]) | set(BASE_SKILLS)
-        skill_dirs = [config_dir() / "skills"]
-        if worktree:
-            cwd = Path(worktree).resolve()
-            parents = (cwd, *cwd.parents)
-            root = next((p for p in parents if (p / ".git").exists()), cwd)
-            skill_dirs.extend(p / ".claude/skills" for p in parents[:parents.index(root) + 1])
-        found = set()
-        for directory in skill_dirs:
-            if directory.is_dir():
-                found |= {p.name for p in directory.iterdir() if (p / "SKILL.md").is_file()}
-        out["skillOverrides"] = {s: "off" for s in sorted(found - keep)}
     if "skills_on" in meta:
-        # After the skills list, so a name in both stays on. On here beats an off in the user's settings.
-        out.setdefault("skillOverrides", {}).update({s: "on" for s in meta["skills_on"]})
+        # On here beats an off in the user's settings.
+        out["skillOverrides"] = {s: "on" for s in meta["skills_on"]}
     if "plugins" in meta:
         out["enabledPlugins"] = {p: p in meta["plugins"] for p in sorted(set(installed_plugins()) | set(meta["plugins"]))}
     # A deny rule matches the resolved path; `//` starts an absolute one.
@@ -281,23 +228,20 @@ def settings(meta, worktree):
     return out
 
 
-def plugin_dir(name, plugins):
+def plugin_dir(plugins):
     """The first plugin's user-scope install path, for the terms' PLUGIN; every plugin must be installed."""
     installed, first = installed_plugins(), ""
     for plugin in plugins:
         found = [i.get("installPath") for i in installed.get(plugin) or () if isinstance(i, dict) and i.get("scope") == "user"]
         # The path goes into a sed replacement, where # ends it and & and \ are read.
         if not found or not found[0] or not Path(found[0]).is_dir() or re.search(r"[#&\\]", found[0]):
-            raise Error(f"profile {name} needs the Claude Code plugin {plugin}: claude plugin install {plugin}")
+            raise Error(f"the lead needs the Claude Code plugin {plugin}: claude plugin install {plugin}")
         first = first or found[0]
     return first
 
 
-def codex_plugin_dir(name, plugin, worktree):
-    match = re.fullmatch(r"([a-zA-Z0-9][a-zA-Z0-9_-]*)@([a-zA-Z0-9][a-zA-Z0-9_-]*)", plugin)
-    if not match:
-        raise Error(f"profile {name}: codex_plugin must be plugin@marketplace: {plugin}")
-    slug, marketplace = match.groups()
+def codex_plugin_dir(plugin, worktree):
+    slug, marketplace = plugin.split("@")
     try:
         result = subprocess.run(["codex", "plugin", "list", "--marketplace", marketplace, "--json"],
                                 cwd=worktree, stdin=subprocess.DEVNULL, capture_output=True, text=True,
@@ -306,98 +250,68 @@ def codex_plugin_dir(name, plugin, worktree):
         if not isinstance(installed, list):
             raise ValueError("expected an installed plugin list")
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
-        raise Error(f"profile {name}: cannot read installed plugins; check `codex plugin list --marketplace {marketplace}`")
+        raise Error(f"cannot read installed Codex plugins; check `codex plugin list --marketplace {marketplace}`")
     for entry in installed:
         if not isinstance(entry, dict) or entry.get("pluginId") != plugin or entry.get("enabled") is not True:
             continue
         version = entry.get("version")
         if not isinstance(version, str) or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9._+-]*", version):
-            raise Error(f"profile {name}: no valid installed version for Codex plugin {plugin}")
+            raise Error(f"no valid installed version of Codex plugin {plugin}")
         # The CLI's source.path is the marketplace checkout. Codex loads the versioned cache.
         config = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
         cache = str((Path(worktree or ".") / config).resolve() / "plugins/cache" / marketplace / slug / version)
         if re.search(r"[#&\\\n]", cache):
-            raise Error(f"profile {name}: cannot substitute Codex plugin path: {cache!r}")
+            raise Error(f"cannot substitute Codex plugin path: {cache!r}")
         if not Path(cache).is_dir():
-            raise Error(f"profile {name}: Codex plugin {plugin} is missing its installed cache at {cache}")
+            raise Error(f"Codex plugin {plugin} is missing its installed cache at {cache}")
         return cache
-    raise Error(f"profile {name} needs the installed and enabled Codex plugin {plugin}")
+    raise Error(f"the lead needs the installed and enabled Codex plugin {plugin}")
 
 
-def inline_files(name, entries, plugin):
+def inline_files(entries, plugin):
     """The files whose text follows the terms, so it rides the system prompt and outlasts a context summary."""
     found = []
     for entry in entries:
-        if entry.startswith("PLUGIN/") and not plugin:
-            raise Error(f"profile {name}: {entry} requires a plugin")
         file = Path(plugin + entry[len("PLUGIN"):] if entry.startswith("PLUGIN/") else entry)
-        if not file.is_absolute() or not file.is_file():
-            raise Error(f"profile {name}: no file {file} to inline")
+        if not file.is_file():
+            raise Error(f"the lead has no file {file} to inline")
         found.append(str(file))
     return found
 
 
-def overlays(path):
-    """The overlay files beside a PROFILE.md, {kind: path}, in KINDS order."""
-    return {kind: path.parent / f"on-{kind}.md" for kind in KINDS if (path.parent / f"on-{kind}.md").is_file()}
-
-
-def fit(name, kind, harness="", worktree=None):
-    """What profile `name` needs on a harness kind: PROFILE.md's keys with the kind's overlay merged over them, checked
-    for that kind. `harness` names the launch's spec in a refusal, else the kind."""
-    path = find(name)
+def fit(kind, worktree=None):
+    """What the lead needs on a harness kind: its overlay's keys, checked, and its terms."""
+    path = LEAD / f"on-{kind}.md"
     meta, terms = parse(path)
-    out = {"path": str(path), "overlay": "", "plugin_dir": "", "settings": {}}
-    found = overlays(path)
-    if found:
-        if kind not in found:
-            raise Error(f"profile {name} runs on {', '.join(found)}; not {kind}")
-        keys, body = parse(found[kind])
-        meta, terms, out["overlay"] = {**meta, **keys}, terms + body, str(found[kind])
-    harness = harness or kind
-    if kind != "claude":
-        given = [k for k in CLAUDE_ONLY if k in meta]
-        if given:
-            raise Error(f"profile {name}: {', '.join(given)} apply to claude harnesses only, not {harness}")
-        if "codex_plugin" in meta:
-            out["plugin_dir"] = codex_plugin_dir(name, meta["codex_plugin"], worktree)
-    else:
-        if "codex_plugin" in meta:
-            raise Error(f"profile {name}: codex_plugin applies to codex harnesses only, not {harness}")
-        out["plugin_dir"] = plugin_dir(name, meta.get("plugins") or ())
-        out["settings"] = settings(meta, worktree)
-    out.update(terms=terms, inline=inline_files(name, meta.get("inline") or (), out["plugin_dir"]),
+    out = {"path": str(path), "plugin_dir": "", "settings": {}}
+    if kind == "claude":
+        out["plugin_dir"] = plugin_dir(meta.get("plugins") or ())
+        out["settings"] = settings(meta)
+    elif "codex_plugin" in meta:
+        out["plugin_dir"] = codex_plugin_dir(meta["codex_plugin"], worktree)
+    out.update(terms=terms, inline=inline_files(meta.get("inline") or (), out["plugin_dir"]),
                permission_mode=meta.get("permission_mode", ""))
     return out
 
 
-def resolve(name=LEAD, harness=None, worktree=None, task=None, launch=True):
-    """launch=False resolves only what the terms need (cos terms): a retired model or one over the limits is no
-    reason to refuse them."""
-    def launchable(spec):
-        out = parse_harness(spec)
-        if launch and retired(out["model"]):
-            raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
-        return out
-    name = name or LEAD  # a task recorded before every lead ran a profile records none
-    if name in ALIASES and not any((root / name / "PROFILE.md").is_file() for root, _ in roots()):
-        name, harness = ALIASES[name][0], harness or ALIASES[name][1]
-    # A given harness before the profile, so a retired model stops a recover whose profile is gone.
-    out = launchable(harness) if harness else None
-    meta = parse(find(name))[0]
-    out = out or launchable(meta.get("harness") or DEFAULT_HARNESS)
+def resolve(harness=None, worktree=None, task=None, launch=True):
+    """The lead's launch on harness, else DEFAULT_HARNESS. launch=False resolves only what the terms need (cos terms):
+    a retired model or one over the limits is no reason to refuse them."""
+    out = parse_harness(harness or DEFAULT_HARNESS)
     if launch:
+        if retired(out["model"]):
+            raise Unavailable(unavailable_text((task or {}).get("id") or "<task>", out["model"]))
         check_limits(out["model"], out["effort"], task)
-    out.update(fit(name, out["kind"], out["harness"], worktree), name=name)
+    out.update(fit(out["kind"], worktree))
     return out
 
 
 def main(argv):
-    usage = "usage: profiles.py resolve [<name>] [--harness <spec>] [--worktree <dir>] [--task -]"
+    usage = "usage: profiles.py resolve [--harness <spec>] [--worktree <dir>] [--task -]"
     if not argv or argv[0] != "resolve":
         print(usage, file=sys.stderr)
         return 2
-    name, opts, rest, task = "", {}, argv[1:], None
+    opts, rest, task = {}, argv[1:], None
     while rest:
         if rest[:2] == ["--task", "-"]:
             try:
@@ -410,16 +324,11 @@ def main(argv):
             rest = rest[2:]
         elif rest[0] in ("--harness", "--worktree") and len(rest) >= 2:
             opts[rest[0][2:]], rest = rest[1], rest[2:]
-        elif not name and not rest[0].startswith("-"):
-            name, rest = rest[0], rest[1:]
         else:
             print(usage, file=sys.stderr)
             return 2
     try:
-        print(json.dumps(resolve(name, opts.get("harness"), opts.get("worktree"), task)))
-    except ModeError as e:
-        print(e, file=sys.stderr)
-        return 3
+        print(json.dumps(resolve(opts.get("harness"), opts.get("worktree"), task)))
     except Unavailable as e:
         print(e, file=sys.stderr)
         return 4

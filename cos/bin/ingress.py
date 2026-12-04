@@ -1,6 +1,10 @@
+import functools
 import http.client
+import io
 import json
 import os
+import socket
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,17 +37,109 @@ def endpoint(port=PORT):
     return f"http://127.0.0.1:{port}"
 
 
+class _Deadline:
+    """A socket whose every send and read waits only for what is left of one deadline: a socket timeout alone bounds
+    each read, so a server that answers a part at a time inside it holds the caller for as long as it likes."""
+
+    def __init__(self, sock, deadline):
+        self._sock, self._deadline = sock, deadline
+
+    def _arm(self):
+        left = self._deadline - time.monotonic()
+        if left <= 0:
+            raise socket.timeout("timed out")
+        self._sock.settimeout(left)
+
+    def sendall(self, data, *args):
+        self._arm()
+        return self._sock.sendall(data, *args)
+
+    def recv_into(self, buf, *args):
+        self._arm()
+        return self._sock.recv_into(buf, *args)
+
+    def makefile(self, mode="r", *args, **kwargs):
+        self._sock._io_refs += 1
+        return io.BufferedReader(socket.SocketIO(self, "rb"))
+
+    def __getattr__(self, name):
+        return getattr(self._sock, name)
+
+
+def _deadlined(base):
+    class Connection(base):
+        def __init__(self, *args, deadline, **kwargs):
+            super().__init__(*args, **kwargs)
+            self._deadline = deadline
+            self._create_connection = self._connect
+
+        def _connect(self, address, timeout=None, source_address=None):
+            """socket.create_connection, but each address it tries gets what is left of the deadline, not all of it."""
+            failed = None
+            for family, kind, proto, _, at in socket.getaddrinfo(*address, 0, socket.SOCK_STREAM):
+                left = self._deadline - time.monotonic()
+                if left <= 0:
+                    break
+                sock = None
+                try:
+                    sock = socket.socket(family, kind, proto)
+                    sock.settimeout(left)
+                    if source_address:
+                        sock.bind(source_address)
+                    sock.connect(at)
+                    return sock
+                except OSError as e:
+                    failed = e
+                    if sock is not None:
+                        sock.close()
+            raise failed or socket.timeout("timed out")
+
+        def connect(self):
+            self.timeout = max(self._deadline - time.monotonic(), 0.001)
+            super().connect()
+            self.sock = _Deadline(self.sock, self._deadline)
+    return Connection
+
+
+_HTTP, _HTTPS = _deadlined(http.client.HTTPConnection), _deadlined(http.client.HTTPSConnection)
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def http_open(self, req):
+        return self.do_open(functools.partial(_HTTP, deadline=self._deadline), req)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, deadline):
+        super().__init__()
+        self._deadline = deadline
+
+    def https_open(self, req):
+        return self.do_open(functools.partial(_HTTPS, deadline=self._deadline), req, context=self._context)
+
+
 def request(url, body=None, headers=None, method="POST", timeout=5):
+    """timeout bounds the whole request, from connect to the last byte of the reply."""
+    deadline = time.monotonic() + timeout
     data = None if body is None else json.dumps(body).encode()
     headers = dict(headers or {})
     if data is not None:
         headers["content-type"] = "application/json"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
-                                    timeout=timeout) as done:
+        with urllib.request.build_opener(_HTTPHandler(deadline), _HTTPSHandler(deadline)).open(
+                urllib.request.Request(url, data=data, headers=headers, method=method), timeout=timeout) as done:
             text = done.read().decode()
     except urllib.error.HTTPError as e:
-        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
+        with e:
+            try:
+                why = e.read().decode(errors="replace")[:300].strip()
+            except (OSError, http.client.HTTPException) as unread:
+                why = f"(its body unread: {unread!r})"
+        raise Error(f"{method} {url}: HTTP {e.code}: {why}", e.code)
     except (OSError, ValueError, http.client.HTTPException) as e:
         raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")
     try:

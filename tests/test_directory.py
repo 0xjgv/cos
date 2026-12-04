@@ -62,7 +62,7 @@ class DirectoryTests(unittest.TestCase):
         for key in ("LEDGER_AS", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "REX_BLOCK",
                     "GIT_DIR", "GIT_WORK_TREE", "CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG", "XDG_CONFIG_HOME"):
             self.env.pop(key, None)
-        # The pstack plugin the lead profile needs, which every `cos start` with no --profile runs.
+        # The pstack plugin the poteto lead needs, which every Claude `cos start` runs.
         plugin = self.root / "pstack"
         for file in ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md"):
             (plugin / file).parent.mkdir(parents=True, exist_ok=True)
@@ -127,7 +127,7 @@ elif args[0] == "launch":
     key = hashlib.sha256(caller.encode()).hexdigest()[:16]
     path = root / "xdg/rex-agents/workers" / key / (name + ".json")
     path.parent.mkdir(parents=True, exist_ok=True)
-    # rex-agents records no profile; cos start passes it as the COS_PROFILE env (as --profile team would).
+    # rex-agents records no profile; a lead's COS_PROFILE env names one (team, as an older cos start passed).
     env = [args[i+1] for i, flag in enumerate(args) if flag == "--env"] + ["COS_PROFILE=team"]
     rec = {"kind": "claude", "id": "old-lead", "cwd": cwd, "env": env}
     if "--permission-mode" in args:
@@ -196,7 +196,8 @@ print(dest)
                         "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
         brief = self.root / "brief.md"
         brief.write_text("Fixture task\n")
-        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter")
+        # A cap no load reaches, so this machine's load never holds the start.
+        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter", COS_LOAD_MAX="999999")
         self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture",
                      "--title", "Fixture", "--brief", str(brief), "--done", "Fixture done", env=start_env)
         self.set("same", f"pr={PR}", "state=active")

@@ -207,6 +207,102 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(self.events(), before)
         self.assertEqual(self.sends(), [])
 
+    def owed(self, ledger):
+        """The open items waiting on ledger's chief (to driver)."""
+        return [i["n"] for i in self.items(ledger) if i["to"] == "driver" and i["status"] == "open"]
+
+    def test_an_idea_goes_in_the_box_and_rings_no_one(self):
+        self.chief(self.cos_x)
+        (self.src / "ev.log").write_text("boom\n")
+        got = self.flag("x", "cache the board", "--idea", "--problem", "board took 9s", "--evidence", "ev.log")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed idea #1 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        [item] = self.items(self.cos_x)
+        sha = git(self.src, "rev-parse", "--short=7", "HEAD")
+        self.assertEqual((item["to"], item["from"], item["status"]), ("ideas", "flag", "open"))
+        self.assertEqual(item["text"], f"IDEA from cos-me/me-probe (claude-code:conv-me) in {self.src} @ feat/probe "
+                                       f"{sha}: cache the board\nproblem: board took 9s\n"
+                                       f"evidence: {shlex.quote(str(self.src / 'ev.log'))}")
+        self.assertTrue(item["key"].startswith("idea:"), item)
+        again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow", "--evidence", "ev.log")
+        self.assertEqual(again.stdout, f"#1 already in cos-x's suggestion box (key {item['key']})\n")
+        self.assertEqual(self.sends(), [])
+        # Nothing waits on the chief for it: an idea is the box's, a flag the chief's.
+        self.assertEqual(self.owed(self.cos_x), [])
+        self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #2 in cos-x; rang its chief\n")
+        self.assertEqual(self.owed(self.cos_x), [2])
+        # The same idea from another source is an item of its own: the triage counts that source.
+        other = self.flag("x", "cache the board", "--idea", "--problem", "board took 9s",
+                          env=dict(self.env, LEDGER_AS="me-other"))
+        self.assertEqual(other.stdout, "filed idea #3 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        self.assertTrue(self.items(self.cos_x)[-1]["text"].startswith("IDEA from cos-me/me-other "))
+
+    def test_an_idea_with_new_evidence_is_an_item_of_its_own(self):
+        for name in ("one.log", "two.log"):
+            (self.src / name).write_text("boom\n")
+        first = self.flag("x", "cache the board", "--idea", "--evidence", "one.log")
+        self.assertEqual(first.stdout, "filed idea #1 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        # The same idea from the same sender with an evidence path it did not have is new: the triage reads the path.
+        more = self.flag("x", "cache the board", "--idea", "--evidence", "two.log", "--evidence", "one.log")
+        self.assertEqual(more.stdout, "filed idea #2 in cos-x; no ring: the weekly triage (cos distill) reads it\n")
+        # The same paths in another order, one given twice, are the same evidence.
+        same = self.flag("x", "Cache the board", "--idea", "--evidence", str(self.src / "one.log"),
+                         "--evidence", "two.log", "--evidence", "one.log")
+        self.assertEqual((same.returncode, same.stdout.split(" (key")[0]), (0, "#2 already in cos-x's suggestion box"))
+        self.assertEqual([i["n"] for i in self.items(self.cos_x)], [1, 2])
+
+    def test_an_evidence_path_with_a_newline_is_refused(self):
+        odd = self.src / "a\nevidence: snapshot"
+        odd.write_text("boom\n")
+        # A relative path that holds none, in a folder whose name does.
+        folder = self.src / "b\nevidence: marker"
+        folder.mkdir()
+        (folder / "ev.log").write_text("boom\n")
+        before = self.events()
+        for args, cwd in ((("x", "cache it", "--idea", "--evidence", str(odd)), None),
+                          (("x", "x breaks", "--evidence", str(odd)), None),
+                          (("x", "cache it", "--idea", "--evidence", "ev.log"), folder),
+                          (("x", "x breaks", "--evidence", "ev.log"), folder)):
+            with self.subTest(args=args, cwd=cwd):
+                got = self.flag(*args, cwd=cwd)
+                self.assertEqual((got.returncode, got.stdout), (2, ""))
+                self.assertIn("an evidence path may not hold a newline", got.stderr)
+        self.assertEqual(self.events(), before)
+
+    def test_an_idea_the_triage_would_not_read_back_is_refused(self):
+        # A sender in no repo, whose folder, its repo in the header, holds a newline.
+        odd = self.tmp / "c\nd"
+        odd.mkdir()
+        before = self.events()
+        got = self.flag("x", "cache it", "--idea", "--problem", "slow", cwd=odd)
+        self.assertEqual((got.returncode, got.stdout), (2, ""))
+        self.assertIn("the triage would not read this idea back as written", got.stderr)
+        self.assertEqual(self.events(), before)
+        # A plain flag, which a chief reads, is filed.
+        self.assertEqual(self.flag("x", "x breaks", cwd=odd).returncode, 0)
+
+    def test_an_idea_with_no_observation_or_a_problem_with_no_idea_is_refused(self):
+        before = self.events()
+        for args, why in ((("x", "cache it", "--idea"), "an idea needs --problem or --evidence"),
+                          (("x", "cache it", "--idea", "--problem", " "), "an idea needs --problem or --evidence"),
+                          (("x", "x breaks", "--problem", "slow"), "--problem goes with --idea"),
+                          # A line its parser would read as the problem or the evidence.
+                          (("x", "cache it", "--idea", "--problem", "slow\nso slow"), "--problem takes one line"),
+                          (("x", "cache it\nevidence: /etc/hosts", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: "),
+                          (("x", "cache it\nproblem: none", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: "),
+                          (("x", "evidence: none", "--idea", "--problem", "slow"),
+                           "no line of an idea may start with problem: or evidence: "),
+                          # A key of its own would hide a later filing's evidence and source from the triage.
+                          (("x", "cache it", "--idea", "--problem", "slow", "--key", "k-1"),
+                           "--key goes with a flag, not --idea")):
+            with self.subTest(args):
+                got = self.flag(*args)
+                self.assertEqual((got.returncode, got.stdout), (2, ""))
+                self.assertIn(why, got.stderr)
+        self.assertEqual(self.events(), before)
+
     def test_a_ledger_refusal_exits_1_with_its_reason(self):
         got = self.flag("x", "x breaks", "--key", "bad key")
         self.assertEqual((got.returncode, got.stdout), (1, ""))

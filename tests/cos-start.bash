@@ -1,12 +1,13 @@
 # Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
 # temp dir, stub ingress and repo.
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_QUEUE_MAX
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
-# A Claude lead's terms: its harness preface, lead.md under its parent's address, then the lead profile's terms (PROFILE.md,
-# its Claude overlay, LEAD.md), the files it inlines and, last, its repo's memory, read-only: the test repo has no
+# A lead's terms ($2 codex for a Codex lead's, else a Claude lead's): its harness preface, lead.md under its parent's
+# address, then the poteto lead's terms (its harness overlay, LEAD.md), the files it inlines and, last, its repo's
+# memory, read-only: the test repo has no
 # origin until the recover tests add one (mem_key), so its chief's folder is cos-<main checkout dir>, which no chief
 # has made. In its settings Claude Code's own memory off and every edit under the state root's memory folders denied,
 # cos's merge guard and, on SessionStart, cos terms, which compares the terms it would render now with COS_TERMS, the
@@ -16,11 +17,13 @@ memory_terms() {
     "$HOME/.local/state/cos/memory/${mem_key:-cos-myrepo}"
 }
 lead_terms() {
-  cat "$root/agents/harness/claude-code.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
-  local f fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$pstack#g")
-  for f in PROFILE.md on-claude.md; do sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/profiles/lead/$f"; done
-  sed "${fill[@]}" "$root/agents/profiles/lead/LEAD.md"
-  awk 'FNR == 1 { print "" } 1' "$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md"
+  local kind=claude-code plugin=$pstack inline=("$pstack/skills/poteto-mode/SKILL.md" "$pstack/docs/harness/claude-code.md")
+  [[ ${2-} != codex ]] || kind=codex plugin=${sol_skill%/skills/poteto-mode} inline=("$sol_skill/SKILL.md" "$sol_skill/references/codex-tools.md")
+  cat "$root/agents/harness/$kind.md"; echo; sed "s#CHIEF#$1#g" "$root/agents/lead.md"
+  local fill=(-e "s#CHIEF#$1#g" -e "s#PLUGIN#$plugin#g")
+  sed -e '1,/^---$/d' "${fill[@]}" "$root/agents/poteto/on-${kind%-code}.md"
+  sed "${fill[@]}" "$root/agents/poteto/LEAD.md"
+  awk 'FNR == 1 { print "" } 1' "${inline[@]}"
   memory_terms
 }
 guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: false,
@@ -85,9 +88,10 @@ case "$1" in
        [ -e "$STUB/tasks/$5" ] && { echo "ledger: Task $5 exists." >&2; exit 1; }
        echo todo >"$STUB/tasks/$5" ;;
   show) [ -e "$STUB/ledger-down" ] && exit 1
+        [ "$3" = --json ] && [ -e "$STUB/history.$2.json" ] && { cat "$STUB/history.$2.json"; exit 0; }
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
-        printf '{"state":"%s"}\n' "$(cat "$STUB/tasks/$3")"; exit 0 ;;
+        printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;
   board) [ -e "$STUB/board.${LEDGER_DIR##*/}" ] && { cat "$STUB/board.${LEDGER_DIR##*/}"; exit 0; }
          [ -e "$STUB/board-down.${LEDGER_DIR##*/}" ] && exit 1
          [ "${LEDGER_DIR##*/}" = cos-chief ] && cat "$STUB/board" 2>/dev/null || echo '{"tasks": []}'; exit 0 ;;
@@ -222,11 +226,22 @@ SH
 sed -i.bak "s#TMP/elsewhere#$tmp/elsewhere#" "$tmp/home/.reason/bin/reason-network" && rm "$tmp/home/.reason/bin/reason-network.bak"
 chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
-export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
+# The machine's load, as cos start reads it (os.getloadavg, os.cpu_count): 4 cores, idle, or STUB/load's 1-minute load,
+# so no start depends on this machine's.
+mkdir -p "$tmp/py"
+cat >"$tmp/py/sitecustomize.py" <<'PY'
+import os
+os.cpu_count = lambda: 4
+def getloadavg(stub=os.path.join(os.environ.get("STUB", ""), "load")):
+    load = float(open(stub).read()) if os.path.exists(stub) else 0.0
+    return load, load, load
+os.getloadavg = getloadavg
+PY
+export PATH="$tmp/bin:$PATH" PYTHONPATH="$tmp/py" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv REX_BLOCK=block:chief
-# The lead profile, every start's default, needs the pstack plugin in the lead's Claude Code config.
+# The poteto lead needs the pstack plugin in the lead's Claude Code config.
 pstack="$tmp/plug ins/pstack/1.0"
 mkdir -p "$pstack/skills/poteto-mode" "$pstack/docs/harness" "$HOME/.claude/plugins"
 skill_line='SKILL BODY: follow the playbook.'
@@ -235,7 +250,7 @@ printf -- '---\nname: poteto-mode\n---\n%s\n' "$skill_line" >"$pstack/skills/pot
 printf '%s\n' "$adapter_line" >"$pstack/docs/harness/claude-code.md"
 jq -n --arg p "$pstack" '{plugins: {"pstack@cursor-plugins": [{scope: "local", installPath: "/elsewhere"},
   {scope: "user", installPath: $p}]}}' >"$HOME/.claude/plugins/installed_plugins.json"
-# The lead profile's memory folder from before, which no start makes now.
+# The lead's old profile memory folder, which no start makes.
 memory="$HOME/.local/state/cos/profiles/lead/memory"
 psettings="{\"skillOverrides\":{\"how\":\"on\",\"why\":\"on\",\"blast-radius\":\"on\",\"benchmark-checklist\":\"on\"},\"enabledPlugins\":{\"pstack@cursor-plugins\":true}}"
 psettings=$(guarded "$psettings")
@@ -304,31 +319,18 @@ ends_with_addendum() {
   [[ $(grep -cxF -- "$codemode_heading" "$1") == 1 ]] && cmp -s <(tail -n "$(cat "${want[@]}" | grep -c '^')" "$1") <(cat "${want[@]}")
 }
 
-profile_heading='## Profile: lead'
+lead_heading='## Poteto lead'
 
 # The accounts --account picks from.
 accounts() {
   mkdir -p "$HOME/.claude-work" "$HOME/.claude-spare" "$HOME/.claude-work.bak"
   echo '{}' >"$HOME/.claude-work/.claude.json"
   echo '{}' >"$HOME/.claude-work.bak/.claude.json" # a copy, which --account never takes, is no account either
-  # The lead profile needs pstack in each config a lead runs on.
-  for config in "$HOME/.claude-work" "$tmp/chief config"; do
+  # The lead needs pstack in each config a lead runs on.
+  for config in "$HOME/.claude-work" "$tmp/chief config" "$tmp/other config"; do
     mkdir -p "$config/plugins"
     cp "$HOME/.claude/plugins/installed_plugins.json" "$config/plugins/"
   done
-}
-# A user profile naming its harness, skills, plugins and memory.
-trial_profile() {
-  mkdir -p "$HOME/.config/cos/profiles/trial" "$HOME/.claude/skills/craft" "$HOME/.claude/skills/other" "$HOME/.claude/skills/agent-browser"
-  touch "$HOME/.claude/skills/craft/SKILL.md" "$HOME/.claude/skills/other/SKILL.md" "$HOME/.claude/skills/agent-browser/SKILL.md"
-  printf -- '---\ndescription: Trial.\nharness: claude:sonnet:high\nskills: craft\nplugins:\nmemory: ./memory\n---\n## Profile: trial\n' \
-    >"$HOME/.config/cos/profiles/trial/PROFILE.md"
-}
-# Profiles that set the lead's permission mode, one unknown.
-mode_profiles() {
-  mkdir -p "$HOME/.config/cos/profiles/autolead" "$HOME/.config/cos/profiles/badmode"
-  printf -- '---\ndescription: Auto.\npermission_mode: auto\n---\n## Profile: autolead\n' >"$HOME/.config/cos/profiles/autolead/PROFILE.md"
-  printf -- '---\ndescription: Bad.\npermission_mode: yolo\n---\n## Profile: badmode\n' >"$HOME/.config/cos/profiles/badmode/PROFILE.md"
 }
 # The Codex plugin the lead on a Codex harness needs, under CODEX_HOME=$tmp/codex settings, and a stub codex that
 # lists $STUB/codex-plugins.json from $STUB/plugin-cwd.
