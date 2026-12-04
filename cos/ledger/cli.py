@@ -356,10 +356,6 @@ def cmd_decide(store, a):
     need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
          "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
     need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
-    # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one.
-    need(not a.standing or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
-         f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
-         "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -367,10 +363,30 @@ def cmd_decide(store, a):
         s, events, torn = load(store)
         if task:
             task_of(s, task)
+        prior = None
+        record = {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
+                  "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id, "item_kind": a.kind,
+                  "verdict": a.verdict, "reason": a.reason or "", "sha": a.sha or "",
+                  **({"n": a.answer} if a.answer is not None else {}), **({"pr": a.pr} if a.pr else {}),
+                  **({"standing": True, "base": a.base} if a.standing else {})}
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-        if a.verdict != "note" and a.sha:
+            # A decision whose answer the ledger lost, stopping between the two writes, still holds: the same decision
+            # again (every field it records but who, how, when and the ledger's own) writes what it lost under it, and
+            # any other is refused.
+            prior = next((e for e in events if e.get("kind") == "decision" and e.get("n") == a.answer), None)
+
+            def what(e):
+                return {k: v for k, v in e.items() if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
+            need(prior is None or what(prior) == what(record), "decided",
+                 f"#{a.answer} was decided already; nothing recorded.")
+        # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one; a decision
+        # already recorded keeps whatever approval it gave.
+        need(not a.standing or prior is not None or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
+             f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
+             "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
+        if a.verdict != "note" and a.sha and prior is None:
             # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
             # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse
             # (standing-lapsed:<its seq>:) reopens each head of its PR decided before that lapse: the human's to
@@ -391,15 +407,10 @@ def cmd_decide(store, a):
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
             return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
-        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
-                                        "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
-                                        "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
-                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {}),
-                                        **({"pr": a.pr} if a.pr else {}),
-                                        **({"standing": True, "base": a.base} if a.standing else {})})
-        written = [e]
+        e = prior or store.append(events, torn, record)
+        written = [] if prior else [e]
         if a.answer is not None:
-            written.append(store.append(events + written, 0, {
+            written.append(store.append(events + written, torn if prior else 0, {
                 "v": 3, "actor": a.actor, "kind": "answer", "item": a.answer, "task": item["task"],
                 "text": a.verdict + (f": {a.reason}" if a.reason else "")}))
         if a.tell is not None:

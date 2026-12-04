@@ -676,6 +676,9 @@ class Chief(ChiefWorld):
     def test_a_chief_with_no_lead_mail_since_it_died_or_no_transcript_is_not_reopened(self):
         mail, self.inbox = self.inbox, self.inbox[1:]
         self.never()
+        # The suggestion box's taskless items (an idea's outcome, a decision's copy) are no lead's mail.
+        self.inbox += [dict(self.mail, n=9, task=None, **{"from": "ideas"})]
+        self.never()
         self.inbox = None
         self.never()
         self.inbox = mail
