@@ -54,15 +54,19 @@ jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
   checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
   >"$tmp/query.json"
-held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
+# held <the start's args>: its refusal at COS_QUEUE_MAX=2, the rerun line keeping that cap and any in $pre.
+held() { local s; s=$(printf '%q ' COS_QUEUE_MAX=2 ${pre-} "$root/bin/cos-start" "$@")
   printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
     "cos-start: hold a as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<2' -- 'held: ${s% }'"; }
 COS_QUEUE_MAX=2 refuses "queue full" "$(held a "${ok_args[@]}")" a "${ok_args[@]}"
 COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-run)" a "${ok_args[@]}" --dry-run
+# A load cap set for the start stays on the queue hold's rerun line too, so the rerun is held against it.
+COS_QUEUE_MAX=2 COS_LOAD_MAX=1 refuses "queue full, a load cap set" "$(pre=COS_LOAD_MAX=1 held a "${ok_args[@]}")" \
+  a "${ok_args[@]}"
 # The promise it prints is one shell line whose text is the rerun line, a quote in an argument included.
 got=$(COS_QUEUE_MAX=2 "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D 2>&1) &&
   fail "queue full, a quote: started"
-rerun=$(printf '%q ' "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D)
+rerun=$(printf '%q ' COS_QUEUE_MAX=2 "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D)
 eval "set -- ${got##*then: }"
 [[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when queue<2 --" && $7 == "held: ${rerun% }" ]] ||
   fail "queue full, a quote: the promise reads $# words: $*"
@@ -82,22 +86,25 @@ refuses "load at the cap" "$(loaded 12.00 3 12)" a "${ok_args[@]}"
 echo 60.56 >"$tmp/load"
 # A cap set for the start stays on its rerun line, so the rerun holds against the cap the promise waited on.
 COS_LOAD_MAX=2.5 refuses "load over a set cap" "$(loaded 60.56 2.5 10 COS_LOAD_MAX=2.5)" a "${ok_args[@]}"
-# N is the cap times the cores rounded up to 0.01, and the hold compares the same N: held at 3.01, never below 0.01.
-echo 3.01 >"$tmp/load"
-COS_LOAD_MAX=.7515 refuses "load at a rounded cap" "$(loaded 3.01 .7515 3.01 COS_LOAD_MAX=.7515)" a "${ok_args[@]}"
+# N is the cap times the cores exactly, and the hold compares the same N.
+echo 3.0078125 >"$tmp/load"
+COS_LOAD_MAX=.7515 refuses "load over a cap of 3 decimals" "$(loaded 3.01 .7515 3.006 COS_LOAD_MAX=.7515)" a "${ok_args[@]}"
 echo 0.5 >"$tmp/load"
-COS_LOAD_MAX=.001 refuses "a tiny cap" "$(loaded 0.50 .001 0.01 COS_LOAD_MAX=.001)" a "${ok_args[@]}"
+COS_LOAD_MAX=.001 refuses "a tiny cap" "$(loaded 0.50 .001 0.004 COS_LOAD_MAX=.001)" a "${ok_args[@]}"
 echo 60.56 >"$tmp/load"
 got=$("$root/bin/cos-start" a "${ok_args[@]}" 2>&1) && fail "load over the cap: started"
 eval "set -- ${got##*then: }"
 [[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when load<12 --" ]] ||
   fail "load over the cap: the promise reads $# words: $*"
-python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import when; when.parse(sys.argv[2])' \
-  "$root/bin" "load<12" || fail "load over the cap: when.py refuses load<12"
+for n in 12 3.006 0.004; do
+  python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import when; when.parse(sys.argv[2])' \
+    "$root/bin" "load<$n" || fail "load over the cap: when.py refuses load<$n"
+done
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "load over the cap: changed state"
 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "load over the cap, dry run: $(cat "$tmp/err")"
-COS_LOAD_MAX=0 refuses "bad load cap" "cos-start: COS_LOAD_MAX must be a number above 0, the 1-minute load per core: '0'" a "${ok_args[@]}"
-COS_LOAD_MAX=x refuses "bad load cap, x" "cos-start: COS_LOAD_MAX must be a number above 0, the 1-minute load per core: 'x'" a "${ok_args[@]}"
+COS_LOAD_MAX=0 refuses "bad load cap" "cos-start: COS_LOAD_MAX must be a number above 0 of at most 20 characters, the 1-minute load per core: '0'" a "${ok_args[@]}"
+COS_LOAD_MAX=123456789012345678901 refuses "bad load cap, 21 digits" "cos-start: COS_LOAD_MAX must be a number above 0 of at most 20 characters, the 1-minute load per core: '123456789012345678901'" a "${ok_args[@]}"
+COS_LOAD_MAX=x refuses "bad load cap, x" "cos-start: COS_LOAD_MAX must be a number above 0 of at most 20 characters, the 1-minute load per core: 'x'" a "${ok_args[@]}"
 # Just under the cap, a start gets past the hold to the branch check below.
 echo 11.99 >"$tmp/load"
 

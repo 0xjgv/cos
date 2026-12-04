@@ -26,11 +26,11 @@ A 1-minute load at or over `COS_LOAD_MAX` (3 by default, 2.5 set) a core,
 read from a stub `os.getloadavg` and `os.cpu_count` (4 cores) that `tests/cos-start.bash` loads as `sitecustomize`,
 refuses the start with the load,
 the cap and the promise on `load<N`,
-N the cap times the cores rounded up to 0.01 (the same N the hold compares, never 0),
+N the cap times the cores exactly (the same N the hold compares),
 a term `when.py` accepts,
 and changes no state;
-a cap set for the start stays on the rerun line;
-`--dry-run` is not held, a cap of 0 or not a number refuses, and a load just under the cap gets past it.
+each cap set for the start stays on the rerun line, the queue hold's included;
+`--dry-run` is not held, a cap of 0, of over 20 characters or not a number refuses, and a load just under the cap gets past it.
 A PR the human approved to merge when verified, its repo on the merge list (`machine.json`'s `merge_repos`, and its task's history from the stub `ledger show`), waits on `cos merge-verified`, not the human: neither counted nor named.
 An open task in another ledger of the repo that holds the branch refuses the start, named with its ledger, as does the same holder when the start names the repo by a folder in it, and when wt-impl resolves the name to a branch an open task holds (refused before the task's fields are recorded).
 A ledger whose board cannot be read refuses, and a check that crashes names no holder.

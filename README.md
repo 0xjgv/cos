@@ -897,7 +897,7 @@ A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
 A lead is for work that ends in a PR.
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
-`cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises` files a `FIRED` item for the chief, who reruns the line the promise holds.
+`cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
 While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos check` starts to flake from about 4 a core.
 `--recover` skips both; `--dry-run` checks the queue and the cap's value but reads no load.
