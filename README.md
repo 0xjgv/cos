@@ -1594,9 +1594,14 @@ else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
 
 **Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
-The brief check writes `.cos/brief-check/<head>.md` in the worktree: a `# sha: <head>` line, then `## Rules`, one line per behaviour rule the diff adds or changes, `- R<n>: <rule> | asked by: "<the brief or ticket line>"` or `- R<n>: <rule> | UNASKED`;
+The brief check writes `.cos/brief-check/<head>.md` in the worktree at every head: a `# sha: <head>` line,
+then `## Rules`,
+one line per behaviour rule the PR's whole diff against its base adds or changes,
+so a maintenance push keeps an earlier commit's rules,
+`- R<n>: <rule> | asked by: "<the brief or ticket line>"` or `- R<n>: <rule> | UNASKED`;
 `## Writers`, each writer of a stored field or state transition whose meaning changed;
 and `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, with `(none)` in a section that has nothing.
+An `asked by` quotes the original brief or ticket, or a decision the chief or you gave, never the lead's own words, which a recovered brief carries too.
 The lead carries each UNASKED rule into the evidence's `rules` by its id,
 `{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
 its decision `asked <item>` (a product rule it asked its chief),
