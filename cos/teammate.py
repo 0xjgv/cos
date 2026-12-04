@@ -402,7 +402,8 @@ def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
     # Each repo it reads is a working directory, so the teammate reads it under dontAsk and the
     # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
     # The run's memory/ is one too, and the one Edit allow (// is an absolute path), so it writes nowhere else; the
-    # teammate's memory/ is denied, so no Edit grant of its own settings (Edit(./memory/**)) writes there mid-merge.
+    # teammate's memory/ is denied, Edit and Read, so no grant of its own settings (Edit(./memory/**)) writes there
+    # mid-merge, and it reads no note another run merged past its secret check.
     # The teammate's own settings ride --settings: Claude Code ignores a project's .claude/settings.json in a dir
     # nobody trusted, as a global teammate's is.
     own = json.loads((home / ".claude/settings.json").read_text()) if (home / ".claude/settings.json").is_file() else {}
@@ -410,6 +411,7 @@ def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
     settings = {**own, "autoMemoryDirectory": str(memory),
                 "permissions": {**grants, "allow": [f"Edit(/{memory}/**)", *grants.get("allow", [])],
                                 "deny": [*denied(home), f"Edit(/{home.absolute() / 'memory'}/**)",
+                                         f"Read(/{home.absolute() / 'memory'}/**)",
                                          *grants.get("deny", [])]}}
     return ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
             *(["--resume", resume] if resume else []),
@@ -451,7 +453,9 @@ def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
                                              for entry in beside(tree, set(reads) - {home})),
               *(d for repo in repos for d in git_dirs(repo)),
               # A link there (/Volumes/Macintosh HD -> /) is left open: codex aborts on its deny (measured, 0.173.0).
-              *(v for v in beside(VOLUMES, reads) if v.exists() and not v.is_symlink())]
+              *(v for v in beside(VOLUMES, reads) if v.exists() and not v.is_symlink()),
+              # memory/ itself: another run may merge into it what this run's secret check never saw.
+              home.absolute() / "memory"]
     # codex ignores a rule on a path with a control or glob character in it (measured on codex-cli 0.173.0): it reads.
     if unfenced := [p for p in closed if re.search(r"[\x00-\x1f\x7f*?[\]]", str(p))]:
         raise profiles.Error(f"a codex teammate cannot be kept from {str(unfenced[0])!r}, since codex's sandbox "
@@ -459,8 +463,7 @@ def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
                              f"teammate on claude")
     filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
                   **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), str(tmp): "write",
-                  # memory/ itself is closed: another run may merge into it what this run's secret check never saw.
-                  str(home.absolute() / "memory"): "deny", str(memory): "write"}
+                  str(memory): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
     # git dies on a global config it cannot read. codex's own temp dir is the asker's $TMPDIR, which may be unset or in
     # a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.

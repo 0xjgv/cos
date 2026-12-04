@@ -111,7 +111,8 @@ class AnswerTest(StateTest):
                          [f"Edit(/{memory}/**)", "Bash(/x/probe *)", "Edit(./memory/**)"])
         # A deny wins over any allow: its own grant on memory/ cannot write there while another run merges.
         self.assertEqual(settings["permissions"]["deny"],
-                         [*teammate.denied(home), f"Edit(/{home / 'memory'}/**)", "Bash(rm *)"])
+                         [*teammate.denied(home), f"Edit(/{home / 'memory'}/**)", f"Read(/{home / 'memory'}/**)",
+                          "Bash(rm *)"])
         self.assertEqual(settings["env"], {"K": "v"})
 
     def test_run_is_fenced_to_its_memory_directory_with_the_profiles_harness_and_terms(self):
@@ -631,6 +632,14 @@ class OtherHarnessTest(RepoTest):
             self.assert_grants(args, {self.repo / ".git/HEAD": "deny", self.repo / ".git/objects/ab/cd": "deny",
                                       self.repo / "FACT.txt": "deny", seen["snapshot"] / "FACT.txt": "read",
                                       seen["snapshot"] / ".git/objects/ab/cd": "read"}, home)
+
+    def test_a_codex_teammate_whose_memory_path_holds_a_char_codex_ignores_is_refused(self):
+        # Its fence denies memory/ itself, which another run merges into, and codex would ignore that deny.
+        config = self.tmp / "cfg[1]"
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(config)):
+            self.home = write_profile(config / "cos/teammates/rv/PROFILE.md", "description: d\n").parent
+            with self.assertRaisesRegex(profiles.Error, re.escape(f"cannot be kept from {str(self.home / 'memory')!r}")):
+                self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail("codex ran"))
 
     def test_a_global_codex_teammate_reads_its_own_folder_and_no_other_config(self):
         home = self.tmp / "home"
@@ -1395,7 +1404,7 @@ class TidyTest(StateTest):
         for rule in ("Read(~/.config/gh/**)", "Read(~/.config/cos/profiles/**)", "Read(~/.config/cos/token)",
                      "Read(~/.config/cos/teammates/qa/**)", "Read(~/.ssh/**)"):
             self.assertIn(rule, deny)
-        self.assertFalse([r for r in deny if r.startswith("Read(") and "teammates/ds" in r
+        self.assertFalse([r for r in deny if r.startswith("Read(") and "teammates/ds" in r and "ds/memory/" not in r
                           or r in ("Read(~/.config/cos/**)",)], deny)
         repo_teammate = write_profile(home / ".config/nvim/teammates/vim/PROFILE.md", "description: d\n").parent
         with mock.patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
