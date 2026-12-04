@@ -25,6 +25,8 @@ one for another command,
 or a run in progress there though the record there passed;
 ready once a passing record is there, its ask and its merge question's title ending `(removed in diff: <units>; <n> tests skipped)` when the record lists removed units and skipped tests;
 in this process, with the record read first as such a pass and then as a failure with neither, the ready item's ask still ends with them, both taken from the one read that passed it;
+a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
+with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
 and a ready PR whose task has no check field ready as before;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;

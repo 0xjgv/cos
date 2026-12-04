@@ -22,7 +22,9 @@ No gh call and no write. Ranked:
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
               nothing open), oldest head first, and, on a task with a check field, cos verify's
               record at its head passing (verify.judge), its ask and its merge question's title ending
-              (removed in diff: <units>; <n> tests skipped) when that one read of it lists any; one held by its after
+              (removed in diff: <units>; <n> tests skipped) when that one read of it lists any, and its
+              ask alone with `verified on <default>@<base sha7>`, `, <n> behind` after it while the
+              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); one held by its after
               field (an open task whose PR
               has not merged, or a name no task has) names it as after, and only a standing
               approval approves it; one whose
@@ -367,14 +369,18 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             # A ready PR reaches the human only once cos verify reproduced its check at that head; a merging one
             # cos merge-verified gates itself.
             checked = s.get("ready") and not merging and f.get("check")
-            unverified, notes = verify.judge(s["sha"], f["check"]) if checked else (None, [])
+            unverified, r = verify.judge(s["sha"], f["check"]) if checked else (None, None)
             if merging or s.get("ready") and unverified is None:
                 # What its record passed with that weakens a test, of the read that passed it, ends its ask and its
-                # title, which the merge question shows.
+                # title, which the merge question shows; the base it was verified on ends its ask alone, since how far
+                # behind it is changes as the base moves, and a question that changes is asked again.
+                notes = verify.notes(r) if r else []
+                on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 noted = f" ({'; '.join(notes)})" if notes else ""
+                shown = f" ({'; '.join(notes + [on])})" if on else noted
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merging when verified: {merging}" if merging
-                    else f"merge {line}" + (f" after {after}" if after else "") + noted, sha=s["sha"],
+                    else f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
                     held=held(f, s["sha"]), title=title + noted, after=after,
                     base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
             elif unverified is not None:

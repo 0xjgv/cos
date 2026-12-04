@@ -1652,7 +1652,9 @@ The record it writes is a file the lead's own Unix user can write too (see the o
 It refuses a done task,
 one with no check field and a dirty worktree,
 fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
-checks the head out with `git worktree add --detach` under `<state root>/verify/work/` for the check (and, when the base's tip has a `scripts/test.py`, that tip, the head's merge-base with it and the head again, one checkout per commit, for the listings),
+makes the commit that landing the head on the base's tip lands: the head itself when either holds the other,
+else a merge of the two (`git merge-tree --write-tree`, then `git commit-tree` with a fixed author, committer and date and no signature, so the same head and tip make the same commit),
+checks that commit out with `git worktree add --detach` under `<state root>/verify/work/` for the check (and, when the base's tip has a `scripts/test.py`, that tip, the head's merge-base with it and the merged commit again, one checkout per commit, for the listings),
 with hooks and sparse checkout off,
 runs the check there as `cos check` does,
 in its own process group,
@@ -1663,12 +1665,13 @@ nor the check,
 sees the caller's repository-local git variables (git's own list, `git rev-parse --local-env-vars`: `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_SHALLOW_FILE` and the like) or `GIT_NAMESPACE`,
 and replace objects are off,
 so the commit checked out is the SHA recorded.
+So a head that passes alone fails when the tip's changes break it once merged, as when main gained a PR after the head last ran its check; a head whose merge with the tip conflicts fails with no check run, `conflicts with <default>@<sha7>: <paths>`.
 The base tip's own `scripts/test.py`,
 run from its checkout beside the modules it imports,
 so a branch that forked before the runner took `--list` is audited all the same,
 names the units before the check runs (`scripts/test.py --list --root <tree>`): those of the merge-base's tree are required,
-so a unit main gained after the branch forked is not the head's to run,
-and those of the head's tree,
+so a unit main gained after the branch forked is not required (the merged tree holds it, so it runs all the same),
+and those of the merged tree,
 listed in a checkout of its own so that nothing discovery writes reaches the check's,
 must each print an `ok` line in the run.
 A head fails when the check exits non-zero,
@@ -1676,14 +1679,15 @@ moves HEAD or changes a tracked file (a file it writes that git does not track i
 leaves a checkout whose HEAD or status git cannot read or cannot start on (`could not read the checkout after the check: <the error>`),
 no unit ran while the merge-base requires some,
 a listed unit has no `ok` line (not run or failed),
-a required unit is gone while the diff from the merge-base leaves its file alone (dropped),
+a required unit is gone while neither the head's diff from the merge-base nor the tip's touches its file (dropped; one the tip's diff alone touches is the tip's to drop),
 or the base's runner cannot list either tree (`the base's runner could not list the merge-base's units: <its last stderr line>`, or the head's);
 a required unit whose file the diff changes or deletes is removed in diff, which passes, and `cos queue` names it on the PR's row and in the merge question.
 A test the run skips prints `ok` like one that passes, so the record counts the tests every runner summary in the run's output skipped (`skipped`) and never judges them;
 `cos queue` shows the count on the PR's row and in the merge question, and `cos evidence` on its verify line, beside the units removed in diff.
 A base tip with no `scripts/test.py`, or one whose runner predates `--list` (it exits 2, its last line argparse's `<prog>: error: unrecognized arguments: --list ...`, as every base before `cos verify`), judges by the exit alone (`units: null`);
 any other refusal, such as a helper's of `--list-classes`, fails the head.
-The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `merge_base`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `skipped`, `wall_s`, `load`, `log` and `at`.
+The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `skipped`, `wall_s`, `load`, `log` and `at`.
+`sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).
 Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that publishes no record deletes its own;
 and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
 a marker no run locks, as a killed run leaves it, is no run, and a SHA with no marker reads `no record`, since a run makes its marker before its record.
@@ -1693,7 +1697,8 @@ and only when it is a pass throughout: verdict `pass`,
 exit 0,
 no why (an empty one reads `failed`),
 and no unit not run or dropped.
-`cos queue` takes the notes it shows from that same read.
+`cos queue` takes the notes it shows from that same read, and ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it;
+the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
 Keyed by the SHA alone,
 a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
 `cos merge-verified` waits on none or a run in progress,
@@ -1718,6 +1723,8 @@ a check that leaves a process in the background is judged on the output written 
 a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`, not `GIT_NO_REPLACE_OBJECTS`;
 a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
 a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it, since git lists both as repository-local;
+the merge onto the tip runs any merge driver the lead's repo configures;
+a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).

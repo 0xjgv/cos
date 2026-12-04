@@ -774,14 +774,17 @@ HELP = (
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
-        ("verify", "[<task>]", "run a lead's check at its HEAD in a clean worktree and record the verdict", "wL",
+        ("verify", "[<task>]", "run a lead's check on its HEAD merged onto the default branch and record the verdict",
+         "wL",
          ("verify [<task>]",), (
-            "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, at its worktree's HEAD "
-            "checked out under <state root>/verify/work/, with origin's default branch fetched as the base; "
+            "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, on its worktree's HEAD "
+            "merged onto the tip of origin's default branch, fetched as the base, checked out under "
+            "<state root>/verify/work/; a merge that conflicts fails with no check run; "
             "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
             "the default branch tip's scripts/test.py --list names the units the head must run, before the check "
-            "runs: it fails on a unit with no `ok` line, a unit dropped whose file the diff leaves alone, no unit "
-            "run, or a tree it cannot list; one whose file the diff changes is removed in diff, which passes; a "
+            "runs: it fails on a unit with no `ok` line, a unit dropped whose file neither the head's diff nor the "
+            "tip's touches, no unit run, or a tree it cannot list; one whose file the head's diff changes is "
+            "removed in diff, which passes; a "
             "check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails too",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence`, "
             "`cos queue` and `cos merge-verified` read at the PR head (README's Local check)",

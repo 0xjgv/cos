@@ -127,10 +127,11 @@ class Verify(unittest.TestCase):
         self.assertRegex(r.stdout, rf"^verify: pass at {sha[:7]} in \d+s: {path}\n$")
         rec = self.record(sha)
         base = self.git(self.tmp / "origin.git", "rev-parse", "main")
-        self.assertEqual({k: rec[k] for k in ("sha", "base", "merge_base", "verifier", "command", "exit", "verdict",
-                                              "why", "units")},
-                         {"sha": sha, "base": base, "merge_base": base, "verifier": "0.0.0@", "command": "make test",
-                          "exit": 0, "verdict": "pass", "why": [],
+        # The head holds main's tip, so the check ran on the head itself.
+        self.assertEqual({k: rec[k] for k in ("sha", "base", "default_branch", "merge_base", "merged", "verifier",
+                                              "command", "exit", "verdict", "why", "units")},
+                         {"sha": sha, "base": base, "default_branch": "main", "merge_base": base, "merged": sha,
+                          "verifier": "0.0.0@", "command": "make test", "exit": 0, "verdict": "pass", "why": [],
                           "units": {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [], "removed": []}})
         self.assertEqual(len(rec["load"]), 2)
         # The log is this attempt's own: its SHA, the UTC time and the pid.
@@ -213,30 +214,93 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.record(sha)["units"]["dropped"], ["test_b.B2"])
 
     def main_moves_on(self, files):
-        """main's new tip, after a commit of files the lead's branch does not have."""
-        self.write(self.seed, files)
+        """main's new tip, after a commit of files the lead's branch does not have (None deletes one)."""
+        self.write(self.seed, {k: v for k, v in files.items() if v is not None})
+        for name in (k for k, v in files.items() if v is None):
+            (self.seed / name).unlink()
         self.git(self.seed, "add", "-A")
         self.git(self.seed, "commit", "-qm", "main moves on")
         self.git(self.seed, "push", "-q", str(self.tmp / "origin.git"), "main")
         return self.git(self.seed, "rev-parse", "HEAD")
 
-    def test_a_unit_main_adds_after_the_branch_point_is_not_required(self):
+    def test_the_check_runs_on_the_head_merged_onto_mains_tip_where_a_unit_main_adds_runs_unrequired(self):
         fork = self.git(self.wt, "rev-parse", "HEAD")
         tip = self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
         sha = self.commit()
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
         rec = self.record(sha)
-        self.assertEqual((rec["base"], rec["merge_base"], rec["units"]),
-                         (tip, fork, {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [],
-                                      "removed": []}))
+        # The merge is a commit of the head and main's tip, in that order; main's c.sh is in it and ran.
+        self.assertEqual(self.git(self.wt, "rev-list", "--parents", "-n", "1", rec["merged"]).split()[1:], [sha, tip])
+        self.assertIn("c.sh", Path(rec["log"]).read_text())
+        self.assertEqual((rec["sha"], rec["base"], rec["default_branch"], rec["merge_base"], rec["units"]),
+                         (sha, tip, "main", fork, {"required": 3, "listed": 4, "ok": 4, "not_run": [], "dropped": [],
+                                                   "removed": []}))
+        # The same head and base make the same merge.
+        self.assertEqual(self.verify("a").returncode, 0)
+        self.assertEqual(self.record(sha)["merged"], rec["merged"])
+        self.assertEqual(self.judge(sha), (0, str(self.tmp / "state/verify" / f"{sha}.json")))
+
+    def test_a_head_that_passes_alone_fails_once_main_moves_to_break_it(self):
+        # The head's new unit reads a.sh's text, which main changes after the lead branched: each side alone passes.
+        sha = self.commit({"tests/d.sh": "grep -qx 'echo a: ok' tests/a.sh\n"})
+        tip = self.main_moves_on({"tests/a.sh": "echo a: still ok\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
+                         (1, ["the check exited 2", "not run or failed: d.sh"]))
+        rec = self.record(sha)
+        self.assertEqual((rec["base"], rec["units"]["listed"]), (tip, 4))
+        self.assertEqual(self.judge(sha), (1, "the check exited 2"))
+        # Merged with main, the head passes again.
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit({"tests/d.sh": "grep -qx 'echo a: still ok' tests/a.sh\n"})
+        self.assertEqual(self.verify("a").returncode, 0)
+        self.assertEqual(self.record(sha)["merged"], sha)
+
+    def test_a_head_that_conflicts_with_mains_tip_fails_and_runs_nothing(self):
+        # main and the head each append to tests/test_b.py.
+        tip = self.main_moves_on({"tests/test_b.py": TEST_B + B3})
+        sha = self.commit({"tests/test_b.py": TEST_B + "\n\n# edited\n"})
+        r = self.verify("a")
+        why = f"conflicts with main@{tip[:7]}: tests/test_b.py"
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, [why]))
+        rec = self.record(sha)
+        self.assertEqual({k: rec[k] for k in ("sha", "base", "merged", "exit", "verdict", "why", "units", "log")},
+                         {"sha": sha, "base": tip, "merged": None, "exit": None, "verdict": "fail", "why": [why],
+                          "units": None, "log": None})
+        self.assertEqual(list((self.tmp / "state/verify").glob("*.log")), [])
+        self.assertEqual(self.judge(sha), (1, why))
+
+    def test_a_head_that_holds_mains_tip_or_that_main_holds_runs_alone(self):
+        self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit()
+        self.assertEqual(self.verify("a").returncode, 0)
+        self.assertEqual((self.record(sha)["merged"], self.record(sha)["units"]["listed"]), (sha, 4))
+        # main takes the head, then moves on with d.sh: the head is behind main, and its check runs on it, not main.
+        self.git(self.wt, "push", "-q", "origin", "HEAD:main")
+        self.git(self.seed, "pull", "-q", "--no-rebase", str(self.tmp / "origin.git"), "main")
+        tip = self.main_moves_on({"tests/d.sh": "echo d: ok\n"})
+        r = self.verify("a")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        rec = self.record(sha)
+        self.assertEqual((rec["base"], rec["merge_base"], rec["merged"], rec["units"]["listed"]), (tip, sha, sha, 4))
+
+    def test_a_unit_main_deletes_after_the_branch_point_is_neither_dropped_nor_removed(self):
+        self.main_moves_on({"tests/a.sh": None})
+        sha = self.commit()
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+        self.assertEqual(self.record(sha)["units"],
+                         {"required": 3, "listed": 2, "ok": 2, "not_run": [], "dropped": [], "removed": []})
 
     def test_a_class_main_adds_to_a_file_the_head_changes_is_not_removed_in_diff(self):
         self.main_moves_on({"tests/test_b.py": TEST_B + B3})
-        sha = self.commit({"tests/test_b.py": TEST_B + "\n\n# edited\n"})
+        sha = self.commit({"tests/test_b.py": "# edited\n" + TEST_B})
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
-        self.assertEqual(self.record(sha)["units"]["removed"], [])
+        self.assertEqual(self.record(sha)["units"],
+                         {"required": 3, "listed": 4, "ok": 4, "not_run": [], "dropped": [], "removed": []})
 
     def test_a_base_whose_runner_predates_list_or_has_none_judges_by_the_exit_alone(self):
         self.main_moves_on({"scripts/test.py": PREDATES_LIST})
@@ -293,7 +357,8 @@ class Verify(unittest.TestCase):
                                "p.add_argument('--root')\np.parse_args()\n"
                                "sys.exit(subprocess.run([sys.executable, str(Path(__file__).with_name('helper.py')), "
                                "'--list-classes']).returncode)\n"})
-        self.commit()
+        # The head's make test runs a.sh alone, so the check passes on the merge with main's runner.
+        self.commit({"Makefile": "test:\n\tsh tests/a.sh\n"})
         r = self.verify("a")
         refused = "helper.py: error: unrecognized arguments: --list-classes"
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
@@ -564,11 +629,11 @@ class Marker(unittest.TestCase):
 
         with mock.patch.dict(os.environ, COS_STATE=str(state)), mock.patch.object(verify, "read", racing):
             # The first judge at sha, before any run made its marker, reads no record at all.
-            self.assertEqual(verify.judge(sha, "make test"), ("no record", []))
+            self.assertEqual(verify.judge(sha, "make test"), ("no record", None))
             self.assertEqual(took, [], "judge read a record with no marker beside it")
             marker.touch()
             path.write_text(json.dumps(failed))
-            self.assertEqual(verify.judge(sha, "make test"), ("the check exited 2", []))
+            self.assertEqual(verify.judge(sha, "make test"), ("the check exited 2", None))
         self.assertEqual(took, [], "a run took the marker while judge read")
         # A judge's shared lock, let go 0.2 s later, does not refuse a run that starts meanwhile.
         reader = os.open(marker, os.O_RDONLY)
