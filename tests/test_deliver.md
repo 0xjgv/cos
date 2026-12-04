@@ -58,7 +58,11 @@ or a lead that missed its end notice (`notice` missed or absent, or gone and liv
 not closed and one item to the driver,
 a still-gone one closed and an unreadable Reason `unknown`;
 a gone session not resumed replying `gone: true`;
-a request naming its `wake` (`{pr, key}`) typed into a live session once, a repeat within the ack delay (`COS_ACK_S`) replying `delivered` with no send, a repeat to a new Reason session of the conversation (another `since`) typed, another key or PR typed, and the same one typed again past the ack delay;
+a request naming its `wake` (`{pr, key}`) typed into a live session once,
+a repeat within the ack delay (`COS_ACK_S`) replying `delivered` with no send,
+a repeat to a new Reason session of the conversation (another `since`) typed,
+another key or PR typed,
+and the same one typed again past the ack delay;
 a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>:<end>`, `unknown` when that item cannot be written, and its retry, the worktree clean by then, writing only the item;
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
