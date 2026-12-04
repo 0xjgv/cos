@@ -868,6 +868,7 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
+A wake nobody answered (Answering without a push) wakes again when its state comes back after another; an answered one never does.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
@@ -885,7 +886,7 @@ A green read, another failing check or a new owner starts the count over; pendin
    else `main` and `master`): it sends `Branch.subscribe` to restate-server's ingress with the push's `sha` and reflog time,
    keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`.
    Each push is subscribed once: the first hook to see a reflog entry marks it in `<state root>/.sessions/pushes`, so a later no-op or failed push of the same commit by another session sends nothing.
-   The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so the owner's own push acks its pending wake.
+   The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so a session's push answers the wakes sent to it before.
    `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`.
    The packet ends with two lines,
    `Nothing to push? Answer with cos ack <url> "<why>"; add --ask to put a question to your human.` and `cos unwatch <url> stops these.` A lead is a subscriber like any session: its push subscribes it,
@@ -894,14 +895,24 @@ A green read, another failing check or a new owner starts the count over; pendin
    A session on the PR's branch that never pushed it runs `cos watch <url>`.
 
 **Answering without a push.** A wake that needs no push (a review with nothing to fix, a check that fails on `main` too, a thread that waits on you) is answered with `cos ack <url> "<why>"` from the session it reached (`PR.ack`).
-Only the PR's owner, active on it, with the wake delivered to it, can ack.
-The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
-The wake key stays delivered, so the same state does not wake the session again; a new state does.
-A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
-A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
+Any session the PR's current wake reached can ack it while nothing has answered it: the one that holds it, one whose ack timer marked it `no ack`, or one it reached before it went on to another.
+The ack answers the wake, so no ack timer or report of its offer passes it on or pops anyone up, and the session is active and the owner.
+An answered wake never comes again, even when its state comes back; a new state wakes.
+An ack from a session that no longer held the wake is `late`; a pop-up already sent stays.
+A push answers the wake too when it is of another head than the wake's and comes from a session the wake was sent to, at or after the send, whether or not the session read it.
+That holds for a push `cos claim-hook` sends through the branch and for one `Branch.promote` carries: every wake key holds its head, so the push left that state behind.
+The pusher becomes the owner, unless it declined the PR.
+A push of the wake's own head, or one from before the wake was sent, answers nothing.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
+
+`PR` keeps one record per wake key, the last 20, in `wakes`.
+A record holds the wake's packet, when it was first sent to and read by each session, and each session's backoff.
+Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
+An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
+Each event decides from the record of its own key alone, so a late report, timer or offer of a key the PR has moved past changes nothing.
+An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler; `cos durable status` counts the PRs that still hold one.
 
 A candidate's `Owner` never sends the packet itself: it asks the session's own machine.
 Reason resolves a conversation's address only on that machine,
@@ -909,11 +920,12 @@ so each hook records where its session runs on the PR entry: `cos claim-hook`'s 
 `pane` (`REX_BLOCK`) and `cwd` (the session's real one),
 and a later reading replaces them.
 The `Owner` makes a Restate awakeable,
-sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakeable's id>}`, a new `id` and awakeable per attempt) to `<person>/cos-actions`,
+sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakeable's id>, wake: {pr, key}}`, a new `id` and awakeable per attempt) to `<person>/cos-actions`,
 the `cos teammate host` of that machine,
 and waits up to `COS_DELIVER_S` seconds (90) for the host to resolve the awakeable with its reply (`{id, result, why}`) at the orchestrator's ingress.
 The host sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
-`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` to ack;
+It types a wake into one session at most once per ack delay: a request for the same PR and wake key within it replies `delivered` and sends nothing.
+`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
 `unknown`, no reply, or a reply to another `id` holds the wake for the next read, which offers it again with a new `id`.
 A session on the mini goes the same way, to the mini's own `cos-actions`.
@@ -993,15 +1005,15 @@ pane and cwd,
 so the next wake finds the pane it resumed in: it is active again,
 a live owner keeps the PR,
 and with no owner a wake that went missed while it was closed is printed into the resumed session's context,
-recorded as delivered to it (and in its `Owner`),
+recorded as read by it (and in its `Owner`),
 with `COS_ACK_MIN` to answer.
 An `offline` session is looked up again when a later wake reaches it in the order, and comes back active when it is live, so a resume whose hook failed still comes back.
 Branch subscribers are left alone: a branch carries no wake, and the poller's hand-off adds them to the PR as active.
 
 **Stop gate.** When a session tries to stop,
-the `Stop` hook asks its `Owner` once (`Owner.stop`) which wakes it still owes: a wake delivered to it as the PR's active owner,
+the `Stop` hook asks its `Owner` once (`Owner.stop`) which wakes it still owes: a wake it holds as the PR's active owner,
 still the key of the PR's last read on an open PR with flags,
-with no push or `cos ack` since the offer,
+that no push or `cos ack` has answered,
 and not named at an earlier stop.
 The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl` (`{v, at, conv, pr, key, flags, blocked}`).
 With `machine.json`'s `stop_gate` at `block` on the orchestrator (`cos machine --write --stop-gate block`), `Owner.stop` also returns a two-line reason and the hook prints `{"decision": "block", "reason": …}`.
@@ -1282,7 +1294,8 @@ When that object lists no entry for the task's lead conversation, in any status,
 `PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
-A PR read open whose wake no live session takes is `missed` (no subscriber could take it), or flagged or ready to merge while the lead has no live pane (a wake delivered before the lead died stays delivered and never sets `missed`, and a ready head is no wake);
+A PR read open whose current wake no live session takes is `missed` (no subscriber could take it; a missed wake the PR has moved past is not),
+or flagged or ready to merge while the lead has no live pane (a wake delivered before the lead died stays held and is not `missed`, and a ready head is no wake);
 one that another active subscriber owns is not, since that session holds the wake.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
 The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
