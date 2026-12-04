@@ -1,6 +1,6 @@
-"""PR handlers on an in-memory Restate context: what a shared read sees at each point where the handler awaits, and
-the delayed sends it makes. The cases run under the harness's Python, which has restate-sdk (uv when this one
-lacks it)."""
+"""PR handlers on an in-memory Restate context: what a shared read sees at each point where a handler awaits, and the
+sends each step makes at the time it names. The cases run under the harness's Python, which has restate-sdk (uv when
+this one lacks it)."""
 import asyncio
 import copy
 import json
@@ -14,22 +14,53 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT
 
-URL, KEY, A = "https://github.com/o/r/pull/1", "aaaaaaa1/ci-failed/", "claude-code:c1"
-LAST = {"state": "OPEN", "flags": ["ci-failed"], "wake_key": KEY, "sha": "aaaaaaa1"}
-ENTRY = {"conv": A, "address": "a/s1", "person": "me", "pane": "block:1", "cwd": "/w/1"}
+from cos.bin import prstate
+
+URL, A, B, C = "https://github.com/o/r/pull/1", "claude-code:c1", "claude-code:c2", "claude-code:c3"
+LEGACY = ("delivered", "backoff", "missed", "pending", "wake")
+
+
+def read(sha="aaaaaaa1", flags=("ci-failed",), pending=False, note=""):
+    """A PR read, its checks pending or not; note marks the packet the stub builds from it."""
+    s = {"state": "OPEN", "number": 1, "title": "t", "url": URL, "branch": "feat", "base": "main", "base_sha": "b" * 40,
+         "sha": sha, "flags": list(flags), "threads": [], "comments": [], "note": note,
+         "checks": {"failed": [], "pending": ["e2e"] if pending else [], "rollup": "PENDING" if pending else "FAILURE"}}
+    return dict(s, wake_key=prstate.wake_key(s))
+
+
+K, L = read()["wake_key"], read(sha="ccccccc3")["wake_key"]
+
+
+def entry(conv, status="active", why=None):
+    return {"conv": conv, "address": f"a/{conv[-2:]}", "person": "me", "pane": f"block:{conv[-2:]}", "cwd": "/w",
+            "status": status, "offline": {"why": why, "at": "2026-11-01T00:00:00Z"} if why else None}
+
+
+def record(**fields):
+    return {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}, **fields}
+
+
+def last(s=None, **more):
+    return dict(s or read(), read_at="2026-11-01T00:00:00Z", **more)
+
+
+class Sent(Exception):
+    """Owner.offer passed its checks and asked a machine to deliver the packet."""
 
 
 class Ctx:
-    """A virtual object's context: its state, the state a shared handler reads at each await, and its sends."""
+    """A virtual object's context: its state, the state a shared handler reads at each await, the sends and the
+    ctx.run names of each step, and the PR state an Owner's PR.get call returns."""
 
-    def __init__(self, state, now):
-        self.state, self.now, self.reads, self.sends = copy.deepcopy(state), now, [], []
+    def __init__(self, state, key=URL, pr=None):
+        self.state, self.key_, self.pr, self.now, self.id = copy.deepcopy(state), key, pr, 0, "inv_test"
+        self.reads, self.sends, self.runs = [], [], []
 
     def key(self):
-        return URL
+        return self.key_
 
     def request(self):
-        return type("Request", (), {"id": "inv_test"})()
+        return type("Request", (), {"id": self.id})()
 
     async def get(self, name, type_hint=None):
         self.reads.append(copy.deepcopy(self.state))
@@ -46,55 +77,112 @@ class Ctx:
         self.state.pop(name, None)
 
     def object_send(self, handler, key, arg, send_delay=None, idempotency_key=None):
-        self.sends.append({"handler": handler.__name__, "arg": arg,
-                           "delay": send_delay.total_seconds() if send_delay else None})
+        self.sends.append({"handler": handler.__name__, "key": key, "arg": copy.deepcopy(arg),
+                           "delay": send_delay.total_seconds() if send_delay is not None else None})
+
+    async def run_typed(self, name, fn, options, *args):
+        self.runs.append(name)
+        if fn.__name__ == "build_packet":
+            return f"WAKE {args[0]['wake_key']} {args[0].get('note', '')}".strip()
+        return True
+
+    async def object_call(self, handler, key, arg):
+        return copy.deepcopy(self.pr)
+
+    def awakeable(self, serde=None):
+        raise Sent()
 
 
-def migrating_load():
-    """PR state an earlier build kept, its wake offered to A: the gen a shared read finds at each await of load."""
+def drive(spec):
+    """PR handlers run in turn on one state: each step [handler, arg, now]. The state, sends and runs after each."""
+    from cos.durable import objects
+    ctx, steps = Ctx(spec["state"]), []
+    for i, (name, arg, now) in enumerate(spec["steps"]):
+        ctx.now, ctx.id, ctx.sends, ctx.runs = now, f"inv_{i}", [], []
+        got = asyncio.run(getattr(objects, name).__wrapped__(ctx, arg))
+        steps.append({"returned": got, "state": copy.deepcopy(ctx.state), "sends": ctx.sends, "runs": ctx.runs})
+    return steps
+
+
+def shared_reads(spec):
+    """objects.load on an earlier build's fields: the records a shared read (PR.get) projects at each await."""
     from cos.bin import ingress
     from cos.durable import objects
-    pending = {"key": KEY, "to": A, "at": "2026-11-01T00:00:00Z", "gen": "inv_1", "phase": "offered", "tried": []}
-    ctx = Ctx({"subscribers": [ENTRY], "last": LAST, "pending": pending, "wake": {"key": KEY, "packet": "WAKE"}},
-              1793491300)
-    asyncio.run(objects.load(ctx))
-    return {"gens": [ingress.wakes_of(seen).get(KEY, {}).get("gen") for seen in ctx.reads],
-            "left": sorted(k for k in ingress.LEGACY if k in ctx.state)}
+    ctx = Ctx(spec["state"])
+    wakes = asyncio.run(objects.load(ctx))
+    return {"seen": [ingress.wakes_of(seen) for seen in ctx.reads], "wakes": wakes,
+            "left": sorted(k for k in LEGACY if k in ctx.state)}
 
 
-def first_delivery():
-    """A's report that the wake offered to it at now was delivered: the delay of the ack timer it arms."""
-    from cos.durable import objects
-    wake = {"packet": "WAKE", "phase": "offered", "to": A, "gen": "inv_1", "at": "2026-11-01T00:00:00Z", "tried": [],
-            "sent": {A: 100}, "read": {}, "backoff": {}}
-    ctx = Ctx({"subscribers": [ENTRY], "last": LAST, "wakes": {KEY: wake}}, 100.99)
-    asyncio.run(objects.report.__wrapped__(ctx, {"owner": A, "key": KEY, "gen": "inv_1", "result": "delivered",
-                                                 "why": "", "address": "", "started": False}))
-    return [s["delay"] for s in ctx.sends if s["handler"] == "timeout"]
+def owner_offer(spec):
+    """Owner.offer of arg with PR.get returning pr: whether it asked a machine to deliver."""
+    from cos.durable import owner
+    ctx = Ctx({}, key=spec["me"], pr=spec["pr"])
+    try:
+        asyncio.run(owner.offer.__wrapped__(ctx, spec["arg"]))
+    except Sent:
+        return True
+    return False
 
 
-def run(case, **env):
+def run(case, spec, **env):
     got = subprocess.run([*durable_harness.python_argv(), __file__, case], cwd=ROOT, capture_output=True, text=True,
-                         timeout=120, env={**os.environ, **env})
+                         timeout=120, input=json.dumps(spec), env={**os.environ, **env})
     if got.returncode:
         raise AssertionError(got.stderr)
     return json.loads(got.stdout)
 
 
-@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
-class ContextTests(unittest.TestCase):
-    def test_a_shared_read_while_an_earlier_builds_wake_is_rebuilt_always_finds_its_offer(self):
-        got = run("migrating_load")
-        self.assertGreater(len(got["gens"]), 1)
-        self.assertEqual(got, {"gens": ["inv_1"] * len(got["gens"]), "left": []})
+def steps(state, *steps, ack_s="600"):
+    return run("drive", {"state": state, "steps": steps}, COS_ACK_S=ack_s, COS_SETTLE_MAX_MIN="10")
 
+
+def offers(step):
+    return [(s["key"], s["arg"]["packet"]) for s in step["sends"] if s["handler"] == "offer"]
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class MigrationTests(unittest.TestCase):
+    PENDING = {"key": K, "to": A, "at": "2026-11-01T00:00:00Z", "gen": "inv_old", "phase": "offered", "tried": []}
+
+    def test_a_shared_read_while_an_earlier_builds_fields_are_rebuilt_projects_the_same_records(self):
+        got = run("shared_reads", {"state": {"subscribers": [entry(A)], "last": last(), "pending": self.PENDING,
+                                             "delivered": {L: B}, "wake": {"key": K, "packet": "WAKE"}}})
+        self.assertGreater(len(got["seen"]), 1)
+        self.assertEqual(got["seen"], [got["wakes"]] * len(got["seen"]))
+        self.assertEqual(got["left"], [])
+
+    def test_an_earlier_builds_offer_of_a_key_a_read_comes_back_to_is_offered_again(self):
+        state = {"subscribers": [entry(A)], "last": last(read(sha="ccccccc3")), "pending": self.PENDING,
+                 "wake": {"key": K, "packet": "WAKE"}}
+        got = steps(state, ["observe", {"s": read(), "cycle": "c1"}, 1000], ["observe", {"s": read(), "cycle": "c2"}, 1060])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [A]])
+
+    def test_every_handler_but_get_builds_wakes_from_an_earlier_builds_fields(self):
+        legacy = {"subscribers": [entry(A)], "last": last(), "missed": {"key": K, "packet": "WAKE"}}
+        for name, arg in (("pr_decide", {"sha": "aaaaaaa1", "verdict": "approve", "reason": ""}),
+                          ("subscribe", {"sub": {"conv": A, "via": "ledger"}}),
+                          ("pr_prune", {"at": "2026-11-01T00:00:00Z"})):
+            with self.subTest(handler=name):
+                [got] = steps(legacy, [name, arg, 1000])
+                self.assertEqual(sorted(k for k in LEGACY if k in got["state"]), [])
+                self.assertEqual(got["state"]["wakes"], {K: record(packet="WAKE")})
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class DeliveryTests(unittest.TestCase):
     def test_a_first_delivery_arms_its_ack_timer_for_the_whole_ack_delay(self):
-        self.assertEqual(run("first_delivery", COS_ACK_S="0.5"), [0.5])
+        wake = record(packet="WAKE", phase="offered", to=A, gen="inv_1", at="2026-11-01T00:00:00Z", tried=[],
+                      sent={A: 100})
+        [got] = steps({"subscribers": [entry(A)], "last": last(), "wakes": {K: wake}},
+                      ["report", {"owner": A, "key": K, "gen": "inv_1", "result": "delivered", "why": "",
+                                  "address": "", "started": False}, 100.99], ack_s="0.5")
+        self.assertEqual([s["delay"] for s in got["sends"] if s["handler"] == "timeout"], [0.5])
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["migrating_load"], ["first_delivery"]):
+    if sys.argv[1:2] in (["drive"], ["shared_reads"], ["owner_offer"]):
         sys.path.insert(0, str(ROOT))
-        print(json.dumps(globals()[sys.argv[1]]()))
+        print(json.dumps(globals()[sys.argv[1]](json.load(sys.stdin))))
     else:
         unittest.main()

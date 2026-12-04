@@ -54,9 +54,8 @@ class SubscriberTests(unittest.TestCase):
 
 
 KEY, C1, C2 = "aaaaaaa1/ci-failed/", "claude-code:c1", "claude-code:c2"
-AT, T = "2026-11-01T00:00:00Z", 1793491200
-NOW = T + 100  # the migration's time
-SUBS = [{"conv": C1}, {"conv": C2}]
+AT = "2026-11-01T00:00:00Z"
+SUBS = [{"conv": C1, "push": {"sha": "bbbbbbb2", "at": 1793491300}}, {"conv": C2}]
 LAST = {"state": "OPEN", "flags": ["ci-failed"], "wake_key": KEY}
 
 
@@ -65,73 +64,40 @@ def record(**fields):
 
 
 class WakeTests(unittest.TestCase):
-    """ingress.wakes_of: a PR's `wakes`, or the records an earlier build's fields build, one rule per field. A time an
-    earlier build did not keep reads as the migration's for a send, so no push from before it answers, and as 0 for a
-    read, whose ack delay has run out."""
+    """ingress.wakes_of: a PR's `wakes`, or the records an earlier build's fields build, the same whatever the time,
+    the last read or the subscribers' pushes: a delivered key answered (legacy), a pending or missed key stale with its
+    packet and nothing else, so the next read offers it again."""
 
     def test_stored_records_read_back_as_written(self):
-        stored = {KEY: record(phase="held", to=C1, gen="inv_1", at=AT, tried=[], sent={C1: T}, read={C1: T + 5})}
-        self.assertEqual(ingress.wakes_of({"wakes": stored, "missed": {"key": "x", "packet": "y"}}, NOW), stored)
-        self.assertEqual(ingress.wakes_of({"subscribers": SUBS}, NOW), {})
+        stored = {KEY: record(phase="held", to=C1, gen="inv_1", at=AT, tried=[], sent={C1: 1}, read={C1: 5})}
+        self.assertEqual(ingress.wakes_of({"wakes": stored, "missed": {"key": "x", "packet": "y"}}), stored)
+        self.assertEqual(ingress.wakes_of({"subscribers": SUBS}), {})
 
     def test_a_delivered_key_reads_answered_by_its_session(self):
-        self.assertEqual(ingress.wakes_of({"delivered": {KEY: C1}}, NOW), {KEY: record(
-            phase="answered", sent={C1: NOW}, read={C1: 0},
-            answered={"by": C1, "how": "legacy", "at": 0, "sha": "aaaaaaa1"})})
+        self.assertEqual(ingress.wakes_of({"delivered": {KEY: C1}, "subscribers": SUBS}), {KEY: record(
+            phase="answered", answered={"by": C1, "how": "legacy", "at": 0, "sha": "aaaaaaa1"})})
 
-    def test_pending_reads_as_its_keys_live_offer_with_the_same_gen(self):
-        for phase, want in (("offered", "offered"), ("delivered", "held"), ("retry", "retry"), (None, "held")):
-            with self.subTest(phase=phase):
-                pending = {"key": KEY, "to": C1, "at": AT, "gen": "inv_1", **({"phase": phase} if phase else {})}
-                got = ingress.wakes_of({"subscribers": SUBS, "last": LAST, "pending": dict(pending, failover=True,
-                                                                                         started=True),
-                                        "delivered": {KEY: C2}, "wake": {"key": KEY, "packet": "WAKE"}}, NOW)
-                self.assertEqual(got, {KEY: record(
-                    packet="WAKE", phase=want, to=C1, gen="inv_1", at=AT, tried=[], failover=True, started=True,
-                    sent={C2: NOW, C1: T}, read={C2: 0, **({C1: T} if want == "held" else {})})})
+    def test_a_pending_key_reads_stale_with_the_wake_packet_whatever_its_offer(self):
+        for phase in ("offered", "delivered", "retry", None):
+            for to, last in ((C1, LAST), (C1, dict(LAST, wake_key="bbbbbbb2/ci-failed/")), ("cos-x/t", LAST)):
+                with self.subTest(phase=phase, to=to, last=last):
+                    pending = {"key": KEY, "to": to, "at": AT, "gen": "inv_1", "tried": [C2], "failover": True,
+                               **({"phase": phase} if phase else {})}
+                    self.assertEqual(ingress.wakes_of({
+                        "subscribers": SUBS, "last": last, "pending": pending, "delivered": {KEY: C1},
+                        "wake": {"key": KEY, "packet": "WAKE"}}), {KEY: record(packet="WAKE")})
 
-    def test_a_pendings_tried_sessions_were_sent_the_wake_at_its_at(self):
-        pending = {"key": KEY, "to": C1, "at": AT, "gen": "inv_1", "phase": "offered", "tried": [C2]}
-        got = ingress.wakes_of({"subscribers": SUBS, "last": LAST, "pending": pending}, NOW)[KEY]
-        self.assertEqual((got["phase"], got["tried"], got["sent"]), ("offered", [C2], {C2: T, C1: T}))
-
-    def test_a_pending_of_a_key_the_last_read_moved_past_reads_stale(self):
-        pending = {"key": KEY, "to": C1, "at": AT, "gen": "inv_1", "tried": [C2]}
-        for last in (dict(LAST, wake_key="bbbbbbb2/ci-failed/"), None):
-            with self.subTest(last=last):
-                self.assertEqual(ingress.wakes_of({"subscribers": SUBS, "last": last, "pending": pending,
-                                                   "wake": {"key": KEY, "packet": "W"}}, NOW),
-                                 {KEY: record(packet="W", sent={C2: T, C1: T})})
-
-    def test_a_stored_push_of_another_head_since_the_pendings_send_answers_it(self):
-        pending = {"key": KEY, "to": C1, "at": AT, "gen": "inv_1", "phase": "offered", "tried": []}
-        for push, answered in (({"sha": "bbbbbbb2", "at": T + 2}, True), ({"sha": "bbbbbbb2", "at": T}, True),
-                               ({"sha": "bbbbbbb2", "at": T - 1}, False), ({"sha": "aaaaaaa1", "at": T + 2}, False)):
-            with self.subTest(push=push):
-                got = ingress.wakes_of({"subscribers": [{"conv": C1, "push": push}, {"conv": C2}], "last": LAST,
-                                        "pending": pending}, NOW)[KEY]
-                self.assertEqual(got, record(phase="answered", sent={C1: T},
-                                             answered={"by": C1, "how": "push", **push}) if answered else
-                                 record(phase="offered", to=C1, gen="inv_1", at=AT, tried=[], sent={C1: T}))
-
-    def test_pending_to_no_subscriber_reads_stale_so_the_next_read_offers_it_again(self):
-        pending = {"key": KEY, "to": "cos-x/t", "at": AT, "gen": "inv_1", "phase": "offered", "tried": []}
-        self.assertEqual(ingress.wakes_of({"subscribers": SUBS, "last": LAST, "pending": pending,
-                                           "wake": {"key": KEY, "packet": "W"}}, NOW),
-                         {KEY: record(packet="W")})
-
-    def test_missed_reads_missed_with_the_session_it_was_delivered_to_as_its_reader(self):
+    def test_a_missed_key_reads_stale_with_its_packet(self):
         missed = {"key": KEY, "packet": "WAKE"}
-        self.assertEqual(ingress.wakes_of({"missed": missed, "wake": missed, "delivered": {KEY: C1}}, NOW),
-                         {KEY: record(packet="WAKE", phase="missed", sent={C1: NOW}, read={C1: 0})})
-        self.assertEqual(ingress.wakes_of({"subscribers": [{"conv": C1, "push": {"sha": "bbbbbbb2", "at": T}}],
-                                           "missed": missed, "wake": missed, "delivered": {KEY: C1}}, NOW)[KEY]["phase"],
-                         "missed", "a push from before the migration answers nothing")
+        self.assertEqual(ingress.wakes_of({"subscribers": SUBS, "last": LAST, "missed": missed,
+                                           "wake": {"key": KEY, "packet": "older"}, "delivered": {KEY: C1}}),
+                         {KEY: record(packet="WAKE")})
 
-    def test_backoff_goes_to_its_key_each_session_in_it_sent_the_wake(self):
-        to = {C2: {"n": 2, "until": T}}
-        self.assertEqual(ingress.wakes_of({"backoff": {"key": KEY, "to": to}, "wake": {"key": KEY, "packet": "W"}}, NOW),
-                         {KEY: record(packet="W", backoff=to, sent={C2: NOW})})
+    def test_a_wake_packet_goes_only_to_its_own_key_and_backoff_goes(self):
+        self.assertEqual(ingress.wakes_of({"pending": {"key": KEY, "to": C1, "at": AT, "gen": "inv_1"},
+                                           "wake": {"key": "bbbbbbb2/ci-failed/", "packet": "W"},
+                                           "backoff": {"key": KEY, "to": {C2: {"n": 2, "until": 1}}}}),
+                         {KEY: record()})
 
 
 if __name__ == "__main__":

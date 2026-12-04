@@ -1,8 +1,6 @@
-import calendar
 import http.client
 import json
 import os
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -193,13 +191,6 @@ LIVE = ("offered", "held", "retry")
 OFFER = ("to", "gen", "at", "tried", "failover", "started")
 
 
-def epoch(at):
-    try:
-        return calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
-    except (TypeError, ValueError):
-        return 0
-
-
 def answers(key, rec, conv, push):
     """Whether conv's push answers the wake key's record rec: a push of another head than the key's, made at or after
     the wake was first sent to conv. Every wake key holds its head, so the push left that state behind."""
@@ -213,50 +204,21 @@ def answered_by(rec, by, how, at, sha):
             "answered": {"by": by, "how": how, "at": at, "sha": sha}}
 
 
-def wakes_of(state, now=None):
-    """The PR's wake records: its `wakes`, else built at now (epoch seconds, else the clock's) from what an earlier
-    build kept. A delivered key was answered by the session it reached; backoff goes to its key; missed is missed, its
-    reader the session it was delivered to; pending is its key's live offer (no phase: delivered, so held), sent to its
-    session and its tried ones at its at, unless the last read moved past its key or it names no subscriber (an
-    earlier build's lead Owner), which offers it again; wake gives its key its packet. A send whose time was not kept
-    reads as now, so no push from before the build's change answers it; a read as 0, its ack delay run out. Then each
-    subscriber's stored push answers a record it answers (answers())."""
+def wakes_of(state):
+    """The PR's wake records: its `wakes`, else built from what an earlier build kept, the same at any time. It loses
+    on purpose what it cannot rebuild exactly: a delivered key is answered (legacy) by the session it reached, and a
+    pending or missed key is stale, with the missed or wake packet and no send, read or backoff, so the next read of
+    it offers it again and an earlier build's offer or timer matches nothing."""
     if isinstance(state.get("wakes"), dict):
         return dict(state["wakes"])
-    out, now, subs = {}, int(time.time() if now is None else now), subscribers(state)
-
-    def record(key):
-        return out.setdefault(key, {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}})
-
-    for key, conv in (state.get("delivered") or {}).items():
-        record(key).update(phase="answered", sent={conv: now}, read={conv: 0},
-                           answered={"by": conv, "how": "legacy", "at": 0, "sha": key.split("/")[0]})
-    backoff, missed, pending = (state.get(k) or {} for k in ("backoff", "missed", "pending"))
-    if backoff:
-        rec = record(backoff["key"])
-        rec.update(backoff=dict(backoff["to"]), sent={**{conv: now for conv in backoff["to"]}, **rec["sent"]})
-    for live in (missed, pending):
-        if live:
-            rec = record(live["key"])
-            rec["phase"] = "stale"
-            rec.pop("answered", None)
-    if missed:
-        record(missed["key"]).update(phase="missed", packet=missed["packet"])
-    if pending and pending["to"] in {s["owner"] for s in subs}:
-        rec, to, at = record(pending["key"]), pending["to"], epoch(pending["at"]) or now
-        rec["sent"] = {**rec["sent"], **{conv: at for conv in [*pending.get("tried", []), to]}}
-        if pending["key"] == (state.get("last") or {}).get("wake_key"):
-            phase = {"offered": "offered", "retry": "retry"}.get(pending.get("phase"), "held")
-            rec.update({k: pending[k] for k in ("failover", "started") if k in pending}, phase=phase, to=to,
-                       gen=pending["gen"], at=pending["at"], tried=pending.get("tried", []),
-                       read={**rec["read"], **({to: at} if phase == "held" else {})})
+    out = {key: {"packet": "", "phase": "answered", "sent": {}, "read": {}, "backoff": {},
+                 "answered": {"by": conv, "how": "legacy", "at": 0, "sha": key.split("/", 1)[0]}}
+           for key, conv in (state.get("delivered") or {}).items()}
     wake = state.get("wake") or {}
-    if wake.get("key") in out and not out[wake["key"]]["packet"]:
-        out[wake["key"]]["packet"] = wake["packet"]
-    for key, rec in out.items():
-        by = next((s for s in subs if answers(key, rec, s["owner"], s["push"])), None)
-        if by:
-            out[key] = answered_by(rec, by["owner"], "push", by["push"]["at"], by["push"]["sha"])
+    for live in (state.get("pending"), state.get("missed")):
+        if live:
+            packet = live.get("packet") or (wake.get("packet") if wake.get("key") == live["key"] else "")
+            out[live["key"]] = {"packet": packet or "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}}
     return out
 
 

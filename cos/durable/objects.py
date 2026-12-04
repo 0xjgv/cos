@@ -133,9 +133,9 @@ def unwatch_key(ctx):
 
 async def load(ctx) -> dict:
     """The PR's wake records (ingress.wakes_of); the fields an earlier build kept them in go once `wakes` holds what
-    they built, so a shared read (PR.get) finds the one or the other."""
-    state = {name: await ctx.get(name) for name in ("wakes", "subscribers", "last", *LEGACY)}
-    wakes = wakes_of(state, await ctx.time())
+    they built, so a shared read (PR.get) finds the one or the other, the same records either way."""
+    state = {name: await ctx.get(name) for name in ("wakes", *LEGACY)}
+    wakes = wakes_of(state)
     if any(state[name] is not None for name in LEGACY):
         await save(ctx, wakes)
         for name in LEGACY:
@@ -464,14 +464,13 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
         raise restate.TerminalError(f"PR.subscribe: {url} is not a pr_key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
-    subs, ended = await entries_of(ctx), await ctx.get("ended", type_hint=dict)
+    subs, ended, wakes = await entries_of(ctx), await ctx.get("ended", type_hint=dict), await load(ctx)
     if arg.get("branch") is True and (not subs or ended):
         return {"changed": False, "ended": True}
     me = new["owner"]
     # cos watchdog's subscribe only fills a gap: its read may be older than the entry's own push or watch.
     if new["via"] == "ledger" and any(s["owner"] == me for s in subs):
         return {"changed": False}
-    wakes = await load(ctx)
     forgive(wakes, me)
     merged = merge(subs, new, take)
     owns = take and await ctx.get("owner", type_hint=str) != me
@@ -764,6 +763,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 @pr.handler(name="prune")
 async def pr_prune(ctx: restate.ObjectContext, arg: dict) -> None:
+    await load(ctx)
     ended = await ctx.get("ended", type_hint=dict)
     subs = await entries_of(ctx)
     if ended and isinstance(arg, dict) and arg.get("at") == ended["at"]:
@@ -782,6 +782,7 @@ async def pr_decide(ctx: restate.ObjectContext, arg: dict) -> dict:
     if not isinstance(sha, str) or not sha or verdict not in VERDICTS or not isinstance(reason, str) \
             or verdict != "approve" and not reason.strip():
         raise restate.TerminalError(f"PR.decide: {arg!r} is not {{sha, verdict, reason}} (reject and note need a reason)")
+    await load(ctx)
     decisions = await ctx.get("decisions", type_hint=list) or []
     same = next((d for d in decisions if d["sha"] == sha and (
         d["verdict"] != "note" and verdict != "note" or (d["verdict"], d["reason"]) == (verdict, reason))), None)

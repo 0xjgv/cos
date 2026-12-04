@@ -913,7 +913,9 @@ A record holds the wake's packet, when it was first sent to and read by each ses
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late report, timer or offer of a key the PR has moved past changes nothing.
-An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler; `cos durable status` counts the PRs that still hold one.
+An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler, any but `PR.get`, the same records whenever it runs: a delivered key is `answered` (`legacy`), and a pending or missed one `stale` with its packet and no send, read or backoff times.
+So a PR that held a pending or missed wake at the upgrade has it offered once more at the next read of its key, and an earlier build's offer or ack timer still on its way matches nothing.
+`cos durable status` counts the PRs that still hold an earlier build's field.
 
 A candidate's `Owner` never sends the packet itself: it asks the session's own machine.
 Reason resolves a conversation's address only on that machine,

@@ -17,10 +17,7 @@ The deliver request carries a `wake` field,
 and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing,
 while a session that ended and came back is a new Reason session and gets it.
 A host on an earlier build ignores the unknown `wake` key and types every request, so until each machine updates, a wake that comes back unanswered is typed again there.
-The PR's next handler,
-`PR.decline` included,
-builds `wakes` from an earlier build's fields and only then clears them: a `pending` whose key the last read moved past is `stale`,
-a send whose time was not kept counts from that handler,
-and a push already stored on a session that answers a wake answers it;
+The PR's next handler, any but `PR.get`, builds `wakes` from an earlier build's fields and only then clears them, the same records whenever it runs: a `delivered` key is answered (`legacy`), and a `pending` or `missed` key is `stale` with its packet and no send, read or backoff;
+so a PR holding a pending or missed wake at the upgrade has that wake offered once more, and an earlier build's offer or ack timer still on its way matches nothing, the next read offering the wake again.
 `cos durable status` counts the PRs that still hold each one (`PR pending`, `PR missed`, `PR delivered`, `PR wake`, `PR backoff`), in place of the `pending phase`, `pending tried` and `pending to` rows.
 `PR.timeout` still accepts an earlier build's whole pending wake as its argument.

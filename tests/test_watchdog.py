@@ -86,6 +86,11 @@ def stub(folder, name, body):
     path.chmod(0o755)
 
 
+def missed_wake(key, packet):
+    """PR wakes holding key's record, missed: no session could take it."""
+    return {key: {"packet": packet, "phase": "missed", "sent": {}, "read": {}, "backoff": {}}}
+
+
 def iso(epoch):
     return datetime.fromtimestamp(epoch, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -571,7 +576,7 @@ class Watchdog(unittest.TestCase):
         missed = "b" * 40 + "/conflict/"
         gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
         self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[gone],
-                     missed={"key": missed, "packet": "WAKE conflict"})
+                     wakes=missed_wake(missed, "WAKE conflict"))
         self.tick()
         self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
         self.assertEqual(self.to(), [CHIEF_AT])
@@ -586,17 +591,17 @@ class Watchdog(unittest.TestCase):
         self.assertEqual((self.items(), self.to()), ([], [CHIEF_AT]), "answered, that key is not filed or rung again")
         again = "c" * 40 + "/conflict/"
         self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="c" * 40), subscribers=[gone],
-                                         missed={"key": again, "packet": "WAKE conflict"})
+                                         wakes=missed_wake(again, "WAKE conflict"))
         self.tick(MIN)
         self.assertEqual(self.items()[-1], ("driver", self.orphan(again), "open"))
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.restate.sent, [])
 
     def test_a_missed_wake_the_pr_has_moved_past_files_nothing(self):
-        # An earlier build's state: the missed conflict, then a read of a new head whose wake waits to settle.
+        # The missed conflict, then a read of a new head whose wake waits to settle.
         gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
         self.pr_task(last=self.read(flags=("ci-failed",), sha="c" * 40), subscribers=[gone],
-                     missed={"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"})
+                     wakes=missed_wake("b" * 40 + "/conflict/", "WAKE conflict"))
         self.tick()
         self.assertEqual((self.items(), self.sent()), ([], []))
 
@@ -646,7 +651,7 @@ class Watchdog(unittest.TestCase):
         self.pr_task()
         for wake in (threads + ",x", threads + ",y"):
             self.restate.prs[self.PR] = dict(last=dict(self.read(flags=("review-threads",), sha=sha), wake_key=wake),
-                                             subscribers=[gone], missed={"key": wake, "packet": "WAKE review-threads"})
+                                             subscribers=[gone], wakes=missed_wake(wake, "WAKE review-threads"))
             self.tick(MIN)
         self.assertEqual(self.items(), [("driver", self.orphan(threads + ",x"), "open"),
                                         ("driver", self.orphan(threads + ",y"), "open")])
@@ -658,7 +663,7 @@ class Watchdog(unittest.TestCase):
 
         def missed(sha):
             self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha=sha), subscribers=[gone],
-                                             missed={"key": f"{sha}/conflict/", "packet": "WAKE conflict"})
+                                             wakes=missed_wake(f"{sha}/conflict/", "WAKE conflict"))
         self.pr_task()
         missed("b" * 40)
         (self.tmp / "send-fails").write_text(CHIEF_AT + "\n")
@@ -681,7 +686,7 @@ class Watchdog(unittest.TestCase):
         # Every machine but the orchestrator: no admin API (COS_RESTATE_ADMIN is a closed port here), only the ingress.
         missed = "b" * 40 + "/conflict/"
         self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[{"conv": LEAD}],
-                     missed={"key": missed, "packet": "WAKE conflict"})
+                     wakes=missed_wake(missed, "WAKE conflict"))
         self.tick()
         self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
 
@@ -690,7 +695,7 @@ class Watchdog(unittest.TestCase):
         self.ledger(("p", {"pr": other}), ("a", {"pr": self.PR}))
         self.restate.fail.add(other)
         self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[{"conv": LEAD}],
-                                         missed={"key": missed, "packet": "WAKE conflict"})
+                                         wakes=missed_wake(missed, "WAKE conflict"))
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(watchdog.main(["--auto"]), 0)
         lines = [line for line in out.getvalue().splitlines() if "failed" in line]
@@ -716,7 +721,7 @@ class Watchdog(unittest.TestCase):
         out = self.tick(argv=())
         self.assertIn(f"cos-x/a: {self.PR} lists no entry for its lead: would subscribe it", out)
         last = self.read(flags=("conflict",))
-        self.pr_task(last=last, subscribers=[{"conv": LEAD}], missed={"key": last["wake_key"], "packet": "WAKE conflict"})
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}], wakes=missed_wake(last["wake_key"], "WAKE conflict"))
         out = self.tick(argv=())
         self.assertIn(f"cos-x/a: {self.PR} needs conflict and no session can take its wake: "
                       "would file it for its chief and ring it", out)

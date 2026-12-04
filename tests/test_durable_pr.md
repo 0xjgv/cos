@@ -52,9 +52,10 @@ a session `Owner` holding two PRs keeping each PR's wake,
 CI round and re-requests apart and each `prune` retiring only its own entry (`Owner.retire`),
 the last leaving it no state,
 a session packet's `round <k>` line from 2 (no chief told at 3) and a green read starting the rounds over,
-an earlier build's state (entries with no `owner`, a `pending` with no `phase`, its `delivered` and `wake`, an ack timer given the whole pending, the PR's `popped` and `rerequested` marks) read as before,
+an earlier build's state (entries with no `owner`, a `pending` with no `phase`, its `delivered` and `wake`, the PR's `popped` and `rerequested` marks) read as before,
 the old wake fields built into `wakes` and cleared,
 by a `decline` too,
+the pending wake offered once more at the next read and an ack timer given the whole pending matching nothing,
 the marks moved to the duty `Owner` and the entries rewritten by the next write,
 a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` to or never answered retried for that subscriber only, the PR leaving the poller once every one is told and a `prune` scheduled),
 `prune` clearing only an ended PR,
@@ -72,7 +73,6 @@ an acked wake keeping its session active and the owner, its record `answered` by
 `PR.ack`: another subscriber,
 a stranger,
 a declined session and a wake offered but not yet read answered `acked: false` with the state unchanged,
-an earlier build's `pending` with no `phase` acked and its old fields cleared,
 one idempotency key one `acks` row and a later call `acked: false`,
 `ask` popping the human up once with the question,
 the session's address and its resume line (`popped` true),
@@ -91,7 +91,7 @@ owed again for a new key;
 nothing owed after an answering push, a healthy read, a `cos ack` (the next wake owed again), `cos unwatch` (the wake handed on, here to nobody), or a push made while the wake was offered, which answers it;
 a read moved past a wake owing only the unanswered key it came back to;
 another session's take owed by that session alone;
-a wake still `offered` not owed and an earlier build's `pending` with no `phase` owed;
+a wake still `offered` not owed;
 two PRs in one reply;
 and with no `machine.json`, no `stop_gate`, `off`, `block`, then `off` again, the owed wake recorded once per key each time, its reason only at `block`, read at each stop;
 with a 60 s ack,
@@ -160,8 +160,7 @@ a push answering a missed wake making the pusher the owner;
 a push answering an older wake leaving the PR to the session holding the current one, whose stop gate and resume still find it;
 a push from before the offer answering nothing;
 an offer queued before its wake was answered not delivered by `Owner.offer`;
-a `--take` from a session already active getting the missed wake;
-an earlier build's missed wake answered, once a read built its record, by its session's push or late ack.
+and a `--take` from a session already active getting the missed wake.
 With a 3 s ack timer: a read moved past a held wake leaving its timer nothing to hand on;
 a missed conflict still waking after a read that could not tell mergeable;
 a wake read again after a read moved past it failing over once its first ack delay is up;
