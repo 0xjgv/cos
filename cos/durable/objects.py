@@ -833,14 +833,14 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     # Its read of the current wake from before it came back no longer counts it late, though it still lets it ack.
     # back moves when it comes back from offline or in another place (a restart with no clean end finds it active), or
     # past a read newer than it, or one as new while it does not hold the wake (a restart where it was after its resume
-    # printed it and another took it), so a second hook of the same start, which finds it active where it was, changes
-    # nothing.
+    # printed it and another took it, though the wake's offer since may be back to it, in flight or awaiting a retry),
+    # so a second hook of the same start, which finds it active where it was, changes nothing.
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     back = rec.get("back") or {}
     if key and rec["phase"] != "answered" and me in rec["read"] \
             and (status == "offline" or moved or rec["read"][me] > back.get(me, -1)
-                 or rec["read"][me] == back.get(me) and rec.get("to") != me):
+                 or rec["read"][me] == back.get(me) and (rec["phase"], rec.get("to")) != ("held", me)):
         wakes[key] = rec = dict(rec, back={**back, me: now})
     if status == "offline" or moved:
         subs = mark(subs, me, status="active", offline=None, **at)

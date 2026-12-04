@@ -27,7 +27,9 @@ offered it at that timer,
 its read before still letting it ack,
 and so is one back a second time after its first resume printed it the wake and it timed out,
 and one restarted while active in another pane,
-in its own pane or in a new pane a subscribe recorded before its hook;
+in its own pane or in a new pane a subscribe recorded before its hook,
+or in its own pane once the taker exited,
+while the wake's offer back to it is in flight or its retry waits;
 an unread offer in a failover retried once the first candidate is out of its backoff, at once when one is, never at once at an ack delay of 0;
 and its retry waiting past a candidate whose ack delay ran out or runs out before its backoff, and, with none it could take, until each is out of its backoff.
 The pop-up for a wake no session can take going once per wake key, so another key at that head pops up again, and that key does too once the PR closes and reopens;

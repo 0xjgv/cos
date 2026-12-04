@@ -487,16 +487,23 @@ class OfferTests(unittest.TestCase):
 
     def test_a_session_restarted_where_its_entry_has_it_after_its_resume_printed_the_wake_can_take_it_again(self):
         # A's resume prints the missed wake; B takes it; A's process restarts with no clean end in its own pane, or in
-        # a new pane a subscribe recorded before its hook, so the hook finds it active where it was.
+        # a new pane a subscribe recorded before its hook, so the hook finds it active where it was. Or B exits and the
+        # wake's offer back to A goes unread, A restarting in its own pane while that offer is in flight or its retry
+        # waits.
         state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}),
                      subscribers=[entry(A, "offline", "no ack")])
         new = {"conv": A, "via": "watch", "person": "me", "pane": "block:n1", "cwd": "/w"}
-        for where, first, pane in (("its pane", [], entry(A)["pane"]),
-                                   ("a new pane", [["subscribe", {"sub": new}, 1150]], new["pane"])):
+        restarted = ["session", resumed(A, 0)[1], 1200]
+        exits, back = ["session", {"conv": B, "live": False}, 1150], {"key": K, "to": A, "gen": "inv_3"}
+        for where, then, timer in (
+                ("its pane", [restarted], {"key": K, "to": B, "gen": "inv_1"}),
+                ("a new pane", [["subscribe", {"sub": new}, 1150], ["session", dict(restarted[1], pane=new["pane"]),
+                                                                   1200]], {"key": K, "to": B, "gen": "inv_1"}),
+                ("its pane, an offer to it in flight", [exits, restarted, reported(A, "inv_3", "unread", 1210)], back),
+                ("its pane, its retry pending", [exits, reported(A, "inv_3", "unread", 1160), restarted], back)):
             with self.subTest(where):
-                restarted = ["session", dict(resumed(A, 0)[1], pane=pane), 1200]
-                got = steps(state, resumed(A, 1000), took(B, 1100), reported(B, "inv_1", at=1110), *first, restarted,
-                            ["timeout", {"key": K, "to": B, "gen": "inv_1"}, 1710])
+                got = steps(state, resumed(A, 1000), took(B, 1100), reported(B, "inv_1", at=1110), *then,
+                            ["timeout", timer, 1710])
                 self.assertEqual([to for to, _ in offers(got[-1])], [A])
 
     def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
