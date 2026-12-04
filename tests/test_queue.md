@@ -19,8 +19,8 @@ a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
-a ready PR whose task has a `check` field listed stalled at once as `not verified at <sha7>: <why>: <line>` while `cos verify` has no record at its head, a failed one (its first why), one for another command or a run in progress there;
-ready once a passing record is there, its ask ending `(removed in diff: <units>)` when the record lists any;
+a ready PR whose task has a `check` field listed stalled at once as `not verified at <sha7>: <why>: <line>` while `cos verify` has no record at its head, a failed one (its first why), one for another command, or a run in progress there though the record there passed;
+ready once a passing record is there, its ask and its merge question's title ending `(removed in diff: <units>; <n> tests skipped)` when the record lists removed units and skipped tests;
 and a ready PR whose task has no check field ready as before;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;

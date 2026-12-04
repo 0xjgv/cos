@@ -29,7 +29,8 @@ while it is live. For each ledger and each open task with a live one, at the hea
          lead merges B), after= on an open task whose PR has not merged or that names no task (- among them; one
          resolution, effects.open_rows', for the merger, cos queue and the chief), GitHub CONFLICTING or UNKNOWN,
          checks pending or failed, the review not done, cos verify's record at H' not written yet (or its run in
-         progress) or the evidence not written there yet, cos
+         progress), as read here or by cos evidence when its verify line alone fails, or the evidence not written
+         there yet, cos
          evidence reading another head or PR, a git, gh or ledger call that failed (one stderr line; cos evidence's
          included), a fault of its own judging the task (an error it did not expect: one stderr line naming it, and
          the run exits 1), which waits that task alone, so the sweep goes on to the next
@@ -140,6 +141,8 @@ UNREAD = re.compile(r": gh pr view \S+ failed$|: stale: evidence at |: no open t
 # cos evidence --strict's line for a head or PR other than the one it was asked to judge: GitHub's head moved, or the
 # task names another PR, since this run judged them.
 MOVED = re.compile(r"^cos-evidence: \S+: (?:head|pr): .*$", re.M)
+# cos evidence's verify line for a record not written yet or a run in progress (verify.judge's NO_RECORD, RUNNING).
+PENDING = re.compile(rf"cos-evidence: \S+: verify: ({verify.NO_RECORD}|{verify.RUNNING}); run cos verify")
 # The PR as the poller reads it, read again right before the merge and after it, with its repo's merge method and
 # whether it allows a squash merge, its base's merge queue and tip ($b, $q), whether GitHub's merge queue or auto-merge
 # holds it, and where more review threads follow the page it reads: the same field as the fragment's, so the same
@@ -531,6 +534,10 @@ def evidenced(ledger, t, sha, tip):
         raise Wait("cos evidence read another head or PR than the one judged", moved[0])
     if UNREAD.search(err):
         raise Wait("cos evidence could not read the PR, the task or the repo", err.strip().splitlines()[-1])
+    # A record not written yet, or a run at sha since checked read it, and nothing else failing: waited on, as checked.
+    pending = PENDING.fullmatch(err.strip())
+    if pending:
+        raise Wait(f"not verified at {sha[:7]} yet: {pending[1]}")
     return "lapse", f"cos evidence fails at {sha[:7]}: {(err.strip().splitlines() or ['no output'])[0]}"
 
 

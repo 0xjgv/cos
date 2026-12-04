@@ -22,6 +22,11 @@ a unit past the pass's deadline,
 or a name that is not a unit's (`-j9`, a `$(...)`, `a;b`),
 not rerun and never reaching make,
 and a problem with a unit not rerun and one whose 2 reruns before the limit failed (exits `[1, 1]`) saying neither was run alone to the end 3 times and it may still be a defect;
+an entry from before reruns came in threes (one failed exit, no `exits`),
+as a reinstall of the same tag reads it,
+and one whose `exits` hold a single failed rerun,
+each no defect but `canary:<sha7>:unknown`,
+saying it was not run alone to the end 3 times and naming the `rm` line that reruns the pass;
 a pass no problem and a plain line;
 a second pass at the same version and SHA running nothing, a new SHA or a new version running again, and a record from another version saying nothing;
 a held lock skipping the pass with one line and no record;

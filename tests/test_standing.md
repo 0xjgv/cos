@@ -135,6 +135,12 @@ The task's fields and history read in one `ledger show` after its board: a held=
 `cos evidence --strict` judging the head judged: GitHub's head moved with evidence,
 a `cos verify` record and review there while it reads waits (`cos evidence read another head or PR than the one judged: cos-evidence: a: head: GitHub reads <J>, not <H>`),
 and the record at H rewritten for another head during GitHub's read lapses (`not verified at <H>: for another head`).
+The record at H read passing right before the merge,
+then,
+as `cos evidence --strict` reads it,
+gone or under a run at H (a background `sleep` holding the marker's `flock`): its verify line alone failing waits (`not verified at <H> yet: no record`, `... yet: running`),
+never lapsing,
+and once the run lets go it merges.
 A lapse whose ask fails: its note written, stdout saying the human is not told yet, the thread resolving merging nothing, the next run asking (`told the human: ...`) and noting `standing-told:<seq>:`, and the run after writing nothing.
 A base whose branch merges through GitHub's merge queue (`mergeQueue`) lapsing unsubmitted, `--dry-run` saying the same.
 A repo that allows no squash merge (`squashMergeAllowed` false),

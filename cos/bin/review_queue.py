@@ -21,8 +21,9 @@ No gh call and no write. Ranked:
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
               nothing open), oldest head first, and, on a task with a check field, cos verify's
-              record at its head passing (verify.judge), its ask ending (removed in diff: <units>; <n> tests skipped)
-              when the record lists any; one held by its after field (an open task whose PR
+              record at its head passing (verify.judge), its ask and its merge question's title ending
+              (removed in diff: <units>; <n> tests skipped) when the record lists any; one held by its after
+              field (an open task whose PR
               has not merged, or a name no task has) names it as after, and only a standing
               approval approves it; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
@@ -368,12 +369,14 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             checked = s.get("ready") and not merging and f.get("check")
             unverified = verify.judge(s["sha"], f["check"]) if checked else None
             if merging or s.get("ready") and not unverified:
+                # What its record passed with that weakens a test ends its ask and its title, which the merge
+                # question shows.
                 notes = verify.notes(s["sha"]) if checked else []
+                noted = f" ({'; '.join(notes)})" if notes else ""
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merging when verified: {merging}" if merging
-                    else f"merge {line}" + (f" after {after}" if after else "")
-                    + (f" ({'; '.join(notes)})" if notes else ""), sha=s["sha"],
-                    held=held(f, s["sha"]), title=title, after=after,
+                    else f"merge {line}" + (f" after {after}" if after else "") + noted, sha=s["sha"],
+                    held=held(f, s["sha"]), title=title + noted, after=after,
                     base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
             elif unverified:
                 add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",

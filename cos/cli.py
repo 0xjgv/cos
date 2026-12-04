@@ -767,9 +767,10 @@ HELP = (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, at its worktree's HEAD "
             "checked out under <state root>/verify/work/, with origin's default branch fetched as the base; "
             "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
-            "the base's scripts/test.py --list names the units the head must run: it fails on a unit with no `ok` "
-            "line, a unit dropped whose file the diff leaves alone, or no unit run; one whose file the diff changes "
-            "is removed in diff, which passes",
+            "the base's scripts/test.py --list names the units the head must run, before the check runs: it fails "
+            "on a unit with no `ok` line, a unit dropped whose file the diff leaves alone, no unit run, or a tree it "
+            "cannot list; one whose file the diff changes is removed in diff, which passes; a check that exits "
+            "non-zero, moves HEAD or changes tracked files fails too",
             "writes <state root>/verify/<sha>.json (and <sha>.log): the verdict `cos evidence`, `cos queue` and "
             "`cos merge-verified` read at the PR head (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
@@ -1725,14 +1726,16 @@ def _canary():
 
 def _canary_failure(record, sha):
     """A failed pass's verdict and text, by its triage (canary.triage, each failed unit rerun alone up to
-    canary.RERUNS times): defect, a unit that fails every rerun, shown with the end of its last; load, every one
-    passing a rerun (a flake too); unknown, no triage (the pass's log), a unit with no verdict or the check
+    canary.RERUNS times): defect, a unit whose exits hold canary.RERUNS completed failing reruns, shown with the end of
+    its last; load, every one passing a rerun (a flake too); unknown, no triage (the pass's log), a unit with no
+    verdict, one that failed fewer reruns (an entry from before RERUNS, with no exits, too), or the check
     interrupted."""
     head, log = f"the installed cos check ({__version__}) fails on main @ {sha}", record.get("log")
     reruns = [e for e in record.get("triage") or [] if isinstance(e, dict)]
-    alone = [e for e in reruns if e.get("exit") not in (0, None)]
+    alone = [e for e in reruns if isinstance(e.get("exits"), list) and len(e["exits"]) == canary.RERUNS
+             and all(isinstance(x, int) and x != 0 for x in e["exits"])]
     passed = [e for e in reruns if e.get("exit") == 0]
-    left = [str(e.get("unit")) for e in reruns if e.get("exit") is None]
+    left = [str(e.get("unit")) for e in reruns if e not in alone and e.get("exit") != 0]
     if alone:
         first = alone[0]
         try:

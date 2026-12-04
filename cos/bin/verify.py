@@ -14,27 +14,37 @@ first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the 
     marker no live run locks, as a SIGKILLed run leaves it, is no run;
   - fetches origin's default branch (origin/HEAD, else main) into a ref of its own: its tip B is the base, and M,
     the merge-base of B and H, is where H forked from it;
-  - checks H out, and M when B has scripts/test.py, with git worktree add --detach under work/ (hooks off), and
-    removes each with git worktree remove --force when it ends, interrupted or not;
+  - checks H out, and M when B's scripts/test.py lists units, with git worktree add --detach under work/ (hooks and
+    sparse checkout off), and removes each with git worktree remove --force when it ends, interrupted or not; no git
+    command, nor the check, sees the caller's repository-local git variables (GIT_DIR, GIT_INDEX_FILE, ...), and
+    replace objects are off;
+  - lists the units, before the check can change either tree, when B's scripts/test.py lists them (its text holds
+    --list): required, its list of M's tree, so a unit B gained after H forked is not H's to run; listed, its list of
+    H's tree. A runner that holds --list and cannot list a tree fails H, units null (the base's runner could not
+    list the merge-base's|the head's units: <its stderr's last line>); one with no --list, or none at B, leaves units
+    null, and the exit alone judges;
   - runs the check there as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process group, its
-    output to H.log;
-  - audits the units when B's scripts/test.py lists them (--list): required, its list of M's tree, so a unit B
-    gained after H forked is not H's to run; listed, its list of H's tree; ok, the names on the run's
-    `ok <secs>s <unit>` lines. It fails when the check exits non-zero, no unit ran while M requires some, a listed
-    unit has no ok line (not run or failed: <unit>), or a required unit is not listed while the diff M..H (renames
-    as a delete and an add) neither changes nor deletes its file (dropped: <unit>; x.sh is tests/x.sh, test_m and
-    test_m.Class are tests/test_m.py); a required unit whose file the diff changes or deletes is removed in diff,
-    which passes. With no runner at B that lists, units is null and the exit alone judges;
-  - writes H.json through a temp file: sha, base (B), merge_base (M), verifier (<cos version>@<commit>), command,
-    exit, verdict (pass or fail), why (each failure), units ({required, listed, ok} counts and {not_run, dropped,
-    removed} names, or null), wall_s, load (the 1-minute load average before and after the check), log and at (UTC).
-It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests it skipped, one a line, and
-exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no record).
+    output to a temp file of this run's, which becomes H.log only beside a record, so an interrupted run leaves an
+    earlier record's log as it was;
+  - fails when the check exits non-zero, moves HEAD or changes tracked files; and, when units were listed, when no
+    unit ran while M requires some, a listed unit has no `ok <secs>s <unit>` line (not run or failed: <unit>), or a
+    required unit is not listed while the diff M..H (renames as a delete and an add) neither changes nor deletes its
+    file (dropped: <unit>; x.sh is tests/x.sh, test_m and test_m.Class are tests/test_m.py); a required unit whose
+    file the diff changes or deletes is removed in diff, which passes;
+  - writes H.log, then H.json through a temp file: sha, base (B), merge_base (M), verifier (<cos version>@<commit>),
+    command, exit, verdict (pass or fail), why (each failure), units ({required, listed, ok} counts and {not_run,
+    dropped, removed} names, or null), skipped (the tests every runner summary in the log counts as skipped, else
+    null), wall_s, load (the 1-minute load average before and after the check), log and at (UTC).
+It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests it
+skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no
+record).
 
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py and standing.py
-import, removed, which review_queue.py imports, and cos/cli.py's doctor, which reads wall_s. --judge exits 0 printing
-the record's path when the record at exactly sha passed and ran command, else 1 printing why: running (a run holds the
-marker's lock at sha), no record, for another head, for another command, or the record's first why.
+import, notes, which review_queue.py imports, and cos/cli.py's doctor, which reads wall_s. --judge exits 0 printing
+the record's path and its notes when no run holds the marker's lock at sha and the record at exactly sha is a pass of
+command throughout (verdict pass, exit 0, no why, and no unit not run or dropped), else 1 printing why: running (a run
+holds the lock, whatever the record says), no record, for another head, for another command, the record's first why,
+failed, or not a consistent pass.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -64,8 +74,16 @@ OK = re.compile(r"^ok\s+[0-9.]+s (\S+)$", re.M)
 # shortcut: python3.13 is the interpreter cos's Makefile runs scripts/test.py with, and a module an older python cannot
 # import lists as one unit, not its classes; read the base's own choice once another repo adopts the runner.
 PYTHON = shutil.which("python3.13") or sys.executable
-# No hook of the lead's repo runs in a checkout or fetch of cos verify's.
-GIT = ("git", "-c", "core.hooksPath=/dev/null")
+# No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
+# whatever sparse checkout the lead's repo sets: a unit outside its cone is required all the same.
+GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false")
+# The environment of every git command and of the check: a caller's repository-local git variables (a hook's GIT_DIR
+# or GIT_INDEX_FILE) would aim them at the caller's repo or index, and a replace object would check out other contents
+# than the SHA recorded.
+ENV = {k: v for k, v in os.environ.items() if k not in (
+    "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_PREFIX")}
+ENV["GIT_NO_REPLACE_OBJECTS"] = "1"
 
 
 class Refused(Exception):
@@ -101,20 +119,24 @@ def locked(marker):
 
 
 def judge(sha, command):
-    """None when the record at exactly sha passed and ran command; else why, one line."""
-    r = read(sha)
-    if r and r.get("sha") == sha and r.get("command") == command and r.get("verdict") == "pass":
-        return None
+    """None when no run holds sha's marker and the record at exactly sha is a pass of command throughout; else why,
+    one line. The lock first: a run at sha may yet replace a passing record with a failing one."""
     if SHA.fullmatch(sha) and locked(records() / f"{sha}.running"):
         return RUNNING
+    r = read(sha)
     if r is None:
         return NO_RECORD
     if r.get("sha") != sha:
         return "for another head"
     if r.get("command") != command:
         return "for another command"
-    why = r.get("why")
-    return str(why[0]) if isinstance(why, list) and why else "failed"
+    why, units = r.get("why"), r.get("units")
+    if isinstance(why, list) and why:
+        return str(why[0])
+    if r.get("verdict") == "pass" and r.get("exit") == 0 and why == [] and (
+            units is None or isinstance(units, dict) and not units.get("not_run") and not units.get("dropped")):
+        return None
+    return "failed" if r.get("verdict") == "fail" else "not a consistent pass"
 
 
 def notes(sha):
@@ -129,7 +151,7 @@ def notes(sha):
 
 def git(*args):
     """git's stdout, stripped; Refused naming its stderr's last line when it fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    done = subprocess.run([*GIT, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=ENV)
     if done.returncode:
         raise Refused(f"git {' '.join(args[2:4])} failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
     return done.stdout.strip()
@@ -181,14 +203,15 @@ def claim(marker):
 def base_tip(wt):
     """The tip of origin's default branch, fetched now into a ref of this run's own, which no other fetch moves."""
     ref = subprocess.run([*GIT, "-C", wt, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-                         capture_output=True, text=True).stdout.strip()
+                         capture_output=True, text=True, env=ENV).stdout.strip()
     default = ref[len("origin/"):] if ref.startswith("origin/") else "main"
     mine = f"refs/cos-verify/base-{os.getpid()}"
     try:
-        git("-C", wt, "fetch", "-q", "origin", f"+refs/heads/{default}:{mine}")
+        # No FETCH_HEAD: the lead's own, of a fetch of its own, stays what it merges next.
+        git("-C", wt, "fetch", "-q", "--no-write-fetch-head", "origin", f"+refs/heads/{default}:{mine}")
         return git("-C", wt, "rev-parse", "--verify", f"{mine}^{{commit}}")
     finally:
-        subprocess.run([*GIT, "-C", wt, "update-ref", "-d", mine], capture_output=True)
+        subprocess.run([*GIT, "-C", wt, "update-ref", "-d", mine], capture_output=True, env=ENV)
 
 
 def check_out(wt, tree, commit, added):
@@ -201,7 +224,7 @@ def execute(check, tree, log):
     """The check's exit, run in tree in its own process group, its output to log; an interrupt ends the group."""
     with open(log, "wb") as out:
         proc = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=tree, stdin=subprocess.DEVNULL,
-                                stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+                                stdout=out, stderr=subprocess.STDOUT, start_new_session=True, env=ENV)
         try:
             return proc.wait()
         finally:
@@ -214,28 +237,27 @@ def execute(check, tree, log):
                     proc.wait()
 
 
-def listed(runner, tree):
-    """The unit names runner lists in tree, else None when it cannot list them."""
+def listed(runner, tree, whose):
+    """(the unit names runner lists in tree, None), else (None, why it cannot, naming whose units they are)."""
     done = subprocess.run([PYTHON, str(runner), "--list", "--root", str(tree)], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
-    return done.stdout.split() if done.returncode == 0 else None
+                          stdin=subprocess.DEVNULL, env=ENV)
+    if done.returncode:
+        last = (done.stderr.strip().splitlines() or ["no output"])[-1]
+        return None, f"the base's runner could not list {whose} units: {last}"
+    return done.stdout.split(), None
 
 
 def unit_file(unit):
     return f"tests/{unit}" if unit.endswith(".sh") else f"tests/{unit.split('.')[0]}.py"
 
 
-def audit(wt, fork, sha, runner, fork_tree, head_tree, output):
-    """(units, why): the run's units judged by the base's runner, those of fork_tree (the tree of fork, the merge-base)
-    required; (None, []) when it lists none (no --list)."""
-    required = listed(runner, fork_tree)
-    if required is None:
-        return None, []
+def audit(wt, fork, sha, lists, output):
+    """(units, why): the run's units judged by lists, listed's of the merge-base fork's tree (required) and of sha's;
+    (None, each why) when either could not be listed."""
+    (required, unlisted), (heads, unread) = lists
+    if unlisted or unread:
+        return None, [w for w in (unlisted, unread) if w]
     ok = set(OK.findall(output))
-    heads = listed(runner, head_tree)
-    if heads is None:
-        return ({"required": len(required), "listed": 0, "ok": len(ok), "not_run": [], "dropped": [], "removed": []},
-                ["the base's runner could not list the head's units"])
     changed = set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, sha).splitlines())
     gone = [u for u in required if u not in heads]
     units = {"required": len(required), "listed": len(heads), "ok": len(ok),
@@ -268,32 +290,44 @@ def run(name):
     held = claim(root / f"{sha}.running")
     if held is None:
         raise Refused(f"{name}: a run at {sha[:7]} is in progress")
-    added = []
+    added, out, lists = [], root / f".{sha}.log.{os.getpid()}", None
     try:
         base = base_tip(wt)
         fork = git("-C", wt, "merge-base", base, sha)
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
         check_out(wt, work, sha, added)
         with tempfile.TemporaryDirectory(prefix="cos-verify-") as tmp:
-            runner, fork_tree = Path(tmp) / "test.py", work.with_name(work.name + "-base")
-            with runner.open("wb") as out:
-                has_runner = subprocess.run([*GIT, "-C", wt, "cat-file", "blob", f"{base}:scripts/test.py"],
-                                            stdout=out, stderr=subprocess.DEVNULL).returncode == 0
-            if has_runner:
+            runner = Path(tmp) / "test.py"
+            with runner.open("wb") as blob:
+                subprocess.run([*GIT, "-C", wt, "cat-file", "blob", f"{base}:scripts/test.py"], stdout=blob,
+                               stderr=subprocess.DEVNULL, env=ENV)
+            # A runner whose text has no --list predates cos verify, and none at all lists nothing: the exit alone
+            # judges. One that has it lists both trees before the check runs in one of them.
+            if b"--list" in runner.read_bytes():
+                fork_tree = work.with_name(work.name + "-base")
                 check_out(wt, fork_tree, fork, added)
-            load = [os.getloadavg()[0]]
-            start = time.monotonic()
-            code = execute(check, work, log)
-            wall = round(time.monotonic() - start)
-            load.append(os.getloadavg()[0])
-            units, why = audit(wt, fork, sha, runner, fork_tree, work, log.read_text(errors="replace")) \
-                if has_runner else (None, [])
-        why = ([f"the check exited {code}"] if code else []) + why
+                lists = [listed(runner, fork_tree, "the merge-base's"), listed(runner, work, "the head's")]
+        load = [os.getloadavg()[0]]
+        start = time.monotonic()
+        code = execute(check, work, out)
+        wall = round(time.monotonic() - start)
+        load.append(os.getloadavg()[0])
+        text = out.read_text(errors="replace")
+        units, audited = audit(wt, fork, sha, lists, text) if lists else (None, [])
+        # The check ran sha only if it left the commit as it found it. A file it writes that git does not track (a
+        # build, a cache) is its output, not the commit's: the units it had to run were listed before it ran.
+        now = git("-C", work, "rev-parse", "HEAD")
+        why = ([f"the check exited {code}"] if code else []) \
+            + ([f"the check moved HEAD from {sha[:7]} to {now[:7]}"] if now != sha else []) \
+            + (["the check changed tracked files"] if git("-C", work, "status", "--porcelain", "--untracked-files=no")
+               else []) + audited
         record = {"sha": sha, "base": base, "merge_base": fork, "verifier": verifier(), "command": check, "exit": code,
-                  "verdict": "fail" if why else "pass", "why": why, "units": units, "skipped": skipped(log),
+                  "verdict": "fail" if why else "pass", "why": why, "units": units, "skipped": skipped(text),
                   "wall_s": wall,
                   "load": [round(x, 2) for x in load], "log": str(log),
                   "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        # The log, then its record: an interrupted run leaves an earlier record's log as it was.
+        os.replace(out, log)
         tmp = path.with_name(f".{path.name}.{os.getpid()}")
         tmp.write_text(json.dumps(record, indent=1) + "\n")
         os.replace(tmp, path)
@@ -301,16 +335,18 @@ def run(name):
     finally:
         for tree in added:
             gone = subprocess.run([*GIT, "-C", wt, "worktree", "remove", "--force", str(tree)], capture_output=True,
-                                  text=True)
+                                  text=True, env=ENV)
             if gone.returncode:
                 print(f"cos verify: could not remove {tree}: {gone.stderr.strip()}", file=sys.stderr)
+        out.unlink(missing_ok=True)
         os.close(held)
 
 
-def skipped(log):
-    """The tests the run's last scripts/test.py summary counts as skipped, else None."""
-    found = SKIPPED.findall(log.read_text(errors="replace"))
-    return int(found[-1]) if found else None
+def skipped(text):
+    """The tests the run's scripts/test.py summaries count as skipped, summed over every runner the check ran, else
+    None."""
+    found = SKIPPED.findall(text)
+    return sum(int(n) for n in found) if found else None
 
 
 def main(argv):

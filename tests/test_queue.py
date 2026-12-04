@@ -239,9 +239,15 @@ class Queue(unittest.TestCase):
                         question["question"])
 
     def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_verify_passes_at_its_head(self):
-        def rows():
-            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+
+        def items():
+            return {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout)
                     if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
+
+        def rows():
+            return {k: i["ask"] for k, i in items().items()}
 
         sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
         self.append(kind="set", task="r", fields={"check": "make test"})
@@ -250,19 +256,24 @@ class Queue(unittest.TestCase):
                                   "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
         verify = self.tmp / "state/verify"
         verify.mkdir()
-        record = {"sha": sha, "command": "make test", "verdict": "fail", "why": ["not run or failed: a.sh"],
+        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
                   "units": {"removed": []}}
+        passed = dict(record, exit=0, verdict="pass", why=[])
         (verify / f"{sha}.json").write_text(json.dumps(record))
         self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: not run or failed: a.sh: {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(record, command="make ci", verdict="pass", why=[])))
+        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, command="make ci")))
         self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: for another command: {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[])))
+        (verify / f"{sha}.json").write_text(json.dumps(passed))
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
-        (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[],
-                                                            units={"removed": ["test_b.B2", "c.sh"]}, skipped=2)))
-        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line} (removed in diff: test_b.B2, c.sh; 2 tests skipped)")
-        # A run at its head in progress: still stalled, saying so.
-        (verify / f"{sha}.json").unlink()
+        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units={"removed": ["test_b.B2", "c.sh"]},
+                                                            skipped=2)))
+        notes = "(removed in diff: test_b.B2, c.sh; 2 tests skipped)"
+        r = items()["cos-x:ready:r"]
+        self.assertEqual(r["ask"], f"merge {line} {notes}")
+        # The merge question the human answers shows them too.
+        question, = review_queue.questions([r])
+        self.assertTrue(question["question"].startswith(f"Merge #1 PR 1 {notes}? "), question["question"])
+        # A run at its head in progress: still stalled, saying so, though the record there passed.
         with (verify / f"{sha}.running").open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")

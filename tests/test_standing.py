@@ -2,6 +2,7 @@ import fcntl
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,8 @@ def iso(ago_s=0):
 
 def passed(sha, **over):
     """cos verify's record of a passing make test at head sha, but for what over sets."""
-    return json.dumps({"sha": sha, "command": "make test", "verdict": "pass", "why": [], "units": None, **over})
+    return json.dumps({"sha": sha, "command": "make test", "exit": 0, "verdict": "pass", "why": [], "units": None,
+                       **over})
 
 
 def stub(folder, name, body):
@@ -1400,6 +1402,34 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr),
                          (0, f"cos-x a {url}: lapsed {url} at {h}: not verified at {h}: for another head\n", ""))
         self.assertEqual(self.merges(), [])
+
+    def test_a_verify_record_gone_or_a_run_begun_as_cos_evidence_reads_waits(self):
+        # Right before the merge the record at the head passed; as cos evidence reads it, the record is gone, or a run
+        # at the head holds its marker (a background sleep keeps the hook's lock): its verify line alone fails, which
+        # waits as the record's own read does, never lapsing.
+        url, h, path = "https://github.com/o/r/pull/1", self.head[:7], self.verify_record(self.head)
+        hold = (f"exec 8>>{path.with_suffix('.running')}\n"
+                f"{sys.executable} -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)'\n"
+                f"sleep 60 >/dev/null 2>&1 </dev/null &\necho $! >{self.tmp}/holder\n")
+        for hook, why in ((f"rm {path}\n", "no record"), (hold, "running")):
+            with self.subTest(why):
+                (self.tmp / "on-show").write_text(hook)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, "", f"cos merge-verified: cos-x a {url}: wait: not verified at {h} yet: {why}\n"))
+                self.assertEqual(self.merges(), [])
+                path.write_text(passed(self.head))
+        # Nothing lapsed: once the run lets go, the approval merges.
+        os.kill(int((self.tmp / "holder").read_text()), signal.SIGTERM)
+        with path.with_suffix(".running").open() as marker:
+            for _ in range(200):
+                try:
+                    fcntl.flock(marker, fcntl.LOCK_SH | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    time.sleep(0.05)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: merged {url} at {h} (squash)\n", ""))
 
     def test_a_lapse_is_noted_before_the_human_is_asked_and_a_failed_ask_is_asked_again(self):
         url, h = "https://github.com/o/r/pull/1", self.head[:7]

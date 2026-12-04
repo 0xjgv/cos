@@ -268,6 +268,22 @@ class CanaryTests(unittest.TestCase):
                                f"reruns the pass; log {record['log']}, and a unit that fails again run alone is the "
                                "defect")
 
+    def test_a_unit_that_failed_fewer_than_three_reruns_alone_is_no_defect(self):
+        """An entry from before reruns came in threes (its one failed exit, no exits), as a reinstall of the same tag
+        reads it, and one whose exits hold a single failed rerun: each may still be a defect, never is one."""
+        sha = self.commit()
+        self.run_pass()
+        log = self.logs / "x.log"
+        for entry in ({"unit": "claim.sh", "load": 1.5, "exit": 1, "log": str(log)},
+                      {"unit": "claim.sh", "load": 1.5, "exit": 1, "exits": [1], "log": str(log)}):
+            with self.subTest(entry):
+                record = dict(canary.result(), exit=2, triage=[entry])
+                (self.state / ".canary/result.json").write_text(json.dumps(record))
+                [(key, (_, text, _))] = cli._canary_problems().items()
+                self.assertEqual(key, f"canary:{sha[:7]}:unknown")
+                self.assertIn("claim.sh was not run alone to the end 3 times, so it may still be a defect", text)
+                self.assertIn(f"`rm {self.state}/.canary/result.json` reruns the pass", text)
+
     def test_a_pass_is_no_problem_and_runs_again_only_for_a_new_main_or_version(self):
         first = self.commit()
         self.run_pass()
