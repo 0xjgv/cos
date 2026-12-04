@@ -569,8 +569,8 @@ HELP = (
             "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
             "no approve, a reject sends it back, and the chief never asks it",
             "a PR whose standing approval lapsed is listed, ready or not, with `approval lapsed: <why>` on its own "
-            "line under it, until you approve or reject it after the lapse; a PR whose task's history cannot be "
-            "read is listed as stalled, `its history could not be read: ...`",
+            "line under it, until you approve or reject that PR after the lapse; a PR whose task's history cannot "
+            "be read is listed as stalled, `its history could not be read: ...`, with a read of the PR or none",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
@@ -818,8 +818,10 @@ HELP = (
             "`--strict <head> <PR URL> <base>`, as `cos merge-verified` runs it, takes no waiver: only a reviewer's "
             "answer passes the independent review, one at an earlier head judged against <base>, the base tip the "
             "merger fetched, not GitHub's baseRefOid; it fails first when GitHub reads another head or the task names "
-            "another PR (`<task>: head: ...`, `<task>: pr: ...`)",
-            "the task needs the fields pr, worktree and evidence")),
+            "another PR (`<task>: head: ...`, `<task>: pr: ...`), and on evidence whose sha is short of that whole "
+            "head (`<task>: sha: ...`)",
+            "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
+            "field from that read")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
             "reads the task's lead conversation, found as `cos cost` finds transcripts, and its subagents' "
@@ -934,31 +936,32 @@ HELP = (
             "right before it merges it reads GitHub (the PR open, ready and at H' in the repo approved, its base's tip "
             "at B, no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, a squash merge "
             "allowed, review threads resolved on every page, a page at a time, at most 11), then the check log at H', "
-            "then `cos evidence --strict` (run there alone, unless another wait has it run in the judgment), then the "
-            "ledger last (its board for the task's after=, then the task's fields and history from one `ledger show`: "
-            "the task open, its held, pr, after, worktree, evidence, check, model, harness and review_waived, and the "
-            "approval), and waits on any change but another base, an open review thread or changes requested, more "
-            "review thread pages than it reads, GitHub naming the PR in another repo, a merge queue or auto-merge, a "
-            "repo with no squash merge, a check log at H' now failed or of another command or head, or failing "
-            "evidence, which lapse it; open risk: a base moved or retargeted between that read and the merge is not "
-            "judged",
+            "then `cos evidence --strict` (run there alone, unless another wait has it run in the judgment), both "
+            "judged before GitHub's readiness once GitHub reads H' and B, so their lapse wins, then the ledger last "
+            "(its board for the task's after=, then the task's fields and history from one `ledger show`: the task "
+            "open, its held, pr, after, worktree, evidence, check, model, harness, review_waived, mode and "
+            "lead_conversation, and the approval), and waits on any change but another base, an open review thread "
+            "or changes requested, more review thread pages than it reads, GitHub naming the PR in another repo, a "
+            "merge queue or auto-merge, a repo with no squash merge, a check log at H' now failed or of another "
+            "command or head, or failing evidence, which lapse it; open risk: a base moved or retargeted between that "
+            "read and the merge is not judged",
             "it merges by squash alone, which lands git's merge of H' with B as one commit: a repo that allows no "
             "squash merge lapses the approval, telling you `the repo allows no squash merge, and cos merges by squash "
             "alone, never by a merge commit; merge it yourself` (or `never by rebase`), naming its default method",
             "a merge is recorded and told once GitHub reads the PR merged at H'; one GitHub took but has not made (a "
             "merge queue's) lapses the approval at once, telling you `GitHub queued #<n> to merge at <sha7>; watch it "
             "or dequeue it`: no run waits on it or submits it again",
-            "a lapse notes standing-lapsed:<seq>: <why> on the task first, which ends the approval, then asks you why "
-            "(key standing-lapsed:<seq>) and notes standing-told:<seq>; a failed ask is asked again by the next run, "
-            "which merges nothing, from the ledger alone with no read of the PR or Restate down; the PR returns to "
-            "`cos queue`, ready or not, read or not, with `approval lapsed: <why>` under its row until you decide it "
-            "after the lapse; it lapses when the task names another PR, GitHub another repo, the PR another base, on "
-            "a commit of the lead's own, a merge of anything but the base or anything landing but git's merge of H "
-            "with B, a committed merge attribute on a path the merge touches, no check field or a check log of "
-            "another command or head, the check or `cos evidence` failing at H', evidence on a waiver alone, held= "
-            "at H', open review threads or changes requested, more review threads than it reads, a merge queue or "
-            "auto-merge, a repo with no squash merge, or a closed PR; anything else waits, a git or gh failure with "
-            "one stderr line",
+            "a lapse notes standing-lapsed:<seq>: <why> on the task first, which ends the approval, then asks you why, "
+            "naming the approved PR (key standing-lapsed:<seq>), and notes standing-told:<seq>; a failed ask is asked "
+            "again by the next run, which merges nothing, from the ledger alone with no read of the PR or Restate "
+            "down; the PR returns to `cos queue`, ready or not, read or not, with `approval lapsed: <why>` under its "
+            "row until you decide that PR after the lapse; it lapses when the task names another PR, GitHub another "
+            "repo, the PR another base, on a commit of the lead's own, a merge of anything but the base or anything "
+            "landing but git's merge of H with B, a committed merge attribute on a path the merge touches, no check "
+            "field or a check log of another command or head, the check or `cos evidence` failing at H', evidence on "
+            "a waiver alone, held= at H', open review threads or changes requested, more review threads than it "
+            "reads, a merge queue or auto-merge, a repo with no squash merge, or a closed PR; anything else waits, a "
+            "git or gh failure with one stderr line",
             "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
             "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
             "it; `--dry-run` notes nothing",
@@ -970,8 +973,9 @@ HELP = (
             "merge reads it, the verifier none), what lands holds "
             "each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it (blob and mode, no "
             "path more or fewer), its root tree is git's merge's with the conflicted paths as it holds them (no "
-            "empty directory more), and each it reports conflicted is a text file of one regular mode in H and B's one "
-            "merge-base, H, B and what lands, holding both sides' line edits from that merge-base, which may not "
+            "empty directory more or fewer), and each it reports conflicted is a text file of one regular mode in H "
+            "and B's one merge-base, H, B and what lands, holding both sides' line edits from that merge-base, which "
+            "may not "
             "overlap (one base line changed by both, or an insertion by both at one place; edits to adjacent lines, "
             "which git calls a conflict, are both applied, unless a line with no newline at its end would run into "
             "the next); a conflict git reports of any other kind than one in a file's lines (`git merge-tree -z "

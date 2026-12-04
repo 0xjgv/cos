@@ -34,12 +34,13 @@ No gh call and no write. Ranked:
               else not judged at <sha7> yet; it takes no approve, a reject sends it back (which
               ends a standing approval), and the chief never asks it
 An open PR whose standing approval lapsed (cos merge-verified's standing-lapsed:<seq>: why) is listed,
-lapsed set to why, until the human approves or rejects it after the lapse (a decision before it counts
-for nothing): a ready item when ready, else a stalled one (not ready: ...), flagged or not; cos queue
-prints "approval lapsed: <why>" on its own line under it; with no good read of its PR (Restate down
-included), a stalled item, its PR has no good read yet: <url>. An open PR whose task's history cannot be
-read is a stalled item, its history could not be read: ..., ready or not. A decision counts for the PR
-it names alone, keyed by human.pr_id (owner and repo in lowercase).
+lapsed set to why, until the human approves or rejects that approval's PR after the lapse (a decision
+before it, or of another PR, counts for nothing): a ready item when ready, else a stalled one (not
+ready: ...), flagged or not; cos queue prints "approval lapsed: <why>" on its own line under it; with no
+good read of its PR (Restate down included), a stalled item, its PR has no good read yet: <url>. An open
+PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
+not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
+PR it names alone, keyed by human.pr_id (owner and repo in lowercase).
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -317,27 +318,29 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
                         session=mine[0]["session"], block=mine[0]["block"])
             url, s = f.get("pr") or "", matched(prs.get(t["id"]), f.get("pr"))
-            if url and not s:
-                # No good read of its PR in Restate, or Restate unread: listed from the ledger alone once its standing
-                # approval lapsed, saying why.
-                events = history(t["id"], env)
-                gone = lapsed(events) if events else None
-                if gone:
-                    add("stalled", t["id"], t, "", f"its PR has no good read yet: {url}", lapsed=gone)
+            if not url or s and s.get("state") != "OPEN":
                 continue
-            if s.get("state") != "OPEN":
-                continue
-            # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos evidence
-            # alone checks that the chief did.
-            waived = f.get("review_waived")
-            title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
-            line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
+            line = url
+            if s:
+                # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos
+                # evidence alone checks that the chief did.
+                waived = f.get("review_waived")
+                title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
+                line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
             events = history(t["id"], env)
             if events is None:
-                # Listed rather than hidden, saying why: showing the human a PR is safe, and cos start's queue cap
-                # counts it.
+                # Listed rather than hidden, saying why, read of its PR or not, since a lapse it holds goes unread:
+                # showing the human a PR is safe, and cos start's queue cap counts it.
                 print(f"cos queue: {name} {t['id']}: its history could not be read; listed as stalled", file=sys.stderr)
-                add("stalled", t["id"], t, s.get("updated_at"), f"its history could not be read: {line}", sha=s["sha"])
+                add("stalled", t["id"], t, s.get("updated_at"), f"its history could not be read: {line}",
+                    sha=s.get("sha") or "")
+                continue
+            if not s:
+                # No good read of its PR in Restate, or Restate unread: listed from the ledger alone once its standing
+                # approval lapsed, saying why.
+                gone = lapsed(events)
+                if gone:
+                    add("stalled", t["id"], t, "", f"its PR has no good read yet: {url}", lapsed=gone)
                 continue
             # A PR the human approved to merge when verified, ready or not: cos merge-verified merges it (merging),
             # unless it has merged it already.
@@ -527,16 +530,22 @@ def live_standing(events):
     if d is None:
         return None
     ended = noted(events, (f"{LAPSED}{d.get('seq')}:", f"{MERGED}{d.get('seq')}:"))
-    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject"
-                   and e.get("item_kind") in ("ready", "stalled")
-                   and (not e.get("pr") or not d.get("pr") or human.pr_id(e["pr"]) == human.pr_id(d["pr"]))
+    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" and on_pr(e, d)
                    for e in events[events.index(d) + 1:])
     return None if ended or rejected else d
 
 
+def on_pr(e, d):
+    """Whether event e is the human's decision on the ready or stalled item of approval d's PR: keyed by that PR
+    (human.pr_id), or either names none (the task's)."""
+    return e.get("item_kind") in ("ready", "stalled") \
+        and (not e.get("pr") or not d.get("pr") or human.pr_id(e["pr"]) == human.pr_id(d["pr"]))
+
+
 def lapsed(events):
     """Why the task's latest standing approval lapsed, as cos merge-verified's standing-lapsed:<its seq>: note among
-    the task's events says, until the human approves or rejects the task's PR after that note; else None."""
+    the task's events says, until the human approves or rejects that approval's PR (on_pr) after that note; else
+    None."""
     d = latest_standing(events)
     if d is None:
         return None
@@ -544,8 +553,8 @@ def lapsed(events):
     note = next((e for e in reversed(events) if e.get("kind") == "say" and str(e.get("text")).startswith(key)), None)
     if note is None:
         return None
-    if any(e.get("kind") == "decision" and e.get("item_kind") in ("ready", "stalled")
-           and e.get("verdict") in ("approve", "reject") for e in events[events.index(note) + 1:]):
+    if any(e.get("kind") == "decision" and e.get("verdict") in ("approve", "reject") and on_pr(e, d)
+           for e in events[events.index(note) + 1:]):
         return None
     return note["text"][len(key):].strip()
 

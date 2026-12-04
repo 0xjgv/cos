@@ -36,7 +36,7 @@ That is no merge attribute committed in H,
 B or what lands on a path the merge touches (GitHub's merge reads one, the verifier none),
 each path `git merge-tree H B` merges cleanly as it merges it,
 with no path more or fewer,
-the whole tree git's merge with the conflicted paths as they land (not even an empty directory more),
+the whole tree git's merge with the conflicted paths as they land (not even an empty directory more or fewer),
 and each it conflicts on a text file of one regular mode in the merge-base,
 both sides and what lands,
 holding both sides' line edits from that merge-base,
@@ -69,6 +69,7 @@ a check log now failed or of another command or head,
 or failing evidence,
 which end the approval;
 a base moved or retargeted between that read and the merge stays an open risk.
+Once GitHub reads the PR at H' and B, the check log and the evidence are judged before GitHub's readiness, so their lapse wins over GitHub reading the PR not ready.
 It merges by squash alone, which lands git's merge of H' with B as one commit: a repo that allows no squash merge ends the approval, telling you `the repo allows no squash merge, and cos merges by squash alone, never by a merge commit; merge it yourself` (or `never by rebase`).
 It refuses unless you run it (`--auto`, from `cos serve`, skips only the terminal check);
 once GitHub reads the PR merged at H' it tells the lead and you, naming both heads and the method;
@@ -92,13 +93,21 @@ a merge queue,
 a repo with no squash merge or a closed PR ends the approval: it notes the lapse on the task first,
 which ends it whatever fails next,
 then asks you why,
+naming the approved PR,
 and a failed ask is asked again by the next run,
 from the ledger alone,
 though Restate holds no read of the PR or does not answer,
 which merges nothing;
-the PR is back in `cos queue`, ready or not, with `approval lapsed: <why>` under its row until you decide it after the lapse, though Restate holds no read of it or does not answer.
-A PR whose task's history cannot be read is listed as a stalled PR that says so, never hidden.
+the PR is back in `cos queue`, ready or not, with `approval lapsed: <why>` under its row until you decide that PR after the lapse (a decision of another PR counting for nothing), though Restate holds no read of it or does not answer.
+A PR whose task's history cannot be read is listed as a stalled PR that says so, with a read of it in Restate or none, never hidden.
 `cos merge-verified --covers <H> <H'> [--base <ref>]` runs that rule from git alone in the current repo and prints `keep:` or `void:` with why, writing nothing in that repo;
 `cos evidence` now takes a reviewer's answer at an earlier head by the same rule, so a merge of the base that resolves a conflict beside the change keeps the review too, and fails as `could not judge` when git fails judging it, which `cos merge-verified` waits on;
-it also refuses a check log whose `# sha:` header names another head, and its new `--strict <head> <PR URL> <base>`, which `cos merge-verified` runs, takes no waiver, fails on another head or PR, and judges an earlier head's review against the base commit it is given.
+it also refuses a check log whose `# sha:` header names another head,
+reads the evidence file once,
+judging every field from that read,
+and its new `--strict <head> <PR URL> <base>`,
+which `cos merge-verified` runs,
+takes no waiver,
+fails on another head or PR or on evidence short of that whole head,
+and judges an earlier head's review against the base commit it is given.
 A PR held by its after= field is now in `cos queue`, offering Merge when verified (on the list) and Hold but no merge now (off the list, the chief leaves it out of its questions), and an after= ends once that task's PR reads merged rather than once cos closes the task.

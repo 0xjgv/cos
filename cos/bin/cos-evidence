@@ -3,9 +3,9 @@ set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
 # --strict, as cos merge-verified runs it: the independent review passes on a reviewer's answer alone, never a waiver,
-# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first. A review
-# at an earlier head is judged against the base commit it names (want_base, the tip the merger fetched), not
-# GitHub's baseRefOid.
+# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first, and
+# evidence whose sha is not that whole head fails. A review at an earlier head is judged against the base commit it
+# names (want_base, the tip the merger fetched), not GitHub's baseRefOid.
 usage="usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>"
 strict= want= want_pr= want_base=
 if [[ ${1-} == --strict ]]; then
@@ -25,15 +25,18 @@ pr=$(field .fields.pr) wt=$(field .fields.worktree) ev=$(field .fields.evidence)
 [[ $ev == /* ]] || ev="$wt/$ev"
 
 [[ -f $ev ]] || die "$id: no evidence file $ev"
-jq -se 'length == 1 and (.[0] | type == "object")' "$ev" >/dev/null 2>&1 || die "$id: $ev is not one JSON object"
+# The file read once: every field below is judged from this one copy (doc, one line of JSON), so a file replaced while
+# GitHub is read lends it none of its own.
+doc=$(jq -sce 'if length == 1 and (.[0] | type == "object") then .[0] else error end' "$ev" 2>/dev/null) ||
+  die "$id: $ev is not one JSON object"
 jq -e 'def s: type == "string";
   (.pr | s) and (.sha | s) and (.assumptions | type == "array") and (.open_risks | type == "array")
   and (.criteria | type == "array" and length > 0) and all(.criteria[];
     (.criterion | s) and (.command | s) and (.exit_code | type == "number")
-    and (.output_tail | s) and (.pass | type == "boolean"))' "$ev" >/dev/null 2>&1 ||
+    and (.output_tail | s) and (.pass | type == "boolean"))' <<<"$doc" >/dev/null 2>&1 ||
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
-ev_pr=$(jq -r .pr "$ev") sha=$(jq -r .sha "$ev")
+ev_pr=$(jq -r .pr <<<"$doc") sha=$(jq -r .sha <<<"$doc")
 gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefOid \
   -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
   die "$id: gh pr view $pr failed"
@@ -44,15 +47,20 @@ read -r head url base <<<"$gh"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
 bad=0
-[[ ${#sha} -ge 7 && $head == "$sha"* ]] || problem "stale: evidence at $sha, PR head $head"
+if [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
+  problem "stale: evidence at $sha, PR head $head"
+elif [[ -n $strict && $sha != "$head" ]]; then
+  # The lead's terms name the full SHA; a short one is no stale file to wait on, so cos merge-verified lapses on it.
+  problem "sha: evidence at $sha, not at the whole PR head $head, which --strict takes alone"
+fi
 while IFS= read -r line; do
   problem "fails: $line"
-done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' "$ev")
+done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' <<<"$doc")
 jq -e '.review | type == "array" and length >= 1 and length <= 3
-  and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
+  and all(.[]; all(.where, .why; type == "string" and test("\\S")))' <<<"$doc" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
 jq -e '(has("consults") | not) or (.consults | type == "array"
-  and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' "$ev" >/dev/null 2>&1 ||
+  and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' <<<"$doc" >/dev/null 2>&1 ||
   problem "consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
 # The local check: the log `cos check` writes for the task's check field at the PR head.
 cmd=$(field .fields.check) ran=
@@ -152,7 +160,7 @@ while IFS=$'\x1f' read -r name thread outcome; do
     esac
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
-  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
+  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' <<<"$doc" 2>/dev/null)
 if [[ -z $independent && ( -z $waiver || -n $strict ) ]]; then
   # A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
   if [[ -n $unjudged ]]; then
@@ -170,11 +178,11 @@ if [[ -z $independent && ( -z $waiver || -n $strict ) ]]; then
   fi
 fi
 (( bad == 0 )) || exit 1
-echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
+echo "ok $id: $(jq '.criteria | length' <<<"$doc") criteria pass at $sha"
 [[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
 [[ -z $independent ]] || echo "$independent"
 [[ -z $waiver ]] || echo "$waiver"
 printf '%s' "$consulted"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
-  (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"
+  (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' <<<"$doc"

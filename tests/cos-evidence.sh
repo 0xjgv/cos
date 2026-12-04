@@ -18,6 +18,8 @@ SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit
+# pr view first runs the shell in on-view, if any, once: something written while GitHub is read.
+[ "$1 $2" = "pr view" ] && [ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }
 [ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] &&
   jq -nr --arg h "$(cat "$STUB/head")" --arg b "$(cat "$STUB/base")" \
     '{headRefOid: $h, url: "https://github.com/o/r/pull/1", baseRefOid: $b}' | jq -r "$7"
@@ -203,6 +205,20 @@ for args in "$other $pr|head: GitHub reads $sha, not $other" \
   "$root/bin/cos-evidence" --strict ${args%%|*} "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
   [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${args#*|}" ]] ||
     fail "--strict ${args%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
+done
+# --strict judges the evidence file as read once, before GitHub: one at another head whose criteria pass, put in its
+# place while GitHub is read, lends it no field. And it takes the whole head alone, never a short SHA.
+evidence "$cites | .sha = \"$other\""
+mv "$ev" "$tmp/other.json"
+evidence "$cites | .criteria[1] += {exit_code: 1, pass: false}"
+printf 'cp %q %q\n' "$tmp/other.json" "$ev" >"$tmp/on-view"
+for case in "replaced while GitHub is read|fails: syntax (exit 1): bash -n bin/x" \
+  "at a short SHA|sha: evidence at ${sha:0:7}, not at the whole PR head $sha, which --strict takes alone"; do
+  status=0
+  "$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${case#*|}" && ! -e $tmp/on-view ]] ||
+    fail "--strict, evidence ${case%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
+  evidence "$cites | .sha = \"${sha:0:7}\""
 done
 evidence
 waive a "mine"

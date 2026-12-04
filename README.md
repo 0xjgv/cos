@@ -328,7 +328,7 @@ B or what lands (a `.gitattributes` merge driver, `merge` set, or unset as the `
 `<path>: a committed merge attribute changes git's merge; merge it yourself`: GitHub's merge reads it,
 and this judgment reads no attribute.
 What lands holds each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it, its blob and its mode, with no path more or fewer.
-Its root tree is that of git's merge with each path git conflicts on as what lands holds it, so a tree that holds more than any file shows, an empty directory say, voids too.
+Its root tree is that of git's merge with each path git conflicts on as what lands holds it, so a tree that holds more or less than any file shows, an empty directory say, voids too.
 Each path merge-tree reports conflicted is a text file (no NUL byte) of one regular mode (100644 or 100755) in H and B's one merge-base,
 H,
 B and what lands,
@@ -351,6 +351,7 @@ The `cos evidence --strict` it runs judges a review at an earlier head in that r
 it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage, a git failure or a merge of H' with the base that conflicts, and writes nothing in that repo.
 `cos evidence` takes a reviewer's answer at an earlier head by the same rule.
 Right before it merges it reads again, in this order: GitHub, the check log at H', `cos evidence --strict`, then the ledger, so nothing is read between that ledger read and the merge.
+Once GitHub reads the PR at H' and its base's tip at B, the check log and the evidence are judged before GitHub's readiness, so their lapse wins over GitHub reading the PR not ready or UNKNOWN.
 On GitHub the PR must be open, ready and at H', in the repo approved, its base the one approved with its tip at B, with no merge queue on that base, neither GitHub's merge queue nor auto-merge holding it, the repo allowing a squash merge, and its review threads resolved on every page.
 The check log at H' must pass, of the check field and head it was judged by, and the evidence must pass as it is then, so a model or evidence changed since the judgment counts.
 The ledger is read last: its board,
@@ -364,7 +365,9 @@ worktree,
 evidence,
 check,
 model,
-harness and review_waived fields and the approval (its repo still on the list) as judged.
+harness,
+review_waived,
+mode and lead_conversation fields and the approval (its repo still on the list) as judged.
 It waits on any change but another base, open review threads or changes requested, more review thread pages than it reads, a merge queue or auto-merge, a repo with no squash merge, a check log at H' now failed or of another command or head, or failing evidence, which lapse it;
 so a check changed after the evidence passed waits, and the next run lapses it.
 That read lapses it too when GitHub names the PR in another repo than the task's: GitHub follows a moved repo's old name, so a repo moved off the list, to Corgea say, is caught there.
@@ -408,16 +411,16 @@ a merge queue on its base,
 a repo that allows no squash merge,
 or GitHub's merge queue or auto-merge holding the PR,
 or a closed PR.
-`cos merge-verified` first notes `standing-lapsed:<seq>: <why>` on the task, which ends the approval whatever fails next, then asks you why (key `standing-lapsed:<seq>`), then notes `standing-told:<seq>` once asked.
+`cos merge-verified` first notes `standing-lapsed:<seq>: <why>` on the task, which ends the approval whatever fails next, then asks you why, naming the approved PR (key `standing-lapsed:<seq>`), then notes `standing-told:<seq>` once asked.
 The PR is back in `cos queue`,
 ready or not,
 with `approval lapsed: <why>` on its own line under its row,
-until you decide it after the lapse,
+until you decide that PR after the lapse (a decision of another PR on the task counting for nothing),
 a decision of yours from before it counting for nothing (`ledger decide` takes one again at a head of that approval's PR decided before the lapse),
 or it closes;
 when Restate holds no good read of the PR, or does not answer, it stays listed as a stalled PR, saying why.
 A failed note lapses nothing, and the next run tries again; a failed ask prints one line to stderr, and each next run asks again from the note until one is asked, merging nothing meanwhile, from the ledger alone, with no read of the PR or Restate down.
-A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, never hidden.
+A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, with a good read of it in Restate or none, never hidden.
 `cos merge-verified --dry-run` reads all a run reads, the reads right before the merge included, prints each task's verdict, and why, and writes and merges nothing (no note, no ask), so an agent may run it too.
 It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
 No agent records a standing approval.
@@ -1529,6 +1532,8 @@ The chief waives the review for a small change, a doc-only one say, with `ledger
 `cos evidence --strict <head> <PR URL> <base> <task>`, which `cos merge-verified` runs, takes no waiver: it passes only on a reviewer's answer, so the human, not cos, merges a PR whose review was waived.
 It judges an answer at an earlier head against `<base>`, the 40-hex base tip the merger fetched, not GitHub's `baseRefOid`.
 It judges only that whole head and PR: a task naming another PR, or GitHub reading another head, fails first with `pr: the task's is <url>, not <PR URL>` or `head: GitHub reads <sha>, not <head>`.
+Evidence whose `sha` is short of that whole head fails too, `sha: evidence at <sha>, not at the whole PR head <head>, which --strict takes alone`, so `cos merge-verified` lapses on it.
+`cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
 a waiver covers the task, so every later head passes on it until the chief clears it;

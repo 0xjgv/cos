@@ -146,8 +146,21 @@ Review thread pages whose cursor does not advance waiting (`GitHub's review thre
 Ten more pages of resolved review threads, each advancing, and an eleventh after them lapsing unsubmitted (`more review threads than cos reads; check them yourself`).
 An after= that names no task waiting (`after ghost, which names no task`), `cos queue` showing it as merging; then, with a task by that name open, `whose PR has not merged`; and once it is done, merging.
 An after= naming no task holding a ready PR from a merge now: `cos queue` gives it after `ghost`, and `cos decide <id> approve` refuses (`waits for ghost's PR to merge (after=)`); after=- waits as a name no task has (`after -, which names no task`).
-A reject of the PR's stalled row ending its approval; and a lapsed PR with no PR read in Restate listed by `cos queue` as a stalled row, with its URL and why.
+A reject of the PR's stalled row ending its approval;
+and a lapsed PR with no PR read in Restate listed by `cos queue` as a stalled row, with its URL and why;
+its history unread too, it stays listed as stalled (`its history could not be read: <url>`), and so with a PR read (`its history could not be read: #1 PR 1 (...)`).
 A lapse whose ask failed asked again with no PR read in Restate, and with Restate down (`cos merge-verified` exiting 1, `restate unreachable, nothing merged`), when `cos queue` lists the lapsed PR as stalled too.
 A PR's decisions keyed by its URL as GitHub matches it: a stalled reject naming `O/R` ending the approval of `o/r`'s PR; a reject of PR 2 hiding its ready row, and the task's PR 3 at that same head listed.
 `--covers` against a committed `merge` attribute: none, or one on a path the merge leaves alone, keeps; `f merge=union` in the fork or added by the PR, or `* binary`, voids (`f: a committed merge attribute changes git's merge; merge it yourself`), and the merger lapses on it.
 `--covers` on a landing tree whose files are each as git merges them but which holds an empty subtree more voids (`its tree is not as git merges <H> with m, though every file is`), while git's own tree keeps.
+`--covers` where the merge-base, H and the base each hold an empty directory and git conflicts on adjacent edits in `f`: the resolution that keeps the directory, as git's merge does, keeps, and the one that drops it voids (`its tree is not as git merges <H> with m, though every file is`).
+The task's `mode` or `lead_conversation` changed while `cos evidence --strict` reads GitHub, right before the merge, waits (`its task changed since it was judged`), unmerged.
+Restate reading the PR ready and GitHub,
+right before the merge,
+reading it UNKNOWN at the head and base judged,
+with evidence failing a criterion: a lapse (`cos evidence fails at <sha7>: cos-evidence: a: fails: ...`),
+not a wait,
+so the next run,
+the criterion fixed and GitHub ready,
+merges nothing.
+A lapsed approval of PR 1 whose ask failed, then a reject of PR 2 on the task: PR 1 stays in `cos queue` with why, though decided at that head before; and once the task names PR 2, the next run asks the human about PR 1's approval, naming PR 1.

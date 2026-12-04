@@ -1509,6 +1509,15 @@ class MergeVerified(unittest.TestCase):
         q = self.cos("queue", "--json")
         self.assertEqual([(i["id"], i["pr"], i.get("lapsed")) for i in json.loads(q.stdout) if i.get("task") == "a"],
                          [("cos-x:stalled:a", "https://github.com/o/r/pull/1", "its lead committed 9999999")], q.stderr)
+        # Its history unread too, with no PR read, then with one: listed all the same, saying so.
+        (self.tmp / "show-fails").touch()
+        for line in ("https://github.com/o/r/pull/1", "#1 PR 1 (review APPROVED, checks SUCCESS)"):
+            with self.subTest(line=line):
+                q = self.cos("queue", "--json")
+                self.assertEqual([(i["id"], i["ask"], i.get("lapsed")) for i in json.loads(q.stdout)
+                                  if i.get("task") == "a"],
+                                 [("cos-x:stalled:a", f"its history could not be read: {line}", None)], q.stderr)
+            self.read(1, self.head)
 
     def test_a_committed_merge_attribute_on_a_path_the_merge_touches_lapses_to_the_human(self):
         # f is 1 2 3 4; the PR edits its line 2 and the base its line 3. Under a merge=union attribute git keeps both
@@ -1561,6 +1570,32 @@ class MergeVerified(unittest.TestCase):
         for c, want in ((clean, (0, f"keep: {clean[:7]} keeps the approval at {h[:7]}\n", "")),
                         (more, (1, f"void: landing {more[:7]} on m: its tree is not as git merges {h[:7]} with m, "
                                    "though every file is\n", ""))):
+            with self.subTest(c=c):
+                r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
+                self.assertEqual((r.returncode, r.stdout, r.stderr), want)
+
+    def test_an_empty_directory_on_every_side_stays_in_git_merge_beside_a_conflict(self):
+        # The merge-base, the PR's head H and the base M each hold an empty directory, empty/; H edits f's line 2 and M
+        # its line 3, which git calls a conflict. git's merge keeps empty/, so the resolution that keeps it keeps the
+        # approval and the one that drops it voids.
+        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
+
+        def emptied(commit, parents):
+            """A commit of parents whose tree is commit's with empty/ more."""
+            rows = self.git(self.main, "ls-tree", f"{commit}^{{tree}}") + f"\n040000 tree {EMPTY_TREE}\tempty\n"
+            tree = subprocess.run(["git", "-C", str(self.main), "mktree"], input=rows, capture_output=True, text=True,
+                                  env=self.env, check=True).stdout.strip()
+            return self.git(self.main, "commit-tree", tree, *(x for p in parents for x in ("-p", p)), "-m", "empty/")
+        root = self.git(self.main, "rev-parse", "HEAD")
+        x = emptied(self.plumb([root], {"f": "1\n2\n3\n4\n"}), [root])
+        h, m = (emptied(self.plumb([x], {"f": text}), [x]) for text in ("1\nP\n3\n4\n", "1\n2\nM\n4\n"))
+        self.git(self.main, "update-ref", "refs/heads/m", m)
+        # plumb's index holds no empty directory.
+        dropped = self.plumb([h, m], {"f": "1\nP\nM\n4\n"})
+        kept = emptied(dropped, [h, m])
+        for c, want in ((kept, (0, f"keep: {kept[:7]} keeps the approval at {h[:7]}\n", "")),
+                        (dropped, (1, f"void: landing {dropped[:7]} on m: its tree is not as git merges {h[:7]} with "
+                                      "m, though every file is\n", ""))):
             with self.subTest(c=c):
                 r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
                 self.assertEqual((r.returncode, r.stdout, r.stderr), want)
@@ -1675,6 +1710,58 @@ class MergeVerified(unittest.TestCase):
         # after=- names no task either, so the merger waits on it.
         self.append(kind="set", task="a", fields={"after": "-"})
         self.assertEqual(self.verdicts(), {"a": "wait: after -, which names no task"})
+
+    def test_a_mode_or_lead_conversation_changed_after_strict_evidence_ran_stops_the_merge(self):
+        # cos evidence --strict passes a Code Mode lead's brief check unread: a task back in ordinary mode, or naming
+        # another lead conversation, by the ledger's last read is not the task it judged.
+        url = "https://github.com/o/r/pull/1"
+        self.append(kind="set", task="a", fields={"mode": "codemode"})
+        for fields in ({"mode": ""}, {"lead_conversation": "claude-code:another"}):
+            with self.subTest(fields):
+                # Written while cos evidence reads GitHub, right before the merge.
+                self.pending(kind="set", task="a", fields=fields)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, "", f"cos merge-verified: cos-x a {url}: wait: not merged: its task changed since "
+                                         "it was judged\n"))
+        self.assertEqual(self.merges(), [])
+
+    def test_evidence_failing_lapses_though_github_reads_the_pr_unready_at_the_head_and_base_judged(self):
+        # Restate reads the PR ready; GitHub, read right before the merge at the same head and base, reads it UNKNOWN,
+        # and its evidence fails a criterion: a lapse wins over that wait, so fixing the criterion merges nothing.
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        self.live(1, self.head, mergeable="UNKNOWN")
+        self.evidence("a", 1, self.head, passing=False)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, f"cos-x a {url}: lapsed {url} at {h}: cos evidence fails at {h}: cos-evidence: a: fails: "
+                             "works (exit 1): true\n", ""))
+        self.evidence("a", 1, self.head)
+        self.live(1, self.head)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(self.merges(), [])
+
+    def test_a_decision_on_another_pr_leaves_a_lapse_listed_and_asked_about(self):
+        # The human decided PR 1 at its head, then approved it to merge when verified; that approval lapsed before the
+        # human was told. A later reject of PR 2 on the task neither takes PR 1 out of cos queue nor ends the ask.
+        url, other, h = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2", self.head[:7]
+        why = "its lead committed 9999999"
+        self.append(**self.decision("a", self.head, "approve", pr=url))
+        seq = self.standing("a", self.head, 1)
+        self.append(kind="say", task="a", text=f"standing-lapsed:{seq}: {why}")
+        self.append(**self.decision("a", self.head, "reject", pr=other))
+        q = self.cos("queue", "--json")
+        self.assertEqual([(i["id"], i["pr"], i.get("lapsed")) for i in json.loads(q.stdout) if i.get("task") == "a"],
+                         [("cos-x:ready:a", url, why)], q.stderr)
+        # The task names PR 2 now: the ask names PR 1, whose approval lapsed.
+        self.append(kind="set", task="a", fields={"pr": other})
+        self.read(2, self.head)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, f"cos-x a {other}: told the human: {url}: your merge-when-verified approval at {h} "
+                             f"lapsed: {why}; it is back in cos queue\n", ""))
+        self.assertEqual(self.merges(), [])
 
 
 if __name__ == "__main__":
