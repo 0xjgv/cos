@@ -413,6 +413,14 @@ class IdeasTests(unittest.TestCase):
         said = f"dropped by the human: one cache is enough (ask #{second['n']})"
         self.assertEqual((self.item(a), self.item(b)), (("answered", said), ("answered", said)))
 
+    def test_a_ledger_a_symlink_also_names_is_asked_about_once(self):
+        (self.state / "twin").symlink_to(self.state / "cos-x")
+        n = self.idea("cos-a/lead-1", "cache the board", "--problem", "board took 9s")
+        self.cause(n, "slow-board")
+        self.distill()
+        self.assertEqual([a["key"] for a in self.asks()], [f"idea-ask:cos-x:{n}"])
+        self.assertNotIn("twin", self.report())
+
     def test_rows_never_share_an_ask_whatever_their_names(self):
         (self.state / "cos y").mkdir()
         (self.state / "cos y/events.jsonl").write_text("")

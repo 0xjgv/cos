@@ -150,8 +150,10 @@ def read(state, idea_rows):
     verdict; by ledger, the key of every item ever asked in it, open or answered), read straight from each ledger's
     events.jsonl, as distill.closed_tasks does."""
     given, ideas, asks, keys = causes(idea_rows), [], {}, {}
+    # A ledger a symlink beside it also names (cos-app for cos-App) is read once, under its own name, so its asks are
+    # filed under one key.
     for name in sorted(os.listdir(state)):
-        if not ledger_dir(state, name):
+        if not ledger_dir(state, name) or os.path.islink(os.path.join(state, name)):
             continue
         items, decisions, earlier = {}, {}, set()
         for e in committed(os.path.join(state, name, "events.jsonl")):
