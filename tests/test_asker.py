@@ -126,11 +126,30 @@ if os.environ.get("STUB_HOLD"):
         self.assertFalse(self.report.exists())
         self.assertFalse((self.ledger / "asker.json").exists())
 
+    def test_a_launch_whose_claude_fails_to_start_puts_back_the_record_it_replaced(self):
+        # The earlier asker's record keeps its account, which cos revive --auto reopens the asker on.
+        code = (f"import os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker\n"
+                "def failed(*args):\n"
+                "    raise FileNotFoundError(2, 'No such file or directory', 'claude')\n"
+                "os.execvpe = failed\n"
+                "sys.exit(asker.main([]))")
+        record = self.ledger / "asker.json"
+        earlier = json.dumps({"procs": [{"pid": 4194306, "start": "x"}], "conv": "old", "pane": "block:a",
+                              "cwd": str(self.root), "config": "/cfg-work"}).encode()
+        for before in (None, earlier):
+            if before:
+                record.write_bytes(before)
+            got = subprocess.run([sys.executable, "-c", code], env=self.env, cwd=self.root, capture_output=True,
+                                 text=True, timeout=30)
+            self.assertEqual((got.returncode, got.stdout), (1, ""))
+            self.assertIn("cos asker: [Errno 2] No such file or directory: 'claude'", got.stderr)
+            self.assertEqual(record.read_bytes() if record.exists() else None, before)
+
     def test_wait_prints_the_first_decision_its_conversation_has_not_asked_and_blocks_until_one_waits(self):
         port, deploy = self.ask("Which port?"), self.ask("Deploy now?")
         self.assertEqual(self.waited("s1"), [port])
         # The questions its hook recorded as asked (claim.asks) are skipped; another conversation's are not.
-        (self.ledger / "asks").mkdir()
+        (self.ledger / "asks").mkdir(exist_ok=True)
         question = json.loads(self.cos("asker", "--wait", env=dict(self.env, CLAUDE_CODE_SESSION_ID="s1")).stdout)
         (self.ledger / "asks/s1.json").write_text(json.dumps({"cleared": [], "ids": {}, "asked": question}))
         self.assertEqual(self.waited("s1"), [deploy])

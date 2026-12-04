@@ -255,6 +255,7 @@ The asker is a Claude Code session of its own, on Sonnet with Remote Control on 
 It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the chief's `CLAUDE_CONFIG_DIR` when the chief has one set, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane, directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
+When `claude` fails to start, `cos asker` puts back the record it replaced, so a reopen keeps the account recorded there.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
 After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
@@ -292,6 +293,7 @@ and one that is not exactly the question of a decision waiting now (text, header
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you; a chief started by this build cannot call `AskUserQuestion` at all.
 The asker's hook also denies a tagged question unless it runs in the process `<ledger>/asker.json` records (not in a Claude Code session started inside it) and `ps` can read the process table: an answer from anywhere else could not record.
+It denies one it cannot check too (an error reading the queue, taking `asker.json.lock` or writing its state), naming the error, since that answer could not record either.
 A `/clear` in the asker starts a new conversation in that process: its next question moves `asker.json` to it, so its answers record.
 The state is one file per asker conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the asker, so it records only an item that call asked, while its `PostToolUse` records it ([Only the human decides](#only-the-human-decides)).

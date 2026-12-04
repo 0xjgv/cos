@@ -112,6 +112,7 @@ def launch(ledger):
     if not start:  # a record with no start time names no process live() matches: a second asker would start
         return refuse("cannot read this process's start time (ps failed): run it again once `ps` works")
     conv, record = str(uuid.uuid4()), ledger / "asker.json"
+    before = record.read_bytes() if record.exists() else b""
     tmp = record.with_name("asker.json.tmp")
     tmp.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": start}],
                                "conv": conv, "pane": os.environ.get("REX_BLOCK") or None, "cwd": os.getcwd(),
@@ -126,18 +127,18 @@ def launch(ledger):
     try:
         os.execvpe(command[0], command, env)
     except OSError as exc:
-        record.unlink(missing_ok=True)
+        # The launch failed: the record goes back to the asker it named, and the account a reopen starts it on.
+        record.write_bytes(before) if before else record.unlink(missing_ok=True)
         return refuse(str(exc))
 
 
 def unasked(ledger, conv, objects):
     """The questions of the ledger's waiting decisions that conv has not asked, in queue order, by the Restate
-    objects given (review_queue.restate)."""
-    try:
-        asked = json.loads(claim.asks_path(ledger, conv).read_text()).get("asked") or []
-    except (OSError, ValueError, AttributeError):
-        asked = []
-    return [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i]) if q not in asked]
+    objects given (review_queue.restate); conv's asked keeps those that still wait (claim.still_asked)."""
+    live = [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i])]
+    with claim.asks(ledger, conv) as state:
+        state["asked"] = claim.still_asked(state["asked"], live, objects)
+    return [q for q in live if q not in state["asked"]]
 
 
 def wait(ledger, conv):

@@ -92,8 +92,10 @@ FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:%s)\b" % "|".join(sorted(FINDERS)))
 # A line that does not lex alone is read with these as blanks: bash's $'it\'s', or a quote another line closes.
 QUOTING = re.compile(r"[\"'\\]")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
-# A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag.
-TAG = re.compile(r"\[cos ([^\]]+)\]\s*$")  # spaces too: LEDGER_DIR may name any folder
+# A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag. The
+# line's last "[cos " starts it, as the text before it may hold one; its id holds any other character, brackets and
+# spaces too, since LEDGER_DIR may name any folder.
+TAG = re.compile(r"\[cos ((?:(?!\[cos ).)+)\]\s*$")
 ELSEWHERE = ("the ledger's asker (cos asker) puts cos's decisions to the human; do not ask them: "
              "ledger ask --to human files a new one")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
@@ -619,11 +621,16 @@ def cleared(kind, conv, hook):
         # One dialog at a time: a dismissed one may end with no PostToolUse, and stays cleared only until the next.
         # No PostToolUse runs now (the model runs no tool during one): one still answering was killed.
         state["cleared"], state["ids"], state["answering"] = [tid], {tid: [qid for _, qid in tags(given)]}, []
-        # Each asked question that still waits, so the asker hands every one before any again; with Restate down,
-        # which hides the ready PRs, every one.
-        state["asked"] = [q for q in state["asked"] if objects is None or q in live] \
+        state["asked"] = still_asked(state["asked"], live, objects) \
             + [q for q in given["questions"] if q not in state["asked"]]
     return None
+
+
+def still_asked(asked, live, objects):
+    """Each of asked that still waits (in live, the questions waiting by objects, review_queue.restate's), so the asker
+    hands every one before any again, and one that left the queue and came back is asked again; with Restate down
+    (None), which hides the ready PRs, every one."""
+    return [q for q in asked if objects is None or q in live]
 
 
 def own(ledger, conv):
@@ -716,7 +723,12 @@ def main(kind=None):
         return
     if event in ("PreToolUse", "PostToolUse") and hook.get("tool_name") == "AskUserQuestion":
         if event == "PreToolUse":
-            why = cleared(kind, conv, hook)
+            # A check that raises (a queue read, asker.json.lock, the state's write) denies: let through, the dialog's
+            # answer could not record.
+            try:
+                why = cleared(kind, conv, hook)
+            except Exception as exc:
+                why = f"cos: cannot check this question ({type(exc).__name__}: {exc}); nothing recorded"
             out = why and {"permissionDecision": "deny", "permissionDecisionReason": why}
         else:
             lines = answered(kind, conv, hook)

@@ -967,18 +967,49 @@ class Queue(unittest.TestCase):
         # Its answer recorded nothing: it is asked again, as it still waits.
         self.assertEqual(self.waited(), g)
 
-    def test_a_second_run_of_the_answer_hook_on_one_call_leaves_the_first_its_record(self):
-        # cos's hook installed twice: two PostToolUse runs on one call. The second, finding the first recording it,
-        # records nothing and leaves the call cleared and answering, so the first's ledger decide still records.
+    def test_two_runs_of_the_answer_hook_at_once_on_one_call_record_it_once(self):
+        # cos's hook installed twice: two PostToolUse runs on one call at once. Both wait on the call's state lock,
+        # held here until each has reached it; one records the answer, the other says and records nothing, and the
+        # call ends neither cleared nor answering.
         q = self.question("cos-x:ask:#13")
         self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        answers = {q["question"]: "use 9090"}
+        body = self.tmp / "post.json"
+        body.write_text(json.dumps({"hook_event_name": "PostToolUse", "session_id": "asker-s", "cwd": str(self.tmp),
+                                    "tool_name": "AskUserQuestion", "tool_use_id": "t1",
+                                    "tool_input": {"questions": [q], "answers": answers},
+                                    "tool_response": {"questions": [q], "answers": answers}}))
+        # Each run notes every lock it takes, before it waits on it.
+        waits = self.tmp / "waits"
+        code = (f"import fcntl, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import claim\n"
+                "take = fcntl.flock\n"
+                "def flock(f, op):\n"
+                f"    open({str(waits)!r}, 'a').write('wait\\n')\n"
+                "    take(f, op)\n"
+                "fcntl.flock = flock\n"
+                "claim.main('claude-code')")
         state = self.ledger / "asks/asker-s.json"
-        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))  # the first, mid-record
-        self.assertIsNone(self.ask("PostToolUse", [q], "t1", {q["question"]: "use 7070"}))
-        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
-                "print(review_queue.dialog('cos-x:ask:#13', 'use 9090', None, 't1'))")
-        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
-        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")], r.stdout + r.stderr)
+        with open(state.with_name("asker-s.json.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            runs = []
+            for _ in range(2):
+                with body.open() as given:
+                    run = subprocess.Popen([sys.executable, "-c", code], stdin=given, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, env=self.asker_env())
+                self.addCleanup(lambda run=run: run.poll() is None and run.kill())
+                runs.append(run)
+            deadline = time.monotonic() + 60
+            while (not waits.exists() or len(waits.read_text().splitlines()) < 2) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual([run.poll() for run in runs], [None, None])
+        said = sorted(run.communicate(timeout=60) for run in runs)
+        self.assertEqual([err for _, err in said], ["", ""])
+        self.assertEqual(said[0][0], "")
+        self.assertIn("answered inbox item #13: approve: use 9090",
+                      json.loads(said[1][0])["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        got = json.loads(state.read_text())
+        self.assertEqual((got["cleared"], got["answering"]), ([], []))
 
     def test_an_asker_whose_conversation_changed_records_under_its_new_one(self):
         # /clear in the asker's pane: the same process, a new conversation. Its next cleared question moves
@@ -1034,6 +1065,23 @@ class Queue(unittest.TestCase):
         self.assertEqual(said["permissionDecision"], "deny")
         self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), new)
 
+    def test_a_question_the_hook_cannot_check_is_denied_and_records_nothing(self):
+        # asker.json.lock read-only, so the check that the hook runs in the recorded asker raises: let through, the
+        # dialog's answer could not record.
+        q, env, lock = self.question("cos-x:ask:#13"), self.asker_env(), self.ledger / "asker.json.lock"
+        lock.touch()
+        lock.chmod(0o444)
+        self.addCleanup(lock.chmod, 0o644)
+        said = self.ask("PreToolUse", [q], "t1", env=env)
+        self.assertIsNotNone(said, "let through")
+        said = said["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        why = said["permissionDecisionReason"]
+        self.assertTrue(why.startswith("cos: cannot check this question (PermissionError: ")
+                        and why.endswith("); nothing recorded"), why)
+        self.assertIsNone(self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"}, env=env))
+        self.assertEqual(self.decisions(), [])
+
     def test_the_next_question_ends_what_a_killed_answer_hook_left_answering(self):
         # A PostToolUse killed mid-record leaves its call answering. The model runs no tool during one, so at the next
         # PreToolUse none runs: that call alone is cleared, and none answering.
@@ -1054,6 +1102,40 @@ class Queue(unittest.TestCase):
         self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})
         self.assertEqual([(e["item"], e["verdict"], e["via"]) for e in self.log() if e["kind"] == "decision"],
                          [("team x:ask:#13", "approve", "dialog")])
+
+    def test_a_question_whose_text_holds_an_open_cos_tag_records_the_humans_answer(self):
+        # The id is the last [cos <id>]'s, whatever the text before it holds, and a bracket in the ledger's name too.
+        self.ledger = self.ledger.rename(self.ledger.with_name("a[b"))
+        n = self.append(kind="ask", task=None, to="human", text="Keep the [cos prefix in tags?", options=[])
+        q = self.question(f"a[b:ask:#{n}")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "yes"})
+        self.assertEqual([(e["item"], e["verdict"], e["reason"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [(f"a[b:ask:#{n}", "approve", "yes", "dialog")])
+
+    def test_a_decision_that_left_the_queue_and_came_back_is_handed_again_by_the_wait_running(self):
+        # Every decision asked, r held by the human. The chief holds r, so it leaves the queue, then releases it at
+        # the same head: the wait that ran all along hands it again.
+        r = self.question("cos-x:ready:r")
+        for n, q in enumerate(q for q in self.live() if q != r):
+            self.assertIsNone(self.ask("PreToolUse", [q], f"t0-{n}"))
+        self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
+        self.ask("PostToolUse", [r], "t1", {r["question"]: "Hold"})
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker; asker.TICK_S = 0.05; "
+                "sys.exit(asker.main(['--wait']))")
+        waiting = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"))
+        self.addCleanup(lambda: waiting.poll() is None and waiting.kill())
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
+        # Released once the wait has read r gone: it no longer counts r as asked.
+        state, deadline = self.ledger / "asks/asker-s.json", time.monotonic() + 10
+        while r in json.loads(state.read_text())["asked"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIsNone(waiting.poll())
+        self.append(kind="set", task="r", fields={"held": ""})
+        out, err = waiting.communicate(timeout=20)
+        self.assertEqual((waiting.returncode, err), (0, ""))
+        self.assertEqual(json.loads(out), [r])
 
     def test_past_100_asked_each_waiting_question_is_handed_before_any_again(self):
         # asked keeps each question that still waits, however many, and drops one that no longer does; a pass with
