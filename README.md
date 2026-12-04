@@ -555,7 +555,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The run gets the asker's environment without its agent session variables (`CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, `LEDGER_AS` and the like) and without a lead's `cos/shims` on `PATH`, whose `git` a codex teammate's fence denies.
   On codex it runs one `codex exec` with no user config, rules, apps, hooks or web search, and on agy one `agy -p --sandbox` as the agent `cos-teammate`, with no MCP tool, `command(...)` allow or `--dangerously-skip-permissions`.
   Each gets the contract, the role and its memory (where notes go, then `MEMORY.md`), and writes only its run's copy of `memory/`.
-  Neither reads the repo itself: each reads a snapshot, a shallow clone of HEAD with the uncommitted changes to tracked files copied in and no remote, under `${COS_STATE:-~/.local/state/cos}/teammates/<name>/runs/<id>/snapshots/` and removed after the run.
+  Neither reads the repo itself: each reads a snapshot, a shallow clone of HEAD with the uncommitted changes to tracked files copied in and no remote, under `${COS_STATE:-~/.local/state/cos}/teammates/<name>/runs/<i>/snapshots/` and removed after the run.
   So it holds no older commit, stash, tag, remote URL or untracked file, and `git diff <base>...HEAD` there finds no base: give the teammate the diff of committed work.
   The prompt names each snapshot and the repo it copies, and the answer names the repo's paths; `snapshots` in `cos/teammate.py` says why.
   codex's fence (`codex_argv`) reads `/` but the credentials, each worktree, git dir and object store of the repo and each disk under `/Volumes`, and of your home only the snapshot, the teammate's folder and codex's own files.
@@ -563,7 +563,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   agy's settings (`agy_argv`) allow reading the snapshots and reading and writing its run's copy of `memory/` and deny the credential paths;
   measured on agy 1.5.22, its tools write only its memory (on 1.5.24, its run's copy and not `memory/`), reach no network and read neither the repo nor the rest of your home.
   Before either starts, cos refuses, with one line and an `error` in the log, a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path (`.ssh/`, `.aws/`, `.config/`).
-  It refuses a credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
+  It refuses a credential in the teammate's folder or its run's copy of `memory/`, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
   On codex it refuses a path its fence cannot deny (one with a control or glob character) and an `mcp_servers` in `/etc/codex/config.toml` or `managed_config.toml`, which `--ignore-user-config` keeps.
   git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
@@ -571,13 +571,18 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An answer takes minutes, 30 at most: an agent runs it in the background.
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Run at once: up to 4 runs of one teammate (`RUNS` in `cos/teammate.py`) run at once on a machine, and another waits for one of them to end.
-  Each run gets a dir of its own, `runs/<id>/` in the teammate's state folder, holding a copy of the regular files in `memory/` (no link) that its harness reads and alone writes.
+  Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link) that its harness reads and alone writes.
+  Every slot's dir exists before any run starts, so a codex fence, which denies what exists as codex starts, denies each other run's, one that starts later included.
+  A claude run's settings deny an `Edit` of `memory/` itself, so an `Edit` grant in the teammate's own `.claude/settings.json` cannot write there while another run merges.
   When the run ends, answered or not, what it changed in that copy merges into `memory/` under `run.lock`.
   A note it added or changed is taken whole while `memory/` still holds the version the run was given, else merged with `memory/`'s by `git merge-file --union`, each side's lines kept.
-  A note it removed goes only while `memory/` still holds that version.
-  The merge writes nothing through a link in `memory/`, and the run's dir then goes.
-  A resumed thread's prompt names its run's copy, since its earlier turns name one that is gone: without that, a resumed agy run tried a write its settings refuse and failed (measured on agy 1.5.24).
-  A killed run's dir goes at the next run's start, its notes unsaved.
+  A note it removed goes only while `memory/` still holds that version, never one the merge could not read in the copy, and a dir that leaves empty goes with it.
+  Removals go first, so a note can take the place of a dir of notes, or of one whose name differs only in case on a disk that ignores case.
+  The merge writes nothing through a link in `memory/`, keeps a note's permissions, and then empties the run's dir.
+  A resumed thread's prompt names its run's copy, since its earlier turns may name another run's: without that, a resumed agy run tried a write its settings refuse and failed (measured on agy 1.5.24).
+  The harness holds its slot's lock too, so when its `cos teammate ask` is killed, the slot and its dir stay the harness's until it ends.
+  The next run to take that slot then empties its dir, the killed run's notes unsaved.
+  A run's start also removes an older cos's scratch, `tmp/`, `snapshots/` and `agy/` in the state folder.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was logged less than a day ago; if the resumed run fails, the question is answered fresh once.
   An unknown or older id answers fresh, with one note on stderr.
   The id is a session uuid only `ask` printed: holding it is what lets an asker continue.
@@ -613,8 +618,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The install links it into Claude Code's skills (see [Install](#install)); for Codex, link the installed copy into `~/.codex/skills/` yourself.
   A profile's `skills` list never turns it off.
 
-State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`: `runs/<id>/` (one per run under way, with its copy of `memory/`, its snapshots, codex's `tmp/` and agy's agent folder),
-`slots/` (a lock file per run at once),
+State lives in `${COS_STATE:-~/.local/state/cos}/teammates/<name>/`: `runs/<i>/` (one per slot, with its run's copy of `memory/`, its snapshots, codex's `tmp/` and agy's agent folder),
+`runs/<i>.lock` (held by the slot's run and its harness),
 `run.lock` (held while a run copies `memory/` and while it merges back),
 `profile.json` (the profile it last answered from),
 `tidy.json` (the lessons `tidy` has handled),

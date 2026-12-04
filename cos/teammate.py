@@ -103,7 +103,8 @@ MESSAGE = re.compile(r'<reason-message from="([^"]+)"[^>]*\bid="([^"]+)"[^>]*>\n
 
 
 def state(name):
-    return profiles.state_root() / "teammates" / name
+    # Absolute: a harness runs in the teammate's dir, where a relative COS_STATE names another place.
+    return profiles.state_root().absolute() / "teammates" / name
 
 
 def role(path):
@@ -395,14 +396,16 @@ def notes(memory):
 def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
     # Each repo it reads is a working directory, so the teammate reads it under dontAsk and the
     # SECRETS denies reach it; a Read allow rule instead would let the repo's .env through.
-    # The run's memory/ is one too, and the one Edit allow (// is an absolute path), so it writes nowhere else.
+    # The run's memory/ is one too, and the one Edit allow (// is an absolute path), so it writes nowhere else; the
+    # teammate's memory/ is denied, so no Edit grant of its own settings (Edit(./memory/**)) writes there mid-merge.
     # The teammate's own settings ride --settings: Claude Code ignores a project's .claude/settings.json in a dir
     # nobody trusted, as a global teammate's is.
     own = json.loads((home / ".claude/settings.json").read_text()) if (home / ".claude/settings.json").is_file() else {}
     grants, memory = own.get("permissions", {}), run_dir / "memory"
     settings = {**own, "autoMemoryDirectory": str(memory),
                 "permissions": {**grants, "allow": [f"Edit(/{memory}/**)", *grants.get("allow", [])],
-                                "deny": [*denied(home), *grants.get("deny", [])]}}
+                                "deny": [*denied(home), f"Edit(/{home.absolute() / 'memory'}/**)",
+                                         *grants.get("deny", [])]}}
     return ["claude", "-p", prompt, "--output-format", "json", "--model", harness["model"], "--effort", harness["effort"],
             *(["--resume", resume] if resume else []),
             *[arg for folder in [*repos, memory] for arg in ("--add-dir", str(folder))],
@@ -508,11 +511,11 @@ def snapshots(home, run_dir, repos):
     reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the run's dir,
     with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit, stash, remote URL
     or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the harness starts
-    when tracked refuses a repo or the teammate's own folder holds a secret. Each is removed after the run, and those
-    a killed run left go with its dir (scratch)."""
+    when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret. Each is
+    removed after the run, and those a killed run left go with its dir (scratch)."""
     root = run_dir / "snapshots"
     root.mkdir()
-    refuse_secrets(secret_files(home))
+    refuse_secrets([*secret_files(home), *secret_files(run_dir / "memory")])
     changes = {repo: tracked(repo) for repo in map(Path, repos)}
     made = {}
     try:
@@ -623,8 +626,9 @@ def without_shims(env):
 
 
 def locked(path, flags=0):
-    """path opened and flocked exclusively; with fcntl.LOCK_NB, BlockingIOError while another open file holds it."""
-    held = path.open("a")
+    """path opened read-only (a harness gets its slot's) and flocked exclusively; with fcntl.LOCK_NB,
+    BlockingIOError while another open file holds it."""
+    held = open(os.open(path, os.O_RDONLY | os.O_CREAT, 0o600))
     try:
         fcntl.flock(held, fcntl.LOCK_EX | flags)
     except BaseException:
@@ -633,37 +637,44 @@ def locked(path, flags=0):
     return held
 
 
-def slot(folder):
-    """An open file holding one of the teammate's RUNS slots on this machine, waiting while runs hold them all."""
-    (folder / "slots").mkdir(exist_ok=True)
+def slot(runs):
+    """One of the teammate's RUNS run dirs on this machine, runs/<i>, and an open file holding its lock,
+    runs/<i>.lock, waiting while runs hold them all."""
     while True:
         for i in range(RUNS):
             with contextlib.suppress(BlockingIOError):
-                return locked(folder / "slots" / str(i), fcntl.LOCK_NB)
+                return runs / str(i), locked(runs / f"{i}.lock", fcntl.LOCK_NB)
         time.sleep(1)
 
 
-def sweep(runs):
-    """Remove each run dir in runs whose lock no run holds: one a killed run left."""
-    for left in runs.iterdir():
-        try:
-            dead = locked(left / "lock", fcntl.LOCK_NB)
-        except OSError:  # a live run's, or no dir
-            continue
-        with dead:
-            shutil.rmtree(left, ignore_errors=True)
+def clear(folder):
+    """Empty folder of what a run left, a dir it made read-only or closed (as Go's module cache is) included; what
+    still stays makes the next run's mkdir there fail, naming it."""
+    for top, subdirs, _ in os.walk(folder):
+        for sub in (os.path.join(top, name) for name in subdirs):
+            with contextlib.suppress(OSError):
+                if not os.path.islink(sub):
+                    os.chmod(sub, 0o700)
+    for entry in folder.iterdir():
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry, ignore_errors=True)
+        else:
+            with contextlib.suppress(OSError):
+                entry.unlink()
 
 
 def regular_files(top):
-    """{path under top: its bytes} for each regular file in top and the dirs under it, each opened without following a
-    link, so a link, FIFO or device a run left in its copy reads as nothing; {} when top is missing or a link."""
-    found = {}
+    """({path under top: its bytes}, {path under top it could not read}): each regular file in top and the dirs under
+    it, each opened without following a link, so a link, FIFO or device a run left in its copy reads as nothing; and
+    each file or dir whose open or read failed (`.` for top), so a note there is not taken for one the run removed.
+    ({}, set()) when top is missing."""
+    found, unread = {}, set()
 
     def walk(folder, prefix):
         with os.scandir(folder) as listed:
-            entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed]
+            entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed if not e.is_symlink()]
         for name, is_dir in entries:
-            with contextlib.suppress(OSError):
+            try:
                 fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if is_dir else 0),
                              dir_fd=folder)
                 try:
@@ -674,18 +685,27 @@ def regular_files(top):
                             found[prefix + name] = f.read()
                 finally:
                     os.close(fd)
-    with contextlib.suppress(OSError):
+            except OSError:
+                unread.add(prefix + name)
+    try:
         fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-        try:
-            walk(fd, "")
-        finally:
-            os.close(fd)
-    return found
+    except FileNotFoundError:
+        return found, unread
+    except OSError:
+        return found, {"."}
+    try:
+        walk(fd, "")
+    except OSError:
+        unread.add(".")
+    finally:
+        os.close(fd)
+    return found, unread
 
 
 def put(memory, name, data):
     """memory/name holds data, or is gone when data is None. Refused when memory or a dir on the way is a link, so
-    nothing is written through one; a new file replaces the old, so a link there is replaced, never followed."""
+    nothing is written through one; a new file replaces the old, so a link there is replaced, never followed, and
+    keeps an old note's permissions."""
     target = memory / name
     if memory.is_symlink() or target.parent.resolve() != memory.resolve() / PurePosixPath(name).parent:
         raise OSError(f"a link lies on the way to {target}")
@@ -693,12 +713,16 @@ def put(memory, name, data):
         target.unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    fresh = target.with_name(f".{target.name}.{uuid.uuid4().hex[:12]}")
-    fresh.write_bytes(data)
+    fresh = target.parent / f".cos-{uuid.uuid4().hex[:12]}"  # short: a note's own name may take all 255 bytes
     try:
+        with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "wb") as f:
+            with contextlib.suppress(FileNotFoundError):
+                if stat.S_ISREG(mode := os.lstat(target).st_mode):
+                    os.fchmod(f.fileno(), stat.S_IMODE(mode))
+            f.write(data)
         os.replace(fresh, target)
     except OSError:
-        fresh.unlink()
+        fresh.unlink(missing_ok=True)
         raise
 
 
@@ -715,50 +739,61 @@ def union(current, base, mine):
     return done.stdout
 
 
-def merge(memory, base, mine):
-    """Save in memory what one run changed from base, the notes it was given, to mine, its copy now. A note it added or
-    changed is taken whole while memory holds base's (or none), else merged with memory's (union); one it removed goes
-    only while memory holds base's. A note that fails is named on stderr and the others still go."""
-    current = regular_files(memory)
-    for name in sorted(base.keys() | mine.keys()):
+def merge(memory, base, mine, unread):
+    """Save in memory what one run changed from base, the notes it was given, to mine, its copy now, but for unread,
+    what of the copy it could not read (regular_files). A note it removed goes only while memory holds base's, and
+    each dir that leaves empty goes with it; then a note it added or changed is taken whole while memory holds base's
+    (or none), else merged with memory's (union). Removals go first, so a note takes the place of a dir, or of a note
+    whose name differs only in case on a disk that ignores case. A note that fails is named on stderr and the others
+    still go."""
+    current, _ = regular_files(memory)
+    removed = sorted(name for name in base.keys() - mine.keys() if current.get(name) == base[name]
+                     and not unread & {name, *map(str, PurePosixPath(name).parents)})
+    for name in [*removed, *sorted(name for name in mine if mine[name] != base.get(name))]:
         old, new, now = base.get(name), mine.get(name), current.get(name)
-        if new == old or new is None and now != old:
-            continue
         try:
             put(memory, name, new if now in (None, old) else union(now, old or b"", new))
         except (OSError, RuntimeError) as e:
             print(f"cos teammate: {memory / name} not saved: {e}", file=sys.stderr, flush=True)
+            continue
+        if new is None:  # each dir above it, deepest first, but memory itself; one that holds anything stays
+            for folder in PurePosixPath(name).parents[:-1]:
+                with contextlib.suppress(OSError):
+                    (memory / folder).rmdir()
 
 
 @contextlib.contextmanager
 def scratch(name, memory):
-    """A dir of its own for one run of the teammate: runs/<id> in its state folder, its memory/ a copy of the
-    regular files in memory (the teammate's memory/), each harness's one write. When the run ends, answered or not
-    (a note saved before a failure still holds), what it changed there merges into memory (merge) and the dir goes.
-    The run holds one of RUNS slots throughout, and run.lock while it copies and while it merges, so a copy never
-    reads half a merge, nor memory while an older cos, which holds run.lock for its whole run, writes it. The dir's
-    lock, taken under run.lock and held for the dir's life, tells each start's sweep that it is live; a killed run's
-    lock is free, so the next start removes its dir and its notes."""
+    """A dir of its own for one run of the teammate, runs/<i> in its state folder for one of RUNS slots (slot), and the
+    fd of that slot's lock, which the harness holds too (run): the dir's memory/ a copy of the regular files in memory
+    (the teammate's memory/), each harness's one write. When the run ends, answered or not (a note saved before a
+    failure still holds), what it changed there merges into memory (merge) and the dir is emptied. A killed run's
+    dir is emptied, its notes unsaved, by the next run to take its slot, once its harness ended too. Every slot's dir
+    is made before any run takes one, so a codex fence, which denies what exists as codex starts (beside), denies each
+    other run's. The run holds run.lock while it copies and while it merges, so a copy never reads half a merge, nor
+    memory while an older cos writes it: that holds run.lock for its whole run, with its scratch in tmp/, snapshots/
+    and agy/ of the state folder, which go under it."""
     folder = state(name)
     runs = folder / "runs"
-    runs.mkdir(parents=True, exist_ok=True)
-    with slot(folder):
+    for i in range(RUNS):
+        (runs / str(i)).mkdir(mode=0o700, parents=True, exist_ok=True)
+    own, held = slot(runs)
+    with held:
         with locked(folder / "run.lock"):
-            sweep(runs)
-            own = runs / uuid.uuid4().hex[:12]
-            (own / "memory").mkdir(parents=True)
-            base = regular_files(memory)
+            for legacy in ("tmp", "snapshots", "agy"):
+                shutil.rmtree(folder / legacy, ignore_errors=True)
+            clear(own)
+            (own / "memory").mkdir()
+            base, _ = regular_files(memory)
             for note, data in base.items():
                 (own / "memory" / note).parent.mkdir(parents=True, exist_ok=True)
                 (own / "memory" / note).write_bytes(data)
-            live = locked(own / "lock")
-        with live:
-            try:
-                yield own
-            finally:
-                with locked(folder / "run.lock"):
-                    merge(memory, base, regular_files(own / "memory"))
-                    shutil.rmtree(own, ignore_errors=True)
+        try:
+            yield own, held.fileno()
+        finally:
+            with locked(folder / "run.lock"):
+                merge(memory, base, *regular_files(own / "memory"))
+            clear(own)
 
 
 def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
@@ -770,18 +805,20 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
-    with scratch(home.name, home / "memory") as run_dir, reads(home, run_dir, repos) as copies:
+    with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
                        f"and name them by their path in {repo}. {repo} itself is closed to you: a read there "
                        f"fails, or ends your run with no answer."
                        for copy, repo in copies.items() if copy != repo)
-        # Each run's copy of memory/ is new: without this line a resumed agy run tried a write its settings refuse, and
-        # failed (measured on agy 1.5.24).
-        told += (f"\n\nYour memory directory is now {run_dir / 'memory'}; the one this thread named before is gone, so "
-                 f"save your notes there." if resume else "")
+        # Each run's copy of memory/ is its own: without this line a resumed agy run tried a write its settings
+        # refuse, and failed (measured on agy 1.5.24).
+        told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
+                 f"thread named before." if resume else "")
+        # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
+        # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,
-                              stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S,
+                              stdin=stdin, capture_output=True, text=True, timeout=ANSWER_TIMEOUT_S, pass_fds=(lock,),
                               env={**without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV}),
                                    **env})
     answer, cost, session, why = reply(done)

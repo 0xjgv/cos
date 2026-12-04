@@ -15,6 +15,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -99,12 +100,16 @@ class AnswerTest(StateTest):
             home = Path(tmp)
             (home / ".claude").mkdir()
             (home / ".claude/settings.json").write_text(json.dumps(
-                {"permissions": {"allow": ["Bash(/x/probe *)"], "deny": ["Bash(rm *)"]}, "env": {"K": "v"}}))
+                {"permissions": {"allow": ["Bash(/x/probe *)", "Edit(./memory/**)"], "deny": ["Bash(rm *)"]},
+                 "env": {"K": "v"}}))
             args, _ = self.run_answer(home)
         settings = json.loads(args[args.index("--settings") + 1])
         memory = settings["autoMemoryDirectory"]
-        self.assertEqual(settings["permissions"]["allow"], [f"Edit(/{memory}/**)", "Bash(/x/probe *)"])
-        self.assertEqual(settings["permissions"]["deny"], [*teammate.denied(home), "Bash(rm *)"])
+        self.assertEqual(settings["permissions"]["allow"],
+                         [f"Edit(/{memory}/**)", "Bash(/x/probe *)", "Edit(./memory/**)"])
+        # A deny wins over any allow: its own grant on memory/ cannot write there while another run merges.
+        self.assertEqual(settings["permissions"]["deny"],
+                         [*teammate.denied(home), f"Edit(/{home / 'memory'}/**)", "Bash(rm *)"])
         self.assertEqual(settings["env"], {"K": "v"})
 
     def test_run_is_fenced_to_its_memory_directory_with_the_profiles_harness_and_terms(self):
@@ -143,7 +148,8 @@ class AnswerTest(StateTest):
         self.assertEqual(args[args.index("--resume") + 1], "s-0")
         self.assertIn("--append-system-prompt=T", args)
         # Its run's copy of memory/ is not the one its thread named before: a resumed agy run failed without this line.
-        self.assertIn(f"Your memory directory is now {memory_of(args)}; the one this thread named before is gone",
+        self.assertIn(f"Your memory directory is now {memory_of(args)}: save your notes there, not in one this thread "
+                      f"named before",
                       args[args.index("-p") + 1])
         bad = mock.Mock(returncode=1, stdout="", stderr="no conversation found")
         with mock.patch.object(teammate.subprocess, "run", side_effect=[bad, OK_RUN]) as run, mock.patch("sys.stderr"):
@@ -258,6 +264,11 @@ def held(snapshot):
             if p.relative_to(snapshot).parts[0] != ".git" and (p.is_symlink() or p.is_file())}
 
 
+def left(runs):
+    """What the run dirs in a teammate's runs/ hold: nothing once its runs ended."""
+    return sorted(runs.glob("*/*"))
+
+
 def worktrees(repo):
     """Each work tree git has registered for repo."""
     listed = REAL_RUN(["git", "worktree", "list", "--porcelain"], cwd=repo, capture_output=True, text=True).stdout
@@ -341,6 +352,29 @@ class OtherHarnessTest(RepoTest):
             fs = config["permissions"]["teammate"]["filesystem"]
             self.assertEqual({p for p, v in fs.items() if v == "write"}, {str(tmp), str(tmp.parent / "memory")}, tmpdir)
             self.assertEqual((seen[-1], access(fs, f"{tmp}/zsh1234")), ([], "write"), tmpdir)
+
+    def test_a_codex_teammate_is_denied_every_other_runs_dir_one_that_starts_after_it_included(self):
+        with mock.patch.dict(os.environ, HOME=str(self.tmp)):  # its state folder under the home dir, as it lies
+            _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
+        own = memory_of(args).parent
+        others = [self.tmp / f"state/teammates/rv/runs/{i}" for i in range(teammate.RUNS) if i != int(own.name)]
+        self.assert_grants(args, {**{other / path: "deny" for other in others
+                                     for path in ("memory/MEMORY.md", "snapshots/abc/FACT.txt", "tmp/x")},
+                                  own / "memory/MEMORY.md": "write"})
+        self.assertEqual(len(others), teammate.RUNS - 1)
+
+    def test_a_secret_in_its_runs_copy_of_memory_is_refused_though_gone_from_memory_by_the_check(self):
+        # The copy is made under run.lock and checked after: a key taken out of memory/ between them is in the copy.
+        def late(home, run_dir, repos):
+            (home / "memory/id.pem").unlink()
+            return teammate.snapshots(home, run_dir, repos)
+        for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+            (self.home / "memory/id.pem").write_text("KEY\n")
+            kind = spec.split(":")[0]
+            with mock.patch.dict(teammate.RUNNERS, {kind: (*teammate.RUNNERS[kind][:5], late)}), \
+                    self.assertRaisesRegex(profiles.Error, r"would read \S+/runs/\d+/memory/id\.pem"):
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
 
     def test_a_codex_teammate_is_denied_the_git_dir_of_a_separate_git_dir_checkout_or_a_submodule_wherever_it_lies(self):
         # It holds each commit, a .env HEAD dropped included, and git reads it wherever it lies: in the teammate's own
@@ -490,7 +524,7 @@ class OtherHarnessTest(RepoTest):
             with mock.patch.object(teammate.subprocess, "run", side_effect=run), \
                     self.assertRaisesRegex(profiles.Error, f"{re.escape(str(self.repo))}'s HEAD moved"):
                 teammate.answer(self.home, "T", teammate.parse_harness(spec), "me/cos", "q")
-            self.assertEqual(list((self.tmp / "state/teammates/rv/runs").glob("*")), [], spec)
+            self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
             self.git("rm", "-q", ".env", cwd=self.repo)
             self.git("commit", "-qm", "no env", cwd=self.repo)
 
@@ -550,7 +584,7 @@ class OtherHarnessTest(RepoTest):
         self.git("commit", "-qm", "env", cwd=self.repo)
         with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / '.env'))}"):
             self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail("codex ran"))
-        self.assertEqual(list((self.tmp / "state/teammates/rv/runs").glob("*")), [])
+        self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [])
         self.git("rm", "-q", ".env", cwd=self.repo)
         self.git("commit", "-qm", "no env", cwd=self.repo)  # only an older commit holds it now
         for home in (Path.home(), self.tmp):  # the repo outside the home dir, whose disk codex reads, then under it
@@ -687,7 +721,7 @@ class OtherHarnessTest(RepoTest):
                         self.assertRaises(profiles.Error) as caught:
                     teammate.answer(home, "T", teammate.parse_harness(spec), "me/cos", "q")
                 self.assertEqual(runs, [], spec)
-                self.assertEqual(list((self.tmp / f"state/teammates/{home.name}/runs").glob("*")), [], spec)
+                self.assertEqual(left(self.tmp / f"state/teammates/{home.name}/runs"), [], spec)
                 self.assertEqual(worktrees(self.repo), [str(self.repo)], spec)
                 said.add(str(caught.exception))
             (refused,) = said
@@ -716,17 +750,17 @@ class OtherHarnessTest(RepoTest):
 
     def test_a_snapshot_a_killed_run_left_is_removed_by_the_next_run_and_a_failed_run_leaves_none(self):
         runs = self.tmp / "state/teammates/rv/runs"
-        self.git("clone", "-q", self.repo.as_uri(), str(runs / "killed/snapshots/left"), cwd=self.tmp)
+        self.git("clone", "-q", self.repo.as_uri(), str(runs / "0/snapshots/left"), cwd=self.tmp)
         failed = mock.Mock(returncode=0, stderr="", stdout=json.dumps({"status": "ERROR", "error": "quota exhausted"}))
         with self.assertRaisesRegex(RuntimeError, "quota exhausted"):
             self.run_answer("agy:gemini-4-neon-xhigh", failed)
-        self.assertEqual((list(runs.iterdir()), worktrees(self.repo)), ([], [str(self.repo)]))
+        self.assertEqual((left(runs), worktrees(self.repo)), ([], [str(self.repo)]))
 
         def timeout(args):
             raise subprocess.TimeoutExpired(args, 1)
         with self.assertRaises(subprocess.TimeoutExpired):
             self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN, during=timeout)
-        self.assertEqual((list(runs.iterdir()), worktrees(self.repo)), ([], [str(self.repo)]))
+        self.assertEqual((left(runs), worktrees(self.repo)), ([], [str(self.repo)]))
 
     def test_a_snapshot_leaves_the_askers_index_and_remote_alone_under_a_hooks_git_variables(self):
         (self.repo / "staged.txt").write_text("s\n")
@@ -881,7 +915,7 @@ class ParallelTest(StateTest):
         (a, b) = spans.values()
         self.assertTrue(a[0] < b[1] and b[0] < a[1], spans)
         self.assertEqual([memory.parent.parent for memory in spans], [self.runs] * 2)
-        self.assertEqual(list(self.runs.iterdir()), [])
+        self.assertEqual(left(self.runs), [])
 
     def test_two_runs_that_save_notes_at_once_keep_both(self):
         copied = threading.Barrier(2, timeout=10)  # each has its copy before either saves
@@ -919,20 +953,20 @@ class ParallelTest(StateTest):
         self.assertEqual(sorted(p.name for p in self.memory.iterdir()), ["MEMORY.md", "tables.md"])
         self.assertEqual((self.memory / "tables.md").read_text(), "orders: db2\n")
 
-    def test_a_killed_runs_dir_goes_at_the_next_start_and_a_live_runs_stays(self):
-        dead = self.runs / "dead"  # a killed run's: no run holds its lock
-        (dead / "memory").mkdir(parents=True)
-        (dead / "memory/MEMORY.md").write_text("- [lost](lost.md)\n")
+    def test_a_killed_runs_dir_is_emptied_by_the_next_run_in_its_slot_and_a_live_runs_stays(self):
+        dead = self.runs / "1"  # a killed run's, in the slot the next run takes: no run holds its lock
+        for path in ("memory/MEMORY.md", "snapshots/left/FACT.txt"):
+            (dead / path).parent.mkdir(parents=True)
+            (dead / path).write_text("- [lost](lost.md)\n")
         under_way, release, seen = threading.Event(), threading.Event(), {}
 
         def harness(args):
             memory = memory_of(args)
-            if under_way.is_set():
-                seen["others"] = set(self.runs.iterdir()) - {memory.parent}
+            if not under_way.is_set():
+                under_way.set()
+                release.wait(10)
                 return
-            seen["live"] = memory.parent
-            under_way.set()
-            release.wait(10)
+            seen.update(own=memory, index=(memory / "MEMORY.md").read_text(), runs=left(self.runs))
         with mock.patch.object(teammate.subprocess, "run", side_effect=harnesses([], during=harness)):
             first = threading.Thread(target=teammate.answer, args=(self.home, "T", SONNET, "me/cos", "q"))
             first.start()
@@ -940,9 +974,46 @@ class ParallelTest(StateTest):
             teammate.answer(self.home, "T", SONNET, "me/cos", "q")
             release.set()
             first.join(10)
-        self.assertEqual(seen["others"], {seen["live"]})
-        self.assertEqual(list(self.runs.iterdir()), [])
-        self.assertEqual((self.memory / "MEMORY.md").read_text(), "- [tables](tables.md): where the tables live\n")
+        index = "- [tables](tables.md): where the tables live\n"
+        self.assertEqual(seen, {"own": dead / "memory", "index": index,
+                                "runs": [self.runs / "0/memory", dead / "memory"]})
+        self.assertEqual(left(self.runs), [])
+        self.assertEqual((self.memory / "MEMORY.md").read_text(), index)
+
+    def test_a_harness_whose_cos_was_killed_keeps_its_slot_and_dir_until_it_ends(self):
+        # An flock is the open file's: the harness shares its cos's, so the slot stays taken while the harness runs.
+        bin_dir, pid = self.tmp / "bin", self.tmp / "harness.pid"
+        bin_dir.mkdir()
+        (bin_dir / "claude").write_text(f'#!/bin/sh\necho $$ > "{pid}.tmp"\nmv "{pid}.tmp" "{pid}"\nexec sleep 60\n')
+        (bin_dir / "claude").chmod(0o755)
+        script = ("import sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); from cos import teammate; "
+                  "teammate.answer(Path(sys.argv[2]), 'T', teammate.parse_harness('claude:sonnet:high'), 'me', 'q')")
+        caller = subprocess.Popen([sys.executable, "-c", script, str(ROOT), str(self.home)],
+                                  env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"})
+        self.addCleanup(caller.kill)
+        deadline = time.monotonic() + 10
+        while not pid.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        harness = int(pid.read_text())
+
+        def end():
+            try:
+                os.kill(harness, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        self.addCleanup(end)
+        caller.kill()
+        caller.wait()
+        seen = []
+        with mock.patch.object(teammate.subprocess, "run",
+                               side_effect=harnesses([], during=lambda args: seen.append(memory_of(args)))):
+            with mock.patch.object(teammate, "RUNS", 2):
+                teammate.answer(self.home, "T", SONNET, "me/cos", "q")
+            self.assertEqual((seen, left(self.runs)), ([self.runs / "1/memory"], [self.runs / "0/memory"]))
+            end()
+            with mock.patch.object(teammate, "RUNS", 1):  # waits for the slot the harness held
+                teammate.answer(self.home, "T", SONNET, "me/cos", "q")
+        self.assertEqual((seen[1:], left(self.runs)), ([self.runs / "0/memory"], []))
 
     def test_a_run_past_runs_at_once_waits_until_one_ends(self):
         started = []
@@ -971,7 +1042,7 @@ class ParallelTest(StateTest):
                 ended.set()
             for thread in threads:
                 thread.join(10)
-        self.assertEqual(list(self.runs.iterdir()), [])
+        self.assertEqual(left(self.runs), [])
 
     def test_a_link_or_fifo_a_run_leaves_in_its_copy_saves_nothing_it_points_to(self):
         (self.tmp / "keys").mkdir()
@@ -1011,6 +1082,71 @@ class ParallelTest(StateTest):
         printed = "".join(c.args[0] for c in err.write.call_args_list)
         self.assertEqual(printed.count("\n"), 1, printed)
         self.assertIn(f"cos teammate: {self.memory / 'sub/n.md'} not saved: a link lies on the way", printed)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_a_note_or_dir_of_its_copy_the_merge_cannot_read_is_kept_not_removed(self):
+        (self.memory / "sub").mkdir()
+        (self.memory / "sub/n.md").write_text("n\n")
+
+        def closes(memory):
+            (memory / "tables.md").chmod(0)
+            (memory / "sub").chmod(0)
+        self.at_once(closes)
+        self.assertEqual({p.relative_to(self.memory).as_posix(): p.read_text() for p in self.memory.rglob("*.md")},
+                         {"MEMORY.md": "- [tables](tables.md): where the tables live\n", "tables.md": "orders: db1\n",
+                          "sub/n.md": "n\n"})
+        self.assertEqual(left(self.runs), [])  # a closed dir in its copy goes too
+
+    def test_a_note_that_replaces_a_dir_of_notes_is_saved(self):
+        (self.memory / "jobs").mkdir()
+        (self.memory / "jobs/nightly.md").write_text("02:00\n")
+
+        def flattens(memory):
+            shutil.rmtree(memory / "jobs")
+            (memory / "jobs").write_text("nightly: 02:00\n")
+        self.at_once(flattens)
+        self.assertEqual((self.memory / "jobs").read_text(), "nightly: 02:00\n")
+
+    def test_a_note_renamed_only_in_case_is_saved_on_a_disk_that_ignores_case(self):
+        if not (self.memory / "memory.md").exists():
+            self.skipTest("this disk tells names apart by case")
+        self.at_once(lambda memory: (memory / "tables.md").rename(memory / "Tables.md"))
+        self.assertEqual({p.name: p.read_text() for p in self.memory.iterdir()},
+                         {"MEMORY.md": "- [tables](tables.md): where the tables live\n", "Tables.md": "orders: db1\n"})
+
+    def test_a_saved_note_keeps_its_permissions_and_a_runs_dir_is_its_owners_alone(self):
+        (self.memory / "tables.md").chmod(0o600)
+        modes = []
+
+        def edits(memory):
+            modes.append(memory.parent.stat().st_mode & 0o777)
+            (memory / "tables.md").write_text("orders: db2\n")
+        self.at_once(edits)
+        tables = self.memory / "tables.md"
+        self.assertEqual((modes, tables.read_text(), tables.stat().st_mode & 0o777), ([0o700], "orders: db2\n", 0o600))
+
+    def test_a_note_whose_name_takes_255_bytes_is_saved(self):
+        name = "n" * 252 + ".md"
+        self.at_once(lambda memory: (memory / name).write_text("long\n"))
+        self.assertEqual((self.memory / name).read_text(), "long\n")
+
+    def test_an_older_cos_scratch_in_the_state_folder_goes(self):
+        # An older cos kept its run's scratch there, under run.lock for the whole run: a killed one's stayed.
+        folder = self.runs.parent
+        for path in ("tmp/zsh1", "snapshots/abc/FACT.txt", "agy/.agents/agents/cos-teammate.md"):
+            (folder / path).parent.mkdir(parents=True)
+            (folder / path).write_text("x\n")
+        self.at_once(lambda memory: None)
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["run.lock", "runs"])
+
+    def test_a_relative_state_folder_reaches_the_harness_as_an_absolute_path(self):
+        # The harness runs in the teammate's dir, where a relative path names another place.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        seen = []
+        with mock.patch.dict(os.environ, COS_STATE="state"):
+            self.at_once(seen.append)
+        self.assertEqual(seen, [self.runs / "0/memory"])
 
 
 class TidyTest(StateTest):
@@ -1137,7 +1273,8 @@ class TidyTest(StateTest):
         for rule in ("Read(~/.config/gh/**)", "Read(~/.config/cos/profiles/**)", "Read(~/.config/cos/token)",
                      "Read(~/.config/cos/teammates/qa/**)", "Read(~/.ssh/**)"):
             self.assertIn(rule, deny)
-        self.assertFalse([r for r in deny if "teammates/ds" in r or r in ("Read(~/.config/cos/**)",)], deny)
+        self.assertFalse([r for r in deny if r.startswith("Read(") and "teammates/ds" in r
+                          or r in ("Read(~/.config/cos/**)",)], deny)
         repo_teammate = write_profile(home / ".config/nvim/teammates/vim/PROFILE.md", "description: d\n").parent
         with mock.patch.dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home / ".config")):
             self.assertEqual(teammate.denied(repo_teammate), teammate.SECRETS)

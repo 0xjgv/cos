@@ -12,7 +12,9 @@ A name logged for another profile that still exists is refused with nothing run,
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,
 with its repo and that copy as `--add-dir`,
-the copy its one `Edit` allow (an absolute `//` path, so `memory/` itself is not writable),
+the copy its one `Edit` allow (an absolute `//` path),
+`memory/` itself an `Edit` deny,
+beside a teammate's own `Edit(./memory/**)` grant,
 and the teammate's own `.claude/settings.json` merges into `--settings`,
 its grants after cos's and its denies after the credential denies.
 It returns the session, resumes a thread with `--resume` and a prompt that names its run's copy of `memory/`, answers fresh once when that fails, and waits on `run.lock`, which an older cos holds for its whole run.
@@ -21,6 +23,7 @@ The `codex exec` run gets the model and effort as TOML `-c` values, no user conf
 Its `developer_instructions` hold the contract, the role, where memory goes (its run's copy) and that copy's `MEMORY.md`, with no index when `memory/MEMORY.md` or `memory/` is a link, which the copy leaves out (on agy too).
 Its shell gets `GIT_CONFIG_GLOBAL=/dev/null`, and as `TMPDIR` a `tmp/` of its run's own, empty as it starts, with `TMPPREFIX` in it, whatever the asker's `$TMPDIR` (set, unset or inside the repo).
 Its fence reads `/` and `memory/`, writes only its run's copy of `memory/` (there on a new teammate's first codex or agy run, whose note then lands in a new `memory/`) and that `tmp/`, and denies the credentials as paths and as file globs under the snapshot, the repo and the teammate's folder.
+It denies every other slot's run dir, one that starts after it included.
 Of the home dir it reads only the snapshot, the teammate's folder, codex's install, `~/.codex/AGENTS.md` and the codex on `PATH`, each other entry denied and the dirs above them still read.
 Of `~/.codex` no credential, transcript, config or file added later reads.
 It denies the repo whole, a file made there during the run included, outside the home dir or under it, and entry by entry beside the snapshot in a repo that holds it, its folder still read.
@@ -39,17 +42,22 @@ Its git log is HEAD's commit alone, with no older blob, stash, tag, remote or re
 Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged change and remote alone.
 It holds no file taken out of the index but kept on disk and no file under a tracked dir replaced by a link to outside the repo.
 It writes nothing through a link: a staged link that replaces a dir, or a dir that replaces a link HEAD has.
-The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's (and its memory copy's to `memory/`), and it is removed after the run, a failed run or a timeout, and one a killed run left goes with that run's dir at the next.
+The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's (and its memory copy's to `memory/`), and it is removed after the run, a failed run or a timeout, and one a killed run left goes with that run's dir at the next run in its slot.
 Before codex or agy starts, one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/id_ed25519`, a staged `.aws/credentials`).
 An untracked `.env` and a tracked `.env.example` do not count.
-A credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
-Asks to one teammate run at once, each on its own copy of `memory/` in `runs/<id>` of its state folder, gone when it ends.
+A credential in the teammate's folder or in its run's copy of `memory/` (taken out of `memory/` after the copy), a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
+Asks to one teammate run at once, each on its own copy of `memory/` in its slot's `runs/<i>` of its state folder, emptied when it ends.
 Two runs that save notes at once keep both notes and both index lines, merged by `git merge-file --union`.
 A note a run removes goes while `memory/` holds what the run was given, and stays when another run changed it meanwhile.
-A killed run's dir goes at the next start with its notes unsaved, while a live run's stays.
+A killed run's dir is emptied, its notes and snapshot unsaved, by the next run in its slot, while a live run's stays.
+A harness whose `cos` was killed keeps its slot and dir until it ends: the next run takes another slot, and once the harness ends, that one.
 A run past `RUNS` at once waits until one of them ends.
 A link or FIFO a run leaves in its copy saves nothing it points to.
 Nothing is written through a link in `memory/`: a note saved at a link's path replaces the link, and one under a linked dir is one stderr line, unsaved.
+A note or dir of the copy the merge cannot read (mode 000) is kept, not removed, and the closed dir is emptied with the rest.
+A note that replaces a dir of notes is saved, as is one renamed only in case, where the disk ignores case.
+A saved note keeps its permissions (0600), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
+A run's start removes an older cos's `tmp/`, `snapshots/` and `agy/` in the state folder, and a relative `COS_STATE` reaches the harness as an absolute path.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
 It hands the pending lessons as JSON after the tidy prompt to one run with the contract and role in the teammate's directory, and logs a `tidy` entry with its cost.
 A failed run is one stderr line with the cursor kept, and the cursor moves to the count read before the run, so a lesson logged during it waits.
