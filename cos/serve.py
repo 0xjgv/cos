@@ -70,8 +70,8 @@ def machine():
 
 
 def supervised(key, env=os.environ):
-    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover or auto_canary, and why:
-    COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
+    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover, auto_promises,
+    auto_canary or auto_merge, and why: COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -183,22 +183,27 @@ def main(args):
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
     if args:
-        # A machine that was the orchestrator keeps the canary's last stamp, which no loop here renews.
-        (profiles.state_root() / ".sweeps" / "canary").unlink(missing_ok=True)
+        # A machine that was the orchestrator keeps the canary's and the merger's stamps, which no loop here renews.
+        for name in ("canary", "merge-verified"):
+            (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started
     # using), `--auto-restart off` (restart-stale types into agent panes), `--auto-watchdog off` (it messages leads,
-    # chiefs and the human) or `--auto-failover off` (it moves a capped session to another Claude account).
+    # chiefs and the human), `--auto-failover off` (it moves a capped session to another Claude account) or
+    # `--auto-promises off` (it rings chiefs with their promises that fired).
     keep("revive", lambda: supervise("auto_revive", "revive", "--auto"))
     keep("restart", lambda: supervise("auto_restart", "restart-stale", "--auto"))
     keep("watchdog", lambda: supervise("auto_watchdog", "watchdog", "--auto"))
     keep("failover", lambda: supervise("auto_failover", "failover", "--auto"))
+    keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
     if args:
         threading.Event().wait()
     keep("distill", distill)
     # `cos machine --write --auto-canary off` stops it: each new main or release runs `make test` for minutes.
     keep("canary", canary)
+    # Orchestrator only: `cos machine --write --auto-merge off` stops it.
+    keep("merge-verified", lambda: supervise("auto_merge", "merge-verified", "--auto"))
     from .durable.app import serve
     # In the main thread, where uvicorn handles SIGTERM: in-flight invocations wind down before the process exits.
     print(f"cos serve: endpoint stopped (exit {serve(ingress.PORT)})", file=sys.stderr, flush=True)

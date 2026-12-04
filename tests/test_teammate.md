@@ -36,7 +36,12 @@ Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged 
 It holds no file taken out of the index but kept on disk and no file under a tracked dir replaced by a link to outside the repo.
 It writes nothing through a link: a staged link that replaces a dir, or a dir that replaces a link HEAD has.
 The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's, and it is removed after the run, a failed run or a timeout, and one a killed run left at the next.
-Before codex or agy starts, one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/id_ed25519`, a staged `.aws/credentials`).
+Before codex or agy starts,
+one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/config`, a staged `.aws/credentials`),
+in any case (`SECRETS/Prod.PEM`, `.ſsh/config`, and `.env.EXAMPLE`, which is no template).
+All of a repo's `.codex/` is refused (`config.toml`, `history.jsonl`, `.env.example`) but its codex hooks, `.codex/hooks.json` and `.codex/hooks/`, which a repo may track and both harnesses then read;
+a file under `hooks/` is still refused by its name or by a path from any dir down (`stop/.aws/credentials`, a nested `.codex/hooks/`).
+The teammate's own folder has no hooks exception.
 An untracked `.env` and a tracked `.env.example` do not count.
 A credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
@@ -65,5 +70,8 @@ Each refusal is one stderr line with nothing written: a bad or taken name, an em
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.
 It lists them nearest first, a name once, the global ones last, with `--json`, the scope line and `--all` from anywhere, and exits 1 on an unreadable profile and 2 on bad usage.
 `--report` gives the window's counts, cost with tidy runs, median turnaround, memory lines and counts per `role` version.
+A log line cut short in the middle or at the end, or one that holds no object (`null`, `[]`) or bytes that are not UTF-8, is skipped by `--thread`, `tidy` and `--report` alike.
+The thread resumes, the tidy cursor counts whole lessons only, and the report prints the same rows with rc 0, those lines counted in its `skipped` field.
+The reader splits on LF alone, so a CR inside a record is whitespace, and counts a UTF-16 line, one nested past the decoder's depth and a non-UTF-8 line as skipped, but not a blank one.
 Each lesson takes the role of its thread's latest answer before it, even one before the window and not a later resumed answer's, and never shows its `dir`.
 It covers a teammate with no log, all entries without `--since`, and bad usage (exit 2).

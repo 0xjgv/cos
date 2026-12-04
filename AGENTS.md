@@ -6,23 +6,26 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `identities.py`,
 `ingress.py`,
 `watches.py`,
-`machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
-`cos claim-hook` runs `claim.py` (which imports `ingress.py`, and `review_queue.py` for a Claude Code chief's prompts and AskUserQuestion calls),
+`machine.py` (which imports `human.py`, the check a write that widens the merge list passes) and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
+`cos claim-hook` runs `claim.py` (which imports `ingress.py`, and `review_queue.py` for the asker's AskUserQuestion calls),
+`cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `review_queue.py` and `side.py`, whose pane it opens below; `cos chief` and `revive.py` import it to open its pane),
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
-`cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too),
+`cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`, and `review_queue.py` inside its call, for what a PR merging when verified waits on),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, and `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`),
-`cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py` and `ingress.py`),
+`cos merge-verified` runs `standing.py` (which imports `review_queue.py`, `board.py`, `effects.py`, `human.py`, `ingress.py` and `prstate.py`; `cos evidence` runs its `--covers`, the one rule for a later head keeping an earlier one's approval or review),
+`cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
 `cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py` and `identities.py`),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
-`cos side` runs `side.py` (which imports `review_queue.py`, `claim.py` and `leadpane.py`; `cos chief` and `cos side --open` import it to open the pane),
+`cos side` runs `side.py` (which imports `review_queue.py` and `leadpane.py`; `cos chief` and `cos side --open` import it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos cost` runs `cost.py` (which imports `actions.py`, `claim.py`, `effects.py`, `ingress.py` and `prstate.py`),
 `cos improve` runs `improve.py` (which imports `cost.py`, `actions.py`, `claim.py`, `identities.py`, `prstate.py`, `review_queue.py` and `revive.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
-`cos doorbell` runs `doorbell.py` (which imports `claim.py`, `effects.py`, `ingress.py` and `restart.py`, and `review_queue.py` through `claim.py` for a Claude Code chief's decisions),
+`cos doorbell` runs `doorbell.py` (which imports `claim.py`, `effects.py`, `ingress.py` and `restart.py`),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
-`distill.py` imports `actions.py`,
+`cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `flag.py` for its ring, `ingress.py`, `prstate.py` and `review_queue.py`),
+`distill.py` imports `actions.py` and `ideas.py` (the suggestion box's triage, which imports `flag.py`),
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
@@ -84,10 +87,11 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   and `PR.report`,
   which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
+  `cos promises --auto`, which `cos serve` runs each minute too, fires a request's `when` or a task's `wait_for` once its trigger holds, to the ledger's chief (README's Promise triggers), so no chief keeps a "later" in its context.
   Leads, sessions and the chief never poll; keep it that way.
   The exceptions are local and spend no model turn: an agy chief's `cos doorbell` reads this machine's Reason every few seconds and types one line into the idle chief's pane when it holds mail, since Reason hands an Antigravity CLI session its mail only at its next turn;
-  a Claude Code chief's `cos doorbell` reads its ledger's decisions and restate-server once a minute and types one line into the idle chief's pane when one is overdue (README's Decisions in the chief);
-  and `cos side`, the chief's side pane, stats each ledger's `events.jsonl` once a second, reads the ledgers again when one changes, and reads Rex and restate-server's admin SQL API at most once a minute, with no `gh` call.
+  `cos side`, the chief's side pane, stats each ledger's `events.jsonl` once a second, reads the ledgers again when one changes, and reads Rex and restate-server's admin SQL API at most once a minute, with no `gh` call;
+  and the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.
 - Tests use Bash assertions, temp dirs and stubbed external commands (`ledger`, `gh`, `rex`, `rex-agents`, `claude`).
   New behavior gets a case that fails without it.
   A new test file gets a `tests/<stem>.md` that says what it covers, kept current as the test changes.

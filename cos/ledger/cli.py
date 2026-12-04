@@ -11,21 +11,34 @@ import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import __version__
 from . import model
 from .store import Store, Corrupt
 
-# By its path: a human.py earlier on sys.path (PYTHONPATH) must not stand in for the check.
-_spec = importlib.util.spec_from_file_location("human", Path(__file__).resolve().parents[1] / "bin" / "human.py")
-human = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(human)
+
+def _sibling(name):
+    """cos/bin/<name>.py by its path: one earlier on sys.path (PYTHONPATH) must not stand in for it."""
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parents[1] / "bin" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+human, when = _sibling("human"), _sibling("when")
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
+# cos merge-verified's note that ends a standing approval (standing-lapsed:<seq>: why): a PR decided before it is the
+# human's to decide again.
+LAPSED = "standing-lapsed:"
+BAD_PR = "is not a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more"
+# A pasted log can be a request's text: its FIRED item carries this much of it, then points at `ledger show`.
+TEXT_MAX = 2000
 
 
 class Refuse(Exception):
@@ -88,6 +101,27 @@ def value_of(t, key):
     return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
 
 
+def checked_when(store, s, text):
+    """text's terms written as the ledger keeps them, once each parses, each local task term (one naming store's own
+    directory too) names a task here and each <ledger>/<task> term a task in a ledger beside store's (a sibling
+    directory holding events.jsonl, as cos promises reads it)."""
+    try:
+        terms = when.parse(text)
+    except ValueError as exc:
+        raise Refuse("bad_when", str(exc)) from None
+    for t in terms:
+        ledger, tid = t.value if t.kind == "task" else (None, None)
+        if ledger and not when.own(store.root, ledger):
+            other = Path(when.beside(store.root, ledger))
+            need((other / "events.jsonl").is_file(), "bad_when",
+                 f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
+            need(tid in load(Store(other))[0].tasks, "bad_when", f"Unknown task: {tid} in {ledger}.")
+        elif tid:
+            need(tid in s.tasks and not model.is_request(s.tasks[tid]), "bad_when",
+                 f"Unknown task: {tid}. A term names a task here, or <ledger>/<task> for another ledger's.")
+    return " ".join(t.text for t in terms)
+
+
 def mark_seen(store, actor, items):
     ns = [i["n"] for i in items if i["status"] == "answered" and i["from"] == actor and not i["seen"]]
     if ns:
@@ -123,7 +157,8 @@ def cmd_request(store, a):
         need(tid not in s.tasks, "task_exists", f"Task {tid} exists.")
         return {"kind": "new", "task": tid, "title": title, "lead": None,
                 "fields": {"kind": "request", "from": "chief" if a.promise else "human", "text": a.text,
-                           **({"key": a.key} if a.key else {})}}
+                           **({"key": a.key} if a.key else {}),
+                           **({"when": checked_when(store, s, a.when)} if a.when is not None else {})}}
     e = write(store, a.actor, build)
     if found:
         e = {**found[0], "existing": True}
@@ -150,6 +185,10 @@ def cmd_set(store, a):
         if "kind" in fields:
             need((fields["kind"] == "request") == model.is_request(t), "bad_kind",
                  "Only ledger request sets kind=request, and a request keeps it.")
+        if "when" in fields:
+            need(model.is_request(t), "bad_when", "when is a request's field; a task waits with wait_for.")
+        if fields.get("when"):
+            fields["when"] = checked_when(store, s, fields["when"])
         req = fields.get("request")
         if req:
             need(req in s.tasks, "bad_request", f"Unknown request: {req}.")
@@ -159,6 +198,8 @@ def cmd_set(store, a):
             closed = s.tasks[req]["state"]
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
+        # The one form cos merge-verified, cos queue and cos decide judge a PR by (human.pr_ref).
+        need(not fields.get("pr") or human.pr_ref(fields["pr"]), "bad_pr", f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
@@ -176,6 +217,15 @@ def cmd_say(store, a):
     return e, f"#{e['seq']} on {a.task}"
 
 
+def keyed(s, key, task, to):
+    """The open item keyed key, on task to to, if one is; key_conflict when one is on another task or to another."""
+    open_ = [i for i in s.items.values() if key and i["key"] == key and i["status"] == "open"]
+    for i in open_:
+        need((i["task"], i["to"]) == (task, to), "key_conflict",
+             f"Key {key} is on open item #{i['n']} for task {i['task'] or '-'} to {i['to']}.")
+    return open_[0] if open_ else None
+
+
 def cmd_ask(store, a):
     need(NAME.match(a.to), "bad_name", f"Bad recipient: {a.to}")
     need(a.key is None or KEY.fullmatch(a.key), "bad_key",
@@ -186,10 +236,7 @@ def cmd_ask(store, a):
         if task:
             t = task_of(s, task)
             need(t["state"] not in model.ENDED, "task_ended", f"Task {task} is {t['state']}.")
-        if open_ := [i for i in s.items.values() if a.key and i["key"] == a.key and i["status"] == "open"]:
-            i = open_[0]
-            need((i["task"], i["to"]) == (task, a.to), "key_conflict",
-                 f"Key {a.key} is on open item #{i['n']} for task {i['task'] or '-'} to {i['to']}.")
+        if i := keyed(s, a.key, task, a.to):
             found.append(i["n"])
             return None
         return {"kind": "ask", "task": task, "to": a.to, "text": a.text, "options": a.option,
@@ -202,6 +249,56 @@ def cmd_ask(store, a):
     return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
+def unmet(store, s, field, value):
+    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
+    the ledger judges holds: a task here ended (<task>, or <ledger>/<task> naming store's own directory), leads<N. cos
+    promises judges the rest (a PR, a time, the queue, the load, another ledger's task) before it runs ledger fire."""
+    for t in when.parse(value) if field == "when" else [when.Term("task", value, (None, value))]:
+        if t.kind == "task" and (t.value[0] is None or when.own(store.root, t.value[0])):
+            state = s.tasks.get(t.value[1], {}).get("state")
+            if state not in model.ENDED:
+                return f"{t.text} is {state}"
+        elif t.kind == "leads" and (n := model.leads(s)) >= t.value:
+            return f"{n} open tasks have a lead"
+    return None
+
+
+def fired_text(s, t, field):
+    """The FIRED item's text for t's field, from s as the write folds it: a request's own text and when, or what the
+    chief does about the wait_for task, which ended, as it is now."""
+    tid, value = t["id"], t["fields"][field]
+    if field == "wait_for":
+        if s.tasks[value]["state"] == "dropped":
+            return f"FIRED {tid}: {value} was dropped; decide whether {tid} still applies, and tell its lead."
+        return f"FIRED {tid}: {value} is done; set {tid} active, clear wait_for and tell its lead."
+    text = (t["fields"].get("text") or "").strip()
+    text = text if len(text) <= TEXT_MAX else f"{text[:TEXT_MAX]}… (all of it: ledger show {tid})"
+    return f"FIRED {tid}: {text} (when {value})"
+
+
+def cmd_fire(store, a):
+    """Open the FIRED item on the task for the driver from cos, keyed fired:<task>, in one write while the event a.armed
+    still arms field (a request's when, a blocked task's wait_for: no later set of it, nor FIRED item since), the task
+    still waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due,
+    or key_conflict while another open item holds the key. cos promises --auto runs it, as cos alone (else not_cos)."""
+    need(a.actor == "cos", "not_cos", "ledger fire files as cos: cos promises --auto runs it.")
+
+    def build(s):
+        t = task_of(s, a.task)
+        need(s.armed.get((a.task, a.field)) == a.armed, "not_due",
+             f"{a.task}: #{a.armed} arms its {a.field} no more: set again, cleared or fired since.")
+        waits = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
+        need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
+        why = unmet(store, s, a.field, t["fields"][a.field])
+        need(not why, "not_due", f"{a.task}: {why}.")
+        if i := keyed(s, f"fired:{a.task}", a.task, "driver"):  # another's ask: an open FIRED item disarms
+            raise Refuse("key_conflict", f"Key fired:{a.task} is on open item #{i['n']} from {i['from'] or '-'}.")
+        return {"kind": "ask", "task": a.task, "to": "driver", "text": fired_text(s, t, a.field), "options": [],
+                "key": f"fired:{a.task}"}
+    e = write(store, a.actor, build)
+    return e, f"#{e['seq']} fired {a.task} for driver"
+
+
 def cmd_answer(store, a):
     def build(s):
         item = item_of(s, a.item)
@@ -212,27 +309,33 @@ def cmd_answer(store, a):
 
 
 def cleared(store, tid, item):
-    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
-    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
-    for path in (store.root / "asks").glob("*.json"):
-        try:
-            state = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
-            continue
-        asked = state["ids"].get(tid)
-        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list) \
-                and item in asked:
-            return True
-    return False
-
-
-def under_chief(store):
-    """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
-    another session or a pane does not."""
+    """Whether item is one the asker's question tid asks, which its PreToolUse hook let through to the human and its
+    PostToolUse hook is recording now, in the state of the conversation <ledger>/asker.json records (claim.asks_path:
+    <ledger>/asks/<session id>.json): the model runs no tool while that hook runs, so a call left cleared (a dismissed
+    dialog), or cleared and answering by a hook killed in an earlier asker, is not its to record."""
     try:
-        pids = {p.get("pid") for p in json.loads((store.root / "chief.json").read_text())["procs"]}
+        conv = json.loads((store.root / "asker.json").read_text())["conv"]
+        state = json.loads((store.root / "asks" / f"{quote(conv, safe='')}.json").read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
+        return False
+    asked = state["ids"].get(tid)
+    return all(isinstance(state.get(k), list) and tid in state[k] for k in ("cleared", "answering")) \
+        and isinstance(asked, list) and item in asked
+
+
+def repo_of(url):
+    """<owner>/<repo>, lowercase, of a GitHub PR URL (human.pr_ref); "" for anything else."""
+    ref = human.pr_ref(url)
+    return f"{ref[0]}/{ref[1]}".lower() if ref else ""
+
+
+def under_asker(store):
+    """Whether a process <ledger>/asker.json records runs this one: the asker's own hooks run under it, and the chief,
+    a lead, another session or a pane does not."""
+    try:
+        pids = {p.get("pid") for p in json.loads((store.root / "asker.json").read_text())["procs"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
     return bool(pids & human.ancestors())
@@ -243,9 +346,16 @@ def cmd_decide(store, a):
         why = human.not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
-        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
+        need(a.dialog and cleared(store, a.dialog, a.id) and under_asker(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
+    # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
+    need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
+         and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "
+                                              "--sha <its 40-hex head> --pr <its URL> --base <its base branch>.")
+    need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
+         "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
+    need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -253,22 +363,54 @@ def cmd_decide(store, a):
         s, events, torn = load(store)
         if task:
             task_of(s, task)
+        prior = None
+        record = {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
+                  "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id, "item_kind": a.kind,
+                  "verdict": a.verdict, "reason": a.reason or "", "sha": a.sha or "",
+                  **({"n": a.answer} if a.answer is not None else {}), **({"pr": a.pr} if a.pr else {}),
+                  **({"standing": True, "base": a.base} if a.standing else {})}
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-        if a.verdict != "note" and a.sha:
-            need(not any(e.get("kind") == "decision" and e.get("item") == a.id
+            # A decision whose answer the ledger lost, stopping between the two writes, still holds: the same decision
+            # again (every field it records but who, how, when and the ledger's own) writes what it lost under it, and
+            # any other is refused.
+            prior = next((e for e in events if e.get("kind") == "decision" and e.get("n") == a.answer), None)
+
+            def what(e):
+                return {k: v for k, v in e.items() if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
+            need(prior is None or what(prior) == what(record), "decided",
+                 f"#{a.answer} was decided already; nothing recorded.")
+        # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one; a decision
+        # already recorded keeps whatever approval it gave.
+        need(not a.standing or prior is not None or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
+             f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
+             "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
+        if a.verdict != "note" and a.sha and prior is None:
+            # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
+            # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse
+            # (standing-lapsed:<its seq>:) reopens each head of its PR decided before that lapse: the human's to
+            # decide again (cos queue lists it).
+            pr = a.kind in ("ready", "stalled")
+
+            def same(e):
+                if not pr:
+                    return e.get("item") == a.id
+                return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
+                    and (not e.get("pr") or not a.pr or human.pr_id(e["pr"]) == human.pr_id(a.pr))
+            approvals = {str(e.get("seq")): e for e in events if e.get("kind") == "decision" and e.get("standing")}
+            since = max((e.get("seq", 0) for e in events if pr and e.get("kind") == "say" and e.get("task") == task
+                         and str(e.get("text")).startswith(LAPSED)
+                         and same(approvals.get(e["text"][len(LAPSED):].split(":", 1)[0]) or {})), default=0)
+            need(not any(e.get("kind") == "decision" and e.get("seq", 0) > since and same(e) and not e.get("standing")
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
             return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"
-        e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
-                                        "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
-                                        "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
-                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
-        written = [e]
+        e = prior or store.append(events, torn, record)
+        written = [] if prior else [e]
         if a.answer is not None:
-            written.append(store.append(events + written, 0, {
+            written.append(store.append(events + written, torn if prior else 0, {
                 "v": 3, "actor": a.actor, "kind": "answer", "item": a.answer, "task": item["task"],
                 "text": a.verdict + (f": {a.reason}" if a.reason else "")}))
         if a.tell is not None:
@@ -296,11 +438,16 @@ def cmd_board(store, a):
     # Requests stay out of tasks, which every reader of the board takes for leads' work.
     tasks = [t for t in s.tasks.values() if not model.is_request(t) and (a.all or t["state"] not in model.ENDED)]
     asks = Counter(i["task"] for i in s.inbox())
-    rows = [{**t, "asks": asks[t["id"]]} for t in tasks]
+    # armed: the seq of the set that armed its wait_for (a request's when), which cos promises hands ledger fire;
+    # None once it fired since.
+    rows = [{**t, "asks": asks[t["id"]], "armed": s.armed.get((t["id"], "wait_for"))} for t in tasks]
     counts = Counter(i["to"] for i in s.inbox())
     views = model.request_views(s)
     requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **views[t["id"]],
-                 "created": t["created"], "updated": t["updated"]} for t in s.tasks.values() if model.is_request(t)]
+                 "created": t["created"], "updated": t["updated"],
+                 **({"when": t["fields"]["when"], "armed": s.armed.get((t["id"], "when"))}
+                    if t["fields"].get("when") else {})}
+                for t in s.tasks.values() if model.is_request(t)]
     requests = [r for r in requests if a.all or r["status"] not in model.ENDED]
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
     lines += [f"{r['id']:<24} {r['state']:<8} {r['lead'] or '-':<16} {r['asks']:<4} {r['updated']:<20} {r['title']}"
@@ -309,9 +456,10 @@ def cmd_board(store, a):
     lines.append("requests:" + ("" if requests else " none"))
     for owner in sorted({", ".join(r["owner"]) or "-" for r in requests}):
         lines.append(f"  {owner}:")
-        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}" for r in requests
-                  if (", ".join(r["owner"]) or "-") == owner]
-    data = {"tasks": rows, "requests": requests, "inbox": counts, "head": s.head}
+        lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}"
+                  + (f"  when {r['when']}" if r["status"] == "held" else "")
+                  for r in requests if (", ".join(r["owner"]) or "-") == owner]
+    data = {"tasks": rows, "requests": requests, "inbox": counts, "leads": model.leads(s), "head": s.head}
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
                                            if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
@@ -436,7 +584,8 @@ def render_event(e):
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
             "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
-            "decision": lambda: f"decision {e.get('verdict')} {e.get('item')}" + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
+            "decision": lambda: f"decision {e.get('verdict')}{' standing' * bool(e.get('standing'))} {e.get('item')}"
+                                + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
                                 + (f": {e['reason']}" if e.get("reason") else "")}.get(k)
     text = body() if body else f"{k} " + (e.get("text") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
@@ -481,6 +630,9 @@ def parser():
     add("request", cmd_request, "file a human's request (or with --promise the chief's own) as task req-<seq>",
         A("text", help="its text, after --; - reads it from stdin"),
         A("--promise", action="store_true", help="a promise the chief made"),
+        A("--when", metavar="TERMS", help="held until every term holds, then fired to the chief once (cos promises): "
+                                          "<task>, <ledger>/<task>, <PR url>, <UTC time>, queue<N, leads<N, load<N; "
+                                          "ledger set <req> when= arms it again"),
         A("--key", help="idempotency key: if a request has it, return that request instead of a new one"))
     add("set", cmd_set, "set state, lead, title, or any field (key= clears)", A("task"), A("pairs", nargs="+"),
         A("--if", dest="cond", action="append", default=[], metavar="KEY=VALUE",
@@ -491,6 +643,12 @@ def parser():
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
+    add("fire", cmd_fire, "open a trigger's FIRED item for the driver while it is due, else refuse with not_due "
+                          "(what cos promises --auto writes)",
+        A("task"),
+        A("--field", required=True, choices=model.WAITS, help="a request's when or a blocked task's wait_for"),
+        A("--armed", required=True, type=int, metavar="SEQ",
+          help="the seq of the set that armed the field the caller judged, as ledger board --json reads it"))
     add("decide", cmd_decide, "record the human's decision on a queue item (cos decide writes it)",
         A("task", help="the item's task, or - for none"), A("verdict", choices=VERDICTS),
         A("--id", required=True, help="the queue item's id, <ledger>:<kind>:<task or #n>"),
@@ -498,8 +656,14 @@ def parser():
         A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
         A("--text", help="the message --tell's item holds"),
-        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
-        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"))
+        A("--dialog", metavar="TOOL_USE_ID", help="the asker's dialog hook only"),
+        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"),
+        A("--standing", action="store_true",
+          help="approve a ready PR to merge when verified, at a later head that only merges its base too (cos "
+               "merge-verified): with its full --sha, --pr and --base, its repo on the merge list (machine.json's "
+               "merge_repos)"),
+        A("--pr", help="the PR URL of a ready or stalled item, which a --standing approval approves"),
+        A("--base", help="the base branch a --standing approval approves"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))

@@ -21,6 +21,13 @@ the last read's `flags_since` kept across reads of one flagged head,
 new at a new head and gone with the flags,
 no ack failing over to the next subscriber (`no ack`),
 a `no ack` subscriber not offered that wake again and offered the next wake key,
+its push of another head through its branch (`branch: true`) once the wake went missed answering it (no second packet, `missed` gone, the pusher active and the owner left as it was, the next read of that head waking it),
+also while an offer of another key waits on its report,
+and retiring an offer of that same wake to another subscriber so its failed report hands it to nobody,
+a push from a subscriber the missed wake never went to,
+of the wake's own head,
+or one `Branch.promote` carries (no `branch`),
+getting the missed packet,
 the owner's push stopping that,
 another subscriber's push and a stale push not,
 a `via: ledger` subscribe (`cos watchdog`'s) changing nothing for a conversation the PR lists and adding one it does not,
@@ -71,6 +78,7 @@ and bad input (a bad `conv`, a blank or non-string reason, a non-bool `ask`, a m
 unanswered wake owed once with the two-line reason naming the PR and its flags (a push older than the offer not answering it, no line matching `actions.WAKE`, the packet not repeated),
 nothing on a second stop (and `cos claim-hook --harness claude-code` run twice at once on one Stop, as a Claude chief whose own settings carry the hook does, refusing it once with one `stops.jsonl` row; the same pair on a resume printing the missed wake once),
 owed again for a new key;
+with the hook's `{seen}`, a wake owed at each stop until `seen` holds its PR and key (the same key on another PR does not), so one a hook gave up on is owed again;
 nothing owed after an acking push, a healthy read, a read moved past the wake, a `cos ack` (the next wake owed again), `cos unwatch`, or a push made while the wake was offered;
 another session's take owed by that session alone;
 a wake still `offered` not owed and a `pending` with no `phase` owed;

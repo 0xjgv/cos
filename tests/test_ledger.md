@@ -1,4 +1,6 @@
-`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` in a fresh interpreter on a temp repo: task lifecycle and checked transitions,
+`tests/test_ledger.py`: ledger's verbs run through `cos.ledger.cli.main` in a fresh interpreter on a temp repo,
+its `LEDGER_DIR` the repo's `.git/ledger` and Git's repository overrides (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`) cleared,
+so a direct run under another checkout's writes only its own ledger: task lifecycle and checked transitions,
 `wait_for` naming a live other task,
 field clears,
 `set --if` (conditions on state, lead, title and fields, an empty value as unset, a failed one writing nothing),
@@ -7,7 +9,9 @@ the `head:` line,
 the removed `--wait`,
 `--timeout` and `--after` refused,
 a task blocked from review and unblocked back to review leaving `reworks` at 0,
-`LEDGER_DIR` (bad dirs refused),
+`LEDGER_DIR` (bad dirs refused) and,
+with none,
+the checkout's ledger in its git common dir,
 bad names,
 a torn tail repaired and a sequence gap refused,
 the SessionStart hook,
@@ -19,9 +23,36 @@ the removed `remind` refused as an unknown verb,
 an old `remind` event in the log still loading (no `reminders` on the board, `show` rendering it),
 `decide` (`--tell` opening the asker's item keyed `decision:<id>#<seq>` in the same write, refused alone or with a bad name;
 a `decision` event with `by: human` and `via: terminal` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` and `COS_ROLE` too) refused with nothing written, `show` rendering it;
+another verdict or reason with `--answer` on an item whose decision lost its answer (the ledger stopped between the two writes) refused as `decided` with nothing written,
+a note on it still recorded,
+and the same decision again (every field it records but who and how) writing the answer and `--tell` item it lost under that decision,
+even a standing approval whose repo has since left the merge list,
+while another id or head is refused,
+with no second one;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
-`--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only an item a call cleared in `<ledger>/asks/` asked (a torn state file skipped), and only under the `claude` `chief.json` records;
-refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `chief.json`, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`)),
+`--dialog <tool_use_id>`,
+under `claude` with no terminal and the asker's markers set,
+recording with `via: dialog` only an item a call both cleared and answering in `<ledger>/asks/<conversation>.json` asked,
+for the conversation `asker.json` records (a call cleared but not answering, as a dismissed dialog leaves it, refused, and one cleared and answering in another conversation's state, as a hook killed in an earlier asker leaves it, refused),
+and only under the `claude` `asker.json` records;
+refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `asker.json`, a `claude` only `chief.json` records, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
+`--standing` refused with `not_human` for a lead (`LEDGER_AS`),
+no terminal or a `claude` parent,
+refused with `bad_standing` but on an approve of a ready item with a 40-hex `--sha` (not `HEAD`, 7 characters or upper case),
+`--pr` and a `--base` that is not empty,
+`--base` refused without `--standing` and `--pr` on an ask,
+recorded as `standing: true` with its `pr` and `base` and shown as `decision approve standing`,
+and holding no head: a plain approve at its head records,
+and a second standing one there is `decided`;
+a head decided before a standing approval refused still, and before that approval's lapse (`standing-lapsed:<seq>:`) taking one decision more, then `decided`;
+a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there),
+a lapse reopening the stalled row's head,
+another PR's decisions its own,
+its owner and repo in capitals naming the same PR (`decided`),
+and a lapse of another PR's approval reopening none of its heads;
+a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --standing` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set;
+refused with `not_listed` and nothing written for a PR whose repo the `machine.json` beside the ledger does not list (none written, another repo) and for a Corgea repo (owner or name corgea, `juangaitanv/corgea` and `Corgea/fusion` among them) listed in any case,
+and recorded once it lists the repo in another case),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
@@ -36,3 +67,53 @@ and a request moves todo to done directly but never to review.
 A request's status and owners are derived, never written.
 An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one with no done child task is the chief's (an answered ask alone hands it back), else it is done.
 `ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.
+`--when` stores a request's terms,
+its spaces collapsed,
+on a promise or a human's request,
+a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not, or 71 characters long as `cos chief` names a second harness's) included,
+a PR URL pasted with a trailing `/`,
+`/files` or `#issuecomment-1` kept as the PR's own,
+and refuses with `bad_when`,
+writing nothing,
+a term that is no term,
+an unknown local task,
+a request ID,
+no term,
+a bad time,
+a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without `events.jsonl`) and one on a task not in that ledger;
+`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term or unknown ledger.
+A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
+fired, it waits on the driver, then is the chief's once answered, its `when` kept;
+a done child closes it and a cleared `when` hands it to the chief.
+`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for` (`null` once it fired), and `leads`, the open tasks with a lead, a request with one left out.
+`fire --armed <seq>` (what `cos promises --auto` writes) opens one item for the driver from `cos` (run as another, it is `not_cos`),
+keyed `fired:<task>`,
+its text composed as it writes: `FIRED <req>: <text> (when <terms>)` with the request's text as edited since,
+cut at 2000 characters with a pointer to `ledger show`,
+and refuses with `not_due`,
+writing nothing,
+while a local task term has not ended,
+one named by its ledger's own directory (`ledger/build`) too,
+or by another path to it (a symlink, and `cos-app` for `cos-App` where the volume folds case),
+which filing judges here as well (a request named so is refused),
+while `leads<N` does not hold,
+counted as the board counts it,
+for a setting other than the request's now (its `when` cleared and set again to the same terms),
+once it fired (its item open or answered),
+on a task term reopened since and on a request a child finished (`done`);
+a `when` set again after it fired holds the request again and fires once more;
+on a blocked task (named `123`) it fires its `wait_for` once its dependency ends,
+its text saying `was dropped` for a dependency done,
+reopened and dropped since the caller read it,
+refuses once it fired,
+and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
+a `wait_for` on a task that is not blocked fires only once the task is blocked;
+a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it closes nothing;
+a `wait_for` set on a request leaves its FIRED item open and its `when` unarmed, and a task given `when` and `wait_for` in one event (folded straight) arms its `wait_for` alone;
+a human's approval keyed `fired:<req>` is no FIRED item: a `when` set after it leaves it open, fire refuses `not_due` while it waits, one filed after the `when` keeps the arming, and both fire once answered;
+a chief's ask to the driver keyed `fired:<task>` stays open through a `wait_for` set again and fire refuses `key_conflict` until it is answered;
+while an open item on another task holds `fired:<task>`, fire refuses with `key_conflict`, writing nothing and leaving that item and its request as they were, and fires once it is answered;
+an unknown task is `unknown_task`.
+A `<ledger>/<task>` term in a ledger reached through a symlink (`cos-app.codex` to another disk's `cos-app`) names the `cos-app` beside the symlink: filing refuses a task only the target holds (`Unknown task: build in cos-app.`),
+and fire leaves that term to `cos promises`,
+filing a `cos-app/qa` promise though the target's own `qa` is todo.

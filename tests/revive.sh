@@ -81,6 +81,8 @@ task() {
   task noowner active ""; echo ,
   task retired active "$me" | jq -c '.fields += {model: "claude-3-opus-20240229", effort: "high"}'; echo ,
   task other active "$me" | jq -c '.fields += {model: "claude-sonnet-5-5", effort: "low"}'; echo ,
+  task own review "$me" "" https://github.com/o/r/pull/5 | jq -c '.lead = null'; echo ,
+  task ownnopr active "$me" | jq -c '.lead = null'; echo ,
   task idle todo "$me"; echo ,
   task finished done "$me"
   echo ']}'
@@ -100,7 +102,7 @@ echo '{"foreground": {"name": "claude"}}' >"$tmp/b-live.process"
 echo '{"records": [{"state": "working", "updated_at": "2026-11-21T10:00:00Z"}]}' >"$tmp/b-live.status"
 for b in b-husk b-retired b-other; do echo '{"foreground": {"name": "-zsh"}}' >"$tmp/$b.process"; echo '{"records": []}' >"$tmp/$b.status"; done
 touch "$tmp/lost-lost"
-echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"
+echo OPEN >"$tmp/pr-1"; echo MERGED >"$tmp/pr-2"; echo CLOSED >"$tmp/pr-3"; echo OPEN >"$tmp/pr-5"
 
 export XDG_STATE_HOME="$tmp/xdg"
 mkdir -p "$tmp/xdg/rex-agents/workers/$h"
@@ -143,6 +145,10 @@ grep -qx "cos-a/closed: skipped: closed's PR https://github.com/o/r/pull/3 is cl
 grep -qx "cos-a/unread: failed: unread's PR state cannot be read, so it is not resumed" <<<"$out" || fail "unread: $out"
 grep -q '^cos-a/theirs: skipped: a pane named theirs belongs to another conversation$' <<<"$out" || fail "theirs: $out"
 grep -q '^cos-a/noowner: skipped: no owner recorded$' <<<"$out" || fail "noowner: $out"
+# The chief's own tasks (ledger new with no --lead): no lead to resume, with an open PR or none.
+for n in own ownnopr; do
+  grep -qx "cos-a/$n: skipped: no lead: the chief owns it" <<<"$out" || fail "$n: $out"
+done
 # A lead whose recorded model is retired is not resumed (its conversation would rerun that model): the human is asked
 # which harness to relaunch it on.
 gone="claude-3-opus-20240229 is retired, so the relaunch of retired stopped; reply with the harness to relaunch on, then the chief sets model= and effort= on the task and reruns cos start --recover retired"

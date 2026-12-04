@@ -16,19 +16,17 @@ from cos.bin import terms  # noqa: E402
 
 AGENTS = ROOT / "cos" / "agents"
 SCRIPT = ROOT / "cos" / "bin" / "terms.py"
-LEAD = AGENTS / "profiles" / "lead"
+LEAD = AGENTS / "poteto"
 CODEX_FILES = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
 
 
-def bash_terms(parent, kind="claude-code", profile=(), lead="", plugin="", inline=(), codemode=False):
-    """The terms file as cos start's bash steps write it to the end of a brief: profile is PROFILE.md and its harness
-    overlay, each a sed of its own since sed numbers lines across its files, lead the LEAD.md beside them."""
+def bash_terms(parent, overlay, lead, kind="claude-code", plugin="", inline=(), codemode=False):
+    """The terms file as cos start's bash steps write it to the end of a brief: overlay is the lead's harness overlay,
+    lead the LEAD.md beside it."""
     q, chief = shlex.quote, f"s#CHIEF#{parent or 'none'}#g"
     fill = f"-e {q(chief)} -e {q(f's#PLUGIN#{plugin}#g')}"
     steps = [f"{{ cat {q(str(AGENTS / 'harness' / f'{kind}.md'))}; echo; sed {q(chief)} {q(str(AGENTS / 'lead.md'))}; }}"]
-    steps += [f"sed -e '1,/^---$/d' {fill} {q(file)}" for file in profile]
-    if lead:
-        steps.append(f"sed {fill} {q(lead)}")
+    steps += [f"sed -e '1,/^---$/d' {fill} {q(overlay)} && sed {fill} {q(lead)}"]
     if inline:
         steps.append(f"awk 'FNR == 1 {{ print \"\" }} 1' {' '.join(map(q, inline))}")
     if codemode:
@@ -55,7 +53,7 @@ class Fixture(unittest.TestCase):
         (self.claude / "plugins").mkdir(parents=True)
         (self.claude / "plugins/installed_plugins.json").write_text(json.dumps({"plugins": {
             "pstack@cursor-plugins": [{"scope": "user", "installPath": str(self.plugin)}]}}))
-        # pstack's Codex plugin, installed and enabled at 0.9, for the lead profile's Codex overlay; a stub codex on
+        # pstack's Codex plugin, installed and enabled at 0.9, for the lead's Codex overlay; a stub codex on
         # PATH reports it, so terms.py run as a script finds it too.
         self.codex_plugin = self.tmp / "codex/plugins/cache/pstack-claude/pstack/0.9"
         for file in CODEX_FILES:
@@ -71,21 +69,19 @@ class Fixture(unittest.TestCase):
         os.environ.update(CODEX_HOME=str(self.tmp / "codex"), PATH=f"{self.bin}:{os.environ['PATH']}")
 
     def lead_terms(self, parent, kind="claude", codemode=False):
-        """The lead profile's terms on harness kind as cos start's bash steps write them: PROFILE.md, the kind's
-        overlay, LEAD.md, then the plugin files the overlay inlines."""
+        """The lead's terms on harness kind as cos start's bash steps write them: the kind's overlay, LEAD.md, then the
+        plugin files the overlay inlines."""
         plugin, inline = ((self.codex_plugin, CODEX_FILES) if kind == "codex" else
                           (self.plugin, ("skills/poteto-mode/SKILL.md", "docs/harness/claude-code.md")))
         return bash_terms(parent, kind="codex" if kind == "codex" else "claude-code", codemode=codemode,
-                          profile=(str(LEAD / "PROFILE.md"), str(LEAD / f"on-{kind}.md")), lead=str(LEAD / "LEAD.md"),
+                          overlay=str(LEAD / f"on-{kind}.md"), lead=str(LEAD / "LEAD.md"),
                           plugin=str(plugin), inline=tuple(str(plugin / file) for file in inline))
 
 
 class RenderTests(Fixture):
-    def test_a_lead_with_no_profile_runs_the_lead_profile_under_its_parent(self):
-        # Every lead runs a profile: a task recorded with none renders as cos start launches it, the lead's.
+    def test_a_lead_runs_the_poteto_lead_under_its_parent(self):
         for parent in ("me/cos-chief-home", ""):
             self.assertEqual(terms.lead(parent), self.lead_terms(parent), parent)
-            self.assertEqual(terms.lead(parent, profile="lead"), terms.lead(parent), parent)
         self.assertIn("the Reason address `none`", terms.lead(""))
 
     def test_a_model_over_the_limits_or_retired_still_renders_its_terms(self):
@@ -102,26 +98,27 @@ class RenderTests(Fixture):
         self.assertIn(f"`{self.codex_plugin}`", got)
         self.assertNotIn("You work in poteto-mode", got)  # the Claude overlay's
 
-    def test_a_profile_adds_its_terms_lead_md_and_inline_files_before_the_code_mode_terms(self):
-        got = terms.lead("me/x", profile="lead", codemode=True)
+    def test_the_lead_adds_its_terms_lead_md_and_inline_files_before_the_code_mode_terms(self):
+        got = terms.lead("me/x", codemode=True)
         self.assertEqual(got, self.lead_terms("me/x", codemode=True))
         self.assertIn(f"`{self.plugin}`", got)
         self.assertNotIn("PLUGIN", got)
         self.assertNotIn("CHIEF", got)
-        # A task recorded under the lead's old name renders the lead's terms.
-        self.assertEqual(terms.lead("me/x", profile="poteto", codemode=True), got)
 
     def test_inline_files_end_with_a_newline_and_an_empty_one_adds_nothing(self):
         files = [self.tmp / "a.md", self.tmp / "empty.md", self.tmp / "b.md"]
         for file, text in zip(files, ("A, no last newline", "", "B\n")):
             file.write_text(text)
-        home = self.config / "cos/profiles/trial"
-        home.mkdir(parents=True)
-        (home / "PROFILE.md").write_text(f"---\ndescription: d\ninline: {', '.join(map(str, files))}\n---\n"
-                                         "## Profile: trial\n\nReport to `CHIEF`; no plugin at `PLUGIN`.\n")
-        got = terms.lead("me/x", profile="trial")
-        self.assertEqual(got, bash_terms("me/x", profile=(str(home / "PROFILE.md"),), inline=tuple(map(str, files))))
-        self.assertTrue(got.endswith("Report to `me/x`; no plugin at ``.\n\nA, no last newline\n\nB\n"), got[-200:])
+        lead = self.tmp / "poteto"
+        lead.mkdir()
+        (lead / "on-claude.md").write_text(f"---\ninline: {', '.join(map(str, files))}\n---\n"
+                                           "## Poteto lead\n\nReport to `CHIEF`; no plugin at `PLUGIN`.\n")
+        (lead / "LEAD.md").write_text("Lead only.\n")
+        with mock.patch.object(terms.profiles, "LEAD", lead):
+            got = terms.lead("me/x")
+        self.assertEqual(got, bash_terms("me/x", overlay=str(lead / "on-claude.md"), lead=str(lead / "LEAD.md"),
+                                         inline=tuple(map(str, files))))
+        self.assertTrue(got.endswith("no plugin at ``.\nLead only.\n\nA, no last newline\n\nB\n"), got[-200:])
 
     def test_a_lead_in_a_worktree_reads_its_repos_memory_last_and_never_makes_it(self):
         repo, git = self.tmp / "my repo", ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
@@ -180,22 +177,22 @@ class CliTests(Fixture):
         return subprocess.run([str(SCRIPT), *args], capture_output=True, text=True, env=dict(os.environ))
 
     def test_lead_prints_the_terms(self):
-        got = self.run_terms("lead", "--parent", "me/x", "--profile", "lead", "--code-mode")
+        got = self.run_terms("lead", "--parent", "me/x", "--code-mode")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, self.lead_terms("me/x", codemode=True))
         got = self.run_terms("lead", "--parent", "", "--harness", "codex:gpt-6.2-sol:high")
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout, self.lead_terms("", kind="codex"))
 
-    def test_usage_errors_exit_2_and_a_profile_that_does_not_resolve_1(self):
+    def test_usage_errors_exit_2_and_a_harness_that_does_not_resolve_1(self):
         for args in ([], ["lead"], ["lead", "--parent"], ["lead", "--parent", "x", "--bogus"], ["bogus"],
-                     ["--hook", "x"]):
+                     ["--hook", "x"], ["lead", "--parent", "x", "--profile", "lead"]):
             got = self.run_terms(*args)
             self.assertEqual((got.returncode, got.stdout), (2, ""), args)
             self.assertTrue(got.stderr.startswith("usage: cos terms lead --parent"), got.stderr)
-        got = self.run_terms("lead", "--parent", "x", "--profile", "nope")
+        got = self.run_terms("lead", "--parent", "x", "--harness", "nope:x")
         self.assertEqual((got.returncode, got.stdout, got.stderr),
-                         (1, "", "cos terms: no profile 'nope': cos profiles lists them\n"))
+                         (1, "", "cos terms: unknown harness 'nope'. Use one of: claude, codex\n"))
 
 
 class HookTests(Fixture):
@@ -246,11 +243,11 @@ cat {shlex.quote(str(self.task))}
         self.pointed(self.hook(COS_ROLE="chief", COS_TERMS="0123456789abcdef"), text)
 
     def test_a_lead_renders_its_terms_from_its_tasks_fields(self):
-        fields = {"parent": "me/cos-chief-home", "profile": "poteto", "harness": "claude:opus:medium",
+        # An older task's profile field changes nothing: every lead is the poteto lead.
+        fields = {"parent": "me/cos-chief-home", "profile": "humanlayer", "harness": "claude:opus:medium",
                   "worktree": str(self.tmp), "mode": "codemode", "brief": "/b.md"}
         self.task.write_text(json.dumps({"id": "t1", "state": "active", "fields": fields}))
-        text = terms.lead("me/cos-chief-home", profile="poteto", harness="claude:opus:medium",
-                          worktree=str(self.tmp), codemode=True)
+        text = terms.lead("me/cos-chief-home", harness="claude:opus:medium", worktree=str(self.tmp), codemode=True)
         self.assertEqual(self.hook(COS_ROLE="lead", COS_TERMS=terms.digest(text)), "")
         self.pointed(self.hook(COS_ROLE="lead", COS_TERMS="0123456789abcdef"), text)
         self.assertEqual((self.tmp / "ledger.log").read_text(), "show --json t1\n" * 2)
@@ -269,7 +266,7 @@ cat {shlex.quote(str(self.task))}
     def test_a_failure_prints_nothing_and_exits_0(self):
         changed = {"COS_ROLE": "lead", "COS_TERMS": "0123456789abcdef"}
         self.assertEqual(self.hook(**changed), "")  # the ledger fails
-        for body in ("not json", '{"state": "active"}', json.dumps({"fields": {"profile": "nope"}})):
+        for body in ("not json", '{"state": "active"}', json.dumps({"fields": {"harness": "nope:x"}})):
             self.task.write_text(body)
             self.assertEqual(self.hook(**changed), "", body)
         self.assertFalse(self.terms_dir.exists())

@@ -33,8 +33,7 @@ IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAV
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
 # The events whose hooks cos itself passes to a chief, per harness: all it reads, but agy has no SessionEnd and no
 # UserPromptSubmit, whose part its PreInvocation plays.
-CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd",
-                                "PermissionRequest"},
+CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "codex": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "antigravity": {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}}
 # The event each harness sends per human prompt, and its turn key there (tests/fixtures/hooks/<kind>/<event>.json).
@@ -449,8 +448,8 @@ class Contract(unittest.TestCase):
             "</reason-message>\nFrom p's agent.",
             # Codex exec and agy's TUI send /compact as the prompt (captured); /clear and a command tag likewise.
             "/compact", "/compact keep the queue", "/clear", "<command-name>/compact</command-name>",
-            # The lines cos types into a chief: the doorbell's two and a resumed agy chief's first.
-            doorbell.LINE, doorbell.DECISION, chief.AGY_RESUMED, "  \n ")
+            # The lines cos types into a chief: the doorbell's and a resumed agy chief's first.
+            doorbell.LINE, chief.AGY_RESUMED, "  \n ")
         for kind in self.kinds():
             with self.subTest(kind):
                 ledger, env = self.chief_env(kind)
@@ -504,9 +503,11 @@ class Contract(unittest.TestCase):
         text = (ROOT / "cos" / "agents" / "cos.md").read_text()
         section = text.partition("\n## Requests\n")[2].split("\n## ")[0]
         commands = re.findall(r"`(ledger [^`]+)`", section)
-        self.assertIn('ledger request --promise -- "<what you will do, and when or after what>"', commands)
-        self.assertIn('`ledger request --promise -- "held: <the rerun line>"`', text, "a held start is a promise")
-        for command in commands + ['ledger request --promise -- "held: <the rerun line>"']:
+        self.assertIn('ledger request --promise --when "<terms>" -- "<what you will do>"', commands)
+        self.assertIn('ledger set <req> when="<terms>"', commands)
+        held = "ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'"
+        self.assertIn(f"`{held}`", text, "a held start is the promise cos start prints, which fires when a slot frees")
+        for command in commands + [held]:
             with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
                 try:
                     ledger_cli.parser().parse_args(shlex.split(command)[1:])

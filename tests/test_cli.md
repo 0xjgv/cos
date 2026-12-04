@@ -5,44 +5,34 @@
 `cos board` running `board.py`,
 `cos pr` from one GraphQL call and no Restate read (a lead, a number, a PR URL, and a PR URL with no ledger),
 `cos prompt`,
-`cos profiles` (each packaged and user profile with its harness and when to use it,
-the harnesses the packaged `lead`'s overlays run on and its Codex overlay's `use_when` and `gaps`,
-a user profile winning a clash,
-a missing description reported,
-a user overlay with keys and no terms listed,
-`--json` carrying the overlays),
-`cos profile` refusing an unknown `permission_mode` before it launches anything,
-a Claude `cos profile` session launched with Claude Code's own memory off and edits denied under the state root's `memory/` and `profiles/*/memory/`,
+`cos profile` opening the poteto lead here with `COS_ROLE=profile` and `COS_PROFILE=lead`: on Claude with `bypassPermissions`,
+Claude Code's own memory off and edits denied under the state root's `memory/` and `profiles/*/memory/`,
 making no memory folder,
-and lead-only terms (`CHIEF`),
-naming the file that holds them,
-`PROFILE.md` or the overlay,
-`cos profile lead --harness codex:…` opening Codex with the lead's shared and Codex terms,
-`cos profile poteto-sol` opening the lead with `COS_PROFILE=lead`,
-the plugin's path filled in and its skill and Codex adapter inlined,
-and a malformed `--harness` refused,
+terms under `## Poteto lead` with none of the lead-only terms,
+the plugin's path filled in and its skill and Claude Code adapter inlined,
+and `--harness` picking the model and effort;
+`cos profile --harness codex:…` opening Codex with the lead's Codex terms, the plugin's path filled in and its skill and Codex adapter inlined;
+a name,
+a missing or empty `--harness` or another argument a usage error,
+and an unknown harness refused,
 `cos doctor` (a gh account whose `state` in a stub `gh auth status --json hosts` is not `success` a problem naming its host, though the same login succeeds on another host, while the others still list;
-a user profile that fails to resolve a problem,
-a packaged one an `unavailable here` line,
-on its harness and on each other harness its overlays run on (`profile lead on codex: …`),
-`lead` failing a problem naming the refused `cos start`,
-as a fake machine with no pstack plugin in its lead config has it,
-and `COS_DEFAULT_PROFILE` ignored;
-a resolved profile's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
+the lead resolving on its default harness a plain line, on another harness kind an `unavailable here` line (`lead on codex: …`), and failing on its default harness a problem naming the refused `cos start`, as a fake machine with no pstack plugin in its lead config has it;
+a resolved lead's `skills_on` name with no `SKILL.md` in the lead config's `skills/` a plain line, a symlinked skill there counting as present;
 `rex-agents` missing from PATH, or a `launch --help` without `--settings` or `--append-system-prompt-file`, a problem each;
 a Claude Code config whose `settings.json` lacks `cos claim-hook` on an event a problem naming the events, a config with none at all naming the push, one that lacks only `Stop` a plain line and a problem under a `block` stop gate, and one that does not exist no line;
 each account a lead can run on (`COS_LEAD_CONFIG` and each `~/.claude-<name>` holding `.claude.json`, not one without it, nor a copy such as `~/.claude-work.bak`) a problem each when not logged in (no `oauthAccount`),
 or without the `reason-network` MCP server,
 or without `pstack@cursor-plugins` in its `plugins/installed_plugins.json`,
-which the lead profile needs,
+which the poteto lead needs,
 with its claim hooks checked too,
 and a line each once it has them;
 whether `cos serve` runs `cos revive --auto`,
 `cos restart-stale --auto`,
 `cos watchdog --auto`,
-`cos failover --auto` and,
+`cos failover --auto`,
+`cos promises --auto` and,
 on the orchestrator alone,
-the canary and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog`, `auto_failover` or `auto_canary`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
+the canary and `cos merge-verified --auto` and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog`, `auto_failover`, `auto_promises`, `auto_canary` or `auto_merge`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
@@ -112,6 +102,8 @@ a PR never read and another machine are none;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a newest `cos check` log of 1587 s is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
+once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;
+a PR past its bound is no problem while its lead's `cos teammate ask` (held by the test) is under an hour old, and is filed once it is older, while the PR of the task named like that lead (task `ana`, the chief's own, beside task `login`, led by `ana`) is filed at once;
 the lag's item answered, a run with Restate's admin down only a `restate admin` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once the admin answers files no second item;
 an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
