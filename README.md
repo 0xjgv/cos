@@ -1096,8 +1096,8 @@ A known limit, late or duplicate and never lost: a `cos watch --take` from the s
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;
 a retry that goes on to a session that never read the wake, its offers unread, pops up the human once its backoff reaches the cap;
 an offer in flight keeps that read's deadline, so the ack timer its delivery arms can fire at once and hand the wake to the next session too.
-A known limit, late by at most one ack delay: a take made while the PR's last read holds no record of the wake's key (green, or the key's first read still settling) only makes the taker the owner, which an earlier take of that key (`taker`) or a later push that answers an older wake overrides;
-the wake goes first to that session, a live one, and to the later taker at that session's ack timer.
+A known limit, late without bound and never lost: a take made while the PR's last read holds no record of the wake's key (green, or the key's first read still settling) only makes the taker the owner, which an earlier take of that key (`taker`) or a later push that answers an older wake overrides;
+the wake goes first to that session, a live one that then holds it, and to the later taker no sooner than that session's ack timer, which passes the later taker over when its own earlier read of the key ran out.
 A known limit, duplicate and never lost: `Branch.promote` forwards each session's latest push only, so a push of another head and then one back to the wake's head, both before the PR's first promotion, answers nothing;
 the PR is back at that head, at the wake's own key while its flags are the same, and its session's ack timer hands the wake to the next session too.
 The latest push is one of the session's pushes, so forwarding it alone answers no wake the whole series would not: it can add a delivery, never lose one.
