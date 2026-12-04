@@ -196,6 +196,22 @@ class Board(unittest.TestCase):
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
 
+    def test_a_task_with_no_lead_is_the_chiefs_never_a_gone_worker_to_resume(self):
+        # The chief's own tasks (ledger new with no --lead): no pane of their own, so none is gone.
+        self.restate()
+        mine = self.make("cos-y", [("n", {"lead": ""}), ("p", {"lead": "", "pr": URL.format(2)}),
+                                   ("u", {"lead": "", "pr": URL.format(5)})])
+        got = self.cos("board", env={"LEDGER_DIR": str(mine)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout.splitlines()[2:], [
+            "needs the human:",
+            f"  p - active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=chief "
+            "next: human merges",
+            "quiet:",
+            "  n - active no PR worker=chief next: chief working",
+            f"  u - active {URL.format(5)} (not read yet) worker=chief next: -",
+        ])
+
     def test_a_pr_merging_when_verified_is_quiet_and_says_what_it_waits_on(self):
         self.restate()
         # The human approved b's PR, its repo on the merge list, to merge when verified; cos merge-verified noted

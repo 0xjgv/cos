@@ -22,7 +22,7 @@ out=$(start a) || fail "rerun: exited $?"
 wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
-ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
+ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
 ledger set a state=active" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
@@ -188,7 +188,7 @@ but the start ran
 $out"
 rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
-grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
 [[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env COS_TERMS=$(digest "$tmp/brief c.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
@@ -212,7 +212,7 @@ done
 printf 'Run the skills.\n' >"$tmp/brief s.md"
 rm -f "$tmp/log"
 start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
-grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "requires: no requires field: $(cat "$tmp/log")"
 
 grep -q 'check=' "$tmp/log" && fail "a start with no --check set check: $(cat "$tmp/log")"
@@ -223,52 +223,59 @@ done
 printf 'Prove it locally.\n' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"
-grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
-needs_plugin="cos-start: profile lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
+needs_plugin="cos-start: the lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
 printf 'Settle the design.\n' >"$tmp/brief p.md"
 p_args=(p --repo "$repo" --branch feat-p --title "Lead p" --brief "$tmp/brief p.md" --done D)
-refuses "unknown profile" "cos-start: no profile 'nope': cos profiles lists them" "${p_args[@]}" --profile nope
-refuses "profile path" "cos-start: no profile '../lead': cos profiles lists them" "${p_args[@]}" --profile ../lead
-COS_LEAD_CONFIG="$tmp/bare config" refuses "profile, no plugin in the lead's config" "$needs_plugin" "${p_args[@]}"
+COS_LEAD_CONFIG="$tmp/bare config" refuses "lead, no plugin in the lead's config" "$needs_plugin" "${p_args[@]}"
 rm -rf "$memory"
 rm -f "$tmp/log"
-dry=$(start p --dry-run) || fail "profile dry run: exited $?"
-[[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "profile dry run: changed state"
+dry=$(start p --dry-run) || fail "lead dry run: exited $?"
+[[ ! -e $tmp/log && ! -e $tmp/tasks/p && ! -e $memory ]] || fail "lead dry run: changed state"
 touch "$tmp/launch-down"
-out=$(start p 2>/dev/null) && fail "profile launch down: exited 0"
+out=$(start p 2>/dev/null) && fail "lead launch down: exited 0"
 # The failed launch stops before the step that makes the task active, which the dry run prints last.
-[[ $dry == "$out"$'\n'"ledger set p state=active" ]] || fail "profile dry run printed
+[[ $dry == "$out"$'\n'"ledger set p state=active" ]] || fail "lead dry run printed
 $dry
 but the start ran
 $out"
 rm "$tmp/launch-down"
-start p >/dev/null || fail "profile rerun: exited $?"
-grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha profile=lead harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
-  fail "profile: no profile field: $(cat "$tmp/log")"
-[[ $(grep -cxF -- "$profile_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "profile: terms not once: $(cat "$tmp/brief p.terms.md")"
-[[ $(grep -cxF -- '## Lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead-only terms not once"
-grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "profile: no chief in the lead-only terms"
-[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "profile: lead terms not once"
-grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "profile: no plugin path: $(cat "$tmp/brief p.terms.md")"
+start p >/dev/null || fail "lead rerun: exited $?"
+grep -qxF "ledger set p repo=$repo branch=feat-p worktree=$repo/.worktrees/feat-p account=default brief=$tmp/brief p.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
+  fail "lead: fields $(cat "$tmp/log")"
+[[ $(grep -cxF -- "$lead_heading" "$tmp/brief p.terms.md") == 1 ]] || fail "lead: terms not once: $(cat "$tmp/brief p.terms.md")"
+[[ $(grep -cxF -- '## Lead terms' "$tmp/brief p.terms.md") == 1 ]] || fail "lead: lead-only terms not once"
+grep -qF -- 'Report to `me/cos-chief-home`' "$tmp/brief p.terms.md" || fail "lead: no chief in the lead-only terms"
+[[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief p.terms.md") == 1 ]] || fail "lead: lead terms not once"
+grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md" || fail "lead: no plugin path: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -cxF -- "$skill_line" "$tmp/brief p.terms.md") == 1 && $(grep -cxF -- "$adapter_line" "$tmp/brief p.terms.md") == 1 ]] ||
-  fail "profile: inlined files not once: $(cat "$tmp/brief p.terms.md")"
+  fail "lead: inlined files not once: $(cat "$tmp/brief p.terms.md")"
 [[ $(grep -nxF -- "$skill_line" "$tmp/brief p.terms.md" | cut -d: -f1) -lt $(grep -nxF -- "$adapter_line" "$tmp/brief p.terms.md" | cut -d: -f1) ]] ||
-  fail "profile: inlined files out of order"
-grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "profile: a placeholder or the frontmatter is in the terms"
-cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "profile: brief $(cat "$tmp/brief p.md")"
-[[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "profile: a start made a memory folder"
+  fail "lead: inlined files out of order"
+grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "lead: a placeholder or the frontmatter is in the terms"
+cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "lead: brief $(cat "$tmp/brief p.md")"
+[[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "lead: a start made a memory folder"
 [[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
-  fail "profile: launch without the lead's settings: $(cat "$tmp/log")"
+  fail "lead: launch without the lead's settings: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
-printf 'Old rex, profile.\n' >"$tmp/brief q.md"
+printf 'Old rex, no settings.\n' >"$tmp/brief q.md"
 rm -f "$tmp/log"
-err=$(start q 2>&1 >/dev/null) || fail "profile, no --settings: exited $?"
-[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not profile lead's
+err=$(start q 2>&1 >/dev/null) || fail "lead, no --settings: exited $?"
+[[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not the poteto lead's
 cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard and writes its own memory" ]] ||
-  fail "profile, no --settings: stderr $err"
-grep -q -- '--settings' "$tmp/log" && fail "profile, no --settings: passed it: $(cat "$tmp/log")"
+  fail "lead, no --settings: stderr $err"
+grep -q -- '--settings' "$tmp/log" && fail "lead, no --settings: passed it: $(cat "$tmp/log")"
 rm "$tmp/no-settings"
+
+# A task the chief made itself (ledger new with no --lead) gets the lead a start launches on it: cos watchdog, board
+# and revive follow a lead only when its task names it. A rerun on a task that names it (a above) sets no lead.
+printf 'Take it over.\n' >"$tmp/brief o.md"
+jq -n '{id: "o", state: "todo", lead: null, fields: {}, history: []}' >"$tmp/tasks/o.json"
+rm -f "$tmp/log"
+start o >/dev/null || fail "a task with no lead: exited $?"
+grep -q '^ledger set o repo=.* parent=me/cos-chief-home lead=o mode=$' "$tmp/log" ||
+  fail "a task with no lead: its lead not set: $(cat "$tmp/log")"
 
 echo "cos-start-launch: ok"

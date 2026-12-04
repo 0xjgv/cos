@@ -313,6 +313,13 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r", r.stdout)
         self.assertIn("rex-agents status --all failed", r.stderr)
 
+    def test_a_task_with_no_lead_lists_no_prompt_of_a_pane_named_after_it(self):
+        # p's pane waits on a prompt; once the chief owns task p (lead cleared), that pane is no lead of p's.
+        self.append(kind="set", task="p", fields={"lead": ""})
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("cos-x:prompt:p", r.stdout)
+
     def decide(self, *args, code=0):
         r = self.cos("decide", *args)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
@@ -466,6 +473,56 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), ['me/chief@m cos decide: the human decided cos-x:ask:#21 '
                                         '(your question "Which db?"): reject, reason: postgres'])
 
+    def test_a_decision_on_a_task_with_no_lead_reaches_the_chief(self):
+        # The chief's own task (ledger new with no --lead): no lead named after it hears the answer, the chief does.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        self.chief()
+        out = self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
+    def test_an_answer_on_a_task_with_no_lead_waits_for_the_chief_then_reaches_it(self):
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        out = self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it", code=1)
+        self.assertIn("the chief was not reached (left as inbox item #", out)
+        self.chief()
+        self.assertRegex(self.decide("cos-x:ready:g", "note", "--reason", "later"),
+                         r"delivered #\d+ to the chief: sent to its session")
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
+    def test_an_answer_for_the_chief_still_reaches_the_chief_once_its_task_has_a_lead(self):
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it", code=1)
+        # The task gets a lead, r's live session, before the retry: the answer was the chief's, and stays so.
+        self.append(kind="set", task="n", fields={"lead": "r"})
+        self.chief()
+        self.assertRegex(self.decide("cos-x:ready:g", "note", "--reason", "later"),
+                         r"delivered #\d+ to the chief: sent to its session")
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
+    def test_a_reject_on_a_task_with_no_lead_tells_the_chief_to_say_the_lesson_on_the_task(self):
+        # The chief's ledger name is driver, so $LEDGER_AS in its session names no task: the text names the task.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME, "pr": "https://github.com/o/r/pull/8"})
+        self.prs["n"] = pr(8, True, 3600, 3600)
+        self.sync()
+        self.chief()
+        out = self.decide("cos-x:ready:n", "reject", "--reason", "split it")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertEqual(self.sends(), ["me/chief@m cos decide: the human decided cos-x:ready:n (your PR "
+                                        "https://github.com/o/r/pull/8 @ 8888888): reject, reason: split it; treat it as "
+                                        "a review that requested changes: fix what it names, record the correction "
+                                        '(ledger say n "lesson: ..."), push once, then end your turn'])
+
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
         old = self.append(kind="ask", actor="heartbeat", task="s", to="s", text="old reject", options=[],
@@ -494,7 +551,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decision()["reason"], "split the migration")
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 "
                                         "@ 1111111): reject, reason: split the migration; treat it as a review that requested "
-                                        'changes: fix what it names, record the correction (ledger say "$LEDGER_AS" '
+                                        'changes: fix what it names, record the correction (ledger say r '
                                         '"lesson: ..."), push once, then end your turn'])
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
@@ -890,6 +947,16 @@ class Queue(unittest.TestCase):
             return r.status, r.read()
         good = {"Host": host, "Origin": f"http://{host}", "Content-Type": "application/json", "X-Cos-Token": token}
         return call, host, port, token, good
+
+    def test_a_task_with_no_lead_is_the_chiefs_on_the_board_never_a_gone_worker(self):
+        # The chief's own task (ledger new with no --lead): no pane of its own, so its card's worker is the chief.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "active", "owner": ME})
+        call, host, _, token, _ = self.serve()
+        status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
+        self.assertEqual(status, 200)
+        n = next(c for c in json.loads(items)["board"] if c["id"] == "cos-x:n")
+        self.assertEqual((n["worker"], n["next"]), ("chief", "no PR yet"))
 
     def test_serve_refuses_writes_inside_an_agent(self):
         self.env = dict(self.env, CLAUDECODE="1")

@@ -244,9 +244,11 @@ def open_rows(board, prs=None):
 
 
 def lead_panes(t, workers):
-    """(the panes named for t's lead, those of them its owner's conversation runs)."""
+    """(the panes named for t's lead, those of them its owner's conversation runs); none for a task with no lead."""
+    if not prstate.has_lead(t):
+        return [], []
     h = owner_hash((t.get("fields") or {}).get("owner") or "")
-    named = [w for w in workers if w["name"] == (t.get("lead") or t["id"])]
+    named = [w for w in workers if w["name"] == t["lead"]]
     return named, [w for w in named if h and w["owner"] == h]
 
 
@@ -266,6 +268,8 @@ def husk(w):
 def look(t, live):
     """(what, detail) of the task's lead among live, the workers rex-agents lists: ("live", None), ("gone", its husk
     pane or None), or ("skipped" or "failed", why)."""
+    if not prstate.has_lead(t):
+        return "skipped", "no lead: the chief owns it"
     if owner_hash((t.get("fields") or {}).get("owner") or "") is None:
         return "skipped", "no owner recorded"
     named, mine = lead_panes(t, live)

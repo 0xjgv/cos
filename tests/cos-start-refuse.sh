@@ -27,6 +27,15 @@ got=$("$root/bin/cos-start" 2>&1) || status=$?
 [[ $status -eq 2 && $got == "$usage" ]] || fail "no args: exited $status with '$got'"
 refuses "missing done" "cos-start: $usage" a --repo "$repo" --branch feat-a --title T --brief "$tmp/brief a.md"
 LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_args[@]}"
+gone="cos-start: --profile is gone: every lead is the poteto lead; for lean work that needs no PR, use your harness's native subagents"
+refuses "--profile" "$gone" a "${ok_args[@]}" --profile tester
+refuses "--profile, no name" "$gone" a "${ok_args[@]}" --profile
+refuses "--recover --profile" "$gone" --recover a --profile lead
+printf '%s\n' '{"id":"job","state":"todo","lead":"alice","fields":{},"history":[]}' >"$tmp/tasks/job.json"
+another="cos-start: task job names lead alice: cos start never replaces a task's lead; clear it first (ledger set job lead=) to start job on it"
+refuses "another lead" "$another" job "${ok_args[@]}"
+refuses "another lead, --recover" "$another" --recover job
+rm "$tmp/tasks/job.json"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "refusals changed state"
 
 seed_ledgers
