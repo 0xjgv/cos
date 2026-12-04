@@ -142,5 +142,7 @@ listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
-A gated lead's question says ` No brief check names this head's rules.` when the file at its head has an empty Rules section or a line of another shape (a lowercase `unasked`, an empty citation, a blank rule), or when its task names no worktree;
+A gated lead's question says ` No brief check names this head's rules.` when the file at its head has an empty Rules section, a line of another shape (a lowercase `unasked`, an empty citation, a blank rule), a missing header or `(none)` beside a rule, or when its task names no worktree;
+with a valid UNASKED rule beside a line of another shape, it names the rule and adds ` Its brief check is incomplete, so there may be more.`;
+a brief path with a NUL reads no rules and still asks;
 the terms marker is read as bytes, so terms that are not UTF-8 still gate.

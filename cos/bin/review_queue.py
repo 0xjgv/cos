@@ -763,15 +763,15 @@ def unasked(item):
     `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
     characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the lead's terms
     ask for brief checks (cos evidence's gate) and no file at this head lists its rules in a shape cos evidence takes
-    (none there, another head's, Rules empty or holding a line of another shape), it says so; a lead whose terms
-    predate them gets "".
+    (none there, another head's, a header missing, Rules empty, holding a line of another shape or (none) beside a
+    rule), it says so, after the rules that did parse; a lead whose terms predate them gets "".
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
     brief, worktree = fields.get("brief") or "", fields.get("worktree")
     try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
         gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
-    except OSError:
+    except (OSError, ValueError):
         gated = False
     if not gated:
         return ""
@@ -784,7 +784,8 @@ def unasked(item):
         return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
         return missing
-    rules, section, held = {}, "", 0
+    rules, section, rows, none, bad = {}, "", 0, False, False
+    headers = {line.rstrip() for line in lines} >= {"## Rules", "## Writers", "## Deleting paths"}
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):
@@ -792,21 +793,25 @@ def unasked(item):
         elif section != "## Rules" or not line:
             continue
         elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
-            held += 1
+            rows += 1
             rule = prstate.one_line(m[2])
             rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
-        elif line == "(none)" or re.fullmatch(r'- R[0-9]+: .*\S.* \| asked by: ".*\S.*"', line):
-            held += 1
+        elif re.fullmatch(r'- R[0-9]+: .*\S.* \| asked by: ".*\S.*"', line):
+            rows += 1
+        elif line == "(none)":
+            none = True
         else:
-            return missing
-    if not held:
-        return missing
+            bad = True
+    # Incomplete as cos evidence would refuse it: a header missing, a line of another shape, (none) beside a rule,
+    # or nothing under Rules. The rules that did parse are still named.
+    incomplete = not headers or bad or (none and rows) or not (none or rows)
     if not rules:
-        return ""
+        return missing if incomplete else ""
     shown = list(rules.values())[:3]
     more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
     return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
-            f"{'; '.join(shown)}{more}.")
+            f"{'; '.join(shown)}{more}.{partial}")
 
 
 def questions(items):

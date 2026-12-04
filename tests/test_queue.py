@@ -1658,7 +1658,8 @@ class Questions(unittest.TestCase):
         (tmp / "brief.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
         for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"',
                       "(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"):
-            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n")
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
             self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), want, rules)
         # A gated lead whose brief check at the head cos evidence would refuse, or whose task names no worktree: the
         # question says no brief check names the head's rules, never that it adds none. The marker is read as bytes,
@@ -1669,6 +1670,22 @@ class Questions(unittest.TestCase):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n")
             self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), warned, rules)
         self.assertEqual(question({"brief": str(tmp / "brief.md")}), warned)
+        # Headers missing after a valid row, or (none) beside a rule: incomplete too.
+        brief = {"worktree": str(tmp), "brief": str(tmp / "brief.md")}
+        for text in (f'# sha: {"1" * 40}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',
+                     f'# sha: {"1" * 40}\n## Rules\n(none)\n- R1: a retry waits 2s | asked by: "retry a 503"\n'
+                     "## Writers\n## Deleting paths\n"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(text)
+            self.assertEqual(question(brief), warned, text)
+        # A line of another shape beside a valid UNASKED rule: the rule is named, and the count marked incomplete.
+        for rules in ("- R2: a 404 drops the row | UNASKED\n- R3 bad", "- R3 bad\n- R2: a 404 drops the row | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+            self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 "
+                                                           "drops the row. Its brief check is incomplete, so there may "
+                                                           "be more. https"), rules)
+        # A brief path no file can have: no rules read, and the question still asked.
+        self.assertEqual(question({"worktree": str(tmp), "brief": "bad\0.md"}), want)
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
