@@ -440,7 +440,8 @@ class OtherHarnessTest(RepoTest):
                              (".codex/hooks/stop/.aws/credentials", True), (".codex/.env.example", True),
                              (".\u017fsh/config", True), (".env.d/setting", True),
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
-                             (".env.EXAMPLE", True)):  # \u017f, long s, casefolds to s
+                             (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)

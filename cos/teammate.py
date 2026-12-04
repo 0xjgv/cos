@@ -562,19 +562,19 @@ def plain(top, name):
 
 
 def secret(path, hooks=False):
-    """Whether a file at path (relative, with /) has a path a SECRETS pattern matches, or a name or path one does but
-    for TEMPLATES by their exact name, in any case, as a case-insensitive disk opens it. With hooks, a repo's tracked
-    file under CODEX_HOOKS is checked from each dir down instead."""
-    folded = path.casefold()
-    if hooks and folded == CODEX_HOOKS[0]:
+    """Whether a file at path (relative, with /) has a path a SECRETS pattern matches (`.env.d/x` by `.env*`), or a
+    name one does but for TEMPLATES by their exact name, in any case, as a case-insensitive disk opens it. With hooks,
+    a repo's tracked file at CODEX_HOOKS' exact path is checked from each dir down instead."""
+    if hooks and path == CODEX_HOOKS[0]:
         return False
-    if hooks and folded.startswith(CODEX_HOOKS[1]):
+    if hooks and path.startswith(CODEX_HOOKS[1]):
         parts = path.split("/")[2:]
         return any(secret("/".join(parts[i:])) for i in range(len(parts)))
+    folded = path.casefold()
     name = PurePosixPath(folded).name
-    return (any(fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS if "/" in p)
-            or PurePosixPath(path).name not in TEMPLATES
-            and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS if "/" not in p))
+    template = PurePosixPath(path).name in TEMPLATES
+    return ("/" in folded and any(fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS)
+            or not template and any(fnmatch.fnmatchcase(name, p) for p in SECRET_PATTERNS))
 
 
 def secret_files(top):
