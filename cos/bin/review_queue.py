@@ -126,6 +126,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import board
+import briefcheck
 import effects
 import human
 import ingress
@@ -757,17 +758,12 @@ def choices(item):
     return got + [reject] if len(got) == 1 else got
 
 
-BLANKS = " \t\n\r\v\f"  # what cos evidence's [[:space:]] is in the C locale it parses a brief check in
-
-
 def unasked(item):
     """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
-    <worktree>/.cos/brief-check/<head>.md as cos evidence reads it: an UNASKED line is `- R<n>: <rule> | UNASKED` under
-    `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
-    characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the lead's terms
-    ask for brief checks (cos evidence's gate) and no file at this head lists its rules in a shape cos evidence takes
-    (none there, another head's, a header missing, a second Rules heading or one not first, Rules empty, holding
-    a line of another shape, a byte that is no UTF-8, a repeated id or (none) beside a rule), it says so, after the rules that did parse; a lead whose terms predate them gets "".
+    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
+    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
+    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
+    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
@@ -779,43 +775,16 @@ def unasked(item):
     if not gated:
         return ""
     missing = " No brief check names this head's rules."
-    if not worktree:
-        return missing
     try:
-        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="surrogateescape").split("\n")
-    except (OSError, ValueError):
+        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
+    except (OSError, TypeError, ValueError):  # TypeError: no worktree
         return missing
-    if lines[:1] != [f"# sha: {item['sha']}"]:
-        return missing
-    rules, section, ids, none = {}, "", [], False
-    # Headings stripped as every line is, as cos evidence reads them, and one Rules heading alone, so no second one
-    # can hide a rule; a byte that is no UTF-8 anywhere fails cos evidence's whole file.
-    stripped = [line.rstrip(BLANKS) for line in lines]
-    headers = set(stripped) >= {"## Rules", "## Writers", "## Deleting paths"} and stripped.count("## Rules") == 1
-    bad = any(re.search("[\udc80-\udcff]", line) for line in lines)
-    for line in lines[1:]:
-        line = line.rstrip(BLANKS)
-        if line.startswith("## "):  # Rules is the first heading and runs to the next, as in cos evidence
-            bad = bad or not section and line != "## Rules" or section == "rules" and line != "## Writers"
-            section = "rules" if not section and line == "## Rules" else "done"
-        elif section != "rules" or not line:
-            continue
-        elif re.search("[\udc80-\udcff]", line):  # a byte that is no UTF-8: cos evidence refuses the line, so the count
-            # is incomplete
-            bad = True
-        elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line, re.ASCII):
-            ids.append(m[1])
-            rule = prstate.one_line(m[2])
-            rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
-        elif m := re.fullmatch(r'- (R[0-9]+): .*\S.* \| asked by: ".*\S.*"', line, re.ASCII):
-            ids.append(m[1])
-        elif line == "(none)":
-            none = True
-        else:
-            bad = True
-    # Incomplete as cos evidence would refuse it: a header missing, a line of another shape, (none) beside a rule,
-    # an id on two lines, or nothing under Rules. The rules that did parse are still named.
-    incomplete = not headers or bad or (none and ids) or not (none or ids) or len(set(ids)) < len(ids)
+    rules = {}
+    for kind, *ev in events:
+        if kind == "unasked":
+            rule = prstate.one_line(ev[1])
+            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
+    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
     if not rules:
         return missing if incomplete else ""
     shown = list(rules.values())[:3]

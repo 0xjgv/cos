@@ -54,4 +54,8 @@ It refuses a file with more than one `## Rules` line, fenced under Writers or no
 It refuses a brief-check file whose first heading is not `## Rules` (Rules behind a fenced example under Writers), so a later `## Rules` can hide no rule.
 It refuses a brief-check file that is not UTF-8, in the C locale too, a code point past U+10FFFF included (Python's decoder, the one the merge question reads it with), as `cos serve` may run it.
 Headings are read with trailing blanks and a CR stripped: a `## Rules ` beside a `## Rules` is a second Rules heading and fails.
-Blanks are ASCII alone, in any locale (it parses in the C locale): a heading after Rules that is not exactly `## Writers`, as `## Rules` with a no-break space, fails.
+`briefcheck.py` reads the file for both the gate and the merge question,
+so neither depends on the locale: blanks are ASCII alone,
+a heading after Rules that is not exactly `## Writers` (a no-break space or a NUL after it) fails,
+as does a header with a no-break space under `LANG=en_US.UTF-8`,
+and rule text or a citation that is only a no-break space is a malformed line.

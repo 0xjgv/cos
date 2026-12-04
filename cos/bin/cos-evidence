@@ -117,75 +117,36 @@ else
     [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
   fi
   bc="$wt/.cos/brief-check/$head.md"
-  # The C locale for the parse below: [[:space:]] is ASCII blanks alone in it, as review_queue.py's unasked() strips.
-  locale=${LC_ALL-unset} LC_ALL=C
   if [[ ! -f $bc ]]; then
     problem "rules: no brief check file at ${head:0:7}: $bc"
-  elif [[ $(head -n 1 "$bc") != "# sha: $head" ]]; then
-    problem "rules: $bc is for another head, not ${head:0:7}; rerun the brief check"
+  elif ! read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$bc" "$head" 2>&1); then
+    problem "rules: $read_rules"
   else
-    # Headings are read as the loop below reads every line: trailing blanks and a CR stripped.
-    for header in "## Rules" "## Writers" "## Deleting paths"; do
-      grep -qxE -- "$header[[:space:]]*" "$bc" || problem "rules: $bc lacks its $header line"
-    done
-    (( $(grep -cxE '## Rules[[:space:]]*' "$bc") <= 1 )) || problem "rules: $bc holds more than one ## Rules line"
-    # In any locale, cos serve's included: a file that is no UTF-8 is refused, by the decoder review_queue.py's
-    # unasked() reads it with.
-    python3 -c 'import sys; open(sys.argv[1], "rb").read().decode()' "$bc" 2>/dev/null ||
-      problem "rules: $bc is not UTF-8"
-    # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
-    is_asked='^- (R[0-9]+): .*[^[:space:]].* [|] asked by: ".*[^[:space:]].*"$'
-    is_unasked='^- (R[0-9]+): (.*[^[:space:]].*) [|] UNASKED$'
-    section= asked=0 unasked=0 held=0 none=0 seen=" "
-    while IFS= read -r line || [[ -n $line ]]; do  # a last line with no newline is read too
-      line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
-      if [[ $line == "## "* ]]; then  # Rules is the first heading and runs to the next; what follows goes ungated
-        if [[ $section == rules ]]; then  # Writers alone ends Rules, so no look-alike heading can hide rules after it
-          [[ $line == "## Writers" ]] || problem "rules: $bc's heading after Rules is $line, not ## Writers"
-          section=done
-        elif [[ -z $section && $line == "## Rules" ]]; then
-          section=rules
-        elif [[ -z $section ]]; then
-          ! grep -qxE '## Rules[[:space:]]*' "$bc" || problem "rules: $bc's first heading is $line, not ## Rules"
-          section=done
-        fi
-        continue
-      fi
-      [[ $section == rules && -n $line ]] || continue
-      held=$((held + 1))
-      if [[ $line == "(none)" ]]; then
-        none=1
-        continue
-      elif [[ $line =~ $is_unasked ]]; then
-        rid=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]} unasked=$((unasked + 1))
-        decision=$(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null)
-        if [[ $decision == removed ]]; then
-          problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it UNASKED: $rule"
-        elif [[ -n $decision ]]; then
-          rules+="unasked: $rid ($decision): $rule"$'\n'
-        else
-          problem "rules: the evidence's rules lack UNASKED $rid: $rule"
-        fi
-      elif [[ $line =~ $is_asked ]]; then
-        rid=${BASH_REMATCH[1]} asked=$((asked + 1))
-        [[ $(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null) != removed ]] ||
-          problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it" 
-      else
-        problem "rules: $bc has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor" \
-          "- R<n>: <rule> | UNASKED: $line"
-        continue
-      fi
-      [[ $seen != *" $rid "* ]] || problem "rules: $bc names $rid on more than one Rules line"
-      seen+="$rid "
-    done < <(tail -n +2 "$bc")
-    if (( held == 0 )) && grep -qxE '## Rules[[:space:]]*' "$bc"; then
-      problem "rules: $bc's Rules hold neither (none) nor a rule line"
-    elif (( none && asked + unasked > 0 )); then
-      problem "rules: $bc's Rules hold (none) beside rule lines"
-    fi
+    # briefcheck.py reads the file, as the merge question does; what follows judges its rules against the evidence.
+    asked=0 unasked=0
+    while IFS=$'\x1f' read -r kind rid rule; do
+      case $kind in
+        head | problem) problem "rules: $bc$rid" ;;
+        asked | unasked)
+          decision=$(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null)
+          if [[ $kind == asked ]]; then
+            asked=$((asked + 1))
+            [[ $decision != removed ]] ||
+              problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it"
+          elif [[ $decision == removed ]]; then
+            unasked=$((unasked + 1))
+            problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it UNASKED: $rule"
+          elif [[ -n $decision ]]; then
+            unasked=$((unasked + 1)) rules+="unasked: $rid ($decision): $rule"$'\n'
+          else
+            unasked=$((unasked + 1))
+            problem "rules: the evidence's rules lack UNASKED $rid: $rule"
+          fi
+          ;;
+      esac
+    done <<<"$read_rules"
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
-  if [[ $locale == unset ]]; then unset LC_ALL; else LC_ALL=$locale; fi
 fi
 # The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
 # by another model family than the task's, at the PR head or at an earlier one whose change the head keeps through

@@ -1620,7 +1620,7 @@ is not UTF-8,
 holds a second `## Rules` heading,
 opens with another one or follows Rules with one other than `## Writers` (headings read with trailing ASCII blanks stripped, in any locale),
 holds no line under `## Rules`,
-a Rules line of another shape (an `asked by` that quotes nothing) or one id on two lines,
+a Rules line of another shape (an `asked by` that quotes nothing, or rule text or a citation with no character but blanks) or one id on two lines,
 and when the evidence's `rules` hold an id twice,
 lack an UNASKED rule's id or mark it `removed` while the head's brief check still names it;
 it matches by id, never by text, so a brief check that rewords a rule keeps its entry.

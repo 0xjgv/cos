@@ -347,6 +347,22 @@ printf '%s\n' "# sha: $sha" "## Rules " "(none)" "## Rules" "- R2: a 404 drops t
   "## Deleting paths$(printf '\r')" "(none)" >"$bcf"
 refuses "a second ## Rules, the first with a trailing blank" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
 cos-evidence: a: rules: $bcf's heading after Rules is ## Rules, not ## Writers"
+nbsp=$(printf '\302\240')
+for row in "- R2: a 404 drops the row | asked by: \"$nbsp\"" "- R2: $nbsp | UNASKED"; do  # a no-break space is no text
+  briefcheck "$row"
+  refuses "a Rules line whose text is a no-break space: $row" "cos-evidence: a: rules: $bcf has a Rules line that is \
+neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $row"
+done
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers$(printf '\001')" "- R2: a 404 drops the row | UNASKED" \
+  "## Writers" "(none)" "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
+refuses "a NUL after a ## Writers that ends Rules" "cos-evidence: a: rules: $bcf's heading after Rules is ## Writers\\0, \
+not ## Writers"
+printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths$nbsp" "(none)" >"$bcf"
+evidence '.rules = [{id: "R2", rule: "x", decision: "assumption"}]'
+(unset LC_ALL; LANG=en_US.UTF-8 refuses "a no-break space after ## Deleting paths, LANG set" \
+  "cos-evidence: a: rules: $bcf lacks its ## Deleting paths line")
+evidence
 for lc in C en_US.UTF-8; do  # a no-break space is no blank to either reader, in any locale
   printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules$(printf '\302\240')" "- R2: a 404 drops the row | UNASKED" \
     "## Writers" "(none)" "## Deleting paths" "(none)" >"$bcf"
@@ -358,7 +374,9 @@ printf '%s\n' "## Writers" "- caf$(printf '\351').py:1 now x" >>"$bcf"
 LC_ALL=C refuses "a byte that is no UTF-8, in the C locale" "cos-evidence: a: rules: $bcf is not UTF-8"
 briefcheck "- R2: a 404 drops the row $(printf '\364\220\200\200') | UNASKED"
 evidence '.rules = [{id: "R2", rule: "x", decision: "assumption"}]'
-LC_ALL=C refuses "a code point past U+10FFFF" "cos-evidence: a: rules: $bcf is not UTF-8"
+LC_ALL=C refuses "a code point past U+10FFFF" "cos-evidence: a: rules: $bcf is not UTF-8
+cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: \
+<rule> | UNASKED: - R2: a 404 drops the row \\udcf4\\udc90\\udc80\\udc80 | UNASKED"
 evidence
 briefcheck $'- R2: a 404 drops the row | UNASKED \r'
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'

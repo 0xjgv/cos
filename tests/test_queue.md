@@ -148,4 +148,4 @@ a brief path with a NUL reads no rules and still asks;
 the terms marker is read as bytes, so terms that are not UTF-8 still gate.
 A second `## Rules` line warns; one id on two Rules lines names the rule once and marks the count incomplete; a literal U+FFFD is a rule like any other.
 A file whose first heading is not `## Rules` gets ` No brief check names this head's rules.` Headings are read stripped too: a `## Writers ` header counts, and `## Rules ` (or with a CR) beside another `## Rules` warns; a byte that is no UTF-8 under Writers marks the count incomplete.
-Blanks are ASCII alone, as `cos evidence` parses in the C locale: a heading after Rules other than `## Writers` (`## Rules` with a no-break space) warns.
+It reads the file with `briefcheck.py`, as `cos evidence` does: a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL) warns, and so does rule text that is only a no-break space.
