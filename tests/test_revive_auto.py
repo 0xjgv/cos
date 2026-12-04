@@ -753,7 +753,7 @@ class Asker(World):
         split, = self.rex("split")
         self.assertEqual(split, ["split", "-s", "session:s", "-b", "block:side", "--split=below", "--ratio", "50",
                                  "--cwd", "/repo", "--label", "cos-asker:cos-x", "--focus=false", "--json", "--",
-                                 "env", f"LEDGER_DIR={self.ledger}", "CLAUDE_CONFIG_DIR=/cfg", "cos", "asker"])
+                                 "env", "CLAUDE_CONFIG_DIR=/cfg", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
         block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
                   if v["label"] == "cos-asker:cos-x"]
         self.assertIn(f"cos-x asker: opened {block} beside its chief (block:chief)", out)
@@ -774,7 +774,45 @@ class Asker(World):
         split, = self.rex("split")
         self.assertEqual(split[split.index("-b"):split.index("--cwd")],
                          ["-b", "block:chief", "--split=right", "--ratio", "33"])
-        self.assertEqual(split[split.index("--"):], ["--", "env", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
+        self.assertEqual(split[split.index("--"):],
+                         ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
+
+    def test_it_reopens_on_the_claude_config_its_asker_recorded_else_its_chiefs(self):
+        # A Codex chief records no config, yet cos chief opened its asker on the caller's /cfg-work: it reopens there.
+        self.chief({"harness": "codex", "config": None})
+        record = Path(self.ledger) / "asker.json"
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), config="/cfg-work")))
+        self.tick()
+        self.tick(1)
+        split, = self.rex("split")
+        self.assertEqual(split[split.index("--"):],
+                         ["--", "env", "CLAUDE_CONFIG_DIR=/cfg-work", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
+        # One that ran on the default account reopens with CLAUDE_CONFIG_DIR unset, though its chief's is /cfg and
+        # the pane's shell may set one.
+        self.chief({})
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), config=None)))
+        self.close_asker()
+        self.tick(1)
+        split = self.rex("split")[-1]
+        self.assertEqual(split[split.index("--"):],
+                         ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"LEDGER_DIR={self.ledger}", "cos", "asker"])
+
+    def test_it_opens_beside_the_first_live_chief_process_whose_pane_rex_has(self):
+        # Two processes run on the chief's ledger: the first outside Rex, or in a pane gone from it, the second in its
+        # pane.
+        second = {"pid": 4243, "start": "Mon Nov 30 10:05:00 2026", "pane": "block:chief"}
+        self.chief({"pane": None, "procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": None}, second]})
+        self.tick()
+        out = self.tick(1)
+        split, = self.rex("split")
+        self.assertEqual(split[split.index("-b"):split.index("--cwd")],
+                         ["-b", "block:side", "--split=below", "--ratio", "50"])
+        self.assertIn("beside its chief (block:chief)", out)
+        self.chief({"pane": "block:gone",
+                    "procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": "block:gone"}, second]})
+        self.close_asker()
+        self.assertIn("beside its chief (block:chief)", self.tick(1))
+        self.assertEqual(len(self.rex("split")), 2)
 
     def test_nothing_opens_for_a_running_asker_a_dead_chief_one_outside_rex_or_gone_from_it_or_an_unread_ps(self):
         self.asker_ps = "Mon Nov 30 09:00:00 2026"
@@ -811,7 +849,7 @@ class Asker(World):
             self.tick(1)
         self.assertEqual((len(self.rex("split")), len(self.popups)), (3, 1))
         self.assertIn("cos-x's asker", self.popups[0])
-        self.assertIn(f"cd /repo && env LEDGER_DIR={self.ledger} CLAUDE_CONFIG_DIR=/cfg cos asker", self.popups[0])
+        self.assertIn(f"cd /repo && env CLAUDE_CONFIG_DIR=/cfg LEDGER_DIR={self.ledger} cos asker", self.popups[0])
         for _ in range(120):
             self.tick(1)
         self.assertEqual((len(self.rex("split")), len(self.popups)), (3, 1))

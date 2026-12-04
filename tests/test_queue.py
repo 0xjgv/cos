@@ -966,6 +966,36 @@ class Queue(unittest.TestCase):
         # Its answer recorded nothing: it is asked again, as it still waits.
         self.assertEqual(self.waited(), g)
 
+    def test_a_second_run_of_the_answer_hook_on_one_call_leaves_the_first_its_record(self):
+        # cos's hook installed twice: two PostToolUse runs on one call. The second, finding the first recording it,
+        # records nothing and leaves the call cleared and answering, so the first's ledger decide still records.
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        state = self.ledger / "asks/asker-s.json"
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))  # the first, mid-record
+        self.assertIsNone(self.ask("PostToolUse", [q], "t1", {q["question"]: "use 7070"}))
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
+                "print(review_queue.dialog('cos-x:ask:#13', 'use 9090', None, 't1'))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")], r.stdout + r.stderr)
+
+    def test_an_answer_whose_record_raises_is_said_and_asked_again(self):
+        q = self.waited()
+        qid = q["question"].rsplit(" [cos ", 1)[1].rstrip("]")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        # The state folder unlistable while the hook records: reading the queue raises PermissionError.
+        state = self.ledger.parent
+        state.chmod(0o300)
+        try:
+            said = self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})["hookSpecificOutput"]
+        finally:
+            state.chmod(0o755)
+        note = said["additionalContext"]
+        self.assertTrue(note.startswith(f"cos: {qid}: PermissionError: ")
+                        and note.endswith("; nothing recorded, asked again"), note)
+        self.assertEqual(self.decisions(), [])
+        self.assertEqual(self.waited(), q)
+
     def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
         r = self.question("cos-x:ready:r")
         self.assertIsNone(self.ask("PreToolUse", [r], "t1"))

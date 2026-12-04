@@ -624,7 +624,9 @@ def answered(kind, conv, hook):
     if not ledger or not tid:
         return None
     with asks(ledger, conv) as state:
-        if tid not in state["cleared"]:
+        # A second run on the call (cos's hook installed twice) records nothing: the first records it, and only its
+        # finally ends the call's clearance.
+        if tid not in state["cleared"] or tid in state["answering"]:
             return None
         state["answering"].append(tid)
     import review_queue
@@ -639,7 +641,10 @@ def answered(kind, conv, hook):
             if qid.split(":", 1)[0] != Path(ledger).name:
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
-            code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid)
+            try:
+                code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid)
+            except Exception as exc:  # a ledger read failing, say: asked again, as a refused record is
+                code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; nothing recorded, asked again"
             lines.append(said)
             if code:
                 failed.add(question)

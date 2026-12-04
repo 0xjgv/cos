@@ -92,6 +92,15 @@ if os.environ.get("STUB_HOLD"):
         self.assertTrue(rec["procs"][0]["start"])
         self.assertEqual((rec["conv"], rec["pane"], rec["cwd"]), (conv, "block:a", str(self.root)))
 
+    def test_it_records_the_claude_config_it_runs_on_none_for_the_default_account(self):
+        # cos revive --auto reopens it there, whatever account its chief records (none for a Codex or agy chief).
+        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        for env, want in ((dict(bare, CLAUDE_CONFIG_DIR="/cfg-work"), "/cfg-work"), (bare, None),
+                          (dict(bare, CLAUDE_CONFIG_DIR=""), None)):
+            got = self.cos("asker", env=env)
+            self.assertEqual(got.returncode, 0, got.stderr)
+            self.assertEqual(self.recorded()["config"], want, env.get("CLAUDE_CONFIG_DIR"))
+
     def test_a_second_asker_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         first = subprocess.Popen([*CLI, "asker"], env=dict(self.env, STUB_HOLD="1"), cwd=self.root,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

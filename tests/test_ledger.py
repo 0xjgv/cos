@@ -445,7 +445,6 @@ class Ledger(unittest.TestCase):
         (ledger / "asks").mkdir()
         state = {"cleared": ["toolu_1"], "answering": ["toolu_1"], "asked": [], "ids": {"toolu_1": ["l:ready:x"]}}
         (ledger / "asks/asker-s.json").write_text(json.dumps(state))
-        (ledger / "asks/torn.json").write_text("{")
         argv = ("decide", "x", "approve", "--kind", "ready", "--as", "human", "--json")
         good, asker = ("--id", "l:ready:x", "--dialog", "toolu_1"), self.env
 
@@ -460,7 +459,8 @@ class Ledger(unittest.TestCase):
         # The chief's claude is not the asker's: a chief.json naming the fixture ps's claude records nothing.
         (ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))
         refused(*good)
-        (ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194305}]}))  # the fixture ps's claude
+        # The fixture ps's claude, in conversation asker-s.
+        (ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194305}], "conv": "asker-s"}))
         refused("--id", "l:ready:x", "--dialog", "toolu_2")
         refused("--id", "l:ready:x", "--dialog=")
         refused("--id", "l:ready:x")
@@ -470,6 +470,11 @@ class Ledger(unittest.TestCase):
         (ledger / "asks/asker-s.json").write_text(json.dumps(dict(state, answering=[])))
         refused(*good)
         (ledger / "asks/asker-s.json").write_text(json.dumps(state))
+        # A call a killed hook left cleared and answering in an earlier asker's conversation: a later asker, under which
+        # this runs, never cleared it.
+        (ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194305}], "conv": "asker-new"}))
+        refused(*good)
+        (ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194305}], "conv": "asker-s"}))
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
         e = self.json(*argv[:-1], *good)
         self.assertEqual((e["actor"], e["by"], e["via"]), ("human", "human", "dialog"))

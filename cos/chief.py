@@ -627,10 +627,12 @@ def launch(args):
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
         env["COS_TERMS"] = digest(prompt)
         # No dialog of its own: one would hold its turn, and every lead waiting on it, until the human answers. The
-        # = form, since the flag takes a list that would swallow the words after it.
-        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args, "--settings",
+        # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
+        # caller's `--`, after which claude reads none.
+        end = args.index("--") if "--" in args else len(args)
+        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args[:end], "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
-                   "--disallowedTools=AskUserQuestion", *([first_prompt] if first_prompt else [])]
+                   "--disallowedTools=AskUserQuestion", *args[end:], *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)
     except OSError as exc:
         if before is not None:

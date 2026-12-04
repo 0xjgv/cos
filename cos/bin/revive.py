@@ -512,7 +512,8 @@ def auto_chief(ledger, recs, save, boot):
 def auto_asker(ledger, recs, save):
     """One --auto pass over a ledger's asker, keyed by the ledger in recs: while its chief, on any harness, runs in a
     Rex pane Rex has, an asker that does not run is opened beside it as `cos chief` opens it (asker.open_pane), in
-    the chief's directory on the Claude config chief.json records."""
+    the chief's directory on the Claude config asker.json records, else, for an asker from before it kept one, the
+    one chief.json does."""
     # Here, not at the top: restart imports revive, and asker imports restart through review_queue.
     import asker
     import restart
@@ -522,9 +523,9 @@ def auto_asker(ledger, recs, save):
         return
     procs = [p for p in (rec.get("procs") or []) if isinstance(p, dict)
              and restart.alive(p.get("pid"), str(p.get("start")))] if isinstance(rec, dict) else []
-    # The pane of its first live process, else, in a record from before cos kept one per process, the record's.
-    pane = procs and (procs[0] if "pane" in procs[0] else rec).get("pane")
-    if not pane:  # no live chief (or ps unread), or one outside Rex: nothing to open beside
+    # Each live process's pane, else, in a record from before cos kept one per process, the record's.
+    panes = [b for b in ((p if "pane" in p else rec).get("pane") for p in procs) if b]
+    if not panes:  # no live chief (or ps unread), or one outside Rex: nothing to open beside
         return
     running = asker.live(ledger)
     if running is None:  # ps unread: no decision, and the record stays
@@ -532,7 +533,11 @@ def auto_asker(ledger, recs, save):
     if running:
         alive(recs, ledger)
         return
-    label, cwd, config = Path(ledger).name, rec.get("cwd") or str(Path.home()), rec.get("config")
+    # The first that Rex still has, else the first, which gate's ready() holds back until Rex has it.
+    pane = next((b for b in panes if leadpane.view(b) is not None), panes[0])
+    mine = asker.recorded(ledger) or {}
+    label, cwd = Path(ledger).name, rec.get("cwd") or str(Path.home())
+    config = mine["config"] if "config" in mine else rec.get("config")
     say = lambda msg: print(f"{label} asker: {msg}")
 
     def act(r):

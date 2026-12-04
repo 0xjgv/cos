@@ -232,8 +232,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
                          [str(self.root.resolve()), "cos-asker:ledger"])
         # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
-        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"LEDGER_DIR={ledger}",
-                                                     f"CLAUDE_CONFIG_DIR={self.root / 'config'}", "cos", "asker"])
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
+                                                     f"LEDGER_DIR={ledger}", "cos", "asker"])
         # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
         self.side_tab()
         bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
@@ -241,8 +241,11 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         asker, = self.rex_calls("split")
         self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
                          ["block:chief", "--split=right", "--ratio", "33"])
-        self.assertEqual(asker[-5:], ["--", "env", f"LEDGER_DIR={ledger}", "cos", "asker"])
-        self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
+        # With none, the default account: one the pane's shell sets is unset.
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"LEDGER_DIR={ledger}",
+                                                     "cos", "asker"])
+        # cos chief's own --no-side goes; the one after `--` is claude's, and stays.
+        self.assertEqual((args.count("--no-side"), args[args.index("--"):]), (1, ["--", "--no-side"]))
         # Outside Rex, or --help first: no pane.
         self.side_tab()
         self.launched(self.cli("chief", "--report", env=dict(env, REX_BLOCK="")))
@@ -872,8 +875,15 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_a_prompt_after_double_dash_is_not_read_as_options(self):
         args = self.launched(self.cli("chief", "--report", "--", "--resume old"))
-        self.assertLess(args.index("--session-id"), args.index("--"))
-        self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
+        # claude reads no option after `--`: every one cos gives comes before it, and the prompt stays last.
+        end = args.index("--")
+        for option in ("--session-id", "--settings", "--append-system-prompt", "--dangerously-skip-permissions",
+                       "--disallowedTools=AskUserQuestion"):
+            self.assertLess(args.index(option), end, option)
+        self.assertEqual(args[end:], ["--", "--resume old"])
+        conv = args[args.index("--session-id") + 1]
+        self.assertEqual((self.recorded()["conv"], self.recorded()["args"]),
+                         (conv, ["--session-id", conv, "--report", "--", "--resume old"]))
 
     def test_forking_the_chief_gets_its_own_session_id(self):
         args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))

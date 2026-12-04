@@ -48,7 +48,10 @@ anything else (another `--resume`, a repeated `--resume` whose last, `-rX` inclu
 `--continue` after an exited chief starts unnamed, keeping the old conversation as previous;
 a failed launch restores the record;
 a malformed record does not block;
-`--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
+`--fork-session` gets its own `--session-id`,
+and a prompt after `--` is not read as options,
+while every option cos gives claude (`--session-id`, `--settings`, `--append-system-prompt`, `--dangerously-skip-permissions`, `--disallowedTools=AskUserQuestion`) comes before that `--`,
+the prompt stays last and `args` records the caller's own;
 and the human's override starts a second chief that joins the live one's record.
 In Rex (a stub `rex` that logs each call),
 `cos chief` opens the side pane on its own pane's right,
@@ -58,11 +61,11 @@ half its column (`-b <the side pane> --split=below --ratio 50`,
 on `tests/test_side.py`'s stateful fake Rex,
 `--cwd` the chief's directory,
 labelled `cos-asker:<ledger>`,
-running `env LEDGER_DIR=<ledger> CLAUDE_CONFIG_DIR=<the chief's> cos asker`,
-with no `CLAUDE_CONFIG_DIR=` when the chief has none set),
+running `env CLAUDE_CONFIG_DIR=<the chief's> LEDGER_DIR=<ledger> cos asker`,
+with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not theirs;
-`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, and the asker then opens on the chief's right, a third of the tab;
+`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, last, and the asker then opens on the chief's right, a third of the tab;
 no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open them costs a warning each, the asker's naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;

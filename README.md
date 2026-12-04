@@ -253,12 +253,12 @@ In Rex, `cos chief` opens `cos asker` beside the chief, below the side pane in t
 outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Sonnet with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
 It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the chief's `CLAUDE_CONFIG_DIR` when the chief has one set, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
-`<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane and directory: a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
+`<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane, directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
 After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
-Neither Stale sessions nor Account failover moves the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the chief's.
+Neither Stale sessions nor Account failover moves the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -304,14 +304,21 @@ and that no process above them, up to pid 1, is an agent CLI by name (`claude`, 
 One `ps -A -o pid=,ppid=,tty=,comm=` reads all three, and a table it cannot read or trace refuses too.
 A command you type into an agent (Claude Code's `!`) runs under it and refuses as well: use your own terminal.
 The asker's dialog hook ([The asker](#the-asker)) runs inside the asker, under `claude` with no terminal, so its `ledger decide` passes `--dialog <tool_use_id>` instead;
-that records only an item the `AskUserQuestion` call asked, only while the call is cleared in `<ledger>/asks/` (from its `PreToolUse` letting it through until its `PostToolUse` has recorded it) and that `PostToolUse` is recording it (`answering`), when the asker's model can run no tool;
+that records only an item the `AskUserQuestion` call asked,
+only while the call is cleared in the state of the conversation `<ledger>/asker.json` records,
+`<ledger>/asks/<session id>.json` (from its `PreToolUse` letting it through until its `PostToolUse` has recorded it),
+and that `PostToolUse` is recording it (`answering`),
+when the asker's model can run no tool;
 and only from under a process `<ledger>/asker.json` records, where the asker's hooks run and the chief, a lead, another session or a pane does not.
 Each decision event says which way it came, `via: terminal` or `via: dialog`.
 The check refuses a decision from an agent's own tool shell, not deliberate forgery: a pty the agent double-forks to launchd; a fake `ps` first on its `PATH`; a forged hook payload (running `cos claim-hook` itself); or a direct write to `events.jsonl`, `<ledger>/asks/` or `asker.json`.
 Nor does it close three shorter paths: a decide command an agent starts in a new Rex or tmux pane (`rex run`) is one command, and nothing tells it from yours;
 keys sent to the side pane (`rex` send-key), or a request to a running `cos queue --serve` with its token read from the screen, act through your own process;
 and an agent CLI that runs under another name (`node`) passes the name check, so only the terminal check stops it.
-The asker's own model runs its tool shells under the asker too, but never while a `PostToolUse` records (inferred from Claude Code running one tool and its hooks at a time, not measured), so a call left cleared (the asker died, or you dismissed the dialog) records nothing from it;
+The asker's own model runs its tool shells under the asker too,
+but never while a `PostToolUse` records (inferred from Claude Code running one tool and its hooks at a time, not measured),
+so a call left cleared (the asker died, or you dismissed the dialog) records nothing from it,
+nor does one a killed hook left answering in an earlier asker's conversation;
 its `PreToolUse` hook also refuses a Bash command that names `ledger decide` or `cos decide`, though a model set on forging one still can (a script file that runs it).
 
 ### Model limits
@@ -644,7 +651,7 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 `reject` and `note` need `--reason`.
 A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
-`--dialog <tool_use_id>` is the asker's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `asker.json` records, with `via: dialog` (else `terminal`).
+`--dialog <tool_use_id>` is the asker's dialog hook's alone: it records only an item that call asked, while it is cleared and answering in `<ledger>/asks/` for the conversation `asker.json` records, and only under a process `asker.json` records, with `via: dialog` (else `terminal`).
 `--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
 `show` lists decisions in the task's history; they change no state.
 `cos retro` reads them as each closed task's `decisions[]`.
@@ -1083,7 +1090,8 @@ on any harness: while a process `chief.json` records runs,
 in a Rex pane Rex still has,
 and none `asker.json` records does,
 the pass after the one that first saw it so opens the asker as `cos chief` does (`asker.open_pane`),
-in the chief's directory on the Claude config `chief.json` records.
+beside the first such process,
+in the chief's directory on the Claude config `asker.json` records (`chief.json`'s for an asker from before it recorded one).
 The pass between is for a pane `cos chief` just opened, which records its asker within seconds.
 It keeps a lead's backoff, cap and pop-up, which names the line that starts the asker by hand, and `.sessions/asker-revives.json` is its record.
 A `ps` it cannot read decides nothing, and a chief outside Rex gets no asker from it; `--auto-chief-revive off` leaves it on, `--auto-revive off` stops it.
@@ -1356,7 +1364,7 @@ an edit or a resolved conflict inside a merge,
 a merge of another branch and a rebase each need another,
 as does a base or reviewed commit missing from the worktree.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
-The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
+The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
 a waiver covers the task, so every later head passes on it until the chief clears it;

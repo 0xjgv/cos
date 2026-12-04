@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import __version__
 from . import model
@@ -213,20 +214,19 @@ def cmd_answer(store, a):
 
 def cleared(store, tid, item):
     """Whether item is one the asker's question tid asks, which its PreToolUse hook let through to the human and its
-    PostToolUse hook is recording now (claim.asks: <ledger>/asks/<session id>.json): the model runs no tool while that
-    hook runs, so a call left cleared (a dismissed dialog) is not its to record."""
-    for path in (store.root / "asks").glob("*.json"):
-        try:
-            state = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
-            continue
-        asked = state["ids"].get(tid)
-        if all(isinstance(state.get(k), list) and tid in state[k] for k in ("cleared", "answering")) \
-                and isinstance(asked, list) and item in asked:
-            return True
-    return False
+    PostToolUse hook is recording now, in the state of the conversation <ledger>/asker.json records (claim.asks_path:
+    <ledger>/asks/<session id>.json): the model runs no tool while that hook runs, so a call left cleared (a dismissed
+    dialog), or cleared and answering by a hook killed in an earlier asker, is not its to record."""
+    try:
+        conv = json.loads((store.root / "asker.json").read_text())["conv"]
+        state = json.loads((store.root / "asks" / f"{quote(conv, safe='')}.json").read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
+        return False
+    asked = state["ids"].get(tid)
+    return all(isinstance(state.get(k), list) and tid in state[k] for k in ("cleared", "answering")) \
+        and isinstance(asked, list) and item in asked
 
 
 def under_asker(store):

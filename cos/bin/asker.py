@@ -5,11 +5,12 @@ question dialogs (AskUserQuestion), one at a time, so the chief never waits on t
   cos asker           start it on the ledger LEDGER_DIR names (`cos chief` opens it in a Rex pane beside the chief)
   cos asker --wait    inside the asker: wait for a decision it has not asked, and print its question
 
-`cos asker` records itself in <ledger>/asker.json (its pid and start time, its conversation, Rex pane and cwd), then
-becomes `claude --remote-control "<ledger> decisions"` on Sonnet, so each dialog also reaches the human's phone. It
-refuses while the asker it records runs. Its prompt (agents/asker.md) loops: run `cos asker --wait` in the background,
-ask exactly the question it prints, then wait again. cos claim-hook, its PreToolUse and PostToolUse hook on
-AskUserQuestion, lets a question through only as cos asker --wait gave it and records the human's answers.
+`cos asker` records itself in <ledger>/asker.json (its pid and start time, its conversation, Rex pane, cwd and Claude
+Code config, None for the default account), then becomes `claude --remote-control "<ledger> decisions"` on Sonnet, so
+each dialog also reaches the human's phone. It refuses while the asker it records runs. Its prompt (agents/asker.md)
+loops: run `cos asker --wait` in the background, ask exactly the question it prints, then wait again. cos claim-hook,
+its PreToolUse and PostToolUse hook on AskUserQuestion, lets a question through only as cos asker --wait gave it and
+records the human's answers.
 
 `cos asker --wait` blocks until the ledger holds a decision for the human (review_queue.waiting) whose question this
 conversation has not asked (claim.asks), prints it as a JSON list of one question and exits 0. It stats the ledger's
@@ -71,9 +72,10 @@ def live(ledger):
 
 
 def command(ledger, config):
-    """`cos asker` on ledger and config, the chief's Claude Code config (None: the default account), which a Rex
-    pane's login shell would not set."""
-    return ["env", f"LEDGER_DIR={ledger}", *([f"CLAUDE_CONFIG_DIR={config}"] if config else []), "cos", "asker"]
+    """`cos asker` on ledger and config, its Claude Code config, which a Rex pane's login shell would not set (None:
+    the default account, so one that shell sets is unset)."""
+    env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
+    return ["env", *env, f"LEDGER_DIR={ledger}", "cos", "asker"]
 
 
 def open_pane(ledger, block, cwd, config):
@@ -112,7 +114,8 @@ def launch(ledger):
     conv, record = str(uuid.uuid4()), ledger / "asker.json"
     tmp = record.with_name("asker.json.tmp")
     tmp.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": start}],
-                               "conv": conv, "pane": os.environ.get("REX_BLOCK") or None, "cwd": os.getcwd()}))
+                               "conv": conv, "pane": os.environ.get("REX_BLOCK") or None, "cwd": os.getcwd(),
+                               "config": os.environ.get("CLAUDE_CONFIG_DIR") or None}))
     tmp.replace(record)
     # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
     env = {k: v for k, v in os.environ.items() if k not in (*SESSION_ENV, *REASON_ENV, "COS_PROFILE", "COS_TERMS")}
