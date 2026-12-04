@@ -62,6 +62,17 @@ def migrating_load():
             "left": sorted(k for k in ingress.LEGACY if k in ctx.state)}
 
 
+def first_delivery():
+    """A's report that the wake offered to it at now was delivered: the delay of the ack timer it arms."""
+    from cos.durable import objects
+    wake = {"packet": "WAKE", "phase": "offered", "to": A, "gen": "inv_1", "at": "2026-11-01T00:00:00Z", "tried": [],
+            "sent": {A: 100}, "read": {}, "backoff": {}}
+    ctx = Ctx({"subscribers": [ENTRY], "last": LAST, "wakes": {KEY: wake}}, 100.99)
+    asyncio.run(objects.report.__wrapped__(ctx, {"owner": A, "key": KEY, "gen": "inv_1", "result": "delivered",
+                                                 "why": "", "address": "", "started": False}))
+    return [s["delay"] for s in ctx.sends if s["handler"] == "timeout"]
+
+
 def run(case, **env):
     got = subprocess.run([*durable_harness.python_argv(), __file__, case], cwd=ROOT, capture_output=True, text=True,
                          timeout=120, env={**os.environ, **env})
@@ -77,9 +88,12 @@ class ContextTests(unittest.TestCase):
         self.assertGreater(len(got["gens"]), 1)
         self.assertEqual(got, {"gens": ["inv_1"] * len(got["gens"]), "left": []})
 
+    def test_a_first_delivery_arms_its_ack_timer_for_the_whole_ack_delay(self):
+        self.assertEqual(run("first_delivery", COS_ACK_S="0.5"), [0.5])
+
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["migrating_load"]:
+    if sys.argv[1:2] in (["migrating_load"], ["first_delivery"]):
         sys.path.insert(0, str(ROOT))
         print(json.dumps(globals()[sys.argv[1]]()))
     else:

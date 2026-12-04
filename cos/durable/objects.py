@@ -635,7 +635,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     rec = wakes.get(key)
     if rec and rec["phase"] == "stale" and result == "delivered" and who in rec["sent"]:
         # A read moved past the wake while it was on its way: it reached who all the same.
-        wakes[key] = dict(rec, read={who: int(now), **rec["read"]})
+        wakes[key] = dict(rec, read={who: now, **rec["read"]})
         await save(ctx, wakes)
         return
     if not rec or (rec["phase"], rec.get("gen"), rec.get("to")) != ("offered", gen, who):
@@ -651,7 +651,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         rec = wakes[key]
         # who's ack delay runs from its first read of the wake, so one that comes back after a read moved past it
         # gets only the time it had left.
-        read = rec["read"].get(who, int(now))
+        read = rec["read"].get(who, now)
         started = {"started": True} if arg.get("started") is True else {}
         await hold(ctx, wakes, key, dict(rec, phase="held", read={**rec["read"], who: read}, **started),
                    timedelta(seconds=max(read + ack_s() - now, 0)))
@@ -743,7 +743,7 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     resumed = dict(rec, at=iso(now), gen=gen, started=True) if again else \
         phased(rec, "held", to=me, gen=gen, at=iso(now), tried=[], started=True, sent={me: t, **rec["sent"]})
     # A new gen: the timer the earlier delivery armed no longer matches, so it does nothing; the ack delay starts over.
-    await hold(ctx, wakes, key, dict(resumed, read={**rec["read"], me: t}), ack_delay())
+    await hold(ctx, wakes, key, dict(resumed, read={**rec["read"], me: now}), ack_delay())
     from .owner import offer as owner_offer
     ctx.object_send(owner_offer, key=me, arg={"pr": url, "key": key, "gen": gen, "packet": rec["packet"],
                                               "next": nxt, "s": None, "delivered": True},
