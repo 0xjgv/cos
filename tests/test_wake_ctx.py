@@ -441,11 +441,14 @@ class OfferTests(unittest.TestCase):
 
     def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
         # A read the wake, then its delivery failed: its backoff is up first, but its ack delay has run out by then.
-        for why, a_read, a_until, c_misses in (("its ack delay ran out", 100, 500, 0),
-                                               ("its ack delay runs out before its backoff", 950, 2000, 5)):
+        # With C's own ack delay out before its backoff, none can take it: the retry goes missed once C's is up.
+        for why, a_read, a_until, c_misses, c_read in (
+                ("its ack delay ran out", 100, 500, 0, {}),
+                ("its ack delay runs out before its backoff", 950, 2000, 5, {}),
+                ("and so does the unread one's", 100, 500, 0, {C: 450})):
             with self.subTest(why):
                 state = dict(due(packet="P", phase="offered", to=C, gen="g1", at=iso(990), tried=[B, A], failover=True,
-                                 sent={A: a_read, B: 200, C: 990}, read={A: a_read, B: 200},
+                                 sent={A: a_read, B: 200, C: 450}, read={A: a_read, B: 200, **c_read},
                                  backoff={A: {"n": 1, "until": a_until}, C: {"n": c_misses, "until": 0}}),
                              subscribers=[entry(A, "offline", "deliver failed"), entry(B, "offline", "no ack"), entry(C)])
                 [got] = steps(state, reported(C, "g1", "unread", 1000))

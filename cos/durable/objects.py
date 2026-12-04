@@ -730,11 +730,13 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         wakes[key] = rec = dict(back_off(rec, who, now), phase="retry")
         await save(ctx, wakes)
         # The retry goes once the first candidate it could take is out of its backoff and not late by then: at once
-        # when one is, never at once to one backed off, such as who alone.
+        # when one is, never at once to one backed off, such as who alone. With none such, it goes once each is out of
+        # its backoff, late by then, and the wake goes missed.
         skip = left(subs, tried)
         free = {s["owner"]: max(now, (rec["backoff"].get(s["owner"]) or {}).get("until", 0))
                 for s in walk(subs, None, skip)}
-        due = min((t for c, t in free.items() if c not in late(rec, subs, skip, None, t)), default=now)
+        takes = [t for c, t in free.items() if c not in late(rec, subs, skip, None, t)]
+        due = min(takes) if takes else max(free.values(), default=now)
         ctx.object_send(timeout, key=ctx.key(), arg={"key": key, "to": who, "gen": gen},
                         send_delay=timedelta(seconds=due - now) or None,
                         idempotency_key=f"timeout:{ctx.key()}:{key}:{who}:retry:{gen}")
