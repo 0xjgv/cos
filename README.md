@@ -118,6 +118,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
 | `cos failover [--dry-run] \| --auto` | Moves a lead or chief whose Claude account hit its usage cap to the next account |
+| `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
@@ -632,6 +633,7 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 ```sh
 ledger new login "Fix login" --lead ana             # driver
 ledger request --promise -- "Write the docs"        # files req-<seq>: a request (see Requests)
+ledger request --promise --when "login" -- "Docs"   # held until login ends, then fired to the chief
 ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
@@ -647,6 +649,9 @@ ledger recall [text] [--tag decision ...]           # tagged notes by task; defa
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
                                                     # --tell NAME --text T also opens an item for NAME
+ledger fire req-4 --field when --armed 12 --as cos  # what cos promises --auto writes: req-4's FIRED item
+                                                    # while set #12 still arms its when and it is due (see
+                                                    # Promise triggers); else not_due
 ledger version                                      # the cos version
 ```
 
@@ -680,6 +685,7 @@ Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carr
 A request is an ask you make of a chief, or a promise the chief makes you, kept as ledger task `req-<seq>` with no lead, so none lives only in the chief's context.
 `ledger request [--promise] [--key K] -- <text>` files one with its text verbatim (`-` as the text reads it from stdin), its first line (80 characters at most) as its title, and `from: human`, or `from: chief` with `--promise`;
 a key a request already has returns that request (`existing: true`) and writes nothing.
+`--when "<terms>"` holds it until its trigger fires (see Promise triggers), and `ledger set <req> when="<terms>"` gives a request one, changes it, arms a fired one again or, with `when=`, clears it; both refuse a bad term and a task term that names no task here, or none in the ledger it names.
 `ledger new req-<n>` is refused.
 
 cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn> -- -` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
@@ -699,14 +705,15 @@ Its status and owner are derived from them, never written:
 | `waiting` | an ask on it is open | whom the ask is to: `human` for you |
 | `working` | a linked task is open | that task's lead, or its ID with none |
 | `pending` | no child task done and none open, every ask answered (an answer hands it back), or you reopened it | `chief` |
+| `held` | as `pending`, while its `when` has not fired (see Promise triggers) | `cos` |
 | `done` | a linked task finished and no child is open, or the chief closed it | none |
 | `dropped` | the chief dropped it | none |
 
 The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
 You reopen one with `ledger set <req> state=active`.
-`ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed) and `children`;
+`ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed), `children` and, when it has one, `when` and `armed` (see Promise triggers);
 `ledger stats` leaves them out, and `cos start`, `cos directory` and `cos retro` never take one for a lead's task.
-`cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each, cut to the terminal's width on your terminal and whole through a pipe or for a chief, which may run it on a terminal (agy does).
+`cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each (a held one's ends `when <terms>`), cut to the terminal's width on your terminal and whole through a pipe or for a chief, which may run it on a terminal (agy does).
 It reads them from the ledger alone, so they print even when Restate or Rex does not answer.
 
 ## Leads
@@ -1281,6 +1288,61 @@ For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex d
 The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
 A new wake key is told again.
+
+**Promise triggers.** A promise the chief makes, such as "start X after Y merges", "release when the PRs are in", "rerun when load drops" or "check back at 15:00", is a request with a `when`, so cos keeps it with its trigger and the chief does not keep it in its context.
+`ledger request --promise --when "<terms>" -- "<text>"` files one, and `ledger set <req> when="<terms>"` gives one to a request already filed, yours included (see Requests).
+Its terms are separated by spaces, and all must hold: `<task>`, or `<ledger>/<task>` in another ledger beside this one (`cos-corgea/root-qa-teammate`, `cos-app.codex/qa`; its name up to 255 characters, as a directory's), done or dropped;
+a PR URL that its `PR` object reads merged or closed (`PR.get` on `COS_RESTATE_INGRESS`, as PR tasks reads it),
+kept as `https://github.com/<owner>/<repo>/pull/<n>` when pasted with a trailing `/`,
+a sub-path (`/files`),
+a query or a `#fragment`,
+and refused with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pull/12`),
+which a browser would read as another PR or none;
+a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
+`queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
+`leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads`;
+and `load<N`, this machine's 1-minute load average below N.
+`cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, on a ledger not beside it (beside its path as given, not where a symlink leads, where `cos promises` reads it), or on a task not in that ledger.
+A PR term reads the PR's object, which exists only once a session subscribed to the PR and is pruned days after the PR ends, so a PR no lead pushed needs `cos watch <url>`: until then the term is unread, and the pass says so.
+A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
+`cos promises --auto` reads each held promise in every ledger here.
+Once every term holds, it runs `ledger fire`, which files one item on the request for the driver, from `cos` and keyed `fired:<req>`: `FIRED req-<n>: <text> (when <terms>)`, the text cut at 2000 characters, which the ledger composes from the request as it writes.
+Then it rings the ledger's live chief with that text at its address now, as `cos tell` does; with none the item waits in `ledger inbox`, which the chief reads at its next start.
+The request then reads `waiting` on the driver until the chief answers the item, and `pending` for the chief after.
+`ledger fire` checks and writes in one ledger write,
+under the ledger's own lock: it files the item only while the set the pass judged still arms the request's `when`,
+with no set of its `when` and no FIRED item since (the one `ledger fire` files, keyed `fired:<req>` from `cos` to the driver;
+`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for`, `null` once it fired, and the pass passes it as `--armed`),
+the request still reads `held`,
+and each term the ledger judges itself (a task here, by its name or as `<this ledger>/<task>` by any name that finds its directory, `cos-app/build` for `cos-App` on a case-insensitive volume, and `leads<N`) still holds;
+else it refuses with `not_due`, and the pass files and rings nothing.
+The pass judges the other terms (a PR, a time, `queue<N`, `load<N`, another ledger's task), reading each at most once per ledger to find what is due, then reads them again for each due one just before its `ledger fire`, so a read an earlier fire waited past never fires a later one.
+So a promise fires once each time its `when` is set, to the same terms too, however many passes run, and `ledger set <req> when="<terms>"` on a fired request arms it again.
+Each `ledger` command the pass runs itself gives up after 20 seconds (the `ledger` reads `queue<N` makes through `cos queue` have no such limit),
+and a ledger whose `ledger fire` fails fires nothing more that pass,
+so a ledger whose lock another process holds costs the pass one wait,
+fires at a later pass,
+and the other ledgers fire now.
+A term that cannot be read (Restate down, `cos queue` unread, another ledger missing) does not hold that pass, and the pass prints why; one ledger's failure never stops the others.
+`queue<N` reads Restate's admin API, which answers on the orchestrator alone, so on any other machine it never holds.
+Nothing of a promise lives outside its ledger, so a chief restart loses none, and the ring goes to the chief's conversation as it is when the promise fires.
+A blocked task's `wait_for` fires the same way,
+once each time its `wait_for` is set: a blocked task whose `wait_for` task is done,
+as the ledger holds it when it writes,
+gets one item keyed `fired:<task>`,
+`FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`,
+and the ring;
+one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
+A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait;
+clearing it, as the item asks, leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
+An open item keyed `fired:<task>` that is not on the task from `cos` to the driver (on another task, or a human's or chief's ask on it) is no FIRED item: a set leaves it open and it consumes no arming,
+and while it is open a trigger otherwise due gets `key_conflict` from `ledger fire`,
+and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others;
+an open ask on a request itself makes the request `waiting`, so its `when` waits (`not_due`, printing nothing) until the ask is answered.
+cos only tells the chief: starting the work stays the chief's.
+`cos promises` alone prints each held promise and blocked task's `wait_for`, each term and whether it holds now, and what `--auto` would fire or that it fired already (`ledger board --json` gives a task whose `wait_for` fired since it was set `armed: null`); it writes and sends nothing.
+`cos serve` runs `--auto` each minute on every machine, over its own ledgers, unless `cos machine --write --auto-promises off` (read each minute, so with no restart) or `COS_AUTO_PROMISES=0` in its environment switches it off.
+Known gaps: a trigger is seen up to a minute late, and a ring Reason fails is not sent again: the item waits in the inbox.
 
 **Stuck PRs and a late Poller.** `cos doctor` on the orchestrator reads every ledger's open tasks that name a PR, then their `PR` objects in one admin query.
 `--alert` files what it finds for a chief, not for you, once per incident: `cos flag --key <key>` rings that chief, and `.doctor-alerted.json` keeps the key as it keeps a pop-up's until the problem clears.
