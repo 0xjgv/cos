@@ -183,10 +183,16 @@ cd /nonexistent/example
 EOF
 true && git push -q origin $branch"
 subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
+hook "a push after a commit whose heredoc message says cd" s-14 "$tmp/wt" "git commit -q --allow-empty -m \"\$(cat <<'DOC'
+cd /nonexistent/example
+DOC
+)\"
+git push -q origin $branch"
+subscribed "a push after a commit whose heredoc message says cd" s-14 "$branch" 10
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 10
+subscribed "restate-server refuses: sent" s-9 "$branch" 11
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
@@ -535,7 +541,16 @@ EOF
            "while grep -q 'gh pr merge 7' f; do echo waiting; done" "rg -F -- 'gh pr merge 7' README.md" \
            "git commit -m 'document gh pr merge 7' -- README.md" "(cat <<'DOC')
 Document gh pr merge 7 here
-DOC" 'echo "Document gh pr merge 7: `echo \`\"echo\" sample\``"'; do
+DOC" 'echo "Document gh pr merge 7: `echo \`\"echo\" sample\``"' "git commit -m \"\$(cat <<'MSG'
+1) Document gh pr merge 7 here.
+MSG
+)\"" "cat <(cat <<'DOC'
+Document gh pr merge 7 here.
+DOC
+)" "git commit -m \"\$(cat <<''
+Document gh pr merge 7 here.
+
+)\""; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.

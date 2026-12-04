@@ -8,7 +8,12 @@ keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`;
 a lead's push (`LEDGER_DIR` and `LEDGER_AS` set) subscribes its conversation as any session's does;
 a second session's push sends its own;
 a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec sends;
-a push on the line after a heredoc commit whose body holds an apostrophe sends, as does one on a later line of a `set -e` script, after a comment with an apostrophe, continued with a backslash-newline and piped to `tail`;
+a push on the line after a heredoc commit whose body holds an apostrophe sends,
+as does one on a later line of a `set -e` script,
+after a comment with an apostrophe,
+continued with a backslash-newline and piped to `tail`,
+and one after a commit whose `$(cat <<'DOC' ...)` message says `cd`,
+from the session's folder;
 and `git stash push`,
 a failed push after another session's push,
 a failed push of a new branch,
@@ -81,6 +86,7 @@ one that spans lines (a `$(...)` or `<(...)`) while a heredoc waits for its body
 which bash reads after the next newline in the heredoc's own substitution (a pattern kill there too),
 and the lines after a heredoc inside a multiline command substitution,
 past its terminator;
+and it lets a commit message heredoc in `$(...)` holding `1)`, an empty `<<''` word, or a heredoc in `<(...)` run;
 and `git commit --patch` or `--interactive`, and `rg` with `--pre` after a `--`.
 It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
 It denies a merge after a `<<` in single or double quotes (beside a quoted lone `<<`, in a double quote across lines that closes before the merge, in bash's `$'...'`, in a command substitution, or in an unquoted heredoc's substitution) whose word ends a later line, a heredoc after it included.
