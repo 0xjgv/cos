@@ -779,13 +779,13 @@ def unasked(item):
     if not worktree:
         return missing
     try:
-        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode().split("\n")
+        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="replace").split("\n")
     except (OSError, ValueError):
         return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
         return missing
     rules, section, rows, none, bad = {}, "", 0, False, False
-    headers = {line.rstrip() for line in lines} >= {"## Rules", "## Writers", "## Deleting paths"}
+    headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"}  # whole lines, as cos evidence's grep -x
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):

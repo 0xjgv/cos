@@ -1667,7 +1667,8 @@ class Questions(unittest.TestCase):
         warned = want.replace("? https", "? No brief check names this head's rules. https")
         (tmp / "brief.terms.md").write_bytes("Écrire <worktree>/.cos/brief-check/<SHA>.md.".encode("latin-1"))
         for rules in ("", "- R2: a 404 drops the row | unasked", '- R1: a retry waits 2s | asked by: ""', "- R2:    | UNASKED"):
-            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n")
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
             self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), warned, rules)
         self.assertEqual(question({"brief": str(tmp / "brief.md")}), warned)
         # Headers missing after a valid row, or (none) beside a rule: incomplete too.
@@ -1684,6 +1685,15 @@ class Questions(unittest.TestCase):
             self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 "
                                                            "drops the row. Its brief check is incomplete, so there may "
                                                            "be more. https"), rules)
+        # A byte that is no UTF-8 outside Rules, or a header with a trailing blank (cos evidence's grep -x misses it).
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n- caf\xe9.py:1 now x\n"
+            "## Deleting paths\n(none)\n".encode("latin-1"))
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. https"))
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question(brief), warned)
         # A brief path no file can have: no rules read, and the question still asked.
         self.assertEqual(question({"worktree": str(tmp), "brief": "bad\0.md"}), want)
 
