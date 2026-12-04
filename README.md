@@ -1080,7 +1080,7 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 An answered key 20 newer keys pushed out is offered again should it come back.
 A record holds the wake's packet and a digest of the read it was built from,
 when it was first sent to and read by each session (a session back live forgets its reads of the wakes left `stale`, the current one included while its key is back and settling),
-when a session that read it came back live (`back`: from offline, in another pane, machine or cwd, or after that read),
+when a session that read it came back live (`back`: from offline, in another pane, machine or cwd, after that read, or where it was while it does not hold the wake),
 so a read from before no longer passes it over,
 though it still lets it ack,
 each session's backoff,

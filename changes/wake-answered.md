@@ -11,7 +11,7 @@ A read of the live offer's key keeps the packet it rebuilds before the read itse
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
 A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, or while its key is back and settling.
 A session back live while another holds its wake, or while the wake waits on a retry, is a candidate for it again: its read before no longer passes it over, though it still lets it ack;
-so is one back from offline a second time, after the resume that printed it the wake, and one whose hook finds it active in another pane, machine or cwd, a restart with no clean end.
+so is one back from offline a second time, after the resume that printed it the wake, and one whose hook finds it active, a restart with no clean end, in another pane, machine or cwd, or where it was while it does not hold the wake.
 A wake offered again to a session inside its ack delay keeps that deadline, though its delivery reports after it, while one offered after the delay ran out, or asked for with `cos watch --take`, gets a new one at its delivery, the session's earlier read still letting it ack meanwhile;
 no offer the PR makes by itself (a read, a timer, a decline, a session's end, a failed delivery) goes to a session whose ack delay for that wake ran out or that left by a clean end,
 and an ack or retry timer passes over the sessions tried before that left,

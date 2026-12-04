@@ -485,6 +485,20 @@ class OfferTests(unittest.TestCase):
                     ["timeout", {"key": K, "to": B, "gen": "inv_1"}, 1710])
         self.assertEqual([[to for to, _ in offers(s)] for s in got], [[A], [B], [], [], [A]])
 
+    def test_a_session_restarted_where_its_entry_has_it_after_its_resume_printed_the_wake_can_take_it_again(self):
+        # A's resume prints the missed wake; B takes it; A's process restarts with no clean end in its own pane, or in
+        # a new pane a subscribe recorded before its hook, so the hook finds it active where it was.
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}),
+                     subscribers=[entry(A, "offline", "no ack")])
+        new = {"conv": A, "via": "watch", "person": "me", "pane": "block:n1", "cwd": "/w"}
+        for where, first, pane in (("its pane", [], entry(A)["pane"]),
+                                   ("a new pane", [["subscribe", {"sub": new}, 1150]], new["pane"])):
+            with self.subTest(where):
+                restarted = ["session", dict(resumed(A, 0)[1], pane=pane), 1200]
+                got = steps(state, resumed(A, 1000), took(B, 1100), reported(B, "inv_1", at=1110), *first, restarted,
+                            ["timeout", {"key": K, "to": B, "gen": "inv_1"}, 1710])
+                self.assertEqual([to for to, _ in offers(got[-1])], [A])
+
     def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
         # A read the wake, then its delivery failed: its backoff is up first, but its ack delay has run out by then.
         # With C's own ack delay out before its backoff, none can take it: the retry goes missed once C's is up.
