@@ -561,16 +561,17 @@ def plain(top, name):
 
 
 def secret(path):
-    """Whether a file at path (relative, with /) has a name or path a SECRETS pattern matches in any case, as a
-    case-insensitive disk opens it, but for TEMPLATES and CODEX_HOOKS."""
-    path = path.lower()
+    """Whether a file at path (relative, with /) has a path a SECRETS pattern matches, or a name one does but for
+    TEMPLATES, in any case, as a case-insensitive disk opens it. Under CODEX_HOOKS, a path from any dir down."""
+    path = path.casefold()
     if path == CODEX_HOOKS[0]:
         return False
     if path.startswith(CODEX_HOOKS[1]):
-        return secret(path[len(CODEX_HOOKS[1]):])
+        parts = path[len(CODEX_HOOKS[1]):].split("/")
+        return any(secret("/".join(parts[i:])) for i in range(len(parts)))
     name = PurePosixPath(path).name
-    return name not in TEMPLATES and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(path, p)
-                                         for p in SECRET_PATTERNS)
+    return (any(fnmatch.fnmatchcase(path, p) for p in SECRET_PATTERNS if "/" in p)
+            or name not in TEMPLATES and any(fnmatch.fnmatchcase(name, p) for p in SECRET_PATTERNS if "/" not in p))
 
 
 def secret_files(top):

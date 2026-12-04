@@ -436,7 +436,9 @@ class OtherHarnessTest(RepoTest):
                              (".aws/credentials", False), (".codex/auth.json", True), (".env", True),
                              ("id_rsa.pem", False), (".config/gh/hosts.yml", True), (".codex/config.toml", True),
                              (".codex/history.jsonl", True), (".codex/hooks/.aws/credentials", True),
-                             (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True)):
+                             (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True),
+                             (".codex/hooks/stop/.aws/credentials", True), (".codex/.env.example", True),
+                             (".\u017fsh/config", True)):  # \u017f, long s, casefolds to s
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
