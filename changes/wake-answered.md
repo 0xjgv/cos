@@ -6,7 +6,7 @@ A late report or timer of a key the PR has moved past changes nothing, and `Owne
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
 A `git push --dry-run` or `-n` no longer subscribes the session as a push.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
-The deliver request carries a `wake` field, `{pr, key}`, and the `cos teammate host` types a wake into a live session at most once per ack delay (`COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing.
+The deliver request carries a `wake` field, `{pr, key}`, and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (`COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing, while a session that ended and came back is a new Reason session and gets it.
 A host on an earlier build ignores the unknown `wake` key and types every request, so until each machine updates, a wake that comes back unanswered is typed again there.
 The PR's next handler builds `wakes` from an earlier build's fields and clears them; `cos durable status` counts the PRs that still hold each one (`PR pending`, `PR missed`, `PR delivered`, `PR wake`, `PR backoff`), in place of the `pending phase`, `pending tried` and `pending to` rows.
 `PR.timeout` still accepts an earlier build's whole pending wake as its argument.

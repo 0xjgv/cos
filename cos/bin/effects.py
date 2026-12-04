@@ -459,13 +459,19 @@ def as_reason(conv):
     return as_conversation(conv, env)
 
 
-def conversation_address(conv, timeout=60):
+def conversation_session(conv, timeout=60):
+    """conv's newest live Reason session ({address, since, ...}), None with none, or READ_FAILED."""
     who = read_json(lambda d: isinstance(d, dict) and isinstance(d.get("sessions"), list),
                     REASON, "who", "--json", env=as_reason(conv), timeout=timeout)
     if who is None:
         return READ_FAILED
     live = [x for x in who["sessions"] if x.get("is_me") and x.get("status") != "offline"]
-    return max(reversed(live), key=lambda s: s.get("since") or 0).get("address") if live else None
+    return max(reversed(live), key=lambda s: s.get("since") or 0) if live else None
+
+
+def conversation_address(conv, timeout=60):
+    session = conversation_session(conv, timeout)
+    return session if session is READ_FAILED else session and session.get("address")
 
 
 def send(conv, text):

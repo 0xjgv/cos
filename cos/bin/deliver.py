@@ -15,8 +15,9 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-A WAKE typed into a live session, or resumed with, is not typed into it again within the ack delay (COS_ACK_S, else
-COS_ACK_MIN, 15 minutes): a repeat of its conversation, PR and wake key replies delivered and sends nothing.
+A WAKE typed into a live session is not typed into that Reason session again within the ack delay (COS_ACK_S, else
+COS_ACK_MIN, 15 minutes): a repeat of its conversation, Reason session, PR and wake key replies delivered and sends
+nothing. A session that ended and came back, or was resumed with the wake, is a new Reason session, so it gets it.
 A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
@@ -106,14 +107,16 @@ RESUME_S = 120
 
 
 def where(conv, pane):
-    """(live | gone | elsewhere | unknown, the session's Reason address or None), by the table above."""
+    """(live | gone | elsewhere | unknown, the session's Reason address or None, its Reason session's since), by the
+    table above."""
     runs = pane_runs(pane)
-    address = None if runs is None else effects.conversation_address(conv)
-    if runs is None or address is effects.READ_FAILED:
-        return "unknown", None
+    session = None if runs is None else effects.conversation_session(conv)
+    if runs is None or session is effects.READ_FAILED:
+        return "unknown", None, None
+    address, since = (session.get("address"), session.get("since")) if session else (None, None)
     # No pane known (an entry written before panes were recorded): Reason's live session is the only evidence, so
     # it is live; with a pane known, a live Reason session whose pane does not run is another process's.
-    return ("live" if runs or (address and not pane) else "elsewhere" if address else "gone"), address
+    return ("live" if runs or (address and not pane) else "elsewhere" if address else "gone"), address, since
 
 
 def has_record(native):
@@ -337,12 +340,14 @@ def act(r):
     if "close" in r:
         return close(r)
     conv, pane = r["conv"], r.get("pane")
-    at, address = where(conv, pane)
+    at, address, since = where(conv, pane)
     if at == "unknown":
         return "unknown", "Rex or Reason could not be read here"
     if at == "elsewhere":
         return "failed", f"{conv} has a live Reason session, but not in pane {pane or '(none given)'} here"
-    mark = f"typed {conv} {r['wake']['pr']} {r['wake']['key']}" if "wake" in r else None
+    # The mark names the live Reason session it was typed into: a session that ended and came back is a new one,
+    # which has not seen it.
+    mark = f"typed {conv} {since} {r['wake']['pr']} {r['wake']['key']}" if "wake" in r else None
     if at == "live":
         if not address:
             return "failed", off_reason(r)
@@ -352,14 +357,12 @@ def act(r):
         ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
         if not ok:
             return "failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}"
-        result, why = "delivered", f"sent to {address}"
-    elif not r["resume"]:
+        if mark:
+            keep(replies(), mark, None, time.time())
+        return "delivered", f"sent to {address}"
+    if not r["resume"]:
         return "failed", f"{conv} is gone here and the request does not resume it", {"gone": True}
-    else:
-        result, why = resume(conv, r["cwd"], r["packet"])
-    if mark and result in ("delivered", "resumed"):
-        keep(replies(), mark, None, time.time())
-    return result, why
+    return resume(conv, r["cwd"], r["packet"])
 
 
 def log_path():

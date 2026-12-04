@@ -50,7 +50,7 @@ if cmd == "reason-network":
         if "who" in world:
             out(world["who"])
         live = conv in world.get("live", [])
-        out({"sessions": [{"is_me": True, "status": "active", "address": f"lp/s-{conv}", "since": 1}] if live else []})
+        out({"sessions": [{"is_me": True, "status": "active", "address": f"lp/s-{conv}", "since": world.get("since", 1)}] if live else []})
     if args[0] == "send":
         sys.exit(world.get("send_rc", 0))
 if cmd == "rex":
@@ -205,6 +205,10 @@ class Deliver(unittest.TestCase):
             self.assertEqual([c["argv"] for c in self.acts(calls)], [typed])
             reply, calls, _ = self.deliver(id="d-2", wake=wake)
             self.assertEqual((reply["result"], self.acts(calls)), ("delivered", []), "a repeat inside the ack delay")
+            self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "since": 2})
+            _, calls, _ = self.deliver(id="d-new", wake=wake)
+            self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], "a session back since is a new one")
+            self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
             for other in (dict(wake, key="b" * 40 + "/ci-failed/"), dict(wake, pr=PR + "0")):
                 _, calls, _ = self.deliver(id=f"d-{other['key'][0]}{other['pr'][-1]}", wake=other)
                 self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], other)
