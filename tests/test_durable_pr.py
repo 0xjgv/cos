@@ -488,13 +488,32 @@ class BackoffTests(Wakes, unittest.TestCase):
         self.assertAlmostEqual(self.backoff(501, 1)["until"] - time.time(), 3600, delta=15)
         self.assertEqual(len(self.popups(501)), 1, "the human hears of the head once")
 
-    def test_an_unread_target_is_not_skipped_for_the_next_subscriber(self):
+    def test_an_unread_target_backed_off_is_skipped_for_the_next_subscriber(self):
         self.subscribe(502, 1, 2)
         self.unread(502, 1)
         self.observe(502)
+        self.assertEqual(self.wake(502)["phase"], "stale", "held for the next read")
         self.observe(502, "c2")
-        self.assertEqual([r["request"]["conv"] for r in self.deliveries(502)], [conv(502, 1)])
-        self.assertNotIn("owner", self.state(502))
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(502)], [conv(502, 1), conv(502, 2)])
+        self.assertEqual(self.state(502)["owner"], conv(502, 2))
+
+    def test_an_unread_target_alone_backed_off_holds_the_wake(self):
+        self.subscribe(514, 1)
+        self.unread(514, 1)
+        self.observe(514)
+        self.observe(514, "c2")
+        self.assertEqual(([r["request"]["conv"] for r in self.deliveries(514)], self.wake(514)["phase"]),
+                         ([conv(514, 1)], "stale"))
+
+    def test_a_reader_backed_off_from_its_wake_back_again_is_not_offered_it_first(self):
+        self.subscribe(515, 1)
+        self.observe(515)
+        self.observe(515, "c2", flags=())
+        self.unread(515, 1)
+        self.observe(515, "c3")
+        self.observe(515, "c4")
+        self.assertEqual([r["reply"]["result"] for r in self.deliveries(515)], ["delivered", "unknown"],
+                         "inside its ack delay, but backed off")
 
     def test_the_backoff_resets_when_the_session_shows_up_live(self):
         self.subscribe(503, 1)
@@ -612,6 +631,16 @@ class BackoffFailoverTests(Wakes, unittest.TestCase):
         self.assertEqual([r["request"]["conv"] for r in self.deliveries(511)], [conv(511, 1), conv(511, 2)])
         self.assertEqual(self.statuses(511), [("1", "offline", "deliver failed"), ("2", "offline", "no ack")])
         self.assertEqual((ingress.missed(self.state(511)), len(self.popups(511))), (s["wake_key"], 1))
+
+    def test_a_retry_timer_skips_the_unread_target_still_backed_off_for_the_next(self):
+        self.subscribe(516, 1, 2, 3)
+        self.observe(516)
+        self.unread(516, 2)
+        self.settled(516, 1)
+        wait_until(lambda: [r["request"]["conv"] for r in self.deliveries(516)][-1:] == [conv(516, 3)])
+        self.wait_undelayed(516)
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(516)], [conv(516, k) for k in (1, 2, 3)])
+        self.assertEqual(self.state(516)["owner"], conv(516, 3))
 
     backoff = BackoffTests.backoff
 
@@ -760,6 +789,17 @@ class AckTests(Wakes, unittest.TestCase):
         wait_until(lambda: len(self.woken(175)) == 2)
         self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
         self.assertIn(conv(175, 1), self.wake(175, new["wake_key"])["read"])
+
+    def test_a_missed_wake_goes_to_a_subscriber_back_from_its_backoff_though_another_read_it(self):
+        self.subscribe(184, 1, 2)
+        self.flag("fail-a184_s2")
+        self.missed(184, 1)
+        self.flag("fail-a184_s2", False)
+        self.backoff_due(184)
+        self.observe(184, "c2")
+        self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(184)],
+                         [(conv(184, 1), "delivered"), (conv(184, 2), "failed"), (conv(184, 2), "delivered")])
+        self.assertEqual(len(self.popups(184)), 1, "the human hears of the head once")
 
     def test_a_push_of_another_head_by_the_session_the_missed_wake_went_to_answers_it(self):
         s = self.missed(176, 1)
@@ -1084,6 +1124,14 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.session(201, 1, False), {"changed": False, "packet": None})
         self.assertEqual((self.state(201), len(self.sends(201))), (st, 2))
 
+    def test_a_wake_its_holder_exited_with_stays_missed_at_the_next_read(self):
+        self.subscribe(219, 1)
+        s = self.observe(219)
+        self.session(219, 1, False)
+        self.observe(219, "c2")
+        self.assertEqual((len(self.deliveries(219)), len(self.popups(219)), ingress.missed(self.state(219))),
+                         (1, 1, s["wake_key"]), "the session left: its resume or watch takes the wake back")
+
     def test_an_ending_subscriber_that_is_not_the_owner_leaves_the_owner_its_wake(self):
         self.subscribe(202, 1, 2)
         self.observe(202)
@@ -1380,7 +1428,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.live(215, 1)
         self.observe(215)
         [got] = self.sends(215)
-        self.assertTrue(got.startswith("send a215/s1 WAKE old\nYou own this wake."), got)
+        self.assertTrue(got.startswith("send a215/s1 WAKE ci-failed · PR #215 @ aaaaaaa"), got)
         st = self.state(215)
         self.assertEqual([(x["owner"], x["conv"], x["via"]) for x in st["subscribers"]],
                          [(conv(215, 1), conv(215, 1), "push")], "read as its conversation's, the binding dropped")
@@ -1735,6 +1783,20 @@ class SettleTests(Wakes, unittest.TestCase):
         got = self.sends(204)
         self.assertEqual(len(got), 1)
         self.assertTrue(got[0].startswith("send a204/s1 WAKE conflict · PR #204"), got[0])
+
+    def test_a_wake_key_back_waits_to_settle_and_carries_the_failures_of_its_read(self):
+        self.subscribe(207, 1)
+        lint = {"rollup": "FAILURE", "failed": [{"name": "lint", "url": ""}], "pending": [], "pass": 0}
+        self.observe(207, "c1", checks=lint)
+        self.observe(207, "c2", checks=lint)
+        self.observe(207, "c3", flags=(), checks={"rollup": "SUCCESS", "failed": [], "pending": [], "pass": 2})
+        self.observe(207, "c4", checks={"rollup": "FAILURE", "failed": [UNIT], "pending": ["e2e"], "pass": 0})
+        self.assertEqual(len(self.sends(207)), 1, "a check still runs")
+        self.observe(207, "c5", checks={"rollup": "FAILURE", "failed": [UNIT, E2E], "pending": [], "pass": 0})
+        got = self.sends(207)
+        self.assertEqual(len(got), 2)
+        self.assertIn("\nfailed: unit\n", got[1])
+        self.assertNotIn("lint", got[1])
 
     def test_a_sessions_settle_is_kept_until_delivery_so_the_read_after_a_failed_one_is_due_at_once(self):
         self.subscribe(206, 1)

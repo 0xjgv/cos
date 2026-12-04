@@ -295,41 +295,43 @@ async def nobody(ctx, wakes, key, subs):
 
 
 async def offer(ctx, wakes, key, tried=(), failover=False, first=None):
-    """Offers the wake key to the next candidate (walk), first first. A candidate backed off from this wake (back_off),
-    other than first, is skipped when its offer failed (offline), and, but in a failover, holds the wake when it went
-    unread (active): the wake goes stale and the next read due for it tries again. A failover, which a timer or a
-    session's end runs, never holds."""
+    """Offers the wake key to first, else to the first candidate (walk) not backed off from this wake (back_off). With
+    every candidate backed off, an offline one is skipped and an active one (its offer went unread) gets the wake in a
+    failover, which a timer or a session's end runs; else the wake holds (stale) and the next read due for it tries
+    again."""
     from .owner import offer as owner_offer
     url, subs, rec, now = ctx.key(), await entries_of(ctx), wakes[key], await ctx.time()
     found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
              if s["owner"] == first or s["status"] == "active" or not backed_off(rec, s["owner"], now)]
+    ready = [s for s in found if s["owner"] == first or not backed_off(rec, s["owner"], now)]
     if not found:
         return await nobody(ctx, wakes, key, subs)
-    if not failover and found[0]["owner"] != first and backed_off(rec, found[0]["owner"], now):
+    if not ready and not failover:
         wakes[key] = phased(rec, "stale")
         await save(ctx, wakes)
         return False
-    target, gen = found[0], ctx.request().id
-    to = target["owner"]
+    target, gen = (ready or found)[0], ctx.request().id
+    to, rest = target["owner"], [s for s in found if s != target]
     wakes[key] = phased(rec, "offered", to=to, gen=gen, at=iso(now), tried=list(tried),
                         **({"failover": True} if failover else {}), sent={to: int(now), **rec["sent"]})
     await save(ctx, wakes)
     last = await ctx.get("last", type_hint=dict) or {}
     ctx.object_send(owner_offer, key=to, arg={
-        "pr": url, "key": key, "gen": gen, "packet": rec["packet"], "next": footer_next(found[1:]),
+        "pr": url, "key": key, "gen": gen, "packet": rec["packet"], "next": footer_next(rest),
         "s": last if last.get("wake_key") == key else None, **location(target)},
         idempotency_key=f"offer:{url}:{key}:{to}:{gen}")
     return True
 
 
 async def offer_again(ctx, wakes, key):
-    """Offers the unanswered wake key once more: a session whose ack delay ran out since the wake reached it (read)
-    counts as tried and goes offline (no ack), so a wake whose key comes and goes still fails over; the last one still
-    inside its ack delay goes first."""
-    rec, now, delay = wakes[key], await ctx.time(), ack_s()
-    tried = [c for c, at in rec["read"].items() if at + delay <= now]
-    inside = sorted((at, c) for c, at in rec["read"].items() if at + delay > now)
-    subs = await entries_of(ctx)
+    """Offers the unanswered wake key once more. A session it reached (read) whose ack delay ran out since counts as
+    tried and goes offline (no ack), so a wake whose key comes and goes still fails over, as does one that went
+    offline since (an ended or unreachable session: its resume or watch takes the wake back). The last one still
+    inside its ack delay goes first, unless backed off from it."""
+    rec, now, delay, subs = wakes[key], await ctx.time(), ack_s(), await entries_of(ctx)
+    gone = {s["owner"] for s in subs if s["status"] == "offline"}
+    tried = [c for c, at in rec["read"].items() if at + delay <= now or c in gone]
+    inside = sorted((at, c) for c, at in rec["read"].items() if c not in tried and not backed_off(rec, c, now))
     late = [s["owner"] for s in subs if s["owner"] in tried and s["status"] == "active"]
     for c in late:
         subs = offline(subs, c, "no ack", iso(now))
@@ -586,19 +588,13 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     rec = wakes.pop(wake_key, None)
     if rec:
         wakes[wake_key] = rec  # the current key is the newest kept
-    # A stale wake is offered again, and so is a missed one no session read (each offer failed) or one a session that
-    # read it is live on again, as each one's backoff allows.
-    active = {s["owner"] for s in await entries_of(ctx) if s["status"] == "active"}
-    if not wake_key or rec and rec["phase"] != "stale" \
-            and (rec["phase"] != "missed" or rec["read"] and not active & set(rec["read"])):
+    # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles, with
+    # this read's packet.
+    if not wake_key or rec and rec["phase"] not in ("stale", "missed") or not await settled(ctx, key, s):
         await save(ctx, wakes)
         return
-    if not rec:
-        if not await settled(ctx, key, s):
-            await save(ctx, wakes)
-            return
-        packet = await ctx.run_typed(f"packet:{wake_key}", build_packet, RUN, s)
-        wakes[wake_key] = {"packet": packet, "phase": "stale", "sent": {}, "read": {}, "backoff": {}}
+    packet = await ctx.run_typed(f"packet:{wake_key}", build_packet, RUN, s)
+    wakes[wake_key] = dict(rec or {"phase": "stale", "sent": {}, "read": {}, "backoff": {}}, packet=packet)
     await offer_again(ctx, wakes, wake_key)
 
 
@@ -684,11 +680,13 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     rec = wakes.get(key) if isinstance(key, str) else None
     if not rec or rec["phase"] not in ("held", "retry") or (rec["gen"], rec["to"]) != (arg.get("gen"), arg.get("to")):
         return
+    now = await ctx.time()
     if rec["phase"] == "held":
-        ctx.set("subscribers", offline(await entries_of(ctx), rec["to"], "no ack", iso(await ctx.time())))
+        ctx.set("subscribers", offline(await entries_of(ctx), rec["to"], "no ack", iso(now)))
         await offer(ctx, wakes, key, [*rec["tried"], rec["to"]], failover=True)
     else:
-        await offer(ctx, wakes, key, rec["tried"], failover=True, first=rec["to"])
+        await offer(ctx, wakes, key, rec["tried"], failover=True,
+                    first=None if backed_off(rec, rec["to"], now) else rec["to"])
 
 
 @pr.handler()

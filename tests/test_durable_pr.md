@@ -24,6 +24,8 @@ the last read's `flags_since` kept across reads of one flagged head,
 new at a new head and gone with the flags,
 no ack failing over to the next subscriber (`no ack`),
 a `no ack` subscriber not offered that wake again and offered the next wake key,
+a missed wake one subscriber read and timed out on offered at the next read to another whose failed delivery's backoff ran out,
+the human popped up once,
 its push of another head once the wake went missed answering it (no second packet, the record `answered` by `push` with the pushed sha, the pusher active and the owner, the next read of that head waking it),
 answering with it an offer of another key still on its way to it,
 and an offer of that same wake to another subscriber,
@@ -94,6 +96,8 @@ with a 60 s ack,
 with its old timer then ignored,
 an ending owner whose push answered its wake giving up the PR,
 an ending non-owner leaving the owner its wake,
+a wake its holder exited with staying missed at the next read,
+not offered back to it,
 a repeated end changing nothing,
 a wake back after a read with no flags going again to the session that read it,
 a resume taking a missed wake with no Reason send (owner, held, recorded in its `Owner`, a scheduled timer that applies while the earlier one does not),
@@ -108,7 +112,7 @@ a declined subscriber's end and resume changing nothing,
 a resume recording its new `person`,
 `pane` and `cwd` so the next `deliver` names them,
 a malformed call (a bad `conv`, any `owner`, a `conv` with `delivered` and `key`, `pane` with `live: false`, a non-string `person`) failing terminally,
-and an earlier build's lead entries (the lead's push-made one read as its conversation's, its ledger's binding with no conversation dropped) and the offer its lead `Owner` held made again to that conversation,
+and an earlier build's lead entries (the lead's push-made one read as its conversation's, its ledger's binding with no conversation dropped) and the offer its lead `Owner` held made again to that conversation with this read's packet,
 delivered,
 and taken offline by its `SessionEnd`;
 `deliver` with a 2 s reply wait: a live session's wake sent to `me/cos-actions` (no `--from`) as `{id, conv, pane, cwd, packet, resume: true, reply, wake: {pr, key, ack_s}}` and delivered there,
@@ -136,15 +140,18 @@ a failed check with another still running held until it finishes and the packet 
 a hung check held until the cap,
 a conflict alone sent at once,
 a new key held to settle retiring the held wake so its ack timer fails nobody over,
+a key back after a green read held to settle again while a check runs,
+then sent with the packet of its own read,
 and the read after a failed send due at once (the settle kept until delivery).
 Then with `COS_POLL_S` at an hour, so `COS_POLL_HOT_S`, the backoff base, is 60 s: an unreachable subscriber offered a wake once over five reads, again only once its backoff is due, then at 120 s, and at the hour cap, the human popped up once;
-an unread subscriber's wake waiting for it rather than skipping to the next;
+an unread subscriber's wake held for the next read, which skips it while backed off for the next subscriber, and held when it is the only one;
+a reader inside its ack delay but backed off from its wake not offered it first when the key comes back;
 the backoff reset by the session's live hook, its push and its ack, a new wake key offered at once with each key keeping its own backoff, and a key back after another offered again only once its own is due;
 a failed target still backed off passed over for one back live and in a handoff;
 a failed pop-up tried again at the next read with no offer;
 a failover reaching an unread target still backed off;
 2000 misses staying at the cap;
-with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time.
+with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time, and a retry timer skipping the unread target it backed off for the next subscriber.
 With a 1 s ack timer, each wake key's record in `wakes`: an unread wake whose session pushed another head after the offer not offered again;
 a push answering a missed wake making the pusher the owner;
 a push from before the offer answering nothing;

@@ -868,7 +868,7 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
-A wake nobody answered (Answering without a push) wakes again when its state comes back after another; an answered one never does.
+A wake nobody answered (Answering without a push) wakes again when its state comes back after another, settled as a new one is and with the packet of the read that brought it back; an answered one never does.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
@@ -928,7 +928,8 @@ The host sends the packet to a live pane's session, or resumes a gone one with i
 It types a wake into one session at most once per ack delay, the `ack_s` the request carries from the orchestrator: a request for the same PR and wake key within it replies `delivered` and sends nothing.
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
-`unknown`, no reply, or a reply to another `id` holds the wake for the next read, which offers it again with a new `id`.
+`unknown`, no reply, or a reply to another `id` backs the candidate off from that wake and holds it for the next read, which offers it with a new `id` to the first candidate not backed off, that one again once its backoff is up.
+A failover (an ack timer, a session's end) gives it to an active candidate even backed off.
 A session on the mini goes the same way, to the mini's own `cos-actions`.
 The `Owner` keeps each PR's last reply as `prs[<pr>].delivery`.
 An entry an earlier build wrote names no machine, and is delivered through this machine's own host.

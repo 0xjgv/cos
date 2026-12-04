@@ -6,6 +6,9 @@ A late report or timer of a key the PR has moved past changes nothing, and `Owne
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
 A `git push --dry-run`, `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
+A candidate backed off from a wake is skipped for the next one not backed off, so an unread first subscriber no longer holds the wake from a live second; the wake holds only when every candidate is backed off.
+A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or went offline count as tried.
+A key that comes back unanswered settles again before it goes, with the packet of the read that brought it back.
 The deliver request carries a `wake` field,
 `{pr, key, ack_s}`,
 and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing,
