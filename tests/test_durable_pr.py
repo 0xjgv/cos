@@ -201,10 +201,10 @@ class Wakes:
         return [e for e in self.sends(n) if e.startswith(f"send a{n}/")]
 
     def push(self, n, k, sha, branch=True, at=None):
-        """k pushes sha, now unless at: the subscribe Branch.subscribe forwards (branch), else the one Branch.promote
-        sends."""
+        """k pushes sha, a second from now unless at (a push in the second of a wake's send answers nothing): the
+        subscribe Branch.subscribe forwards (branch), else the one Branch.promote sends."""
         self.live(n, k)
-        self.call(n, "subscribe", {"sub": sub(n, k, push={"sha": sha, "at": at or int(time.time())}), "take": False,
+        self.call(n, "subscribe", {"sub": sub(n, k, push={"sha": sha, "at": at or int(time.time()) + 1}), "take": False,
                                    **({"branch": True} if branch else {})})
 
 
@@ -681,7 +681,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.observe(108)
         self.call(108, "subscribe", {"sub": sub(108, 2, push={"sha": "c1", "at": int(time.time())})})
         self.assertEqual(self.wake(108)["phase"], "held")
-        self.call(108, "subscribe", {"sub": sub(108, 1, push={"sha": "c2", "at": int(time.time())})})
+        self.call(108, "subscribe", {"sub": sub(108, 1, push={"sha": "c2", "at": int(time.time()) + 1})})
         self.assertEqual(self.wake(108)["phase"], "answered")
         self.settled(108, 1)
         self.assertEqual(len(self.sends(108)), 1)
@@ -824,7 +824,7 @@ class AckTests(Wakes, unittest.TestCase):
         url, threaded = URL.format(177), pr_state(177, flags=("ci-failed", "review-threads"), threads=[THREAD])
         self.h.wait_completed(self.h.send("PR", url, "observe", {"s": threaded, "cycle": "c2"}, f"observe:{url}:c2"))
         wait_until(lambda: len(self.woken(177)) == 2)
-        self.h.call("PR", url, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
+        self.h.call("PR", url, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": int(time.time()) + 1}),
                                              "take": False, "branch": True})
         st = self.state(177)
         self.assertEqual(([r["phase"] for r in st["wakes"].values()], st.get("owner")),
@@ -850,7 +850,7 @@ class AckTests(Wakes, unittest.TestCase):
         self.live(183, 2)
         self.h.call("PR", url, "subscribe", {"sub": sub(183, 2)})
         wait_until(lambda: len(self.woken(183)) == 2)
-        self.h.call("PR", url, "subscribe", {"sub": sub(183, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
+        self.h.call("PR", url, "subscribe", {"sub": sub(183, 1, push={"sha": "bbbbbbb2", "at": int(time.time()) + 1}),
                                              "take": False, "branch": True})
         self.wait_undelayed(183)
         st = self.state(183)
@@ -1144,7 +1144,7 @@ class SessionTests(Wakes, unittest.TestCase):
     def test_an_ending_owner_with_no_wake_pending_gives_up_the_pr(self):
         self.subscribe(208, 1, 2)
         self.observe(208)
-        self.call(208, "subscribe", {"sub": sub(208, 1, push={"sha": "c1", "at": int(time.time())})})
+        self.call(208, "subscribe", {"sub": sub(208, 1, push={"sha": "c1", "at": int(time.time()) + 1})})
         self.assertEqual(self.session(208, 1, False), {"changed": True, "packet": None})
         self.assertEqual(("owner" in self.state(208), self.wake(208)["phase"], len(self.sends(208))),
                          (False, "answered", 1))
@@ -1627,7 +1627,7 @@ class StopGateTests(Stops, unittest.TestCase):
     def test_a_push_that_acks_the_wake_leaves_nothing_owed(self):
         self.subscribe(502, 1)
         self.observe(502)
-        self.call(502, "subscribe", {"sub": sub(502, 1, push={"sha": "c1", "at": int(time.time())})})
+        self.call(502, "subscribe", {"sub": sub(502, 1, push={"sha": "c1", "at": int(time.time()) + 1})})
         self.assertEqual(self.wake(502)["phase"], "answered")
         self.assertEqual(self.stop(502, 1), NOTHING)
 
@@ -1863,7 +1863,7 @@ class BranchPushTests(Wakes, unittest.TestCase):
         wait_until(lambda: len(self.state(301).get("subscribers", [])) == 2)
         self.observe(301)
         self.assertEqual(self.wake(301)["to"], conv(301, 1))
-        at = int(time.time())
+        at = int(time.time()) + 1
         self.push(301, 1, "p2", at)
         self.settled(301, 1)
         st = self.state(301)

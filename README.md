@@ -1068,10 +1068,10 @@ Any session the PR's current wake reached can ack it while nothing has answered 
 The ack answers the wake, so no ack timer or report of its offer passes it on or pops anyone up, and the session is active and the owner.
 An answered wake never comes again, even when its state comes back; a new state wakes.
 An ack from a session that no longer held the wake is `late`; a pop-up already sent stays.
-A push answers the wake too when it is of another head than the wake's and comes from a session the wake was sent to, at or after the send, whether or not the session read it.
+A push answers the wake too when it is of another head than the wake's and comes from a session the wake was sent to, in a second after the send's, whether or not the session read it.
 That holds for a push `cos claim-hook` sends through the branch and for one `Branch.promote` carries: every wake key holds its head, so the push left that state behind.
 The pusher becomes the owner, unless it declined the PR or the current wake is offered to another session, which keeps it.
-A push of the wake's own head, or one from before the wake was sent, answers nothing.
+A push of the wake's own head, or one from before the wake was sent or in its second, answers nothing: a push's time is whole seconds, so one in that second may have come before the send.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.

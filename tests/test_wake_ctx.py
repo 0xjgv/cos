@@ -528,6 +528,19 @@ class LimitTests(unittest.TestCase):
         self.assertEqual([offers(s) for s in got], [[(B, "WAKE lint")], [], [], [(A, f"WAKE {K} unit")]])
 
 
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class PushTests(unittest.TestCase):
+    def test_a_push_answers_a_wake_only_in_a_second_after_its_send(self):
+        # The offer went at 100.9, kept as 100; a push at 100.1 reads 100 too, since reflog times are whole seconds.
+        state = dict(due(packet="P", phase="offered", to=A, gen="g1", at=iso(100), tried=[], sent={A: 100}),
+                     subscribers=[entry(A), entry(B)], owner=A)
+        for at, phase in ((100, "offered"), (101, "answered")):
+            with self.subTest(at=at):
+                push = {"conv": A, "via": "push", "push": {"sha": "bbbbbbb2", "at": at}}
+                [got] = steps(state, ["subscribe", {"sub": push, "take": False}, 101])
+                self.assertEqual(got["state"]["wakes"][K]["phase"], phase)
+
+
 def failed(who, key, gen, at):
     return ["report", {"owner": who, "key": key, "gen": gen, "result": "failed", "why": "deliver failed", "address": "",
                        "started": False}, at]

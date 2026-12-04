@@ -1,6 +1,6 @@
 The `PR` object keeps one record per wake key in `wakes` (the last 20 read and the current one) in place of `pending`, `missed`, `delivered`, `wake` and `backoff`, and decides each event from its key's record alone, so no answered WAKE comes back and no unanswered one is lost.
-A push of another head by a session a wake was sent to, made at or after the send, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined or the current wake is offered to another session;
-a push from before the send answers nothing.
+A push of another head by a session a wake was sent to, made in a second after the send's, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined or the current wake is offered to another session;
+a push from before the send, or in its second, answers nothing, since a push's time is whole seconds.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late timer of a key the PR has moved past changes nothing, a late report nothing but a `delivered` one, which lets its session ack the wake, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
 `Owner.offer` sends the packet, the read its CI round counts from, and the session's machine, pane and cwd as its read of the PR before the send holds them, so a read that rebuilt the packet or a resume that moved the session while the offer was queued counts.
