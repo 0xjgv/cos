@@ -761,26 +761,31 @@ def unasked(item):
     """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
     <worktree>/.cos/brief-check/<head>.md as cos evidence reads it: an UNASKED line is `- R<n>: <rule> | UNASKED` under
     `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
-    characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the worktree
-    keeps brief checks but none names this head, it says so; a lead whose terms predate them keeps none, and gets "".
+    characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the lead's terms
+    ask for brief checks (cos evidence's gate) and none names this head, it says so; a lead whose terms predate them
+    gets "".
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
-    worktree = ((item.get("t") or {}).get("fields") or {}).get("worktree")
-    if not worktree:
+    fields = (item.get("t") or {}).get("fields") or {}
+    brief, worktree = fields.get("brief") or "", fields.get("worktree")
+    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
+        gated = bool(brief) and ".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_text()
+    except (OSError, ValueError):
+        gated = False
+    if not (gated and worktree):
         return ""
-    folder = Path(worktree) / ".cos/brief-check"
     try:
-        lines = (folder / f"{item['sha']}.md").read_bytes().decode().split("\n")  # split as bash's read does
+        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode().split("\n")
     except (OSError, ValueError):
         lines = []
     if lines[:1] != [f"# sha: {item['sha']}"]:
-        return " No brief check names this head's rules." if folder.is_dir() else ""
+        return " No brief check names this head's rules."
     rules, section = {}, ""
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):
             section = line
-        elif section == "## Rules" and (m := re.fullmatch(r"- (R[0-9]+): (.+) \| UNASKED", line)):
+        elif section == "## Rules" and (m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line)):
             rule = prstate.one_line(m[2])
             rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
     if not rules:

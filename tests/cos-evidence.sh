@@ -380,11 +380,28 @@ refuses "an id in two of the evidence's rules" "cos-evidence: a: rules: the evid
 briefcheck "(none)"
 for bad in '{}' '[1]' '[{id: "R2", rule: "x"}]' '[{id: 2, rule: "x", decision: "assumption"}]' \
   '[{id: "R2", rule: "x", decision: "maybe"}]' '[{id: "R2", rule: "x", decision: "asked"}]' \
-  '[{id: "R2", rule: "x", decision: "assumption\n"}]' null; do
+  '[{id: "R2", rule: "x", decision: "assumption\n"}]' '[{id: "", rule: "x", decision: "assumption"}]' \
+  '[{id: "r2", rule: "x", decision: "assumption"}]' null; do
   evidence ".rules = $bad"
-  refuses "rules $bad" "cos-evidence: a: rules: needs a list of {id, rule, decision}, each a string, its decision \
-asked <item>, assumption or removed"
+  refuses "rules $bad" "cos-evidence: a: rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its \
+decision asked <item>, assumption or removed"
 done
+# The last line read with no newline after it; a rule of blanks; (none) beside a rule; a removed id still cited.
+briefcheck "(none)"
+printf '%s\n' "# sha: $sha" "## Writers" "(none)" "## Deleting paths" "(none)" "## Rules" >"$bcf"
+printf '%s' "- R2: a 404 drops the row | UNASKED" >>"$bcf"
+evidence
+refuses "an UNASKED last line with no newline" "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
+briefcheck "- R2:    | UNASKED"
+refuses "a rule of blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | \
+asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2:    | UNASKED"
+briefcheck "(none)" '- R1: a retry waits 2s | asked by: "retry a 503"'
+refuses "(none) beside a rule" "cos-evidence: a: rules: $bcf's Rules hold (none) beside rule lines"
+briefcheck '- R1: a retry waits 2s | asked by: "retry a 503"'
+evidence '.rules = [{id: "R1", rule: "a retry waits 2s", decision: "removed"}]'
+refuses "a removed id the brief check still cites" "cos-evidence: a: rules: R1 is removed in the evidence, yet the brief \
+check at 1111111 still names it"
+evidence
 # A lead started before the rules list: its terms ask for no brief check file, so none is read, nor the evidence's
 # rules, which may hold anything it wrote there before.
 briefcheck "- R2: a 404 drops the row | UNASKED"

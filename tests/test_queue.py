@@ -1288,10 +1288,12 @@ class Queue(unittest.TestCase):
         def brief_check(task, head, *rules, names=None):
             wt = self.tmp / f"wt {task}"
             (wt / ".cos/brief-check").mkdir(parents=True, exist_ok=True)
+            # The lead's terms, beside its brief as cos start writes them, ask for the brief check's file.
+            (self.tmp / f"brief {task}.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
             (wt / f".cos/brief-check/{head}.md").write_text("\n".join(
                 [f"# sha: {names or head}", "## Rules", *rules, "## Writers", "- R9: bin/x:9 now sets done | UNASKED",
                  "## Deleting paths", "(none)", ""]))
-            self.append(kind="set", task=task, fields={"worktree": str(wt)})
+            self.append(kind="set", task=task, fields={"worktree": str(wt), "brief": str(self.tmp / f"brief {task}.md")})
             return wt / f".cos/brief-check/{head}.md"
 
         def tagged(questions):
@@ -1311,9 +1313,10 @@ class Queue(unittest.TestCase):
                                                f"https://github.com/o/r/pull/2 into main at {'2' * 40}. Type "
                                                "something to send it back to its lead with your words as the reason. "
                                                "[cos cos-x:ready:g]")
-        # The worktree keeps brief checks, but none names this head: one names an earlier head, or none is at it.
+        # The lead's terms ask for brief checks, but none names this head: one names an earlier head, or none was
+        # written yet, not even its folder.
         brief_check("r", "1" * 40, "- R2: a 404 drops the row | UNASKED", names="3" * 40)
-        g.unlink()
+        shutil.rmtree(g.parent)
         qs = tagged(self.asked("p2"))
         for task, n in (("r", 1), ("g", 2)):
             self.assertEqual(qs[f"cos-x:ready:{task}]"], f"Merge #{n} PR {n}? No brief check names this head's rules. "
@@ -1642,17 +1645,21 @@ class Questions(unittest.TestCase):
             q, = review_queue.questions([dict(ready, t={"id": "r", "fields": fields})])
             return q["question"]
 
-        # A lead whose terms predate the brief check's file keeps no .cos/brief-check/: its evidence is not read.
+        # A lead whose terms predate the brief check's file: neither its evidence nor a brief check is read.
         (tmp / ".cos").mkdir()
         (tmp / ".cos/evidence.json").write_text(json.dumps({"rules": [{"id": "R2", "rule": "a 404 drops the row",
                                                                        "decision": "assumption"}]}))
-        for fields in ({}, {"worktree": str(tmp), "evidence": ".cos/evidence.json"}):
-            self.assertEqual(question(fields), want, fields)
         (tmp / ".cos/brief-check").mkdir()
-        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"',
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n- R2: x | UNASKED\n")
+        (tmp / "brief.terms.md").write_text("terms that predate the rules list")
+        for fields in ({}, {"worktree": str(tmp), "evidence": ".cos/evidence.json"},
+                       {"worktree": str(tmp), "brief": str(tmp / "brief.md")}):
+            self.assertEqual(question(fields), want, fields)
+        (tmp / "brief.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
+        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"', "- R2:    | UNASKED",
                       "(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n")
-            self.assertEqual(question({"worktree": str(tmp)}), want, rules)
+            self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), want, rules)
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

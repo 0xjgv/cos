@@ -108,9 +108,10 @@ if [[ -z $brief ]] || ! grep -qF .cos/brief-check/ "${brief%.md}.terms.md" 2>/de
   rules="unverified: rules: $id's terms predate the rules list"$'\n'
 else
   if ! jq -e '(has("rules") | not) or (.rules | type == "array" and all(.[]; type == "object"
-    and all(.id, .rule, .decision; type == "string") and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
+    and all(.id, .rule, .decision; type == "string") and (.id | test("\\AR[0-9]+\\z")) and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
     <<<"$doc" >/dev/null 2>&1; then
-    problem "rules: needs a list of {id, rule, decision}, each a string, its decision asked <item>, assumption or removed"
+    problem "rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision asked <item>," \
+      "assumption or removed"
   else
     twice=$(jq -r '[(.rules // [])[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<<"$doc")
     [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
@@ -125,9 +126,10 @@ else
       grep -qxF -- "$header" "$bc" || problem "rules: $bc lacks its $header line"
     done
     # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
-    is_asked='^- (R[0-9]+): .+ [|] asked by: ".*[^[:space:]].*"$' is_unasked='^- (R[0-9]+): (.+) [|] UNASKED$'
-    section= asked=0 unasked=0 held=0 seen=" "
-    while IFS= read -r line; do
+    is_asked='^- (R[0-9]+): .*[^[:space:]].* [|] asked by: ".*[^[:space:]].*"$'
+    is_unasked='^- (R[0-9]+): (.*[^[:space:]].*) [|] UNASKED$'
+    section= asked=0 unasked=0 held=0 none=0 seen=" "
+    while IFS= read -r line || [[ -n $line ]]; do  # a last line with no newline is read too
       line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
       if [[ $line == "## "* ]]; then
         section=$line
@@ -136,6 +138,7 @@ else
       [[ $section == "## Rules" && -n $line ]] || continue
       held=$((held + 1))
       if [[ $line == "(none)" ]]; then
+        none=1
         continue
       elif [[ $line =~ $is_unasked ]]; then
         rid=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]} unasked=$((unasked + 1))
@@ -149,6 +152,8 @@ else
         fi
       elif [[ $line =~ $is_asked ]]; then
         rid=${BASH_REMATCH[1]} asked=$((asked + 1))
+        [[ $(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null) != removed ]] ||
+          problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it" 
       else
         problem "rules: $bc has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor" \
           "- R<n>: <rule> | UNASKED: $line"
@@ -159,6 +164,8 @@ else
     done < <(tail -n +2 "$bc")
     if (( held == 0 )) && grep -qxF "## Rules" "$bc"; then
       problem "rules: $bc's Rules hold neither (none) nor a rule line"
+    elif (( none && asked + unasked > 0 )); then
+      problem "rules: $bc's Rules hold (none) beside rule lines"
     fi
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi

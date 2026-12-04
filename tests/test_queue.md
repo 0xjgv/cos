@@ -116,7 +116,7 @@ each on one line and cut to 80 characters,
 a cut one ending in `…`,
 then `(+2 more in the PR body)`,
 an UNASKED line under `## Writers` not counted;
-` No brief check names this head's rules.` when the worktree's `.cos/brief-check/` holds a file that names another head, or none at it;
+` No brief check names this head's rules.` when the lead's terms ask for brief checks and its worktree holds one that names another head, or none at all;
 and a session with no `COS_ROLE` recording nothing.
 The hooks run there as a chief's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `chief.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
@@ -133,7 +133,12 @@ its text showing the PR,
 base and whole head that approves,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
-A ready PR's question adds nothing for its rules when its task names no worktree, its worktree has no `.cos/brief-check/` (a lead whose terms predate it, whose evidence's `rules` go unread), or the file at its head holds `(none)`, asked rules alone, or an UNASKED line only under `## Writers`.
+A ready PR's question adds nothing for its rules when its task names no worktree or no brief,
+or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread),
+or the file at its head holds `(none)`,
+asked rules alone,
+an UNASKED line whose rule is blank,
+or an UNASKED line only under `## Writers`.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),
 never for no list,
 another repo or an entry that is no <owner>/<repo>,
