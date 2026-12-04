@@ -4,6 +4,7 @@ a push from before the send answers nothing.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late timer of a key the PR has moved past changes nothing, a late report nothing but a `delivered` one, which lets its session ack the wake, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
 `Owner.offer` sends the packet, the read its CI round counts from, and the session's machine, pane and cwd as its read of the PR before the send holds them, so a read that rebuilt the packet or a resume that moved the session while the offer was queued counts.
+A read of the live offer's key keeps the packet it rebuilds before the read itself, so `Owner.offer` never finds that read with an older read's packet.
 `cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder, a session whose delivery reported after another took the wake included.
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
 A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, or while its key is back and settling.

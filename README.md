@@ -1114,6 +1114,8 @@ so each hook records where its session runs on the PR entry: `cos claim-hook`'s 
 `pane` (`REX_BLOCK`) and `cwd` (the session's real one),
 and a later reading replaces them.
 The `Owner` reads the PR before it sends: the packet, the read its CI round counts from, and the session's `person`, `pane` and `cwd` are the ones that read holds, so a read that rebuilt the packet or a resume that moved the session while the offer waited counts.
+A read of the live offer's key keeps the packet it rebuilds before the read itself, and the `Owner`'s read finds the PR as of one moment (Restate hands a handler the object's whole state at its start), so it never pairs that read with an older read's packet.
+A known limit, stale and never lost: a read that rebuilds the packet after the `Owner`'s read lets the older packet go, and the session's ack of it answers the key.
 The `Owner` makes a Restate awakeable,
 sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakeable's id>, wake: {pr, key, ack_s}}`, a new `id` and awakeable per attempt) to `<person>/cos-actions`,
 the `cos teammate host` of that machine,

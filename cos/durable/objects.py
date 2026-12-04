@@ -625,6 +625,13 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if s["state"] == "OPEN" and prev.get("state") in ("MERGED", "CLOSED"):
         for name in ("ended", "told", "telling", "settle", "notified", "wakes", *LEGACY):
             ctx.clear(name)
+    # A read of the live offer's key builds its packet before the read is kept (last): a shared read (PR.get, as
+    # Owner.offer makes) finds the PR as of one moment, so it never finds this read with an older read's packet.
+    wakes = await load(ctx)
+    live = wakes.get(s["wake_key"]) if s["state"] == "OPEN" and s["flags"] else None
+    if live and live["phase"] in LIVE:
+        wakes[s["wake_key"]] = await built(ctx, live, s)
+        await save(ctx, wakes)
     since = flags_since(s, prev, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     # A key that went is due again only once a read of it settles anew, whatever key came between.
@@ -643,7 +650,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     await ready(ctx, s)
     await duty(ctx, s, cycle)
-    wakes = await load(ctx)
     wake_key = s["wake_key"] if s["flags"] else None
     # A read past an unanswered wake ends its live offer (its report and timer no longer match) and drops its packet:
     # it is stale, offered again with a new packet should its key come back.
@@ -656,8 +662,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles,
     # with a packet built from the read that settled it and kept while the key and its inputs stay (built).
     if not wake_key or rec and rec["phase"] not in ("stale", "missed"):
-        if rec and rec["phase"] in LIVE:
-            wakes[wake_key] = await built(ctx, rec, s)
         # A key that needs no offer still moves an unsettled key's settle to it, so that key settles anew if it comes
         # back; the time the hold began stays (wake_due).
         if rec and settle and not settle.get("due") and settle["key"] != wake_key:

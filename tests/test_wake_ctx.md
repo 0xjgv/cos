@@ -30,4 +30,5 @@ README's known limits, each wake still reaching a live session or going missed w
 a wake two sessions took going to the earlier taker, then to the later one an ack delay on;
 a promoted push back to the wake's head answering nothing, so the wake fails over, where a push of another head answers it;
 and a take first after the upgrade getting the earlier build's packet, the next session the rebuilt one.
-`Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined, and sending the packet, the read and the session's place that read holds, not those it was queued with.
+`Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined, and sending the packet, the read and the session's place that read holds, not those it was queued with;
+and `PR.observe` of the live offer's key with other failed checks: at every point it awaits, a shared read that finds the new read finds the packet built from it.

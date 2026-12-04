@@ -132,6 +132,16 @@ def shared_reads(spec):
             "left": sorted(k for k in LEGACY if k in ctx.state)}
 
 
+def seen(spec):
+    """The PR states a shared read (PR.get) can find while the handler of spec's step runs on spec's state, one at each
+    point it awaits."""
+    from cos.durable import objects
+    ctx = Ctx(spec["state"])
+    name, arg, ctx.now = spec["step"]
+    asyncio.run(getattr(objects, name).__wrapped__(ctx, arg))
+    return ctx.reads
+
+
 def owner_offer(spec):
     """Owner.offer of arg, the Owner's state state, with PR.get returning pr: the person it asked to deliver and the
     request's pane, cwd and packet, or None when it asked nothing."""
@@ -584,9 +594,16 @@ class OwnerOfferTests(unittest.TestCase):
         self.assertEqual((got["person"], got["pane"], got["cwd"]), ("mini", "block:n1", "/n"))
         self.assertEqual(got["packet"].split("\n")[:2], ["WAKE unit", prstate.round_line(2)])
 
+    def test_a_shared_read_finds_a_read_of_the_live_offers_key_only_with_the_packet_built_from_it(self):
+        lint, unit = read(failed=("lint",), note="lint"), read(failed=("unit",), note="unit")
+        pr = dict(due(packet=f"WAKE {K} lint", source=prstate.packet_source(lint), phase="offered", to=A, gen="g1",
+                      at=iso(0), tried=[], sent={A: 0}), last=last(lint), subscribers=[entry(A)])
+        found = run("seen", {"state": pr, "step": ["observe", {"s": unit, "cycle": "c1"}, 100]})
+        self.assertEqual({s["wakes"][K]["packet"] for s in found if s["last"]["note"] == "unit"}, {f"WAKE {K} unit"})
+
 
 if __name__ == "__main__":
-    if sys.argv[1:2] in (["drive"], ["shared_reads"], ["owner_offer"]):
+    if sys.argv[1:2] in (["drive"], ["shared_reads"], ["seen"], ["owner_offer"]):
         sys.path.insert(0, str(ROOT))
         print(json.dumps(globals()[sys.argv[1]](json.load(sys.stdin))))
     else:
