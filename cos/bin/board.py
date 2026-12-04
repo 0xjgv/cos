@@ -87,7 +87,8 @@ def cut(text, width):
 
 def requests_lines(board, width):
     """The open requests on board (ledger board --json, --all or not), grouped by owner: an owner line, then a line
-    per request, each at most width columns (a request's title is cut, never its id). [] when none is open."""
+    per request, each at most width columns (a request's title, and a held one's when after it, is cut, never its
+    id). [] when none is open."""
     groups, lines = {}, []
     for r in board.get("requests") or []:
         if r["status"] not in ("done", "dropped"):
@@ -96,7 +97,8 @@ def requests_lines(board, width):
         lines.append(cut(owner + ":", width))
         for r in found:
             head = f"  {r['id']} {r['status']} "
-            lines.append((head + cut(prstate.one_line(r["title"]), width - len(head))).rstrip())
+            text = prstate.one_line(r["title"]) + (f"  when {r['when']}" if r["status"] == "held" else "")
+            lines.append((head + cut(text, width - len(head))).rstrip())
     return lines
 
 
@@ -119,14 +121,14 @@ def show(ledger, objects, live, one_line):
 
 def show_tasks(board, env, objects, live, one_line):
     """The board but its requests: the open tasks' groups and what changed; 1 when Rex does not answer."""
-    rows = effects.open_rows(board)
+    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
+    prs = reads(objects or {}, board["tasks"])
+    rows = effects.open_rows(board, prs)
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:
         print("no open tasks" + pending + "".join(["\nneeds the human:"] * bool(human) + ["\n  " + h for h in human]))
         return 0
-    # Every task's PR as Restate last read it: the open ones, and those of ended tasks for the last 24h.
-    prs = reads(objects or {}, board["tasks"])
     workers = effects.live_workers(env)
     if workers is None:
         print("cos board: Rex read failed", file=sys.stderr)
@@ -150,8 +152,23 @@ def show_tasks(board, env, objects, live, one_line):
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
-    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human))
+    print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human, merging(rows, prs, env)))
     return 0
+
+
+def merging(rows, prs, env):
+    """{task: what cos merge-verified waits on to merge its open PR, as cos queue says it (review_queue.waits)} for
+    each open task whose PR a live approval covers: a ledger show of each task with an open PR read, one unread
+    left out."""
+    import review_queue  # here, since it imports this module
+    got = {}
+    for t, *_ in rows:
+        s = review_queue.matched(prs.get(t["id"]), (t.get("fields") or {}).get("pr"))
+        events = review_queue.history(t["id"], env) if s.get("state") == "OPEN" else None
+        d = events and review_queue.covering(env["LEDGER_DIR"], t, events)
+        if d and (why := review_queue.waits(d, s["sha"], events)):
+            got[t["id"]] = why
+    return got
 
 
 def waiting(env):

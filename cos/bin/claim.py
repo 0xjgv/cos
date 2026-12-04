@@ -28,7 +28,9 @@ except ImportError:
 
 FRESH_S = 600
 END_S = 0.8
-STOP_S = 1.5
+# Stop has no short harness limit, as SessionEnd has: the hook waits for Owner.stop, which marks each wake it names
+# as named, so a hook that gave up first loses the refusal for this stop and the next.
+STOP_S = 5
 PROMPT_S = 3
 # Prompts no human typed, told apart by their text since no payload field does: Claude Code's background-task and
 # Reason wakes, compaction and clearing, and the lines cos types into a chief itself (the doorbell's, a resumed agy
@@ -104,8 +106,10 @@ UNOWNED = "this session is not the ledger's recorded asker (<ledger>/asker.json)
 
 
 def state_root():
+    """LEDGER_DIR's parent as named, never a link's target's (human.merge_repos reads the same machine.json), else
+    COS_STATE, else <XDG_STATE_HOME or ~/.local/state>/cos."""
     if os.environ.get("LEDGER_DIR"):
-        return os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+        return os.path.dirname(os.path.abspath(os.environ["LEDGER_DIR"]))
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
@@ -680,7 +684,7 @@ def answered(kind, conv, hook):
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
             try:
-                code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid)
+                code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid, question)
             except Exception as exc:  # a ledger read or, past the record, a delivery failing
                 code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; asked again while it still waits"
             lines.append(said)

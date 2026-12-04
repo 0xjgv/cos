@@ -70,7 +70,7 @@ A `Stop` hook case in `cos claim-hook`. When a session tries to stop, the hook a
   - `prs[url].nudged` is not this key.
 - It marks `prs[url].nudged = key` and answers `{"owed": [{"pr", "key", "flags"}], "reason": text | null}`. `reason` is set only in block mode.
 - The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl`: `{"v": 1, "at", "conv", "pr", "key", "flags", "blocked"}`. With a `reason` it prints `{"decision": "block", "reason": text}`. It always exits 0.
-- With `stop_hook_active` true the hook sends nothing. With the mini slow or down it gives up 1.5 s after it starts, prints nothing, and the stop stands.
+- With `stop_hook_active` true the hook sends nothing. With the mini slow or down, its `Owner.stop` socket timeout is 5 s minus its elapsed startup time (10 ms minimum); then it prints nothing, and the stop stands.
 - The reason is two lines. It names the PR and the flags, says the packet is above, and says: if you already handled this, stop again. It does not repeat the packet or its `WAKE` header, which `cos/bin/actions.py` would count as a second receipt.
 
 Known limits, accepted:

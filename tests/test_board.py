@@ -196,6 +196,31 @@ class Board(unittest.TestCase):
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
 
+    def test_a_pr_merging_when_verified_is_quiet_and_says_what_it_waits_on(self):
+        self.restate()
+        # The human approved b's PR, its repo on the merge list, to merge when verified; cos merge-verified noted
+        # what it waits on at its head.
+        (self.ledger.parent / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
+        path = self.ledger / "events.jsonl"
+        seq = len(path.read_text().splitlines()) + 1
+        with path.open("a") as f:
+            for e in ({"kind": "decision", "actor": "human", "by": "human", "via": "terminal", "task": "b",
+                       "item": "cos-x:ready:b", "item_kind": "ready", "verdict": "approve", "reason": "",
+                       "sha": "2" * 40, "standing": True, "pr": URL.format(2), "base": "main"},
+                      {"kind": "say", "actor": "merge-verified", "task": "b",
+                       "text": f"standing-waits:{seq}@2222222: GitHub reads it CONFLICTING"}):
+                f.write(json.dumps({"seq": seq, "v": 3, "at": iso(60), **e}) + "\n")
+                seq += 1
+        before = self.files()
+        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertEqual(lines[lines.index("quiet:") + 1],
+                         f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=idle "
+                         "next: merging when verified: waits on GitHub reads it CONFLICTING")
+        self.assertNotIn("next: human merges", got.stdout)
+        self.assertEqual((len(self.admin.seen), self.gh_calls(), self.files()), (1, [], before))
+
     def test_the_restate_line_names_each_open_task_whose_pr_is_not_read(self):
         self.restate()
         self.admin.rows += rows("PR", URL.format(1), last=last(1, read_s=3 * 330))  # read 3 polls ago
@@ -244,7 +269,7 @@ class Board(unittest.TestCase):
     def test_an_unreachable_restate_is_one_line_and_exit_1(self):
         self.admin.shutdown()
         self.admin.server_close()
-        for args, out in ((("board",), ""), (("board", "--all"), f"== cos-x ({self.ledger.resolve()})\n")):
+        for args, out in ((("board",), ""), (("board", "--all"), f"== cos-x ({self.ledger})\n")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
             self.assertEqual((got.returncode, got.stdout), (1, out), args)
             self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: POST \S+/query: [^\n]*\n\Z")
@@ -263,12 +288,17 @@ class Board(unittest.TestCase):
             {"id": "req-8", "title": "Ship \x1b[31mit\x1b[0m", "status": "pending", "owner": ["chief"]},
             {"id": "req-9", "title": "Closed", "status": "done", "owner": []},
             {"id": "req-10", "title": "Dropped", "status": "dropped", "owner": []},
-            {"id": "req-11", "title": "Two leads", "status": "working", "owner": ["a", "b"]}]}
+            {"id": "req-11", "title": "Two leads", "status": "working", "owner": ["a", "b"]},
+            {"id": "req-12", "title": "Start the guard lead", "status": "held", "owner": ["cos"], "when": "a queue<5"},
+            {"id": "req-13", "title": "Fired", "status": "pending", "owner": ["chief"], "when": "a"}]}
         self.assertEqual(board.requests_lines(found, 60), [
             "a:", "  req-3 working Fix the login page",
             "a, b:", "  req-11 working Two leads",
-            "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it",
+            "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it", "  req-13 pending Fired",
+            "cos:", "  req-12 held Start the guard lead  when a queue<5",
             "human:", "  req-7 waiting Which port?"])
+        self.assertEqual(board.requests_lines({"requests": found["requests"][7:8]}, 40),
+                         ["cos:", "  req-12 held Start the guard lead  whe…"], "the when is cut with the title")
         long = {"requests": [{"id": "req-123", "title": "x" * 80, "status": "waiting",
                               "owner": ["cos-a-long-lead-name"]}]}
         self.assertEqual(board.requests_lines(long, 20), ["cos-a-long-lead-nam…", "  req-123 waiting x…"])
@@ -315,7 +345,7 @@ class Board(unittest.TestCase):
         self.assertRegex(got.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
         every = self.cos("board", "--all", env=env)
         self.assertEqual((every.returncode, every.stdout.splitlines()),
-                         (1, [f"== cos-x ({self.ledger.resolve()})", *section]))
+                         (1, [f"== cos-x ({self.ledger})", *section]))
         self.assertEqual(self.calls(), "", "no Rex or gh call")
 
     def test_live_reads_github_and_rex_and_writes_nothing(self):
