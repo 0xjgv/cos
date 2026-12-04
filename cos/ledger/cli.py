@@ -355,10 +355,6 @@ def cmd_decide(store, a):
     need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
          "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
     need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
-    # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one.
-    need(not a.standing or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
-         f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
-         "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -384,6 +380,11 @@ def cmd_decide(store, a):
                 return {k: v for k, v in e.items() if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
             need(prior is None or what(prior) == what(record), "decided",
                  f"#{a.answer} was decided already; nothing recorded.")
+        # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one; a decision
+        # already recorded keeps whatever approval it gave.
+        need(not a.standing or prior is not None or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
+             f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
+             "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
         if a.verdict != "note" and a.sha and prior is None:
             # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
             # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse

@@ -629,6 +629,25 @@ class Ledger(unittest.TestCase):
         self.assertEqual(standing("https://github.com/o/r/pull/1").returncode, 0)
         self.assertEqual([e["kind"] for e in self.log()], ["new", "decision"])
 
+    def test_a_standing_approval_whose_answer_was_lost_finishes_though_its_repo_left_the_merge_list(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        n = self.json("ask", "x", "Merge when verified?", "--to", "human")["seq"]
+        argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40, "--pr",
+                "https://github.com/o/r/pull/1", "--base", "main", "--standing", "--answer", str(n), "--tell", "x",
+                "--text", "cos decide: approve", "--as", "human")
+        self.allow("o/r")
+        decided = self.json(*argv)
+        self.lose_last()
+        self.lose_last()
+        self.allow("x/y")
+        again = self.json(*argv)
+        self.assertEqual((again["seq"], again["tell"]), (decided["seq"], decided["tell"]))
+        self.assertEqual(self.json("show", f"#{n}")["status"], "answered")
+        # A new standing approval of a repo off the list is still refused.
+        r = self.run_l(*argv[:argv.index("--answer")], "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "not_listed")
+
     def test_decide_dialog_records_only_an_item_its_cleared_call_asked_from_under_the_chief(self):
         # The chief's dialog hook: under claude, with no terminal and the chief's markers set.
         self.human(FAKE_PS_AGENT="claude", FAKE_PS_TTY="??", CLAUDECODE="1", COS_ROLE="chief", LEDGER_AS="driver")
