@@ -57,7 +57,9 @@ SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.
            "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
 # Each SECRETS rule as a pattern on a file's name or its path in a repo, which a snapshot of the repo must not hold:
 # `.netrc` for Read(~/.netrc), `.ssh/**` for Read(~/.ssh/**), `*.pem` for Read(**/*.pem). A dotfiles repo holds them.
-SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
+# But for ~/.codex: a repo's .codex/ is its project's codex config, and codex's one credential, auth.json, is refused
+# by its name.
+SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS if rule != "Read(~/.codex/**)"]
 # Tracked templates of an env file, which hold names and no values: an agy teammate may read them.
 TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 # What points git at a repo, index or object store (`git rev-parse --local-env-vars`, and GIT_NAMESPACE): a

@@ -432,9 +432,10 @@ class OtherHarnessTest(RepoTest):
     def test_a_codex_or_agy_teammate_is_refused_a_repo_that_holds_a_file_a_home_dir_deny_names(self):
         # A dotfiles repo: the ~/.netrc deny names a path in the home dir, so a file is refused by its name or its
         # path in the repo, committed or only staged.
-        for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/id_ed25519", True),
-                             (".aws/credentials", False)):
-            (self.repo / path).parent.mkdir(exist_ok=True)
+        for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/config", True),
+                             (".aws/credentials", False), (".codex/auth.json", True), (".env", True),
+                             ("id_rsa.pem", False), (".config/gh/hosts.yml", True)):
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
             if commit:
@@ -446,6 +447,16 @@ class OtherHarnessTest(RepoTest):
             if commit:
                 self.git("commit", "-qm", f"no {path}", cwd=self.repo)
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+
+    def test_a_codex_or_agy_teammate_reads_a_repo_that_tracks_its_own_codex_project_config(self):
+        # A project's .codex/ holds its codex hooks and config, not the human's ~/.codex credential (auth.json).
+        for path in (".codex/hooks.json", ".codex/hooks/x.sh", ".codex/config.toml"):
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text("{}\n")
+        self.git("add", ".codex", cwd=self.repo)
+        self.git("commit", "-qm", "codex hooks", cwd=self.repo)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+        self.assertEqual(self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)[0][0], "ANSWER: 7")
 
     def test_a_snapshot_whose_head_moved_after_its_check_is_refused(self):
         # The secret check reads HEAD before the clone: a commit that lands between them never reaches the teammate.
