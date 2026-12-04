@@ -1,0 +1,4 @@
+The `Stop` hook ends within its 5 s budget in all: an ingress or admin request's timeout now bounds the whole request, not each socket read, so a restate-server that answers a part at a time no longer holds the hook past Codex's 10 s hook cap (measured 16.2 s before).
+A wake `Owner.stop` names for a hook that gave up waiting is named again at the next stop: the hook sends the seconds it still waits, and confirms the wakes it got in time with the new `Owner.named`.
+An earlier build's hook sends neither, and its wakes stay named at once; a hook of this build against an orchestrator not yet updated gets HTTP 400 from `Owner.stop`, logs one `hook.log` line and lets the stop stand, so update the orchestrator first.
+The durable test harness waits until every restate partition answers an admin query, not only for `/health`, which fixes `test_durable_poller.BaseTests` failing with "partition N doesn't exist on this node" on a loaded machine.

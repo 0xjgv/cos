@@ -319,7 +319,10 @@ out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reas
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
 rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 1 1 '["ci-failed"]' true)]"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: null}' "$log" >/dev/null ||
+# Owner.stop with the seconds the hook still waits, then the confirmation that it got the reply in time.
+jq -se '.[0].path == "/restate/call/Owner/claude-code%3As-1/stop" and (.[0].body.within | . > 0 and . <= 5)
+  and .[1] == {path: "/restate/send/Owner/claude-code%3As-1/named", idem: null,
+               body: {owed: [{pr: "https://github.com/o/r/pull/1", key: "k1"}]}} and length == 2' "$log" >/dev/null ||
   fail "Stop: sent $(cat "$log")"
 session "Stop owing two wakes, no reason" "$(payload s-2)" ""
 rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
@@ -469,7 +472,7 @@ session "agy guard: a payload with no tool call" '{"hookEventName": "PreToolUse"
 session "agy Stop with a reason" \
   "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": false, "executionNum": 0}')" \
   "$(python3 -c 'import json, sys; print(json.dumps({"decision": "continue", "reason": sys.argv[1]}))' "$reason")"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '.path == "/restate/call/Owner/antigravity%3Ag-1/stop"' "$log" >/dev/null ||
+jq -se 'map(.path) == ["/restate/call/Owner/antigravity%3Ag-1/stop", "/restate/send/Owner/antigravity%3Ag-1/named"]' "$log" >/dev/null ||
   fail "agy Stop: sent $(cat "$log")"
 : >"$log"
 session "agy Stop it continues" "$(agy Stop g-1 /w '{"terminationReason": "NO_TOOL_CALL", "continuationActive": true}')" ""

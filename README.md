@@ -1011,8 +1011,9 @@ On agy (1.5.21) the hook answers `continue` rather than `block`, and agy's next 
 Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
-The hook sets the `Owner.stop` socket timeout to 5 s minus its elapsed startup time, with a 10 ms minimum; an error costs one `hook.log` line, and the stop stands.
-A wake that `Owner.stop` named for a hook that gave up first is not named again: `Owner.stop` still marks it.
+The hook waits for `Owner.stop` 5 s from its start in all, with a 10 ms minimum, under Codex's 10 s hook cap; an error costs one `hook.log` line, and the stop stands.
+It sends `Owner.stop` those seconds (`{within}`), and `Owner.stop` holds each wake it names from other stops until then; the hook confirms the wakes it got in time with `Owner.named`, so a wake named for a hook that gave up first is named again at the next stop.
+An earlier build's hook sends no `within`, and its wakes stay named at once.
 
 **Re-request.** When a reviewer's latest review commented or requested changes on an older head,
 they have not approved,
