@@ -779,7 +779,7 @@ def unasked(item):
     if not worktree:
         return missing
     try:
-        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="replace").split("\n")
+        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="surrogateescape").split("\n")
     except (OSError, ValueError):
         return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
@@ -792,7 +792,8 @@ def unasked(item):
             section = line
         elif section != "## Rules" or not line:
             continue
-        elif "\ufffd" in line:  # a byte that is no UTF-8: cos evidence refuses the line, so the count is incomplete
+        elif re.search("[\udc80-\udcff]", line):  # a byte that is no UTF-8: cos evidence refuses the line, so the count
+            # is incomplete
             bad = True
         elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
             rows += 1
