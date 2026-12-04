@@ -459,6 +459,15 @@ class OfferTests(unittest.TestCase):
                 acked = steps(state, resumed(A, 1000), ["ack", {"conv": A, "reason": "done", "ask": False}, 1010])
                 self.assertTrue(acked[-1]["returned"]["acked"], "its read before still lets it ack")
 
+    def test_a_session_back_live_a_second_time_after_its_resume_printed_the_wake_can_take_it_again(self):
+        # A's first resume prints the missed wake, so its read and back hold one time; it times out, B's offer goes
+        # unread, and A resumes again while B's retry waits.
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}), subscribers=[entry(A, "offline", "no ack")])
+        got = steps(state, resumed(A, 1000), ["subscribe", {"sub": {"conv": B, "via": "watch"}}, 1100],
+                    ["timeout", {"key": K, "to": A, "gen": "inv_0"}, 1600], reported(B, "inv_2", "unread", 1610),
+                    resumed(A, 1700), ["timeout", {"key": K, "to": B, "gen": "inv_2"}, 1760])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[A], [], [B], [], [], [A]])
+
     def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
         # A read the wake, then its delivery failed: its backoff is up first, but its ack delay has run out by then.
         # With C's own ack delay out before its backoff, none can take it: the retry goes missed once C's is up.
