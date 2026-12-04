@@ -979,6 +979,17 @@ class Queue(unittest.TestCase):
         r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")], r.stdout + r.stderr)
 
+    def test_an_asker_whose_conversation_changed_records_under_its_new_one(self):
+        # /clear in the asker's pane: the same process, a new conversation. Its next cleared question moves
+        # asker.json to that conversation, so the answer records.
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": ""}],
+                                                            "conv": "asker-old"}))
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        self.assertEqual(json.loads((self.ledger / "asker.json").read_text())["conv"], "asker-s")
+
     def test_an_answer_whose_record_raises_is_said_and_asked_again(self):
         q = self.waited()
         qid = q["question"].rsplit(" [cos ", 1)[1].rstrip("]")

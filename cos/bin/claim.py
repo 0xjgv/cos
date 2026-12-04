@@ -610,11 +610,28 @@ def cleared(kind, conv, hook):
     if any(q not in live for q in given["questions"]):
         return EDITED
     tid = hook.get("tool_use_id")
+    own(ledger, conv)
     with asks(ledger, conv) as state:
         # One dialog at a time: a dismissed one may end with no PostToolUse, and stays cleared only until the next.
         state["cleared"], state["ids"] = [tid], {tid: [qid for _, qid in tags(given)]}
         state["asked"] = (state["asked"] + [q for q in given["questions"] if q not in state["asked"]])[-100:]
     return None
+
+
+def own(ledger, conv):
+    """Points <ledger>/asker.json at conv when this hook runs under the process it records: /clear starts a new
+    conversation in the same asker, and ledger decide --dialog reads only the recorded one's state."""
+    record = Path(ledger) / "asker.json"
+    try:
+        rec = json.loads(record.read_text())
+        pids = {p.get("pid") for p in rec["procs"]}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+    sid = conv.split(":", 1)[1]
+    if rec.get("conv") != sid and pids & ancestors():
+        tmp = record.with_name("asker.json.tmp")
+        tmp.write_text(json.dumps(dict(rec, conv=sid)))
+        tmp.replace(record)
 
 
 def answered(kind, conv, hook):
