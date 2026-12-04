@@ -107,7 +107,7 @@ a malformed call (a bad `conv`, any `owner`, a `conv` with `delivered` and `key`
 and an earlier build's lead entries (the lead's push-made one read as its conversation's, its ledger's binding with no conversation dropped) and the offer its lead `Owner` held made again to that conversation,
 delivered,
 and taken offline by its `SessionEnd`;
-`deliver` with a 2 s reply wait: a live session's wake sent to `me/cos-actions` (no `--from`) as `{id, conv, pane, cwd, packet, resume: true, reply, wake: {pr, key}}` and delivered there,
+`deliver` with a 2 s reply wait: a live session's wake sent to `me/cos-actions` (no `--from`) as `{id, conv, pane, cwd, packet, resume: true, reply, wake: {pr, key, ack_s}}` and delivered there,
 the stub host resolving the `reply` awakeable,
 the `Owner` keeping the reply as `delivery` and a later read past the wait sending nothing again;
 a gone one `resumed`, owning the wake with no Reason send, its resume's hook printing nothing more;

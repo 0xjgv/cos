@@ -920,11 +920,11 @@ so each hook records where its session runs on the PR entry: `cos claim-hook`'s 
 `pane` (`REX_BLOCK`) and `cwd` (the session's real one),
 and a later reading replaces them.
 The `Owner` makes a Restate awakeable,
-sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakeable's id>, wake: {pr, key}}`, a new `id` and awakeable per attempt) to `<person>/cos-actions`,
+sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakeable's id>, wake: {pr, key, ack_s}}`, a new `id` and awakeable per attempt) to `<person>/cos-actions`,
 the `cos teammate host` of that machine,
 and waits up to `COS_DELIVER_S` seconds (90) for the host to resolve the awakeable with its reply (`{id, result, why}`) at the orchestrator's ingress.
 The host sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
-It types a wake into one session at most once per ack delay: a request for the same PR and wake key within it replies `delivered` and sends nothing.
+It types a wake into one session at most once per ack delay, the `ack_s` the request carries from the orchestrator: a request for the same PR and wake key within it replies `delivered` and sends nothing.
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
 `unknown`, no reply, or a reply to another `id` holds the wake for the next read, which offers it again with a new `id`.

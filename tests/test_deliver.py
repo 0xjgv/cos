@@ -219,6 +219,24 @@ class Deliver(unittest.TestCase):
             _, calls, _ = self.deliver(id="d-3", wake=wake)
             self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], "past the ack delay")
 
+    def test_a_wake_carrying_the_orchestrators_ack_delay_is_typed_again_past_it_not_past_the_hosts(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        wake, typed = {"pr": PR, "key": "a" * 40 + "/ci-failed/"}, ["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]
+        with mock.patch.dict(os.environ, {"COS_ACK_S": "600"}):
+            for i, (ack_s, again) in enumerate(((60, True), (1200, False))):
+                with self.subTest(ack_s=ack_s):
+                    (self.state / "deliveries.json").unlink(missing_ok=True)
+                    self.deliver(id=f"d-{i}", wake=dict(wake, ack_s=ack_s))
+                    seen = json.loads((self.state / "deliveries.json").read_text())
+                    for mark in seen.values():
+                        mark["at"] -= 900
+                    (self.state / "deliveries.json").write_text(json.dumps(seen))
+                    _, calls, _ = self.deliver(id=f"d-{i}-again", wake=dict(wake, ack_s=ack_s))
+                    self.assertEqual([c["argv"] for c in self.acts(calls)], [typed] if again else [])
+        reply, calls, _ = self.deliver(id="d-bad", wake=dict(wake, ack_s="soon"))
+        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
+        self.assertIn("wake must be {pr, key, ack_s}", reply["why"])
+
     def off_reason(self, calls):
         """(the ledger asks, the human's pop-ups) in calls."""
         return ([c for c in calls if c["cmd"] == "ledger" and c["argv"][:1] == ["ask"]],

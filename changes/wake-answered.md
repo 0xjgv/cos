@@ -7,8 +7,8 @@ A missed wake the PR has moved past no longer files a `cos watchdog` orphan item
 A `git push --dry-run`, `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
 The deliver request carries a `wake` field,
-`{pr, key}`,
-and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (`COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing,
+`{pr, key, ack_s}`,
+and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing,
 while a session that ended and came back is a new Reason session and gets it.
 A host on an earlier build ignores the unknown `wake` key and types every request, so until each machine updates, a wake that comes back unanswered is typed again there.
 The PR's next handler builds `wakes` from an earlier build's fields and clears them; `cos durable status` counts the PRs that still hold each one (`PR pending`, `PR missed`, `PR delivered`, `PR wake`, `PR backoff`), in place of the `pending phase`, `pending tried` and `pending to` rows.

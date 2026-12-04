@@ -6,7 +6,7 @@ import restate
 
 from ..bin import prstate
 from ..bin.identities import conversation
-from ..bin.ingress import current, held, subscribers, wakes_of
+from ..bin.ingress import ack_s, current, held, subscribers, wakes_of
 from ..bin.prstate import pr_key
 from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, iso, keep,
                       my_person, popup, pr_label, wake_text)
@@ -47,7 +47,8 @@ def with_round(packet, ci):
 async def to_session(ctx, arg, packet, resume, wake=None):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
     packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true. wake,
-    {pr, key}, names the wake the packet carries, which the host types into a live session once per ack delay."""
+    {pr, key, ack_s}, names the wake the packet carries, which the host types into a live session once per ack delay,
+    this one's."""
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
                "packet": packet, "resume": resume, **({"wake": wake} if wake else {})}
@@ -137,12 +138,13 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
     rec = wakes_of(await ctx.object_call(pr_get, key=url, arg=None)).get(key) or {}
+    # shortcut: a wake answered after this read is still sent; serializing answer and send at the host would close it.
     if (rec.get("phase"), rec.get("gen")) != ("offered", gen):
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
     ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
     person, reply = await to_session(ctx, arg, wake_text(url, with_round(packet, ci), nxt), resume=True,
-                                     wake={"pr": url, "key": key})
+                                     wake={"pr": url, "key": key, "ack_s": ack_s()})
     result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")
     if result == "delivered":
         e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))

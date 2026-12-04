@@ -1369,7 +1369,7 @@ class DeliverTests(Wakes, unittest.TestCase):
                                                                               "delivered"))
         self.assertEqual({k: v for k, v in req.items() if k not in ("id", "packet", "reply")},
                          {"conv": conv(401, 1), "pane": "block:401-1", "cwd": "/w/401/1", "resume": True,
-                          "wake": {"pr": URL.format(401), "key": s["wake_key"]}})
+                          "wake": {"pr": URL.format(401), "key": s["wake_key"], "ack_s": int(ACK_NEVER_FIRES_S)}})
         self.assertTrue(req["reply"].startswith("sign_"), req["reply"])
         self.assertTrue(req["packet"].startswith("WAKE ci-failed · PR #401"), req["packet"])
         self.assertIn("You own this wake. Next if you don't answer: a401/s2.", req["packet"])

@@ -3,7 +3,8 @@ to this machine's cos-actions Reason session.
 
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
           "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>,
-          "wake": {"pr": <its PR's URL>, "key": <its wake key>}, for a WAKE packet}
+          "wake": {"pr": <its PR's URL>, "key": <its wake key>, "ack_s": <the orchestrator's ack delay, s>}, for a WAKE
+          packet}
 Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
          value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
 
@@ -15,9 +16,10 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
-A WAKE typed into a live session is not typed into that Reason session again within the ack delay (COS_ACK_S, else
-COS_ACK_MIN, 15 minutes): a repeat of its conversation, Reason session, PR and wake key replies delivered and sends
-nothing. A session that ended and came back, or was resumed with the wake, is a new Reason session, so it gets it.
+A WAKE typed into a live session is not typed into that Reason session again within the ack delay (the request's
+ack_s, else this machine's COS_ACK_S, else COS_ACK_MIN, 15 minutes): a repeat of its conversation, Reason session, PR
+and wake key replies delivered and sends nothing. A session that ended and came back, or was resumed with the wake,
+is a new Reason session, so it gets it.
 A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
@@ -73,11 +75,12 @@ def parse(r):
         checks = (conv, ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"), reply)
     else:
         wake = r.get("wake", {"pr": "", "key": ""})
+        ack = wake.get("ack_s", 1) if isinstance(wake, dict) else None
         checks = (conv,
                   ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),
                    "a Rex block id or null"),
                   ("wake", isinstance(wake, dict) and isinstance(wake.get("pr"), str)
-                   and isinstance(wake.get("key"), str), "{pr, key}"),
+                   and isinstance(wake.get("key"), str) and type(ack) in (int, float) and ack > 0, "{pr, key, ack_s}"),
                   ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
                   ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
                   ("resume", isinstance(r.get("resume"), bool), "true or false"), reply)
@@ -352,7 +355,7 @@ def act(r):
         if not address:
             return "failed", off_reason(r)
         typed = (replies().get(mark) or {}).get("at") if mark else None
-        if typed is not None and time.time() - typed < ingress.ack_s():
+        if typed is not None and time.time() - typed < (r["wake"].get("ack_s") or ingress.ack_s()):
             return "delivered", f"typed to {address} {int(time.time() - typed)} s ago, within the ack delay"
         ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
         if not ok:
