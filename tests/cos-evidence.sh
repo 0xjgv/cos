@@ -274,9 +274,11 @@ refuses "record for another command" "cos-evidence: a: verify: for another comma
 # A passing record of another head, copied to where cos verify writes this one's.
 record "make test" pass 2222222222222222222222222222222222222222
 refuses "record for another head" "cos-evidence: a: verify: for another head; run cos verify"
-echo $$ >"${rec%.json}.running"
+# A run at the head holds its marker's lock: this shell's fd 8, locked by a python that has exited.
+exec 8>>"${rec%.json}.running"
+python3 -c 'import fcntl; fcntl.flock(8, fcntl.LOCK_EX | fcntl.LOCK_NB)'
 refuses "run in progress" "cos-evidence: a: verify: running; run cos verify"
-rm "${rec%.json}.running"
+exec 8>&-
 record "make test" pass
 got=$("$root/bin/cos-evidence" a) || fail "passing record: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha

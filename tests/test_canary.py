@@ -225,7 +225,7 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual(key, f"canary:{sha[:7]}:unknown")
         self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 3 failed "
                                "units passes run alone (test_queue.Queue), and claim.sh, test_board.Board were not "
-                               "rerun before the pass's limit, so it may still be a defect; load "
+                               "run alone to the end 3 times, so it may still be a defect; load "
                                f"{canary.result()['load']} on {os.cpu_count()} cores when the check started; `rm "
                                f"{self.state}/.canary/result.json` reruns the pass; log {canary.result()['log']}, and "
                                "a unit that fails again run alone is the defect")
@@ -255,15 +255,18 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual([(e["unit"], e["exit"]) for e in got],
                          [("-j9", None), ("$(touch${IFS}x)", None), ("a;b", None), ("claim.sh", 0)])
         self.assertFalse((self.repo / "x").exists())
-        record = dict(canary.result(), exit=2, triage=[dict(left, unit="test_board.Board"),
+        # test_queue.Queue failed the 2 reruns the pass's limit left time for.
+        twice = {"unit": "test_queue.Queue", "load": 1.5, "exit": None, "exits": [1, 1], "log": str(log)}
+        record = dict(canary.result(), exit=2, triage=[dict(left, unit="test_board.Board"), twice,
                                                        {"unit": "claim.sh", "load": 1.5, "exit": 0, "log": str(log)}])
         (self.state / ".canary/result.json").write_text(json.dumps(record))
         [text] = [t for _, t, _ in cli._canary_problems().values()]
-        self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 2 failed "
-                               "units passes run alone (claim.sh), and test_board.Board was not rerun before the pass's "
-                               f"limit, so it may still be a defect; load {record['load']} on {os.cpu_count()} cores "
-                               f"when the check started; `rm {self.state}/.canary/result.json` reruns the pass; log "
-                               f"{record['log']}, and a unit that fails again run alone is the defect")
+        self.assertEqual(text, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}; 1 of its 3 failed "
+                               "units passes run alone (claim.sh), and test_board.Board, test_queue.Queue were not run "
+                               f"alone to the end 3 times, so it may still be a defect; load {record['load']} on "
+                               f"{os.cpu_count()} cores when the check started; `rm {self.state}/.canary/result.json` "
+                               f"reruns the pass; log {record['log']}, and a unit that fails again run alone is the "
+                               "defect")
 
     def test_a_pass_is_no_problem_and_runs_again_only_for_a_new_main_or_version(self):
         first = self.commit()

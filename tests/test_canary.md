@@ -16,9 +16,12 @@ all of them passing alone makes `cos doctor`'s problem load or a flake and not a
 today's interrupted canary at b6f9bf5 replayed, its failed units passing alone, saying it may still be a defect since the check was interrupted before it ran every unit;
 a unit whose reruns alone fail, fail and pass (as test_teammate.OverReasonTest did) load or a flake and not a defect, each rerun's output in its log;
 a unit that fails alone 3 of 3 times a defect, each rerun's output in its log, its problem naming it, the `make test UNITS=` line to reproduce it, both logs and the end of its rerun's output, filed once;
-a rerun interrupted (scripts/test.py's `0 units (interrupted)` summary) and one killed before any summary no verdict, their exit null and their output kept, so the problem is `canary:<sha7>:unknown` and says they were not rerun and it may still be a defect;
+a rerun interrupted (scripts/test.py's `0 units (interrupted)` summary) and one killed before any summary no verdict, their exit null and their output kept, so the problem is `canary:<sha7>:unknown` and says they were not run alone to the end 3 times and it may still be a defect;
 a pass found load or a flake and filed, then, its `result.json` removed, a pass at the same SHA whose unit fails alone filed as a second item (`canary:<sha7>:load`, then `canary:<sha7>:defect`);
-a unit past the pass's deadline, or a name that is not a unit's (`-j9`, a `$(...)`, `a;b`), not rerun and never reaching make, and a problem with a unit not rerun saying it may still be a defect;
+a unit past the pass's deadline,
+or a name that is not a unit's (`-j9`, a `$(...)`, `a;b`),
+not rerun and never reaching make,
+and a problem with a unit not rerun and one whose 2 reruns before the limit failed (exits `[1, 1]`) saying neither was run alone to the end 3 times and it may still be a defect;
 a pass no problem and a plain line;
 a second pass at the same version and SHA running nothing, a new SHA or a new version running again, and a record from another version saying nothing;
 a held lock skipping the pass with one line and no record;

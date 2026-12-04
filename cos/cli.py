@@ -1752,8 +1752,9 @@ def _canary_failure(record, sha):
     except (OSError, TypeError):
         interrupted = False
     if left or interrupted:
-        why = f"{', '.join(left)} {'was' if len(left) == 1 else 'were'} not rerun before the pass's limit" if left \
-            else "the check was interrupted before it ran every unit"
+        was = "was" if len(left) == 1 else "were"
+        why = (f"{', '.join(left)} {was} not run alone to the end {canary.RERUNS} times" if left
+               else "the check was interrupted before it ran every unit")
         return "unknown", (
             f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
             f"run alone ({', '.join(str(e.get('unit')) for e in passed) or 'none'}), and {why}, so it may still be a "

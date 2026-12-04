@@ -1,3 +1,4 @@
+import fcntl
 import json
 import os
 import shutil
@@ -713,10 +714,9 @@ class MergeVerified(unittest.TestCase):
         path = self.verify_record(self.head)
         path.unlink()
         self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: no record"})
-        running = path.with_suffix(".running")
-        running.write_text(str(os.getpid()))
-        self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: running"})
-        running.unlink()
+        with path.with_suffix(".running").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: running"})
         path.write_text(passed(self.head, verdict="fail", why=["the check exited 2", "not run or failed: a.sh"]))
         self.assertEqual(self.verdicts(), {"a": f"lapse: not verified at {self.head[:7]}: the check exited 2"})
         path.write_text(passed(self.head))

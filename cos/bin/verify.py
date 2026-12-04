@@ -10,32 +10,35 @@ The task, $LEDGER_AS by default, is read with ledger show --json: its check and 
 dropped task, one with no check field (nothing to verify: cos evidence stays its gate), and a dirty worktree (commit
 first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the worktree's HEAD H, under
 <state root>/verify/ (COS_STATE, else ${XDG_STATE_HOME:-~/.local/state}/cos), it:
-  - holds H.running, holding its pid, while it runs: a second run at H refuses, and a marker whose pid is dead is
-    replaced;
-  - fetches origin's default branch (origin/HEAD, else main): its tip B is the base;
-  - checks H out, and B when B has scripts/test.py, with git worktree add --detach under work/ (hooks off), and
+  - holds an exclusive flock on H.running while it runs (the file stays after): a second run at H refuses, and a
+    marker no live run locks, as a SIGKILLed run leaves it, is no run;
+  - fetches origin's default branch (origin/HEAD, else main) into a ref of its own: its tip B is the base, and M,
+    the merge-base of B and H, is where H forked from it;
+  - checks H out, and M when B has scripts/test.py, with git worktree add --detach under work/ (hooks off), and
     removes each with git worktree remove --force when it ends, interrupted or not;
   - runs the check there as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process group, its
     output to H.log;
-  - audits the units when B's scripts/test.py lists them (--list): required, its list of B's tree; listed, its list
-    of H's tree; ok, the names on the run's `ok <secs>s <unit>` lines. It fails when the check exits non-zero, no
-    unit ran while B requires some, a listed unit has no ok line (not run or failed: <unit>), or a required unit is
-    not listed while the diff B...H (renames as a delete and an add) neither changes nor deletes its file (dropped:
-    <unit>; x.sh is tests/x.sh, test_m and test_m.Class are tests/test_m.py); a required unit whose file the diff
-    changes or deletes is removed in diff, which passes. With no runner at B that lists, units is null and the exit
-    alone judges;
-  - writes H.json through a temp file: sha, base, verifier (<cos version>@<commit>), command, exit, verdict (pass or
-    fail), why (each failure), units ({required, listed, ok} counts and {not_run, dropped, removed} names, or null),
-    wall_s, load (the 1-minute load average before and after the check), log and at (UTC).
-It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why and each unit removed in diff, one a line, and
+  - audits the units when B's scripts/test.py lists them (--list): required, its list of M's tree, so a unit B
+    gained after H forked is not H's to run; listed, its list of H's tree; ok, the names on the run's
+    `ok <secs>s <unit>` lines. It fails when the check exits non-zero, no unit ran while M requires some, a listed
+    unit has no ok line (not run or failed: <unit>), or a required unit is not listed while the diff M..H (renames
+    as a delete and an add) neither changes nor deletes its file (dropped: <unit>; x.sh is tests/x.sh, test_m and
+    test_m.Class are tests/test_m.py); a required unit whose file the diff changes or deletes is removed in diff,
+    which passes. With no runner at B that lists, units is null and the exit alone judges;
+  - writes H.json through a temp file: sha, base (B), merge_base (M), verifier (<cos version>@<commit>), command,
+    exit, verdict (pass or fail), why (each failure), units ({required, listed, ok} counts and {not_run, dropped,
+    removed} names, or null), wall_s, load (the 1-minute load average before and after the check), log and at (UTC).
+It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests it skipped, one a line, and
 exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no record).
 
---judge is the one reading of a record (cos evidence runs it; review_queue.py and standing.py import judge): it exits 0
-printing the record's path when the record at exactly sha passed and ran command, else 1 printing why: running (a live
-run's marker at sha), no record, for another head, for another command, or the record's first why.
+read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py and standing.py
+import, removed, which review_queue.py imports, and cos/cli.py's doctor, which reads wall_s. --judge exits 0 printing
+the record's path when the record at exactly sha passed and ran command, else 1 printing why: running (a run holds the
+marker's lock at sha), no record, for another head, for another command, or the record's first why.
 
 Runs under the system python3 (3.9); stdlib only.
 """
+import fcntl
 import json
 import os
 import re
@@ -53,6 +56,8 @@ import profiles
 HERE = Path(__file__).resolve().parent
 USAGE = "usage: cos verify [<task>]"
 NO_RECORD, RUNNING = "no record", "running"
+# scripts/test.py's summary line: a skipped test prints ok like a passing one, so its count is shown, never judged.
+SKIPPED = re.compile(r"^\d+ units(?: \(interrupted\))?, \d+ failed, (\d+) tests skipped,", re.M)
 SHA = re.compile(r"[0-9a-f]{40,64}")
 # The runner's line for a unit that passed: ok, its seconds, its name.
 OK = re.compile(r"^ok\s+[0-9.]+s (\S+)$", re.M)
@@ -80,18 +85,19 @@ def read(sha):
     return r if isinstance(r, dict) else None
 
 
-def alive(marker):
-    """Whether a live process's pid is in marker."""
+def locked(marker):
+    """Whether a run holds marker's lock now: this one could not take it, and holds none after."""
     try:
-        pid = int(marker.read_text())
-        if pid > 0:
-            os.kill(pid, 0)
-            return True
-    except PermissionError:
+        fd = os.open(marker, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
         return True
-    except (OSError, ValueError):
-        pass
-    return False
+    finally:
+        os.close(fd)
 
 
 def judge(sha, command):
@@ -99,7 +105,7 @@ def judge(sha, command):
     r = read(sha)
     if r and r.get("sha") == sha and r.get("command") == command and r.get("verdict") == "pass":
         return None
-    if SHA.fullmatch(sha) and alive(records() / f"{sha}.running"):
+    if SHA.fullmatch(sha) and locked(records() / f"{sha}.running"):
         return RUNNING
     if r is None:
         return NO_RECORD
@@ -111,10 +117,14 @@ def judge(sha, command):
     return str(why[0]) if isinstance(why, list) and why else "failed"
 
 
-def removed(sha):
-    """The units the record at sha lists as removed in diff."""
-    units = (read(sha) or {}).get("units")
-    return [str(u) for u in units.get("removed") or []] if isinstance(units, dict) else []
+def notes(sha):
+    """What the record at sha passed with that weakens a test, for the human to see: the units removed in diff and the
+    tests the run skipped."""
+    r = read(sha) or {}
+    units, skipped = r.get("units"), r.get("skipped")
+    removed = [str(u) for u in units.get("removed") or []] if isinstance(units, dict) else []
+    return ([f"removed in diff: {', '.join(removed)}"] if removed else []) + \
+        ([f"{skipped} tests skipped"] if isinstance(skipped, int) and skipped > 0 else [])
 
 
 def git(*args):
@@ -157,33 +167,28 @@ def clean(name, wt):
 
 
 def claim(marker):
-    """Whether this run now holds marker, created holding its pid in one step (a link of a written file), so no reader
-    sees it empty; False while a live run holds it. A dead run's marker is replaced."""
-    tmp = marker.with_name(f".{marker.name}.{os.getpid()}")
-    tmp.write_text(str(os.getpid()))
+    """marker's descriptor, holding its exclusive lock until it is closed or this process ends, else None while
+    another run holds it. The file stays: unlinked, a run could lock its old inode while the next locks a new one."""
+    fd = os.open(marker, os.O_RDWR | os.O_CREAT, 0o644)
     try:
-        for _ in range(2):
-            try:
-                os.link(tmp, marker)
-                return True
-            except FileExistsError:
-                if alive(marker):
-                    return False
-                # shortcut: two runs that find one dead marker at once can both replace it and both run, writing the
-                # same record at twice the load; lock the marker (flock) if that load ever matters.
-                marker.unlink(missing_ok=True)
-        return False
-    finally:
-        tmp.unlink()
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+    except BlockingIOError:
+        os.close(fd)
+        return None
 
 
 def base_tip(wt):
-    """The tip of origin's default branch, fetched now."""
+    """The tip of origin's default branch, fetched now into a ref of this run's own, which no other fetch moves."""
     ref = subprocess.run([*GIT, "-C", wt, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
                          capture_output=True, text=True).stdout.strip()
     default = ref[len("origin/"):] if ref.startswith("origin/") else "main"
-    git("-C", wt, "fetch", "-q", "origin", default)
-    return git("-C", wt, "rev-parse", "--verify", "FETCH_HEAD^{commit}")
+    mine = f"refs/cos-verify/base-{os.getpid()}"
+    try:
+        git("-C", wt, "fetch", "-q", "origin", f"+refs/heads/{default}:{mine}")
+        return git("-C", wt, "rev-parse", "--verify", f"{mine}^{{commit}}")
+    finally:
+        subprocess.run([*GIT, "-C", wt, "update-ref", "-d", mine], capture_output=True)
 
 
 def check_out(wt, tree, commit, added):
@@ -220,9 +225,10 @@ def unit_file(unit):
     return f"tests/{unit}" if unit.endswith(".sh") else f"tests/{unit.split('.')[0]}.py"
 
 
-def audit(wt, base, sha, runner, base_tree, head_tree, output):
-    """(units, why): the run's units judged by base's runner; (None, []) when it lists none (no --list)."""
-    required = listed(runner, base_tree)
+def audit(wt, fork, sha, runner, fork_tree, head_tree, output):
+    """(units, why): the run's units judged by the base's runner, those of fork_tree (the tree of fork, the merge-base)
+    required; (None, []) when it lists none (no --list)."""
+    required = listed(runner, fork_tree)
     if required is None:
         return None, []
     ok = set(OK.findall(output))
@@ -230,7 +236,7 @@ def audit(wt, base, sha, runner, base_tree, head_tree, output):
     if heads is None:
         return ({"required": len(required), "listed": 0, "ok": len(ok), "not_run": [], "dropped": [], "removed": []},
                 ["the base's runner could not list the head's units"])
-    changed = set(git("-C", wt, "diff", "--name-only", "--no-renames", f"{base}...{sha}").splitlines())
+    changed = set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, sha).splitlines())
     gone = [u for u in required if u not in heads]
     units = {"required": len(required), "listed": len(heads), "ok": len(ok),
              "not_run": [u for u in heads if u not in ok],
@@ -258,31 +264,34 @@ def run(name):
     sha = clean(name, wt)
     root = records()
     root.mkdir(parents=True, exist_ok=True)
-    marker, path, log = (root / f"{sha}{x}" for x in (".running", ".json", ".log"))
-    if not claim(marker):
+    path, log = root / f"{sha}.json", root / f"{sha}.log"
+    held = claim(root / f"{sha}.running")
+    if held is None:
         raise Refused(f"{name}: a run at {sha[:7]} is in progress")
     added = []
     try:
         base = base_tip(wt)
+        fork = git("-C", wt, "merge-base", base, sha)
         work = root / "work" / f"{sha[:7]}-{os.getpid()}"
         check_out(wt, work, sha, added)
         with tempfile.TemporaryDirectory(prefix="cos-verify-") as tmp:
-            runner, base_tree = Path(tmp) / "test.py", work.with_name(work.name + "-base")
+            runner, fork_tree = Path(tmp) / "test.py", work.with_name(work.name + "-base")
             with runner.open("wb") as out:
                 has_runner = subprocess.run([*GIT, "-C", wt, "cat-file", "blob", f"{base}:scripts/test.py"],
                                             stdout=out, stderr=subprocess.DEVNULL).returncode == 0
             if has_runner:
-                check_out(wt, base_tree, base, added)
+                check_out(wt, fork_tree, fork, added)
             load = [os.getloadavg()[0]]
             start = time.monotonic()
             code = execute(check, work, log)
             wall = round(time.monotonic() - start)
             load.append(os.getloadavg()[0])
-            units, why = audit(wt, base, sha, runner, base_tree, work, log.read_text(errors="replace")) \
+            units, why = audit(wt, fork, sha, runner, fork_tree, work, log.read_text(errors="replace")) \
                 if has_runner else (None, [])
         why = ([f"the check exited {code}"] if code else []) + why
-        record = {"sha": sha, "base": base, "verifier": verifier(), "command": check, "exit": code,
-                  "verdict": "fail" if why else "pass", "why": why, "units": units, "wall_s": wall,
+        record = {"sha": sha, "base": base, "merge_base": fork, "verifier": verifier(), "command": check, "exit": code,
+                  "verdict": "fail" if why else "pass", "why": why, "units": units, "skipped": skipped(log),
+                  "wall_s": wall,
                   "load": [round(x, 2) for x in load], "log": str(log),
                   "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
         tmp = path.with_name(f".{path.name}.{os.getpid()}")
@@ -295,7 +304,13 @@ def run(name):
                                   text=True)
             if gone.returncode:
                 print(f"cos verify: could not remove {tree}: {gone.stderr.strip()}", file=sys.stderr)
-        marker.unlink(missing_ok=True)
+        os.close(held)
+
+
+def skipped(log):
+    """The tests the run's last scripts/test.py summary counts as skipped, else None."""
+    found = SKIPPED.findall(log.read_text(errors="replace"))
+    return int(found[-1]) if found else None
 
 
 def main(argv):
@@ -304,7 +319,7 @@ def main(argv):
             print("usage: verify.py --judge <sha> <command>", file=sys.stderr)
             return 2
         why = judge(argv[1], argv[2])
-        print(why or records() / f"{argv[1]}.json")
+        print(why or "; ".join([str(records() / f"{argv[1]}.json"), *notes(argv[1])]))
         return 1 if why else 0
     name = argv[0] if argv else os.environ.get("LEDGER_AS") or ""
     if len(argv) > 1 or not name or name.startswith("-"):
@@ -321,7 +336,7 @@ def main(argv):
         print(f"cos verify: {name}: interrupted; no record written", file=sys.stderr)
         return 130
     print(f"verify: {record['verdict']} at {record['sha'][:7]} in {record['wall_s']}s: {path}")
-    for line in record["why"] + [f"removed in diff: {u}" for u in (record["units"] or {}).get("removed", [])]:
+    for line in record["why"] + notes(record["sha"]):
         print(line)
     return 0 if record["verdict"] == "pass" else 1
 

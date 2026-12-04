@@ -1623,19 +1623,22 @@ and a read-only object store refuses a clean base merge.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
-`cos verify` is the installed cos, never the lead's branch, so the lead cannot change what judges its head.
+`cos verify` is the installed cos and the base's runner, never the lead's branch, so no commit of the lead's changes the code that judges its head.
+The record it writes is a file the lead's own Unix user can write too (see the open risks).
 It refuses a done task,
 one with no check field and a dirty worktree,
-fetches origin's default branch as the base,
-checks the head out with `git worktree add --detach` under `<state root>/verify/work/` (the base too, when it has `scripts/test.py`),
+fetches origin's default branch into a ref of its own as the base,
+checks the head out with `git worktree add --detach` under `<state root>/verify/work/` (and the head's merge-base with the base, when the base has `scripts/test.py`),
 runs the check there as `cos check` does,
 in its own process group,
 and removes both worktrees after.
-The base's `scripts/test.py --list --root <tree>` names the units: those of the base's tree are required, those of the head's tree must each print an `ok` line in the run.
-A head fails when the check exits non-zero, no unit ran while the base requires some, a listed unit has no `ok` line (not run or failed), or a required unit is gone while the diff from the base leaves its file alone (dropped);
+The base's `scripts/test.py --list --root <tree>` names the units: those of the merge-base's tree are required, so a unit main gained after the branch forked is not the head's to run, and those of the head's tree must each print an `ok` line in the run.
+A head fails when the check exits non-zero, no unit ran while the merge-base requires some, a listed unit has no `ok` line (not run or failed), or a required unit is gone while the diff from the merge-base leaves its file alone (dropped);
 a required unit whose file the diff changes or deletes is removed in diff, which passes, and `cos queue` names it on the PR's row.
+A test the run skips prints `ok` like one that passes, so the record counts the run's skipped tests (`skipped`) and never judges them; `cos queue` shows the count on the PR's row and `cos evidence` on its verify line, beside the units removed in diff.
 A base with no such runner judges by the exit alone (`units: null`).
-The verdict is `<state root>/verify/<sha>.json`, beside `<sha>.log` and, while a run holds that SHA, `<sha>.running` with its pid: `sha`, `base`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `wall_s`, `load` and `at`.
+The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `merge_base`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `wall_s`, `load` and `at`.
+Beside it are `<sha>.log` and `<sha>.running`, whose `flock` a run holds while it runs at that SHA; a marker no run locks, as a killed run leaves it, is no run.
 Keyed by the SHA alone,
 a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
 `cos merge-verified` waits on none or a run in progress and lapses on a failed one or one of another command,
@@ -1645,7 +1648,11 @@ so the chief never asks it.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development and the canary; nothing reads that log as evidence.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
+the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;
 the base is origin in the lead's repo config, which the lead can point elsewhere;
+the base is origin's default branch, so a stacked PR is audited against it, not against the PR's own base;
+a repo with no `origin/HEAD` is audited against origin's `main`, and refused when origin has none;
+a SIGKILLed run leaves its worktrees under `<state root>/verify/work/`, and records are never pruned;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).
@@ -1878,7 +1885,7 @@ A new verdict at the same SHA is a new key, so a pass rerun with `rm` that turns
 | `cos/serve.py` | `cos serve`: the endpoint, the host, the doctor, distill and the canary as threads of the one process launchd keeps alive |
 | `cos/canary.py` | The canary `cos serve` runs on the orchestrator: the installed `cos check` on the cos repo's main, each failed unit rerun alone, and the record `cos doctor` reads |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its subscribe, wake order, report, failover, session, ack and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
-| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `cost.py` is `cos cost`; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `improve.py` is `cos improve`, which imports it; `verify.py` is `cos verify` and the one reader of its records (`judge`), which `cos evidence`, `cos queue` and `cos merge-verified` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
+| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `cost.py` is `cos cost`; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `improve.py` is `cos improve`, which imports it; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `removed`), which `cos evidence`, `cos queue`, `cos merge-verified` and `cos doctor` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |

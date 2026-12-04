@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import http.client
 import json
@@ -258,12 +259,13 @@ class Queue(unittest.TestCase):
         (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[])))
         self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
         (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[],
-                                                            units={"removed": ["test_b.B2", "c.sh"]})))
-        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line} (removed in diff: test_b.B2, c.sh)")
+                                                            units={"removed": ["test_b.B2", "c.sh"]}, skipped=2)))
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line} (removed in diff: test_b.B2, c.sh; 2 tests skipped)")
         # A run at its head in progress: still stalled, saying so.
         (verify / f"{sha}.json").unlink()
-        (verify / f"{sha}.running").write_text(str(os.getpid()))
-        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
+        with (verify / f"{sha}.running").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
 
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
@@ -719,7 +721,8 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), [
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
             "approve, to merge when verified: cos merges it at this head or one that only merges its base, once its "
-            "checks, cos evidence and cos check pass there; a commit of your own ends the approval"])
+            "checks, cos evidence and the cos verify record of its check pass there; a commit of your own ends the "
+            "approval"])
         merging = {i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i.get("merging")}
         self.assertEqual(merging, {"cos-x:ready:h", "cos-x:ready:r"})
         # Lapsed, h is back; once r's PR reads merged, it is after nothing.

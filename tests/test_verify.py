@@ -1,9 +1,9 @@
 """Covers cos verify (cos/bin/verify.py) on a scratch repo: its record, its unit audit by the base's runner, judge."""
+import fcntl
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,6 +27,13 @@ if not os.path.exists(os.path.join(os.path.dirname(__file__), "skip_b2")):
             pass
 """
 UNITS = ["a.sh", "test_b.B1", "test_b.B2"]
+# A class main adds to tests/test_b.py after the lead branched.
+B3 = """
+
+class B3(unittest.TestCase):
+    def test_three(self):
+        pass
+"""
 
 
 class Verify(unittest.TestCase):
@@ -102,16 +109,17 @@ class Verify(unittest.TestCase):
         self.assertRegex(r.stdout, rf"^verify: pass at {sha[:7]} in \d+s: {path}\n$")
         rec = self.record(sha)
         base = self.git(self.tmp / "origin.git", "rev-parse", "main")
-        self.assertEqual({k: rec[k] for k in ("sha", "base", "verifier", "command", "exit", "verdict", "why", "units")},
-                         {"sha": sha, "base": base, "verifier": "0.0.0@", "command": "make test", "exit": 0,
-                          "verdict": "pass", "why": [],
+        self.assertEqual({k: rec[k] for k in ("sha", "base", "merge_base", "verifier", "command", "exit", "verdict",
+                                              "why", "units")},
+                         {"sha": sha, "base": base, "merge_base": base, "verifier": "0.0.0@", "command": "make test",
+                          "exit": 0, "verdict": "pass", "why": [],
                           "units": {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [], "removed": []}})
         self.assertEqual(len(rec["load"]), 2)
         self.assertIn("ok", Path(rec["log"]).read_text())
-        # Its own worktrees and marker are gone; the lead's is as it was.
+        # Its own worktrees and the ref it fetched the base into are gone; the lead's worktree is as it was.
         self.assertEqual(self.git(self.wt, "worktree", "list", "--porcelain").count("worktree "), 1)
         self.assertEqual(list((self.tmp / "state/verify/work").iterdir()), [])
-        self.assertFalse((self.tmp / "state/verify" / f"{sha}.running").exists())
+        self.assertEqual(self.git(self.wt, "for-each-ref", "refs/cos-verify"), "")
         self.assertEqual(self.git(self.wt, "status", "--porcelain"), "")
         self.assertEqual(self.judge(sha), (0, str(path)))
         # A record binds its SHA and command: a later commit has none, and another command is not this one.
@@ -163,14 +171,48 @@ class Verify(unittest.TestCase):
         sha = self.commit({"tests/test_c.py": TEST_B}, delete=["tests/test_b.py"])
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
-                         (0, ["removed in diff: a.sh", "removed in diff: test_b.B1", "removed in diff: test_b.B2"]))
+                         (0, ["removed in diff: a.sh, test_b.B1, test_b.B2"]))
         self.assertEqual(self.record(sha)["units"]["listed"], 2)
+
+    def test_a_test_the_head_skips_passes_and_is_counted(self):
+        skip = TEST_B.replace("    def test_one", "    @unittest.skip('x')\n    def test_one")
+        sha = self.commit({"tests/test_b.py": skip})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, ["1 tests skipped"]))
+        self.assertEqual(self.record(sha)["skipped"], 1)
+        self.assertTrue(self.judge(sha)[1].endswith(f"{sha}.json; 1 tests skipped"), self.judge(sha))
 
     def test_a_unit_gone_while_the_diff_leaves_its_file_alone_fails_as_dropped(self):
         sha = self.commit({"tests/skip_b2": ""})
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, ["dropped: test_b.B2"]))
         self.assertEqual(self.record(sha)["units"]["dropped"], ["test_b.B2"])
+
+    def main_moves_on(self, files):
+        """main's new tip, after a commit of files the lead's branch does not have."""
+        self.write(self.seed, files)
+        self.git(self.seed, "add", "-A")
+        self.git(self.seed, "commit", "-qm", "main moves on")
+        self.git(self.seed, "push", "-q", str(self.tmp / "origin.git"), "main")
+        return self.git(self.seed, "rev-parse", "HEAD")
+
+    def test_a_unit_main_adds_after_the_branch_point_is_not_required(self):
+        fork = self.git(self.wt, "rev-parse", "HEAD")
+        tip = self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
+        sha = self.commit()
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+        rec = self.record(sha)
+        self.assertEqual((rec["base"], rec["merge_base"], rec["units"]),
+                         (tip, fork, {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [],
+                                      "removed": []}))
+
+    def test_a_class_main_adds_to_a_file_the_head_changes_is_not_removed_in_diff(self):
+        self.main_moves_on({"tests/test_b.py": TEST_B + B3})
+        sha = self.commit({"tests/test_b.py": TEST_B + "\n\n# edited\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+        self.assertEqual(self.record(sha)["units"]["removed"], [])
 
     def test_a_base_whose_runner_lists_nothing_judges_by_the_exit_alone(self):
         # main moves to a runner with no --list, as every base before cos verify has.
@@ -187,19 +229,21 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, ["the check exited 2"]))
         self.assertIsNone(self.record(sha)["units"])
 
-    def test_a_live_run_holds_its_sha_and_a_dead_ones_marker_is_replaced(self):
+    def test_a_run_holds_its_sha_by_a_lock_on_its_marker_and_a_marker_no_one_locks_is_no_run(self):
         sha = self.commit()
         marker = self.tmp / "state/verify" / f"{sha}.running"
         marker.parent.mkdir(parents=True)
-        marker.write_text(str(os.getpid()))
-        self.assertEqual(self.judge(sha), (1, "running"))
-        r = self.verify("a")
-        self.assertEqual((r.returncode, r.stderr), (2, f"cos verify: a: a run at {sha[:7]} is in progress\n"))
-        dead = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
-        marker.write_text(dead.stdout.strip())
+        # A marker left behind (a SIGKILLed run's) is no run, even one holding a live pid this user cannot signal.
+        marker.write_text("1")
         self.assertEqual(self.judge(sha), (1, "no record"))
+        with marker.open() as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(self.judge(sha), (1, "running"))
+            r = self.verify("a")
+            self.assertEqual((r.returncode, r.stderr), (2, f"cos verify: a: a run at {sha[:7]} is in progress\n"))
         self.assertEqual(self.verify("a").returncode, 0)
-        self.assertFalse(marker.exists())
+        with marker.open() as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the run let go of it
         # A record copied to another SHA's name is for another head.
         other = self.commit({"y.txt": "y\n"})
         shutil.copy(self.tmp / "state/verify" / f"{sha}.json", self.tmp / "state/verify" / f"{other}.json")

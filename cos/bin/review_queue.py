@@ -21,7 +21,7 @@ No gh call and no write. Ranked:
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
               nothing open), oldest head first, and, on a task with a check field, cos verify's
-              record at its head passing (verify.judge), its ask ending (removed in diff: <units>)
+              record at its head passing (verify.judge), its ask ending (removed in diff: <units>; <n> tests skipped)
               when the record lists any; one held by its after field (an open task whose PR
               has not merged, or a name no task has) names it as after, and only a standing
               approval approves it; one whose
@@ -157,7 +157,8 @@ LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing ap
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
 WAITS = "standing-waits:"  # its note of what it waits on: standing-waits:<seq>@<sha7>: why
 WHEN_VERIFIED = (", to merge when verified: cos merges it at this head or one that only merges its base, once its "
-                 "checks, cos evidence and cos check pass there; a commit of your own ends the approval")
+                 "checks, cos evidence and the cos verify record of its check pass there; a commit of your own ends "
+                 "the approval")
 
 
 def lead_pane(t, live, reads, env=None):
@@ -367,11 +368,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             checked = s.get("ready") and not merging and f.get("check")
             unverified = verify.judge(s["sha"], f["check"]) if checked else None
             if merging or s.get("ready") and not unverified:
-                removed = verify.removed(s["sha"]) if checked else []
+                notes = verify.notes(s["sha"]) if checked else []
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merging when verified: {merging}" if merging
                     else f"merge {line}" + (f" after {after}" if after else "")
-                    + (f" (removed in diff: {', '.join(removed)})" if removed else ""), sha=s["sha"],
+                    + (f" ({'; '.join(notes)})" if notes else ""), sha=s["sha"],
                     held=held(f, s["sha"]), title=title, after=after,
                     base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
             elif unverified:
