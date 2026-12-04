@@ -1091,7 +1091,8 @@ Its phase is `offered`, `held` or `retry` for its one live offer, which only the
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late timer or offer of a key the PR has moved past changes nothing: `Owner.offer` sends only while its key is the current one, offered to its session with its `gen`, and that session has not declined.
 A late report changes nothing either but a `delivered` one, which records that the wake reached its session, so that session can ack it while nothing has answered it.
-A known limit: a `delivered` report held up past a close and reopen of the PR, past its session's restart or past the upgrade below, counts for the wake as it stands then, so that session can ack it before the new delivery reaches it.
+It counts only when its `Owner` took the offer up no sooner than the wake first went to that session: a read of the PR merged or closed drops its wakes, so a report from before reaches none the reopened PR offers.
+A known limit: a `delivered` report held up past its session's restart counts for the wake as it stands then, so that session can ack it before the new delivery reaches it.
 A known limit, late or duplicate and never lost: a `cos watch --take` from the session a retry or an offer in flight already names sends it nothing new;
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;
 a retry that goes on to a session that never read the wake, its offers unread, pops up the human once its backoff reaches the cap;
@@ -1127,7 +1128,9 @@ It types a wake into one session at most once per ack delay,
 the `ack_s` the request carries from the orchestrator: a request with the same wake key and packet text for the same Reason session (its `since`) and address within it replies `delivered` and sends nothing,
 while another key or changed text is typed.
 It dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, or past a week, how long the host keeps a mark in `deliveries.json`.
-A known limit: a PR closed and reopened inside the ack delay whose wake's packet comes back byte for byte is not typed again into the same Reason session, though the PR records it delivered.
+A known limit, late by up to one ack delay: a PR closed and reopened inside the ack delay whose wake's packet comes back byte for byte is not typed again into the same Reason session, though the PR records it delivered;
+that session's ack timer hands the wake to the next session, or with none left the wake goes `missed` and pops up the human.
+While every other session's host never answers, though, that session's read keeps the unread offers to them from popping up the human, as for any wake a session read: the wake is lost until one answers or that session resumes.
 A send Reason only queued (its `queued:` receipt: the session went offline since `who`) replies `failed` and marks nothing.
 A known limit: should that session come back and read the queued packet while another session holds the wake, its `cos ack` gets `acked: false`, since the PR never saw the wake reach it.
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack: a wake offered to it again inside that delay keeps its deadline, and one offered after the delay ran out, or asked for with `cos watch --take`, starts a new one at its delivery;

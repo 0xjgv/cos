@@ -3,6 +3,7 @@ A push of another head by a session a wake was sent to, made in a second after t
 a push from before the send, or in its second, answers nothing, since a push's time is whole seconds.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late timer of a key the PR has moved past changes nothing, a late report nothing but a `delivered` one, which lets its session ack the wake, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
+A late `delivered` report counts only when its `Owner` took the offer up no sooner than the wake first went to that session, so one from before a close and reopen lets no one ack the wake the reopened PR offers.
 `Owner.offer` sends the packet, the read its CI round counts from, and the session's machine, pane and cwd as its read of the PR before the send holds them, so a read that rebuilt the packet or a resume that moved the session while the offer was queued counts.
 That read is `PR.offering`, a shared handler that returns only what the offer reads, where it was the PR's whole state, which past Restate's 32 MiB message cap would leave the wake `offered` with no send, report or timer.
 A read of the live offer's key keeps the packet it rebuilds before the read itself, so `Owner.offer` never finds that read with an older read's packet.
@@ -48,6 +49,9 @@ and a session that ended and came back is a new Reason session and gets it.
 The host dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, which it accepts, or past a week, how long it keeps a mark.
 A send Reason only queued for a session gone offline since `who` replies `failed` and marks nothing.
 A host on an earlier build ignores the unknown `wake` key and types every request, so until each machine updates, a wake that comes back unanswered is typed again there.
+A known limit, late by up to one ack delay: a PR closed and reopened inside the ack delay at the same head and flags brings its wake's packet back byte for byte, which the host does not type again into the same Reason session though it replies `delivered`;
+that session's ack timer hands the wake to the next session, or with none left it goes missed and pops up the human.
+While every other session's host never answers, though, that session's read keeps their unread offers from popping up the human: the wake is lost until one answers or that session resumes.
 The PR's next handler, any but `PR.get`, builds `wakes` from an earlier build's fields and only then clears them, the same records whenever it runs: a `delivered` key is answered (`legacy`), and a `pending` or `missed` key is `stale` with its packet and no send, read or backoff;
 so a PR holding a pending or missed wake at the upgrade has that wake offered once more, with a packet built from the read that settles its key, and an earlier build's offer or ack timer still on its way matches nothing, the next read offering the wake again.
 A read of the PR merged or closed drops an earlier build's fields with its wakes,
@@ -56,7 +60,7 @@ an earlier build's fields and `settle` too,
 so its key settles anew and is offered again.
 `cos durable status` counts the PRs that still hold each one (`PR pending`, `PR missed`, `PR delivered`, `PR wake`, `PR backoff`), in place of the `pending phase`, `pending tried` and `pending to` rows.
 `PR.timeout` still accepts an earlier build's whole pending wake as its argument.
-Known limits: a `delivered` report held up past a close and reopen of the PR, its session's restart or the upgrade counts for the wake as it stands then, so that session can ack it before the new delivery reaches it;
+Known limits: a `delivered` report held up past its session's restart counts for the wake as it stands then, so that session can ack it before the new delivery reaches it;
 and a session that reads a packet Reason only queued for it, while another session holds the wake, gets `acked: false` from `cos ack`.
 A known limit, late or duplicate and never lost: a `cos watch --take` from the session a retry or an offer in flight already names sends it nothing new;
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;

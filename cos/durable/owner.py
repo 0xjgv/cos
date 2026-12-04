@@ -159,7 +159,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     ctx.set("prs", {**prs, url: dict(e, delivery=dict(reply, to=person, at=now))})
     ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result,
                                              "why": "deliver failed" if result == "failed" else "", "address": "",
-                                             "started": reply["result"] == "resumed"},
+                                             "started": reply["result"] == "resumed", "at": now},
                     idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
 
 

@@ -677,12 +677,14 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
 
 @pr.handler()
 async def report(ctx: restate.ObjectContext, arg: dict) -> None:
-    """An Owner's answer to an offer, {owner, key, gen, result, why, address, started}: delivered makes it the owner
-    and arms its ack timer (started: its machine resumed it with the wake); failed marks it offline with why and
+    """An Owner's answer to an offer, {owner, key, gen, result, why, address, started, at}: delivered makes it the
+    owner and arms its ack timer (started: its machine resumed it with the wake); failed marks it offline with why and
     offers the wake to the next; unread (its machine replied unknown, or not at all) leaves the wake to the next
     read, or, in a failover, to a retry timer. Or to an end notice, {owner, end: true, ok}. A delivered report of an
     offer no longer the live one (a read moved past it, another session took it) records only that it reached its
-    session, which can then ack the wake; any other report of such an offer changes nothing."""
+    session, which can then ack the wake, when the Owner took that offer up (at) no sooner than the wake's record first
+    went to that session: a close drops the records, so a report from before it reaches none the reopened PR builds.
+    Any other report of such an offer changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
     if not isinstance(who, str) or not conversation(who):
         raise restate.TerminalError(f"PR.report: {arg!r} names no Owner")
@@ -708,12 +710,14 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))
     if not isinstance(key, str) or not isinstance(gen, str) or result not in RESULTS \
-            or not isinstance(why, str) or result == "failed" and not why or not isinstance(address, str):
-        raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address}}")
+            or not isinstance(why, str) or result == "failed" and not why or not isinstance(address, str) \
+            or not isinstance(arg.get("at", 0), int):
+        raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address, at}}")
     wakes, now = await load(ctx), await ctx.time()
     rec = wakes.get(key)
     if not rec or (rec["phase"], rec.get("gen"), rec.get("to")) != ("offered", gen, who):
-        if rec and rec["phase"] != "answered" and result == "delivered" and who in rec["sent"]:
+        if rec and rec["phase"] != "answered" and result == "delivered" and who in rec["sent"] \
+                and arg.get("at", -1) >= rec["sent"][who]:
             wakes[key] = dict(rec, read={**rec["read"], who: began(rec, who, now)})
             await save(ctx, wakes)
         return

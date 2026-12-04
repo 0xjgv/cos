@@ -604,6 +604,40 @@ class PopupTests(unittest.TestCase):
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class ReopenTests(unittest.TestCase):
+    """A PR closed and reopened: its wake records go at the close, and the reopened PR's records start anew."""
+
+    CLOSE, REOPEN = [["observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}, 200]], \
+        [["observe", {"s": read(pending=True), "cycle": "c2"}, 300], ["observe", {"s": read(), "cycle": "c3"}, 360]]
+
+    def test_a_delivered_report_from_before_a_close_lets_no_one_ack_the_wake_the_reopened_pr_offers(self):
+        # A's Owner took the offer up at 100; its delivered report comes after the close, and again after the reopen
+        # offered the key to A anew, before that offer's own report.
+        state = dict(due(packet="P", phase="offered", to=A, gen="g1", at=iso(100), tried=[], sent={A: 100}),
+                     subscribers=[entry(A), entry(B)], owner=A)
+        late = {"owner": A, "key": K, "gen": "g1", "result": "delivered", "why": "", "address": "", "started": False,
+                "at": 100}
+        got = steps(state, *self.CLOSE, ["report", late, 210], *self.REOPEN, ["report", late, 370],
+                    ["ack", {"conv": A, "reason": "done", "ask": False}, 380])
+        self.assertEqual(["wakes" in s["state"] for s in got[:2]], [False, False])
+        self.assertEqual([to for to, _ in offers(got[3])], [A])
+        self.assertEqual((got[4]["state"]["wakes"][K]["read"], got[5]["returned"]["acked"]), ({}, False))
+
+    def test_a_wake_reopened_inside_its_ack_delay_and_not_typed_again_goes_on_at_its_ack_timer(self):
+        # A read the wake at 100. Its host typed that packet inside the ack delay, so for the reopened PR's offer it
+        # replies delivered and types nothing; A's ack timer hands the wake on, or with no one left pops up the human.
+        for why, more, then in (("to the next session", [entry(B)], ([B], [])),
+                                ("missed", [], ([], [f"popup:{K}"]))):
+            with self.subTest(why):
+                state = dict(due(packet="P", phase="held", to=A, gen="g1", at=iso(100), tried=[], sent={A: 100},
+                                 read={A: 100}), subscribers=[entry(A), *more], owner=A)
+                got = steps(state, *self.CLOSE, *self.REOPEN, reported(A, "inv_2", at=370),
+                            ["timeout", {"key": K, "to": A, "gen": "inv_2"}, 970])
+                self.assertEqual(timers(got[3]), [600.0])
+                self.assertEqual(([to for to, _ in offers(got[4])], popups(got[4])), then)
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class OwnerOfferTests(unittest.TestCase):
     PR = {"subscribers": [entry(A), entry(B)], "last": last(),
           "wakes": {K: record(packet="P", phase="offered", to=A, gen="g1", at=iso(0), tried=[], sent={A: 0})}}
