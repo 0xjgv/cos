@@ -652,7 +652,7 @@ class Watchdog(unittest.TestCase):
         missed = "b" * 40 + "/conflict/"
         self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40),
                                          subscribers=[dict(watch, status="offline")],
-                                         missed={"key": missed, "packet": "WAKE conflict"})
+                                         wakes=missed_wake(missed, "WAKE conflict"))
         self.tick(MIN)
         self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
         self.assertEqual(self.sent()[0][1], f"cos watchdog: {self.PR} needs conflict and no session can take its wake "
