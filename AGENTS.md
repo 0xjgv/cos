@@ -24,7 +24,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
 `cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `flag.py` for its ring, `ingress.py`, `prstate.py` and `review_queue.py`),
-`distill.py` imports `actions.py`,
+`distill.py` imports `actions.py` and `ideas.py` (the suggestion box's triage, which imports `flag.py`),
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,

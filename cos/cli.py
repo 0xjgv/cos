@@ -677,7 +677,8 @@ HELP = (
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
-         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
+         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',
+          'flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...'), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
             "the target: a ledger's name under the state root, `cos-<target>`, a directory (the ledger whose chief's "
             "chief.json cwd shares its main checkout) or owner/repo or a GitHub URL (the one whose chief's origin "
@@ -687,6 +688,10 @@ HELP = (
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
             "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
+            "`--idea` files an improvement idea in the repo's suggestion box instead, `ledger ask - --to ideas`, "
+            "keyed idea:<hash>, and rings no one: the weekly `cos distill` folds the ideas by cause and asks you about "
+            "the top 3 at most a week in `cos queue`; it needs `--problem`, what you observed, or `--evidence`, and "
+            "`--problem` needs `--idea` (exit 2)",
             "exits 1 when the ledger refuses the write")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
@@ -1016,7 +1021,11 @@ HELP = (
             "`--since <time>` keeps the tasks closed after it",
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run, the closed tasks retro read first, and opens nothing",
+            "`cos distill --dry-run` previews the run, the suggestion box's triage and the closed tasks retro read "
+            "first, and opens and files nothing",
+            "triages the suggestion box (`cos flag --idea`) each run, an empty week included: folds the ideas by "
+            "cause, writes the ranked backlog to <state root>/distill/<date>.suggestions.md, and asks you about the "
+            "top 3 at most a week in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
             "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
             "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
