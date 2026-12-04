@@ -197,8 +197,8 @@ OFFER = ("to", "gen", "at", "tried", "failover", "started")
 
 def answers(key, rec, conv, push):
     """Whether conv's push answers the wake key's record rec: a push of another head than the key's, made in a second
-    after the one the wake was first sent to conv in (sent and a push's at are whole seconds, so a push in that second
-    may have come before the send). Every wake key holds its head, so the push left that state behind."""
+    after the one the wake was first sent to conv in (a push's at is whole seconds, so a push in that second may have
+    come before the send). Every wake key holds its head, so the push left that state behind."""
     return bool(push) and rec["phase"] != "answered" and key.split("/", 1)[0] != push["sha"] \
         and conv in rec["sent"] and rec["sent"][conv] < push["at"]
 

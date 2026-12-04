@@ -369,7 +369,7 @@ async def offer(ctx, wakes, key, tried=(), failover=False, first=None, now=None)
     target, gen = found[0], ctx.request().id
     to, rest = target["owner"], found[1:]
     wakes[key] = phased(rec, "offered", to=to, gen=gen, at=iso(now), tried=list(tried),
-                        **({"failover": True} if failover else {}), sent={to: int(now), **rec["sent"]})
+                        **({"failover": True} if failover else {}), sent={to: now, **rec["sent"]})
     await save(ctx, wakes)
     last = await ctx.get("last", type_hint=dict) or {}
     ctx.object_send(owner_offer, key=to, arg={
@@ -683,7 +683,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     read, or, in a failover, to a retry timer. Or to an end notice, {owner, end: true, ok}. A delivered report of an
     offer no longer the live one (a read moved past it, another session took it) records only that it reached its
     session, which can then ack the wake, when the Owner took that offer up (at) no sooner than the wake's record first
-    went to that session: a close drops the records, so a report from before it reaches none the reopened PR builds.
+    went to that session (sent), both to the fraction of a second: a close drops the records, so a report from before
+    it reaches none the reopened PR builds, however soon it reopens.
     Any other report of such an offer changes nothing."""
     who = arg.get("owner") if isinstance(arg, dict) else None
     if not isinstance(who, str) or not conversation(who):
@@ -711,7 +712,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))
     if not isinstance(key, str) or not isinstance(gen, str) or result not in RESULTS \
             or not isinstance(why, str) or result == "failed" and not why or not isinstance(address, str) \
-            or not isinstance(arg.get("at", 0), int):
+            or not isinstance(arg.get("at", 0), (int, float)):
         raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, key, gen, result, why, address, at}}")
     wakes, now = await load(ctx), await ctx.time()
     rec = wakes.get(key)
@@ -849,12 +850,12 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if not again and (rec["phase"] != "missed" or owner):
         await save(ctx, wakes)
         return {"changed": status == "offline" or moved, "packet": None}
-    gen, t = ctx.request().id, int(now)
+    gen = ctx.request().id
     # The footer names the next the ack timer's offer would take.
     nxt = footer_next(ranked(rec, subs, me, [*left(subs, rec.get("tried", ())), me, *late(rec, subs, [me], None, now)],
                              None, now)[1])
     resumed = dict(rec, at=iso(now), gen=gen, started=True) if again else \
-        phased(rec, "held", to=me, gen=gen, at=iso(now), tried=[], started=True, sent={me: t, **rec["sent"]})
+        phased(rec, "held", to=me, gen=gen, at=iso(now), tried=[], started=True, sent={me: now, **rec["sent"]})
     # A new gen: the timer the earlier delivery armed no longer matches, so it does nothing; the ack delay starts over.
     await hold(ctx, wakes, key, dict(resumed, read={**rec["read"], me: now}), ack_delay())
     from .owner import offer as owner_offer

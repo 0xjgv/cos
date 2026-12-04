@@ -1091,7 +1091,7 @@ Its phase is `offered`, `held` or `retry` for its one live offer, which only the
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late timer or offer of a key the PR has moved past changes nothing: `Owner.offer` sends only while its key is the current one, offered to its session with its `gen`, and that session has not declined.
 A late report changes nothing either but a `delivered` one, which records that the wake reached its session, so that session can ack it while nothing has answered it.
-It counts only when its `Owner` took the offer up no sooner than the wake first went to that session: a read of the PR merged or closed drops its wakes, so a report from before reaches none the reopened PR offers.
+It counts only when its `Owner` took the offer up no sooner than the wake first went to that session, both to the fraction of a second: a read of the PR merged or closed drops its wakes, so a report from before reaches none the reopened PR offers, however soon it reopens.
 A known limit: a `delivered` report held up past its session's restart counts for the wake as it stands then, so that session can ack it before the new delivery reaches it.
 A known limit, late or duplicate and never lost: a `cos watch --take` from the session a retry or an offer in flight already names sends it nothing new;
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;

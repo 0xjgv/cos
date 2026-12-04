@@ -32,7 +32,12 @@ an unread offer in a failover retried once the first candidate is out of its bac
 and its retry waiting past a candidate whose ack delay ran out or runs out before its backoff, and, with none it could take, until each is out of its backoff.
 The pop-up for a wake no session can take going once per wake key, so another key at that head pops up again, and that key does too once the PR closes and reopens;
 and a wake no session has read popping up once when an unread offer, in a failover or at a read, backs its session off to the cap, its offers going on, where a wake another session read pops up nothing.
-A PR closed and reopened: the close dropping its wakes, so a `delivered` report from before it, coming after the close and again after the reopen offered the key to its session anew, records nothing and lets no one ack;
+A PR closed and reopened: the close dropping its wakes,
+so a `delivered` report from before it,
+coming after the close and again after the reopen offered the key to its session anew,
+records nothing and lets no one ack,
+as does one whose `Owner` took its offer up in the second the reopened PR offered the key anew,
+its time fractional or whole;
 and a wake reopened inside its ack delay whose session's host replies delivered and types nothing going at that session's ack timer to the next session, or with none left `missed` with a pop-up.
 README's known limits, each wake still reaching a live session or going missed with a pop-up: a take by a retry's target whose read ran out going missed and popping up the human;
 a wake two sessions took going to the earlier taker, then to the later one an ack delay on;

@@ -133,7 +133,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
             or not all(isinstance(arg.get(k) or "", str) for k in WHERE):
         raise restate.TerminalError(f"Owner.offer: {arg!r} is not {{pr, key, gen, packet, next, s, delivered, person, "
                                     "pane, cwd}")
-    me, now = ctx.key(), int(await ctx.time())
+    me, took = ctx.key(), await ctx.time()
+    now = int(took)
     prs = await ctx.get("prs", type_hint=dict) or {}
     e = {k: v for k, v in (prs.get(url) or {}).items() if k != "offer"}
     if arg.get("delivered"):
@@ -159,7 +160,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     ctx.set("prs", {**prs, url: dict(e, delivery=dict(reply, to=person, at=now))})
     ctx.object_send(pr_report, key=url, arg={"owner": me, "key": key, "gen": gen, "result": result,
                                              "why": "deliver failed" if result == "failed" else "", "address": "",
-                                             "started": reply["result"] == "resumed", "at": now},
+                                             "started": reply["result"] == "resumed", "at": took},
                     idempotency_key=f"report:{url}:{key}:{me}:{gen}:{result}")
 
 

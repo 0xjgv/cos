@@ -637,6 +637,23 @@ class ReopenTests(unittest.TestCase):
         self.assertEqual([to for to, _ in offers(got[3])], [A])
         self.assertEqual((got[4]["state"]["wakes"][K]["read"], got[5]["returned"]["acked"]), ({}, False))
 
+    def test_a_delivered_report_from_before_a_close_in_the_second_of_the_reopened_offer_lets_no_one_ack_it(self):
+        # A's Owner took the offer up at 100.1 (100 from a build that sent whole seconds); the PR closes, reopens and
+        # offers the key to A anew, all by 100.85; the old report comes after, before that offer's own.
+        state = dict(due(packet="P", phase="offered", to=A, gen="g1", at=iso(100), tried=[], sent={A: 100.05}),
+                     subscribers=[entry(A), entry(B)], owner=A)
+        steps_ = [["observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}, 100.3],
+                  ["observe", {"s": read(pending=True), "cycle": "c2"}, 100.5],
+                  ["observe", {"s": read(failed=("lint",)), "cycle": "c3"}, 100.85]]
+        for at in (100.1, 100):
+            with self.subTest(at=at):
+                late = {"owner": A, "key": K, "gen": "g1", "result": "delivered", "why": "", "address": "",
+                        "started": False, "at": at}
+                got = steps(state, *steps_, ["report", late, 101], ["ack", {"conv": A, "reason": "done", "ask": False},
+                                                                     102])
+                self.assertEqual([to for to, _ in offers(got[2])], [A])
+                self.assertEqual((got[3]["state"]["wakes"][K]["read"], got[4]["returned"]["acked"]), ({}, False))
+
     def test_a_wake_reopened_inside_its_ack_delay_and_not_typed_again_goes_on_at_its_ack_timer(self):
         # A read the wake at 100. Its host typed that packet inside the ack delay, so for the reopened PR's offer it
         # replies delivered and types nothing; A's ack timer hands the wake on, or with no one left pops up the human.

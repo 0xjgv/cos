@@ -3,7 +3,7 @@ A push of another head by a session a wake was sent to, made in a second after t
 a push from before the send, or in its second, answers nothing, since a push's time is whole seconds.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late timer of a key the PR has moved past changes nothing, a late report nothing but a `delivered` one, which lets its session ack the wake, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
-A late `delivered` report counts only when its `Owner` took the offer up no sooner than the wake first went to that session, so one from before a close and reopen lets no one ack the wake the reopened PR offers.
+A late `delivered` report counts only when its `Owner` took the offer up no sooner than the wake first went to that session, both to the fraction of a second, so one from before a close and reopen lets no one ack the wake the reopened PR offers, though both fell in one second.
 `Owner.offer` sends the packet, the read its CI round counts from, and the session's machine, pane and cwd as its read of the PR before the send holds them, so a read that rebuilt the packet or a resume that moved the session while the offer was queued counts.
 That read is `PR.offering`, a shared handler that returns only what the offer reads, where it was the PR's whole state, which past Restate's 32 MiB message cap would leave the wake `offered` with no send, report or timer.
 A read of the live offer's key keeps the packet it rebuilds before the read itself, so `Owner.offer` never finds that read with an older read's packet.
