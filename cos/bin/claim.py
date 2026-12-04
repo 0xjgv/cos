@@ -533,12 +533,14 @@ def stopped(conv, decision="block"):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:
-                if left() <= 0:
+                wait = left()
+                if wait <= 0:
                     raise ingress.Error("another Stop hook of this session held its lock past the budget")
-                time.sleep(min(0.05, left()))
+                time.sleep(min(0.05, wait))
+        seen = named(path, conv)
         if left() <= 0:
-            raise ingress.Error("the budget ran out waiting for another Stop hook of this session")
-        got = ingress.call("Owner", conv, "stop", {"seen": named(path, conv)}, timeout=max(left(), 0.01))
+            raise ingress.Error("the hook's budget ran out before Owner.stop")
+        got = ingress.call("Owner", conv, "stop", {"seen": seen}, timeout=left())
         owed = got.get("owed") if isinstance(got, dict) else None
         if not isinstance(owed, list):
             raise ingress.Error(f"Owner.stop answered {str(got)[:300]}")
