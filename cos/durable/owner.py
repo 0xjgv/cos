@@ -120,10 +120,9 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     round from 2, and the footer naming next) to the session in pane, resuming it in cwd when it is gone: the packet,
     the read (s), person, pane and cwd as that read holds them, not as the offer was queued. It reports the reply:
     delivered or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as
-    unread.
-    Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and
-    nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued, offered again,
-    its key no longer the current one, or its session declined) is dropped."""
+    unread. Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is
+    recorded and nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued,
+    offered again, its key no longer the current one, or its session declined) is dropped."""
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
