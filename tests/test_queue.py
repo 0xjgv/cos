@@ -735,20 +735,41 @@ class Queue(unittest.TestCase):
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
         self.assertIn("cos-x:ready:h", self.cos("queue").stdout)
 
-    def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_undecided(self):
-        # r's live standing approval is in its history: unread, r is listed for the human to decide, as every other PR
-        # is, not as merging when verified.
+    def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_stalled_saying_so(self):
+        # r's live standing approval is in its history; s's PR, not ready and flagged, is listed only while a lapse in
+        # its history says why. Unread, each PR is a stalled row that says so, not merging when verified, nor hidden.
         self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
                     item_kind="ready", verdict="approve", reason="", sha="1" * 40, standing=True)
-        read = {i["id"]: i.get("merging") for i in json.loads(self.cos("queue", "--json").stdout)
+        self.prs["s"]["flags"] = ["review-threads"]
+        self.sync()
+        rows = {i["id"]: i.get("merging") for i in json.loads(self.cos("queue", "--json").stdout)
                 if i["kind"] in ("ready", "stalled")}
-        self.assertEqual(read["cos-x:ready:r"], "not judged at 1111111 yet")
+        self.assertEqual(rows, {"cos-x:ready:g": None, "cos-x:ready:r": "not judged at 1111111 yet",
+                                "cos-x:ready:h": None})
         (self.tmp / "show-fails").touch()
         r = self.cos("queue", "--json")
         self.assertEqual(r.returncode, 0, r.stderr)
-        unread = {i["id"]: i.get("merging") for i in json.loads(r.stdout) if i["kind"] in ("ready", "stalled")}
-        self.assertEqual(unread, dict(read, **{"cos-x:ready:r": None}))
-        self.assertIn("cos queue: cos-x r: its history could not be read; listed as undecided", r.stderr)
+        unread = {i["id"]: (i["ask"], i.get("merging")) for i in json.loads(r.stdout)
+                  if i["kind"] in ("ready", "stalled")}
+        self.assertEqual(unread, {
+            f"cos-x:stalled:{t}": (f"its history could not be read: #{n} PR {n} (review {review}, checks SUCCESS)",
+                                   None)
+            for t, n, review in (("r", 1, "APPROVED"), ("g", 2, "APPROVED"), ("s", 3, "REVIEW_REQUIRED"),
+                                 ("h", 4, "APPROVED"))})
+        self.assertIn("cos queue: cos-x r: its history could not be read; listed as stalled", r.stderr)
+
+    def test_a_decision_before_the_lapse_leaves_the_lapsed_pr_in_the_queue(self):
+        # The human rejected r's PR at its head, then approved it standing at an earlier one; that approval lapsed.
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                    item_kind="ready", verdict="reject", reason="not yet", sha="1" * 40)
+        seq = self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                          item_kind="ready", verdict="approve", reason="", sha="0" * 40, standing=True)
+        self.append(kind="say", task="r", text=f"standing-lapsed:{seq}: its lead committed 1111111")
+        item = next((i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r"), {})
+        self.assertEqual(item.get("lapsed"), "its lead committed 1111111")
+        # A decision after the lapse takes it out, as at any head.
+        self.decide("cos-x:ready:r", "reject", "--reason", "fix the thread")
+        self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
 
     def test_decide_standing_refuses_inside_an_agent(self):
         before = len(self.log())

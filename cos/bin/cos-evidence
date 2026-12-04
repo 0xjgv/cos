@@ -2,7 +2,10 @@
 set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
-[[ $# -eq 1 ]] || die "usage: cos evidence <task>"
+# --strict, as cos merge-verified runs it: the independent review passes on a reviewer's answer alone, never a waiver.
+strict=
+if [[ ${1-} == --strict ]]; then strict=1; shift; fi
+[[ $# -eq 1 ]] || die "usage: cos evidence [--strict] <task>"
 id=$1
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
@@ -131,17 +134,21 @@ while IFS=$'\x1f' read -r name thread outcome; do
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
-# A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
-if [[ -z $independent && -z $waiver && -n $unjudged ]]; then
-  problem "independent review: could not judge the answer at $unjudged"
-elif [[ -z $independent && -z $waiver && -z $family ]]; then
-  problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
-    "the chief sets review_waived=<reason>"
-elif [[ -z $independent && -z $waiver ]]; then
-  problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
-    "another model family than $family answered a consult in this machine's teammate log, at that head or at an" \
-    "earlier one whose change it keeps through merges of the base alone; ask one here (cos teammate ask" \
-    "reviewer, or reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+if [[ -z $independent && ( -z $waiver || -n $strict ) ]]; then
+  # A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
+  if [[ -n $unjudged ]]; then
+    problem "independent review: could not judge the answer at $unjudged"
+  elif [[ -n $waiver ]]; then
+    problem "independent review: none at ${head:0:7}, and --strict takes no waiver ($waiver)"
+  elif [[ -z $family ]]; then
+    problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
+      "the chief sets review_waived=<reason>"
+  else
+    problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
+      "another model family than $family answered a consult in this machine's teammate log, at that head or at an" \
+      "earlier one whose change it keeps through merges of the base alone; ask one here (cos teammate ask" \
+      "reviewer, or reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+  fi
 fi
 (( bad == 0 )) || exit 1
 echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"

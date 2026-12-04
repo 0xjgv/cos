@@ -119,7 +119,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
 | `cos failover [--dry-run] \| --auto` | Moves a lead or chief whose Claude account hit its usage cap to the next account |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
-| `cos evidence <task>` | Checks a lead's evidence file against its PR head |
+| `cos evidence [--strict] <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
 | `cos retro` | One JSON line per closed task, for `cos distill` |
 | `cos distill` | Weekend run that turns retros into draft PRs |
@@ -302,9 +302,11 @@ merges the PR later at its head H' as Restate last read it,
 once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
-`cos evidence` on a reviewer's answer (its `independent review:` line),
-never on the chief's `review_waived` alone,
-which lapses the approval so you merge it yourself,
+`cos evidence --strict` passing,
+judged by its exit alone,
+which takes a reviewer's answer (its independent review),
+never the chief's `review_waived`,
+so a waiver lapses the approval and you merge it yourself,
 and H' keeping the approval at the approved head H,
 by merging only its base since.
 H' keeps it when H is in H', each commit on H''s first-parent line back to H is a merge of two parents whose second is in the base commit B, and each such merge is git's merge of its parents and nothing more.
@@ -315,12 +317,14 @@ P2 and C,
 and C holds both parents' line edits from that merge-base,
 applied together (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned).
 Those edits may not overlap: both changing one base line, or both inserting at one place, voids, while edits to adjacent lines, which git calls a conflict, are both applied in base order, unless that runs a line one side left with no newline at its end into the next.
-Anything else voids too, naming the merge and the path: a mode or type change, a file that is not text, a path one side deleted or both added, parents with two merge-bases, or a conflict git names no file for (a directory renamed to more than one place).
+Anything else voids too, naming the merge and the path: a mode or type change, a file that is not text, a path one side deleted or both added, parents with two merge-bases, or a conflict git reports of any kind but one in a file's lines, alone or beside a text conflict.
+That last is read from the messages `git merge-tree -z --messages` reports: each must be `Auto-merging` or `CONFLICT (contents)` in a file merge-tree lists conflicted, so `CONFLICT(directory rename unclear split)`, for a directory renamed to more than one place, voids.
 So a merge that resolves a conflict beside the PR's change by keeping both keeps the approval; one that resolves a conflict any other way, edits any path, or moves a line lapses it.
 Git judges each merge in a bare repo of the verifier's own,
 deleted after,
 whose objects are the lead's repo's (`objects/info/alternates`): it reads no system,
-global or lead config and no `info/attributes`,
+global or lead config,
+no system attributes file (`GIT_ATTR_NOSYSTEM`) and no `info/attributes`,
 and attributes come from the empty tree,
 so nothing the lead writes (a `.gitattributes`, `.git/info/attributes`, a `merge.<driver>` in its config) picks a merge driver or shapes a diff.
 B is the base commit Restate read with H' (`base_sha`, from the GitHub read that gave the head), never what the lead's `origin` serves, which the lead may point anywhere.
@@ -328,12 +332,20 @@ It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<
 `cos merge-verified --covers <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory, its base `origin/HEAD` unless `--base` names one;
 it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage or a git failure, and writes nothing in that repo.
 `cos evidence` takes a reviewer's answer at an earlier head by the same rule.
-Right before it merges it reads the task (held=, its PR, after=), the approval (its repo still on the list) and the PR on GitHub (open, ready, at H', its base at B) again, and waits on any change but another base, open review threads or changes requested, which lapse it.
+Right before it merges it reads the task (held=, its PR, after=), the approval (its repo still on the list), the check log at H' and the PR on GitHub (open, ready, at H', its base at B) again, and waits on any change but another base, open review threads or changes requested, which lapse it.
+A check log whose `# command:` header is not the task's check field on that read lapses it too, so a check changed after the evidence passed merges nothing.
 That read lapses it too when GitHub names the PR in another repo than the task's: GitHub follows a moved repo's old name, so a repo moved off the list, to Corgea say, is caught there.
-That GitHub read is whole or it waits: a failed `gh` call, an answer with errors, though it holds a ready PR, or more review threads than its one page of 100 holds.
+That GitHub read is whole or it waits: a failed `gh` call, or an answer with errors, though it holds a ready PR.
+It reads review threads past the first 100 a page at a time (`endCursor`): an open one on any page lapses the approval as one on the first does, and a page it cannot read waits.
 A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
 It merges as `cos decide` does, at H' alone (`--match-head-commit`), then reads the PR again and, once GitHub reads it merged at H', tells the lead and you, naming H, H' and the merge method.
-A merge GitHub takes but has not made, a merge queue's, waits as `queued to merge`: no run merges it again while that is its latest wait at H', and the first to read it merged at H' records the merge (method `merge queue`).
+A merge GitHub takes but has not made,
+as when its merge queue takes the PR,
+ends the approval at once: once `gh pr merge` exits 0 it reads the PR once,
+and unless GitHub reads it merged at H' it notes `standing-lapsed:<seq>: GitHub queued #<n> to merge at <sha7>; watch it or dequeue it`,
+then asks you the same,
+and the PR stays in `cos queue`.
+No run waits on that or submits the merge again, and a PR GitHub reads in its merge queue or with auto-merge on, on the read right before the merge, lapses the same way, unmerged.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git, gh or ledger call fails, `cos evidence`'s included.
 Each wait notes on the task what it waits on, `standing-waits:<seq>@<sha7>: <why>`, when that changed since its latest such note: a failed call's note names what failed without the call's own words, which change from run to run and go to stderr alone.
 The approval lapses when the task names another PR,
@@ -341,18 +353,22 @@ GitHub names it in another repo,
 the PR another base,
 on a commit of the lead's own,
 a merge of anything but the base or one that changes the PR's own change or anything the base did not,
-a task with no check field (nothing verifies it),
+a task with no check field (nothing verifies it) or a check log of another command,
 failing evidence or check at H',
 evidence that passes on a waiver alone,
 the chief's held= at H',
 open review threads or changes requested,
+a merge queue or auto-merge holding the PR,
 or a closed PR: `cos merge-verified` asks you why (key `standing-lapsed:<seq>`),
 then notes `standing-lapsed:<seq>` on the task,
 which ends the approval,
 and the PR is back in `cos queue`,
 ready or not,
 with `approval lapsed: <why>` on its own line under its row,
-until you decide it or it closes.
+until you decide it after the lapse,
+a decision of yours from before it counting for nothing,
+or it closes.
+A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, never hidden.
 A failed ask prints one line to stderr and ends nothing, so the next run asks again.
 `cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing, so an agent may run it too.
 It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
@@ -753,7 +769,7 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 `decide TASK|- approve|reject|note --id ID --kind KIND` appends one `decision` event (`by: human`, `via`, `item`, `item_kind`, `verdict`, `reason`, `sha`; `n` with `--answer N`, which answers that open item under the same lock, so a closed one records nothing).
 `--tell NAME --text TEXT`, under the same lock, opens an item for NAME holding TEXT, keyed `decision:<ID>#<seq>`, and `--json` gives its number as `tell`: `cos decide` files the answer for its asker there before it sends it, so a crash never loses it.
 `reject` and `note` need `--reason`.
-A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`.
+A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`, unless a standing approval of that item came after the first: once that lapses, cos queue lists the PR again, at whatever head it reads.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
 `--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `chief.json` records, with `via: dialog` (else `terminal`).
 `--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
@@ -1461,6 +1477,7 @@ as does a reviewed commit missing from the worktree.
 A git failure judging it, a base commit missing from the worktree say, fails the evidence with `independent review: could not judge the answer at <sha7>: <git's line>`, which `cos merge-verified` waits on rather than lapsing.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the chief's merge question lead the PR's title with `[review waived: <reason>]`.
+`cos evidence --strict <task>`, which `cos merge-verified` runs, takes no waiver: it passes only on a reviewer's answer, so the human, not cos, merges a PR whose review was waived.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
 a waiver covers the task, so every later head passes on it until the chief clears it;

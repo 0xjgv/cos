@@ -30,6 +30,7 @@ and `--pr` or `--base` refused without `--standing`,
 recorded as `standing: true` with its `pr` and `base` and shown as `decision approve standing`,
 and holding no head: a plain approve at its head records,
 and a second standing one there is `decided`;
+a head decided before the item's latest standing approval taking one decision more, then `decided`;
 refused with `not_listed` and nothing written for a PR whose repo the `machine.json` beside the ledger does not list (none written, another repo) and for a Corgea repo listed in any case, and recorded once it lists the repo in another case),
 and `ledger update` pointing at cos.
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;

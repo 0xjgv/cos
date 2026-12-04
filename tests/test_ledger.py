@@ -482,6 +482,14 @@ class Ledger(unittest.TestCase):
         self.assertNotIn("standing", e)
         r = self.run_l(*argv, "--json", ok=False)
         self.assertEqual(json.loads(r.stderr)["error"], "decided")
+        # A head decided before the item's latest standing approval is the human's to decide again (its approval
+        # lapsed at a head the human had rejected), once.
+        reject = ("decide", "x", "reject", "--reason", "again", "--id", "l:ready:x", "--kind", "ready", "--sha")
+        self.json(*reject, "b" * 40)
+        self.json(*argv[:7], "--sha", "c" * 40, "--pr", url, "--base", "main", "--standing")
+        self.json(*reject, "b" * 40)
+        r = self.run_l(*reject, "b" * 40, "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "decided")
 
     def test_decide_standing_refuses_a_repo_off_the_merge_list_and_every_corgea_one(self):
         self.human()

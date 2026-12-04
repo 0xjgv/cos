@@ -30,8 +30,10 @@ No gh call and no write. Ranked:
               else not judged at <sha7> yet; it takes no approve, a reject sends it back (which
               ends a standing approval), and the chief never asks it
 An open PR whose standing approval lapsed (cos merge-verified's standing-lapsed:<seq>: why) is listed,
-lapsed set to why, until the human approves or rejects it: a ready item when ready, else a stalled one
-(not ready: ...), flagged or not; cos queue prints "approval lapsed: <why>" on its own line under it.
+lapsed set to why, until the human approves or rejects it after the lapse (a decision before it counts
+for nothing): a ready item when ready, else a stalled one (not ready: ...), flagged or not; cos queue
+prints "approval lapsed: <why>" on its own line under it. An open PR whose task's history cannot be read
+is a stalled item, its history could not be read: ..., ready or not.
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -317,17 +319,22 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
             events = history(t["id"], env)
             if events is None:
-                # Listed rather than hidden: showing the human a PR is safe, and cos start's queue cap counts it.
-                print(f"cos queue: {name} {t['id']}: its history could not be read; listed as undecided", file=sys.stderr)
-                events = []
+                # Listed rather than hidden, saying why: showing the human a PR is safe, and cos start's queue cap
+                # counts it.
+                print(f"cos queue: {name} {t['id']}: its history could not be read; listed as stalled", file=sys.stderr)
+                add("stalled", t["id"], t, s.get("updated_at"), f"its history could not be read: {line}", sha=s["sha"])
+                continue
             # A PR the human approved to merge when verified, ready or not: cos merge-verified merges it (merging),
             # unless it has merged it already.
             d = covering(ledger, t, events)
             merging = d and waits(d, s["sha"], events)
-            if verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"} or d and not merging:
+            if d and not merging:
                 continue
-            # Why its approval lapsed, until the human decides it: listed, ready or not, flagged or not.
+            # Why its approval lapsed, until the human decides it after the lapse (lapsed): listed, ready or not,
+            # flagged or not, whatever the human decided at this head before. Else a decision at this head takes it out.
             gone = None if d else lapsed(events)
+            if not gone and verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"}:
+                continue
             updated = prstate.epoch(s.get("updated_at") or "")
             if merging or s.get("ready"):
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),

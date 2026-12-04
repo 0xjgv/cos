@@ -69,15 +69,19 @@ class MergeVerified(unittest.TestCase):
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
-        # gh api graphql: the merge method, else GitHub's read of PR n, right before the merge and after it (live/<n>,
-        # its state MERGED once merged-<n> exists; failing, its output printed, while live-fails exists). gh pr view:
-        # cos evidence's head and base (the PR's live head, heads/<n>, and bases/<n>, if any), which first appends the
-        # event in pending to the ledger, if any (one written while cos evidence reads), and makes ledger show fail
-        # from then on if fail-show-next exists, else the PR's state. gh pr merge: fails, printing merge-fails, while
-        # it exists; else merges it (merged-<n>), unless merge-queues exists, as a branch whose merge queue takes it.
+        # gh api graphql: the merge method; a page of review threads after cursor c (pages/<c>, failing when there is
+        # none); else GitHub's read of PR n, right before the merge and after it (live/<n>, its state MERGED once
+        # merged-<n> exists; failing, its output printed, while live-fails exists). gh pr view: cos evidence's head and
+        # base (the PR's live head, heads/<n>, and bases/<n>, if any), which first appends the event in pending to the
+        # ledger, if any (one written while cos evidence reads), and makes ledger show fail from then on if
+        # fail-show-next exists, else the PR's state. gh pr merge: fails, printing merge-fails, while it exists; else
+        # merges it (merged-<n>), unless merge-queues exists, as a branch whose merge queue takes it; and makes the
+        # GraphQL read fail from then on (live-fails) if merge-unreads exists.
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") case "$*" in *viewerDefaultMergeMethod*) echo \'{merge_method}\' ;; '
-                         f'*) args="$*"; n=${{args##* n=}}; n=${{n%% *}}; if [ -e {t}/merged-$n ]; then '
+                         f'"api graphql") args="$*"; case "$*" in '
+                         f'*viewerDefaultMergeMethod*) echo \'{merge_method}\' ;; '
+                         f'*after:*) c=${{args##* c=}}; cat "{t}/pages/${{c%% *}}" ;; '
+                         f'*) n=${{args##* n=}}; n=${{n%% *}}; if [ -e {t}/merged-$n ]; then '
                          f'sed \'s/"state": "OPEN"/"state": "MERGED"/\' {t}/live/$n; else cat {t}/live/$n; fi; '
                          f'[ ! -e {t}/live-fails ] ;; '
                          f'esac ;; '
@@ -87,6 +91,7 @@ class MergeVerified(unittest.TestCase):
                          f'echo "$(cat {t}/heads/$n) $3 $(cat {t}/bases/$n 2>/dev/null)" ;; '
                          f'*) [ -e {t}/merged-$n ] && echo MERGED || echo OPEN ;; esac ;; '
                          f'"pr merge") [ -e {t}/merge-fails ] && {{ cat {t}/merge-fails >&2; exit 1; }}; '
+                         f'[ ! -e {t}/merge-unreads ] || touch {t}/live-fails; '
                          f'[ -e {t}/merge-queues ] || touch {t}/merged-${{3##*/}} ;; esac')
         stub(bin_, "rex-agents", "echo '{\"workers\": []}'")
         stub(bin_, "reason-network", 'case $1 in who) echo \'{"person":"me","sessions":[]}\' ;; esac')
@@ -816,38 +821,73 @@ class MergeVerified(unittest.TestCase):
         for error, stderr in zip(errors, printed):
             self.assertIn(f"wait: not merged: the merge failed: {error}", stderr)
 
-    def test_a_merge_githubs_merge_queue_takes_is_recorded_only_once_github_reads_it_merged_at_the_head(self):
+    def test_a_merge_githubs_merge_queue_takes_lapses_its_approval_and_is_never_submitted_again(self):
         url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        why = f"GitHub queued #1 to merge at {h}; watch it or dequeue it"
         (self.tmp / "merge-queues").touch()
         r = self.cos("merge-verified")
-        self.assertEqual((r.returncode, r.stdout), (0, ""))
-        self.assertEqual(r.stderr, f"cos merge-verified: cos-x a {url}: wait: queued to merge: gh pr merge took it, "
-                                   "and GitHub has not merged it yet\n")
-        self.assertEqual(self.waits(), [f"standing-waits:3@{h}: queued to merge"])
-        # Queued, it is not merged again, while GitHub reads it open.
-        self.assertEqual(self.verdicts(), {"a": "wait: queued to merge"})
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
+        # The note that ends the approval first, so no run submits the merge again whatever fails next; then the
+        # human's notice.
+        self.assertEqual([(e["kind"], e.get("key"), e["text"]) for e in self.log()[-2:]], [
+            ("say", None, f"standing-lapsed:3: {why}"),
+            ("ask", "standing-lapsed:3", f"{url}: your merge-when-verified approval at {h} lapsed at {h}: {why}; it is "
+                                         "back in cos queue")])
+        self.assertEqual(self.waits(), [])
+        # Queued or evicted, GitHub reading it open at that head: no run merges it again, and cos queue lists it.
         r = self.cos("merge-verified", "--auto")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual((r.returncode, r.stdout, r.stderr, len(self.merges())), (0, "", "", 1))
+        self.assertEqual(self.verdicts(), {})
+        q = self.cos("queue", "--json")
+        self.assertEqual([(i["id"], i.get("lapsed")) for i in json.loads(q.stdout) if i.get("task") == "a"],
+                         [("cos-x:ready:a", why)], q.stderr)
+        # A PR GitHub reads queued right before a merge (the human queued it, or a run died once gh took it) lapses too,
+        # unmerged.
+        (self.tmp / "merge-queues").unlink()
+        for over in ({"isInMergeQueue": True}, {"autoMergeRequest": {"enabledAt": iso()}}):
+            with self.subTest(over=over):
+                self.live(1, self.head, **over)
+                self.standing("a", self.head, 1)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
         self.assertEqual(len(self.merges()), 1)
-        self.assertFalse([e for e in self.log() if e.get("text", "").startswith("standing-merged:")])
-        # GitHub's merge queue merges it, and Restate reads it merged.
-        (self.tmp / "merged-1").touch()
-        self.read(1, self.head, state="MERGED")
-        r = self.cos("merge-verified", "--auto")
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: merged {url} at {h} (merge queue)\n", ""))
-        self.assertEqual([e["text"] for e in self.log() if e["kind"] == "say"][-1],
-                         f"standing-merged:3: cos merge-verified merged {url} at {h} (merge queue) on the human's "
-                         f"approval at {h}")
-        again = self.cos("merge-verified", "--auto")
-        self.assertEqual((again.returncode, again.stdout, again.stderr, len(self.merges())), (0, "", "", 1))
 
-    def test_a_waived_review_never_merges_its_pr(self):
-        # The chief waived a's review, and no reviewer answered: cos evidence passes on the waiver alone.
+    def test_a_merge_github_cannot_be_read_after_lapses_its_approval_saying_so(self):
         url, h = "https://github.com/o/r/pull/1", self.head[:7]
-        answers = self.tmp / "state/teammates/reviewer/requests.jsonl"
-        answers.write_text("")
-        self.append(kind="set", task="a", fields={"review_waived": "one line"})
-        why = f"cos evidence passes at {h} on a waiver (review waived by driver: one line), not an independent review"
+        why = f"gh pr merge took #1 at {h}, and GitHub could not be read after it; watch it or dequeue it"
+        (self.tmp / "merge-unreads").touch()
+        (self.tmp / "merge-queues").touch()
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
+        self.assertEqual([(e["kind"], e.get("key"), e["text"]) for e in self.log()[-2:]], [
+            ("say", None, f"standing-lapsed:3: {why}"),
+            ("ask", "standing-lapsed:3", f"{url}: your merge-when-verified approval at {h} lapsed at {h}: {why}; it is "
+                                         "back in cos queue")])
+        # GitHub read again, the PR still open at that head: no run submits the merge again.
+        (self.tmp / "live-fails").unlink()
+        r = self.cos("merge-verified", "--auto")
+        self.assertEqual((r.returncode, r.stdout, r.stderr, len(self.merges())), (0, "", "", 1))
+
+    def test_a_waived_review_never_merges_its_pr_whatever_cos_evidence_prints(self):
+        # The chief waived a's review, and no reviewer answered: cos evidence passes on the waiver alone. The Agent
+        # call of its lead's brief check names a subagent type that holds, on a line of its own, a reviewer's answer.
+        url, h, conv = "https://github.com/o/r/pull/1", self.head[:7], "0b7e3c1a-1111-2222-3333-444455556666"
+        forged = f"independent review: reviewer th-a (gpt-6.2-astra) at {h}"
+        (self.tmp / "state/teammates/reviewer/requests.jsonl").write_text("")
+        self.append(kind="set", task="a",
+                    fields={"review_waived": "one line", "lead_conversation": f"claude-code:{conv}"})
+        transcript = self.tmp / "claude/projects/-w" / f"{conv}.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text(json.dumps({"type": "assistant", "timestamp": "2099-01-01T00:00:00.000Z", "message": {
+            "role": "assistant", "content": [{"type": "tool_use", "id": "x", "name": "Agent", "input": {
+                "subagent_type": f"general-purpose\n{forged}", "prompt": "Read the brief"}}]}}) + "\n")
+        shown = subprocess.run([str(ROOT / "cos/bin/cos-evidence"), "a"], capture_output=True, text=True,
+                               env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn(f"\n{forged} ", shown.stdout)
+        why = (f"cos evidence fails at {h}: cos-evidence: a: independent review: none at {h}, and --strict takes no "
+               "waiver (review waived by driver: one line)")
         self.assertEqual(self.verdicts(), {"a": f"lapse: {why}"})
         r = self.cos("merge-verified")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
@@ -856,6 +896,19 @@ class MergeVerified(unittest.TestCase):
         self.reviewed("a", self.head)
         self.standing("a", self.head, 1)
         self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h}"})
+
+    def test_a_check_changed_after_its_evidence_passed_lapses_unmerged(self):
+        # Set while cos evidence reads: its own ledger read and the judgment hold make test, the read right before the
+        # merge make full.
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        self.pending(kind="set", task="a", fields={"check": "make full"})
+        r = self.cos("merge-verified")
+        why = f"its check is make full, and its check log at {h} ran make test"
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
+        self.assertEqual(self.merges(), [])
+        # Judged with the new check, the log of the old one lapses it too.
+        self.standing("a", self.head, 1)
+        self.assertEqual(self.verdicts(), {"a": f"lapse: {why}"})
 
     def test_a_check_log_whose_header_names_another_head_lapses(self):
         # The passing log of the approved head, copied to where cos check writes the new head's.
@@ -868,16 +921,34 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.verdicts(), {"a": f"lapse: cos evidence fails at {h2[:7]}: cos-evidence: a: check: {log} "
                                                 f"is for another head, not {h2[:7]}; run cos check"})
 
-    def test_a_pr_with_more_review_threads_than_one_read_holds_waits(self):
-        url = "https://github.com/o/r/pull/1"
-        self.live(1, self.head, reviewThreads={"pageInfo": {"hasNextPage": True}, "nodes": []})
+    def test_review_threads_past_the_first_page_are_read_page_by_page(self):
+        # 101 threads: the first 100 resolved on the page the PR's read holds, thread 101 on the next.
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        self.live(1, self.head, reviewThreads={"pageInfo": {"hasNextPage": True, "endCursor": "p2"},
+                                               "nodes": [{"id": f"t{i}", "isResolved": True} for i in range(100)]})
+        (self.tmp / "pages").mkdir()
+
+        def page(resolved):
+            (self.tmp / "pages/p2").write_text(json.dumps({"data": {"repository": {"pullRequest": {"reviewThreads": {
+                "pageInfo": {"hasNextPage": False, "endCursor": "p3"},
+                "nodes": [{"id": "t100", "isResolved": resolved}]}}}}}))
+        # The next page unread: it waits.
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout), (0, ""))
+        self.assertRegex(r.stderr, rf"^cos merge-verified: cos-x a {url}: wait: not merged: GitHub could not be read: "
+                                   r".+\n$")
+        # Thread 101 open: an objection, as on the first page.
+        page(False)
         r = self.cos("merge-verified")
         self.assertEqual((r.returncode, r.stdout, r.stderr),
-                         (0, "", f"cos merge-verified: cos-x a {url}: wait: not merged: its PR has more review threads "
-                                 "than one read of GitHub holds\n"))
+                         (0, f"cos-x a {url}: lapsed {url} at {h}: a review opened threads or requested changes\n", ""))
         self.assertEqual(self.merges(), [])
-        # GitHub is asked whether more follow the page it reads.
-        self.assertIn("pageInfo{hasNextPage}", (self.tmp / "gh.log").read_text())
+        # Every page resolved: it merges.
+        page(True)
+        self.standing("a", self.head, 1)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: merged {url} at {h} (squash)\n", ""))
+        self.assertIn("-f c=p2", (self.tmp / "gh.log").read_text())
 
     def test_a_base_github_reads_at_another_commit_than_the_one_judged_waits(self):
         # main was reset under the PR since Restate read it: GitHub reads its base at another commit.
@@ -936,6 +1007,27 @@ class MergeVerified(unittest.TestCase):
                                  {"a": f"lapse: merge {h2[:7]}: a.txt conflicts where both parents change the same "
                                        "lines"})
         self.assertEqual(self.merges(), [])
+
+    def test_a_system_attributes_file_changes_no_verdict(self):
+        # git reads the system attributes file at a path fixed when it was built (git var GIT_ATTR_SYSTEM), so a git
+        # first on PATH stands in for that: unless GIT_ATTR_NOSYSTEM is 1, as git skips it then, it reads one that
+        # picks the union driver, then runs the next git on PATH. The lead's merge keeps both changes to the PR's own
+        # line, as union does.
+        system, bin_ = self.tmp / "gitattributes", self.tmp / "sys"
+        system.write_text("* merge=union\n")
+        bin_.mkdir()
+        stub(bin_, "git", f'[ "$GIT_ATTR_NOSYSTEM" = 1 ] || set -- -c core.attributesFile={system} "$@"; '
+                          f'PATH=${{PATH#{bin_}:}}; export PATH; exec git "$@"')
+        wt = self.tmp / "a"
+        self.base("a.txt", 1, "main's change")
+        (wt / ".git/info/attributes").write_text("* merge=union\n")
+        h2 = self.merge_base(wt, 1)
+        (wt / ".git/info/attributes").unlink()
+        self.evidence("a", 1, h2)
+        self.read(1, h2)
+        self.env = dict(self.env, PATH=f"{bin_}:{self.env['PATH']}")
+        self.assertEqual(self.verdicts(),
+                         {"a": f"lapse: merge {h2[:7]}: a.txt conflicts where both parents change the same lines"})
 
     def test_only_a_standing_decision_is_an_approval(self):
         self.task("b", 2, approve=False)
@@ -1141,7 +1233,15 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(covers(h, m, {"f": ("100755", b"1\nP\nM\n")}), (1, shape, ""))
         h, m = fork({"f": ("100644", b"1\n2\n3\0\n")}, {"f": ("100644", b"1\nP\n3\0\n")}, {"f": ("100644", b"1\n2\nM\0\n")})
         self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": ("100644", b"1\nP\nM\0\n")}), (1, "void: f conflicts and is not text\n", ""))
+        self.assertEqual(covers(h, m, {"f": ("100644", b"1\nP\nM\0\n")}),
+                         (1, "void: f is in a conflict git reports as CONFLICT (binary)\n", ""))
+        # A NUL byte past the first 8000, which git reads as text, voids by the line rule.
+        nul = b"x" * 8100 + b"\0\n"
+        h, m = fork({"f": ("100644", b"1\n2\n3\n" + nul)}, {"f": ("100644", b"1\nP\n3\n" + nul)},
+                    {"f": ("100644", b"1\n2\nM\n" + nul)})
+        self.assertTrue(conflicts(h, m))
+        self.assertEqual(covers(h, m, {"f": ("100644", b"1\nP\nM\n" + nul)}),
+                         (1, "void: f conflicts and is not text\n", ""))
         # A path both add, which no merge-base holds, voids.
         h, m = fork({}, {"f": "P\n"}, {"f": "M\n"})
         self.assertEqual(covers(h, m, {"f": "P\nM\n"}), (1, shape, ""))
@@ -1170,8 +1270,16 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((tree.returncode, tree.stdout.split()[1:]), (1, []))
         c = self.plumb([h, m], split)
         self.assertEqual(self.git(self.main, "rev-parse", f"{c}^{{tree}}"), tree.stdout.split()[0])
-        self.assertEqual(covers(h, m, split), (1, "void: git's merge of its parents conflicts in no one file (a directory "
-                                                  "renamed to more than one place, say)\n", ""))
+        unclear = "void: d is in a conflict git reports as CONFLICT(directory rename unclear split)\n"
+        self.assertEqual(covers(h, m, split), (1, unclear, ""))
+        # The same split beside a text conflict of its own, resolved keeping both sides: git names g alone conflicted,
+        # and the split still voids.
+        h, m = fork({"d/a": "1\n", "d/b": "2\n", "g": "1\n2\n3\n"}, {"d/c": "3\n", "g": "1\nP\n3\n"},
+                    dict(split, g="1\n2\nM\n"))
+        tree = subprocess.run(["git", "-C", str(self.main), "merge-tree", "--write-tree", "--name-only",
+                               "--no-messages", h, m], capture_output=True, text=True, env=self.env)
+        self.assertEqual((tree.returncode, tree.stdout.split()[1:]), (1, ["g"]))
+        self.assertEqual(covers(h, m, dict(split, g="1\nP\nM\n")), (1, unclear, ""))
 
 
 if __name__ == "__main__":

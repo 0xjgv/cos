@@ -12,8 +12,9 @@ the human's reject sending it back and ending the approval,
 its next head a plain ready PR,
 and a `standing` field set by `ledger set` making nothing merging;
 a lapsed approval keeping its PR in `cos queue` with `approval lapsed: <why>` on its own line under the row (`lapsed` in `--json`), as a ready PR, then, not ready and flagged with a review thread, as a stalled one, until the human's reject takes it out, its next head a ready PR with no why;
+a reject at the PR's head that predates the approval and its lapse leaving the lapsed PR listed, and a reject after the lapse taking it out;
 an after= PR off the merge list, which offers no merge, left out of the chief's question while `cos queue` lists it;
-a task whose history `ledger show` cannot read listed as undecided, with one stderr line, its standing approval unread, so not merging;
+a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line, its standing approval unread, so not merging;
 a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers, which names o/r in every case but this) offered Merge and Hold alone, `cos decide --standing` refused with `not_listed` and nothing written, and a standing approval recorded while it was listed making nothing merging;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;

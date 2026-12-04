@@ -274,9 +274,12 @@ def cmd_decide(store, a):
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
         if a.verdict != "note" and a.sha:
-            # A standing approval decides no head: once it lapses, its head is the human's to decide again.
-            need(not any(e.get("kind") == "decision" and e.get("item") == a.id and not e.get("standing")
-                         and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
+            # A standing approval decides no head, and the item's latest one reopens each head decided before it: once
+            # it lapses, its head, or one the PR returned to, is the human's to decide again (cos queue lists it).
+            mine = [e for e in events if e.get("kind") == "decision" and e.get("item") == a.id]
+            since = max((i + 1 for i, e in enumerate(mine) if e.get("standing")), default=0)
+            need(not any(not e.get("standing") and e.get("sha") == a.sha and e.get("verdict") != "note"
+                         for e in mine[since:]),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
             return {"id": a.id, "check": True}, f"{a.id}: would record {a.verdict}"

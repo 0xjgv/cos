@@ -183,6 +183,17 @@ evidence
 waive driver "doc-only: a README line"
 got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "waived by the chief: exited $?"
 [[ $got == "review waived by driver: doc-only: a README line" ]] || fail "waived by the chief: got '$got'"
+# --strict, as cos merge-verified runs it, takes no waiver: only a reviewer's answer passes.
+status=0
+"$root/bin/cos-evidence" --strict a >"$tmp/out" 2>"$tmp/err" || status=$?
+[[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: independent review: none at 1111111, and \
+--strict takes no waiver (review waived by driver: doc-only: a README line)" ]] ||
+  fail "--strict, the chief's waiver alone: exited $status, stderr '$(cat "$tmp/err")'"
+evidence "$cites"
+reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
+got=$("$root/bin/cos-evidence" --strict a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
+[[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111" ]] || fail "--strict, a reviewer's answer: got '$got'"
+evidence
 waive a "mine"
 refuses "waived by the lead, after the chief" "cos-evidence: a: review_waived set by a; only the chief (driver) may waive
 $(none claude 1111111)"
@@ -297,7 +308,11 @@ task "" "" done
 refuses "done task" "cos-evidence: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-evidence: a: no open task"
-[[ $("$root/bin/cos-evidence" 2>&1 || true) == "cos-evidence: usage: cos evidence <task>" ]] || fail "usage"
+for args in "" "--strict" "--strict a b" "--x a"; do
+  # shellcheck disable=SC2086
+  [[ $("$root/bin/cos-evidence" $args 2>&1 || true) == "cos-evidence: usage: cos evidence [--strict] <task>" ]] ||
+    fail "usage: '$args'"
+done
 
 # The brief check: a fresh-context Agent call in the lead's transcript after the evidence SHA was committed.
 conv=0b7e3c1a-1111-2222-3333-444455556666
