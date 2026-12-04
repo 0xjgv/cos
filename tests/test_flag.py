@@ -208,11 +208,8 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(self.sends(), [])
 
     def owed(self, ledger):
-        """What claim.owed says waits on ledger's chief."""
-        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import claim; "
-                f"print(claim.owed({str(ledger)!r}, 'claude-code:conv-chief'))")
-        env = {k: v for k, v in self.env.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
-        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env).stdout.strip()
+        """The open items waiting on ledger's chief (to driver)."""
+        return [i["n"] for i in self.items(ledger) if i["to"] == "driver" and i["status"] == "open"]
 
     def test_an_idea_goes_in_the_box_and_rings_no_one(self):
         self.chief(self.cos_x)
@@ -230,10 +227,10 @@ class FlagTests(unittest.TestCase):
         again = self.flag("x", "Cache  the BOARD", "--idea", "--problem", "still slow", "--evidence", "ev.log")
         self.assertEqual(again.stdout, f"#1 already in cos-x's suggestion box (key {item['key']})\n")
         self.assertEqual(self.sends(), [])
-        # Nothing nags the chief about it: claim.owed reads only its own items, which a flag is.
-        self.assertEqual(self.owed(self.cos_x), "None")
+        # Nothing waits on the chief for it: an idea is the box's, a flag the chief's.
+        self.assertEqual(self.owed(self.cos_x), [])
         self.assertEqual(self.flag("x", "board drops a line").stdout, "filed #2 in cos-x; rang its chief\n")
-        self.assertEqual(self.owed(self.cos_x), "1 open item in ledger inbox")
+        self.assertEqual(self.owed(self.cos_x), [2])
         # The same idea from another source is an item of its own: the triage counts that source.
         other = self.flag("x", "cache the board", "--idea", "--problem", "board took 9s",
                           env=dict(self.env, LEDGER_AS="me-other"))

@@ -49,8 +49,6 @@ if "inspect" in sys.argv:
 elif "split" in sys.argv:
     print(json.dumps({{"block_ids": ["block:side"]}}))
 """)
-        # cos from PATH, which a chief in Rex starts its doorbell with: never the installed one.
-        self.script("cos", '#!/bin/sh\necho "cos from PATH: $*"\n')
         self.script("claude", f"""#!{sys.executable}
 import os
 import json
@@ -195,9 +193,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
-        # The side pane opened beside the chief is never the doorbell's: it rings the pane the chief runs in.
-        split, = self.splits()
-        self.assertEqual(split[split.index("-b") + 1], "block:first")
+        # The side and asker panes opened beside the chief are never the doorbell's: it rings the chief's own pane.
+        self.assertEqual([s[s.index("-b") + 1] for s in self.splits()], ["block:first"] * 2)
         self.assertNotIn("block:side", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
@@ -215,39 +212,74 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
 
-    def test_a_claude_chief_in_rex_starts_its_doorbell(self):
-        log, ledger = self.root / "ledger" / "doorbell.log", os.path.realpath(self.root / "ledger")
-        self.launched(self.cli("chief", "--report"))
-        self.wait_for(lambda: log.is_file() and "doorbell" in log.read_text())
-        pid = self.recorded()["procs"][0]["pid"]
-        self.assertEqual(log.read_text(), f"cos from PATH: doorbell {ledger} {pid} block:first session:chief-tests\n")
-        # Outside Rex, or --help first: none.
-        log.unlink()
-        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
-        self.cli("chief", "--help", "--report")
-        time.sleep(0.5)
-        self.assertFalse(log.exists())
-
-    def test_a_chief_in_rex_opens_its_side_pane_beside_it_unless_told_not_to(self):
-        args = self.launched(self.cli("chief", "--report"))
-        split, = self.splits()
-        self.assertEqual(split[split.index("-b") + 1], "block:first")
-        self.assertEqual(split[-3:], ["cos", "side", str((self.root / "ledger").resolve())])
-        self.assertEqual(self.recorded()["pane"], "block:first")
+    def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
+        ledger = str((self.root / "ledger").resolve())
+        env = dict(self.env, REX_BLOCK="block:chief")
+        self.side_tab()
+        args = self.launched(self.cli("chief", "--report", env=env))
+        side, asker = self.rex_calls("split")
+        side_block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
+                       if v["label"] == "cos-side:ledger"]
+        # The chief keeps two thirds of its tab; the right third holds the side pane and, below it, the asker.
+        self.assertEqual(side[side.index("-b") + 1:side.index("--label")],
+                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
+                         [side_block, "--split=below", "--ratio", "50"])
+        self.assertEqual(side[-3:], ["cos", "side", ledger])
+        self.assertEqual(self.recorded()["pane"], "block:chief")
         self.assertNotIn("--no-side", args)
-        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side"))
-        self.assertEqual(len(self.splits()), 1)
-        self.assertEqual(args[args.index("--report"):args.index("--report") + 3], ["--report", "--", "--no-side"])
+        # The asker runs in the chief's directory, which Claude Code already trusts.
+        self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
+                         [str(self.root.resolve()), "cos-asker:ledger"])
+        # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
+                                                     f"LEDGER_DIR={ledger}", "cos", "asker"])
+        # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
+        self.side_tab()
+        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
+        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side", env=bare))
+        asker, = self.rex_calls("split")
+        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
+                         ["block:chief", "--split=right", "--ratio", "33"])
+        # With none, the default account: one the pane's shell sets is unset.
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"LEDGER_DIR={ledger}",
+                                                     "cos", "asker"])
+        # cos chief's own --no-side goes; the one after `--` is claude's, and stays.
+        self.assertEqual((args.count("--no-side"), args[args.index("--"):]), (1, ["--", "--no-side"]))
         # Outside Rex, or --help first: no pane.
-        self.launched(self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="")))
-        self.cli("chief", "--help", "--report")
-        self.assertEqual(len(self.splits()), 1)
+        self.side_tab()
+        self.launched(self.cli("chief", "--report", env=dict(env, REX_BLOCK="")))
+        self.cli("chief", "--help", "--report", env=env)
+        self.assertEqual(self.rex_calls("split"), [])
+
+    def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs(self):
+        (self.root / "ledger").mkdir()
+        (self.root / "ledger" / "asker.json").write_text(json.dumps(
+            {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c", "pane": "block:x"}))
+        self.launched(self.cli("chief", "--report"))
+        self.assertEqual([s[-1] for s in self.splits()], [str((self.root / "ledger").resolve())])
+
+    def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
+        # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
+        ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
+        (self.root / "ledger").mkdir()
+        personal = dict(self.env, CLAUDE_CONFIG_DIR=str(self.root / "personal-account"))
+        for config, env in ((str(work), [f"CLAUDE_CONFIG_DIR={work}"]), (None, ["-u", "CLAUDE_CONFIG_DIR"])):
+            with self.subTest(config=config):
+                (self.root / "ledger" / "asker.json").write_text(json.dumps(
+                    {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", "config": config}))
+                self.launched(self.cli("chief", "--report", "--fresh", env=personal))
+                asker = self.splits()[-1]
+                self.assertEqual(asker[asker.index("--"):], ["--", "env", *env, f"LEDGER_DIR={ledger}", "cos", "asker"])
 
     def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
         result = self.cli("chief", "--report")
         self.launched(result)
         self.assertIn("cos chief: warning: no side pane: ", result.stderr)
+        self.assertIn("cos chief: warning: no asker pane: ", result.stderr)
+        ledger = shlex.quote(str((self.root / "ledger").resolve()))
+        self.assertIn(f"`LEDGER_DIR={ledger} cos asker` starts it", result.stderr)
 
     def side_tab(self, blocks=None):
         """tests/test_side.py's fake Rex: one tab holding the chief's pane, block:chief, and blocks
@@ -380,7 +412,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
         self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
         agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
-        self.assertEqual((agy["harness"], "asks" in agy, "overdue" in agy), ("agy", False, False))
+        self.assertEqual(agy["harness"], "agy")
         done, _ = chief("myrepo")
         self.assertEqual(done.returncode, 1)
         self.assertIn("cos-myrepo already has a live chief", done.stderr)
@@ -473,6 +505,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                                  "--resume", "a b"])
         prompt = args[args.index("--append-system-prompt") + 1]
         self.assertIn("# Chief of staff", prompt)
+        # The asker asks the human: the chief cannot open a dialog that would hold its turn.
+        self.assertIn("--disallowedTools=AskUserQuestion", args)
         # The terms cos terms renders, and their digest, which its hook compares on a restart or compaction.
         self.assertEqual((prompt, launched), (terms.chief("claude-code"), terms.digest(prompt)))
         self.assertEqual(Path(ledger), self.root.resolve() / "state/cos/cos-myrepo")
@@ -588,26 +622,21 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_new_chief_gets_a_session_id_and_is_recorded(self):
         result = self.cli("chief", "--report")
         args = self.launched(result)
-        # cos's hook on every event it reads, the tool events on Bash and AskUserQuestion (the chief's questions to the
-        # human) only.
+        # cos's hook on every event it reads, the tool events on Bash only: the asker, not the chief, asks the human.
         # And cos terms on SessionStart, which points it at changed terms after a restart or compaction.
-        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
+        hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
-            **{e: [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
+            **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd")},
-            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}],
-            # PermissionRequest: the hook closes a question the human leaves unanswered (COS_ASK_MIN).
-            "PermissionRequest": [{"matcher": "AskUserQuestion", "hooks": [hook]}]})
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")
         self.assertEqual((rec["pane"], rec["session"], rec["cwd"], rec["previous"]),
                          ("block:first", "session:chief-tests", os.path.realpath(self.root), None))
         self.assertTrue(rec["procs"][0]["start"])
-        # Its hooks read AskUserQuestion: it asks the human the ledger's decisions itself (cos claim-hook, cos side),
-        # and its terms and PermissionRequest hook let it ask the overdue ones on a turn the human did not type.
-        self.assertEqual((rec["asks"], rec["overdue"]), (True, True))
+        self.assertNotIn("asks", rec)
 
     def test_a_second_chief_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         self.stub_reason(live_convs=["held"])
@@ -779,6 +808,8 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertIn("--resume", self.launched(result))
         self.assertIn(f"resuming it on its Claude account {work}.", result.stderr)
         self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (str(work), str(work)))
+        # Its asker runs on that account too, not on the caller's.
+        self.assertIn(f"CLAUDE_CONFIG_DIR={work}", self.splits()[-1])
         # The default account runs with no CLAUDE_CONFIG_DIR, as a chief started there did.
         default = self.root / "home" / ".claude"
         self.record(live=False, config=str(default))
@@ -857,8 +888,15 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_a_prompt_after_double_dash_is_not_read_as_options(self):
         args = self.launched(self.cli("chief", "--report", "--", "--resume old"))
-        self.assertLess(args.index("--session-id"), args.index("--"))
-        self.assertEqual(self.recorded()["conv"], args[args.index("--session-id") + 1])
+        # claude reads no option after `--`: every one cos gives comes before it, and the prompt stays last.
+        end = args.index("--")
+        for option in ("--session-id", "--settings", "--append-system-prompt", "--dangerously-skip-permissions",
+                       "--disallowedTools=AskUserQuestion"):
+            self.assertLess(args.index(option), end, option)
+        self.assertEqual(args[end:], ["--", "--resume old"])
+        conv = args[args.index("--session-id") + 1]
+        self.assertEqual((self.recorded()["conv"], self.recorded()["args"]),
+                         (conv, ["--session-id", conv, "--report", "--", "--resume old"]))
 
     def test_forking_the_chief_gets_its_own_session_id(self):
         args = self.launched(self.cli("chief", "--report", "--resume", "old", "--fork-session"))
@@ -880,3 +918,6 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
             result = self.cli("chief", "--report", flag)
             self.assertEqual(result.returncode, 1)
             self.assertIn("foreground", result.stderr)
+        # After `--` it is the prompt's text.
+        args = self.launched(self.cli("chief", "--report", "--", "--background"))
+        self.assertEqual(args[args.index("--"):], ["--", "--background"])

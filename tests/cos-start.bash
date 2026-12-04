@@ -1,7 +1,7 @@
 # Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
 # temp dir, stub ingress and repo.
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_QUEUE_MAX
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)
@@ -226,7 +226,18 @@ SH
 sed -i.bak "s#TMP/elsewhere#$tmp/elsewhere#" "$tmp/home/.reason/bin/reason-network" && rm "$tmp/home/.reason/bin/reason-network.bak"
 chmod +x "$tmp/bin/"* "$tmp/home/.reason/bin/reason-network"
 : >"$tmp/workers"
-export PATH="$tmp/bin:$PATH" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
+# The machine's load, as cos start reads it (os.getloadavg, os.cpu_count): 4 cores, idle, or STUB/load's 1-minute load,
+# so no start depends on this machine's.
+mkdir -p "$tmp/py"
+cat >"$tmp/py/sitecustomize.py" <<'PY'
+import os
+os.cpu_count = lambda: 4
+def getloadavg(stub=os.path.join(os.environ.get("STUB", ""), "load")):
+    load = float(open(stub).read()) if os.path.exists(stub) else 0.0
+    return load, load, load
+os.getloadavg = getloadavg
+PY
+export PATH="$tmp/bin:$PATH" PYTHONPATH="$tmp/py" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv REX_BLOCK=block:chief

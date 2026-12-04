@@ -41,7 +41,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
-from .bin import profiles
+from .bin import profiles, waiting
 from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
@@ -58,6 +58,11 @@ SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.
 # Each SECRETS rule as a pattern on a file's name or its path in a repo, which a snapshot of the repo must not hold:
 # `.netrc` for Read(~/.netrc), `.ssh/**` for Read(~/.ssh/**), `*.pem` for Read(**/*.pem). A dotfiles repo holds them.
 SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
+# A project's codex hooks, the one part of a repo's tracked .codex/ not refused by its path: a file under hooks/ is
+# still refused by its name or its path there. The teammate's own folder gets no such exception, since a checkout
+# there would put its .git/config, which a snapshot never holds, in reach. The rest stays refused, since config.toml
+# can hold a bearer token and history.jsonl what the human pasted.
+CODEX_HOOKS = ".codex/hooks.json", ".codex/hooks/"
 # Tracked templates of an env file, which hold names and no values: an agy teammate may read them.
 TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 # What points git at a repo, index or object store (`git rev-parse --local-env-vars`, and GIT_NAMESPACE): a
@@ -556,11 +561,20 @@ def plain(top, name):
     return 0
 
 
-def secret(path):
-    """Whether a file at path (relative, with /) has a name or path a SECRETS pattern matches, but for TEMPLATES."""
-    name = PurePosixPath(path).name
-    return name not in TEMPLATES and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(path, p)
-                                         for p in SECRET_PATTERNS)
+def secret(path, hooks=False):
+    """Whether a file at path (relative, with /) has a path a SECRETS pattern matches (`.env.d/x` by `.env*`), or a
+    name one does but for TEMPLATES by their exact name, in any case, as a case-insensitive disk opens it. With hooks,
+    a repo's tracked file at CODEX_HOOKS' exact path is checked from each dir down instead."""
+    if hooks and path == CODEX_HOOKS[0]:
+        return False
+    if hooks and path.startswith(CODEX_HOOKS[1]):
+        parts = path.split("/")[2:]
+        return any(secret("/".join(parts[i:])) for i in range(len(parts)))
+    folded = path.casefold()
+    name = PurePosixPath(folded).name
+    template = PurePosixPath(path).name in TEMPLATES
+    return ("/" in folded and any(fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS)
+            or not template and any(fnmatch.fnmatchcase(name, p) for p in SECRET_PATTERNS))
 
 
 def secret_files(top):
@@ -597,7 +611,7 @@ def tracked(repo):
     fields = git(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules").split("\0")
     changed = list(zip(fields[::2], fields[1::2]))
     names = git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0") + [name for _, name in changed]
-    refuse_secrets(list(dict.fromkeys(repo / name for name in names if name and secret(name))))
+    refuse_secrets(list(dict.fromkeys(repo / name for name in names if name and secret(name, hooks=True))))
     return head, changed
 
 
@@ -662,18 +676,21 @@ def ask(name, question, thread_id=None):
     """Answer one question as the teammate now: print the answer, then `thread: <id>` to continue it; a teammate
     that lives on another machine answers there, over Reason Network. rc 1 when there is no such teammate, its
     machine cannot be asked, or the run fails. A teammate with a machine never runs anywhere else: when Reason
-    cannot say which machine this is, the question is refused."""
-    try:
-        path = locate(name)
-        machine = home_machine(path)
-        if machine:
-            me, machines = team()
-            if machine != me:
-                return ask_remote(name, machine, machines, question, thread_id)
-    except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
-        print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
-        return 1
-    return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
+    cannot say which machine this is, the question is refused. Once the teammate is found, a lead's ask holds its wait
+    on it (waiting.hold) until the answer or the refusal."""
+    with contextlib.ExitStack() as wait:
+        try:
+            path = locate(name)
+            wait.enter_context(waiting.hold(os.environ.get("LEDGER_DIR"), name, os.environ.get("LEDGER_AS")))
+            machine = home_machine(path)
+            if machine:
+                me, machines = team()
+                if machine != me:
+                    return ask_remote(name, machine, machines, question, thread_id)
+        except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
+            print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
+            return 1
+        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
 
 
 def ask_remote(name, machine, machines, question, thread_id):

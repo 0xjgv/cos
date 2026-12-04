@@ -6,7 +6,7 @@ The same issue flagged again by another agent, in other case and spacing, finds 
 A target is a ledger's name, `cos-<target>`, a worktree or relative path of the chief's repo, or `owner/repo` in any case or a GitHub URL.
 A repo directory on disk comes before a ledger whose name it shares, and one no chief works in is refused rather than read as that name; where no such directory is, the name finds that ledger.
 An idea (`--idea`) files one open item `--to ideas` from `flag`, its text the same header with `IDEA` and its problem and evidence lines, keyed `idea:`, and rings no one, a live chief included;
-the same idea filed again by its sender with the same evidence finds it, said to be already in the box, and from another source is an item of its own, and `claim.owed` counts it as nothing waiting on the chief, where a plain flag beside it counts one.
+the same idea filed again by its sender with the same evidence finds it, said to be already in the box, and from another source is an item of its own, and nothing in the chief's inbox (`to: driver`) for it, where a plain flag beside it is one.
 The same idea from the same sender with an evidence path it did not have is an item of its own, and the same paths in another order, one given twice, are the same evidence.
 An evidence path holding a newline, given whole or relative inside a folder whose name holds one, is refused with exit 2 for an idea and a plain flag alike, and writes nothing.
 An idea whose sender's folder, its repo in the header, holds a newline, which the triage would not read back, is refused with exit 2 and writes nothing; a plain flag from there is filed.

@@ -6,7 +6,7 @@ usage: cos merge-verified [--auto] [--dry-run]
        cos merge-verified --covers <H> <H'> [--base <ref>]
 
 An approval is the human's `ledger decide <task> approve --kind ready --sha H --pr <url> --base <branch> --standing`
-(cos decide --standing <id>@<whole head>, cos queue --serve's Merge when verified, the chief's question, each binding
+(cos decide --standing <id>@<whole head>, cos queue --serve's Merge when verified, the asker's question, each binding
 the PR, base and head the human saw) on a PR whose URL is exactly https://github.com/<owner>/<repo>/pull/<n>
 (human.pr_ref; any other is never judged) and whose repo is on the merge list in the state root its ledger is found
 under (machine.json's merge_repos beside the ledger's path as named, never a symlink's target, human.merge_repos,
