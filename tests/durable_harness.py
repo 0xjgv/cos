@@ -241,7 +241,11 @@ class Harness:
                 RESTATE_INGRESS__BIND_PORT=str(ingress_port), RESTATE_ADMIN__BIND_PORT=str(admin_port),
                 RESTATE_ROCKSDB_TOTAL_MEMORY_SIZE="256 MiB"))
             try:
-                wait_until(lambda: self.running() and ingress.health() is None, timeout=30)
+                # /health answers before every partition runs, and an admin query fails until each does ("node lookup
+                # for partition 5 failed", "partition 8 doesn't exist on this node"); a scan of all of them succeeds
+                # only once they run.
+                wait_until(lambda: self.running() and ingress.query("SELECT count(*) AS n FROM state") is not None,
+                           timeout=30)
                 self.start_endpoint()
                 return
             except Exited as e:

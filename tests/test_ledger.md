@@ -30,8 +30,12 @@ even a standing approval whose repo has since left the merge list,
 while another id or head is refused,
 with no second one;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
-`--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only an item a call cleared in `<ledger>/asks/` asked (a torn state file skipped), and only under the `claude` `chief.json` records;
-refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `chief.json`, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
+`--dialog <tool_use_id>`,
+under `claude` with no terminal and the asker's markers set,
+recording with `via: dialog` only an item a call both cleared and answering in `<ledger>/asks/<conversation>.json` asked,
+for the conversation `asker.json` records (a call cleared but not answering, as a dismissed dialog leaves it, refused, and one cleared and answering in another conversation's state, as a hook killed in an earlier asker leaves it, refused),
+and only under the `claude` `asker.json` records;
+refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `asker.json`, a `claude` only `chief.json` records, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
 `--standing` refused with `not_human` for a lead (`LEDGER_AS`),
 no terminal or a `claude` parent,
 refused with `bad_standing` but on an approve of a ready item with a 40-hex `--sha` (not `HEAD`, 7 characters or upper case),

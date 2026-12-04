@@ -1,4 +1,5 @@
 `tests/cos-start-launch.sh` (it sources `tests/cos-start.bash`): a lead's launch and its rerun.
+A start reads a stub idle load on 4 cores (a dry run reads none), so this machine's load never holds it.
 Each launch is placed in the playground `<ledger>-leads` and never aimed at a pane (stub `rex`): `--new-session <ledger>-leads` with no playground yet, even when the chief's own tab has room; `--with` a lead in a playground tab with room (281x71); and a 64-character ledger's leads label cut to 64.
 `tests/test_leadpane.py` has the rest of the placement rule: a pane under 80x24, a playground no client has sized, a tab holding another pane, and the resize after a lead joins.
 A failed launch reruns to one task, worktree and worker, naming the command and the rerun line (`cos start` when it ran as one), says the failure on the task and leaves it `todo`.

@@ -1,8 +1,8 @@
+import fcntl
 import hashlib
 import http.client
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -20,15 +20,6 @@ from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
-LEAD = '<reason-message from="me/r@m">done</reason-message>'  # a lead's message, a prompt no human typed
-# What a chief's question says, before its tag, of when cos closes it.
-CLOSES = " (closes {} if unanswered; after that, it comes back with your next message)"
-
-
-def bare(questions):
-    """questions without the time each says cos closes it, which differs from turn to turn."""
-    at = re.escape(CLOSES).replace(re.escape("{}"), r"\d\d:\d\d")
-    return [dict(q, question=re.sub(at, "", q["question"])) for q in questions]
 
 
 def iso(ago_s):
@@ -73,12 +64,14 @@ def state_rows(kind, key, **values):
     return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
 
 
-def watched(n, ready=True, subs=("active",), decisions=(), via="watch"):
-    url = f"https://github.com/o/r/pull/{n}"
+def watched(n, ready=True, subs=("active",), decisions=(), via="watch", last=None):
+    """A cos watch PR's object rows; last, its last read, by default at the ready head into main."""
+    url, sha = f"https://github.com/o/r/pull/{n}", f"{n}" * 40
     state = {"owner": "claude-code:w", "decisions": list(decisions),
+             "last": last or {"number": n, "sha": sha, "base": "main"},
              "subscribers": [{"conv": f"claude-code:w{i}", "status": s, "via": via} for i, s in enumerate(subs)]}
     if ready:
-        state["ready"] = {"sha": f"{n}" * 40, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
+        state["ready"] = {"sha": sha, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
                           "at": iso(4.5 * 3600 + n), "diff": None}
     return [{"service_name": "PR", "service_key": url, "key": k, "value_utf8": json.dumps(v)} for k, v in state.items()]
 
@@ -94,15 +87,19 @@ class Queue(unittest.TestCase):
         restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
-        # ledger show fails while show-fails exists.
+        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails.
         stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = board ] && rm {t}/board-fails 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
-        merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
+        # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
+        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f"\"api graphql\") echo '{merge_method}' ;; "
+                         f'"api graphql") n=; for a; do case $a in n=*) n=${{a#n=}} ;; esac; done; '
+                         f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
@@ -167,19 +164,31 @@ class Queue(unittest.TestCase):
         (t / "state/cos-y/events.jsonl").write_text("")
 
     def sync(self):
+        """Restate reads self.prs and the cos watch PRs, and GitHub reads each one's base and head as Restate does."""
         rows = []
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
-        self.restate.rows = rows + self.watching
+            self.on_github(s["number"], s["base"], s["sha"])
+        claimed = {s["url"] for s in self.prs.values()}
+        for r in self.watching:
+            if r["key"] == "last" and r["service_key"] not in claimed:
+                last = json.loads(r["value_utf8"])
+                self.on_github(last["number"], last["base"], last["sha"])
+        # A PR a ledger task holds has one last read, its task's.
+        self.restate.rows = rows + [r for r in self.watching if r["key"] != "last" or r["service_key"] not in claimed]
+
+    def on_github(self, n, base, sha):
+        """PR n's base and head as GitHub reads them right before a merge."""
+        (self.tmp / f"github-{n}.json").write_text(json.dumps({"baseRefName": base, "headRefOid": sha}))
 
     def watch(self, *rows):
         self.watching = [r for group in rows for r in group]
         self.sync()
 
-    def cos(self, *args, input=None, env=None):
+    def cos(self, *args, input=None, env=None, timeout=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
         return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env or self.env,
-                              input=input)
+                              input=input, timeout=timeout)
 
     def log(self):
         return [json.loads(line) for line in (self.ledger / "events.jsonl").read_text().splitlines()]
@@ -336,6 +345,25 @@ class Queue(unittest.TestCase):
         self.assertIn("was not merged, nothing recorded", self.decide("watch:ready:o/r#7", "approve", code=1))
         self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
 
+    def test_a_cos_watch_pr_merges_only_into_the_base_restate_read_at_its_ready_head(self):
+        pr, sha = "https://github.com/o/r/pull/7", "7" * 40
+        for read, github, why in (
+                # Retargeted on GitHub at the same head before Restate read it again.
+                ({"number": 7, "sha": sha, "base": "main"}, "release",
+                 "its base is release on GitHub, not main as shown"),
+                # Restate's last read is at another head than its ready one, so no base was read at the ready head.
+                ({"number": 7, "sha": "9" * 40, "base": "main"}, "main", "cannot check its base: none was read")):
+            with self.subTest(why=why):
+                self.watch(watched(7, last=read))
+                self.on_github(7, github, sha)
+                self.restate.seen.clear()
+                self.assertIn(f"cos decide: {pr} was not merged, nothing recorded: {why}",
+                              self.decide("watch:ready:o/r#7", "approve", code=1))
+                self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen]), ([], ["/query"]))
+        self.watch(watched(7))
+        self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
+        self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
+
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")
         r = self.cos("queue", "--json")
@@ -376,8 +404,7 @@ class Queue(unittest.TestCase):
         (config / "sessions").mkdir(parents=True, exist_ok=True)
         (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
         (Path(ledger or self.ledger) / "chief.json").write_text(json.dumps(
-            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear",
-             "asks": True, "overdue": True}))
+            {"procs": [{"pid": pid, "start": start, "config": str(config)}], "conv": "conv-before-clear"}))
         (self.tmp / f"who-{conv}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
 
@@ -757,7 +784,7 @@ class Queue(unittest.TestCase):
                                "waits on GitHub reads it CONFLICTING")
         self.append(kind="say", task="r", text=f"standing-waits:{seq}@0000000: no evidence at 0000000 yet")
         self.assertEqual(self.merging(), {"cos-x:ready:r": (7, "not judged at 1111111 yet")})
-        # It takes no approve, nor a second standing one, from cos decide or --next, and the chief never asks it.
+        # It takes no approve, nor a second standing one, from cos decide or --next, and the asker never asks it.
         before = len(self.log())
         refused = ("cos decide: cos-x:ready:r is merging when verified (not judged at 1111111 yet), so it takes no "
                    "approve; a reject sends it back; nothing recorded")
@@ -768,7 +795,7 @@ class Queue(unittest.TestCase):
         self.assertIn("merging when verified: #1 takes no approve; r sends it back; nothing recorded", got.stdout)
         self.assertNotIn("[y/N]", got.stdout)
         self.assertEqual((len(self.log()), self.merges()), (before, []))
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1")],
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]", "cos-x:ready:g]", "cos-x:ready:h]"])
         # The human's reject sends it back, and ends the approval: at its next head it is a ready PR to decide.
         self.decide("cos-x:ready:r", "reject", "--reason", "not this")
@@ -807,12 +834,12 @@ class Queue(unittest.TestCase):
         self.assertEqual(rows("cos-x:ready:r")[0], "merge #1 PR 1 (review APPROVED, checks SUCCESS)")
         self.assertNotIn("approval lapsed", self.cos("queue").stdout)
 
-    def test_a_pr_after_another_off_the_merge_list_is_left_out_of_the_chiefs_question_but_stays_in_cos_queue(self):
+    def test_a_pr_after_another_off_the_merge_list_is_left_out_of_the_askers_questions_but_stays_in_cos_queue(self):
         # Off the merge list, h, after r, offers no merge at all: a question of Hold alone, which the dialog refuses.
         (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
         for task, n in (("g", 2), ("r", 1)):
             self.append(kind="set", task=task, fields={"held": str(n) * 40})
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1")],
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
         self.assertIn("cos-x:ready:h", self.cos("queue").stdout)
 
@@ -1086,58 +1113,101 @@ class Queue(unittest.TestCase):
         page = call("GET", f"/?t={token}", {"Host": host})[1].decode()
         self.assertIn('button[data-v=standing]").hidden = !(it && it.when_verified', page)
 
-    def chief_env(self):
-        """The environment a Claude Code chief's hooks run in, under claude with no terminal, this test's process
-        standing for that claude (as chief); its chief.json, unless the test wrote one, records that process and says
-        it asks, the overdue decisions on any turn too (as `cos chief` records it)."""
-        record = self.ledger / "chief.json"
+    def asker_env(self):
+        """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
+        that claude; its asker.json, unless the test wrote one, records that process (as `cos asker` records it)."""
+        record = self.ledger / "asker.json"
         if not record.exists():
-            record.write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True, "overdue": True}))
-        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="chief", CLAUDECODE="1",
+            record.write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": ""}], "conv": "asker-s"}))
+        return dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver", COS_ROLE="asker", CLAUDECODE="1",
                     FAKE_PS_AGENT="claude", FAKE_PS_AGENT_PID=str(os.getpid()), FAKE_PS_TTY="??")
 
     def hook(self, event, env=None, **payload):
-        """cos claim-hook on one payload of a Claude Code conversation, in env (else the chief's environment): the
+        """cos claim-hook on one payload of a Claude Code conversation, in env (else the asker's environment): the
         JSON it printed, else None."""
-        body = json.dumps({"hook_event_name": event, "session_id": "chief-s", "cwd": str(self.tmp), **payload})
-        r = self.cos("claim-hook", "--harness", "claude-code", input=body, env=env or self.chief_env())
+        body = json.dumps({"hook_event_name": event, "session_id": "asker-s", "cwd": str(self.tmp), **payload})
+        r = self.cos("claim-hook", "--harness", "claude-code", input=body, env=env or self.asker_env())
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         return json.loads(r.stdout) if r.stdout else None
 
-    def handled(self):
-        """The chief answers each open item its leads, the heartbeat and others left it in ledger inbox."""
-        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="driver")
-        for i in json.loads(self.cos("ledger", "inbox", "--all", "--json", env=env).stdout):
-            if i["status"] == "open" and i["to"] == "driver":
-                self.assertEqual(self.cos("ledger", "answer", str(i["n"]), "handled", env=env).returncode, 0)
+    def waited(self):
+        """The one question `cos asker --wait` prints in the asker's conversation: the first decision it has not
+        asked."""
+        r = self.cos("asker", "--wait", env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"), timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        q, = json.loads(r.stdout)
+        return q
 
-    def asked(self, prompt_id, env=None, prompt="what needs me?"):
-        """The questions the chief, its inbox handled, is told to ask on the turn prompt prompt_id starts, the human's
-        own by default."""
-        self.handled()
-        said = self.hook("UserPromptSubmit", env, prompt=prompt, prompt_id=prompt_id)
-        note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
-        self.assertRegex(note, r"^cos: \d+ decisions? waits? on the human: end this reply with one AskUserQuestion "
-                               r"call passing exactly questions=\[")
-        return json.loads(note.split("questions=", 1)[1])
+    def live(self, env=None):
+        """Every question of the decisions waiting now, in queue order, as `cos asker --wait` prints them one at a
+        time."""
+        code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import review_queue; "
+                f"print(json.dumps([q for i in review_queue.waiting({str(self.ledger)!r}, review_queue.restate()) "
+                "for q in review_queue.questions([i])]))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env or self.asker_env())
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
 
-    def ask(self, event, questions, tid, answers=None, prompt_id="p1", env=None):
-        """The chief's AskUserQuestion call tid as Claude Code hands it to a PreToolUse or PostToolUse hook."""
+    def question(self, qid):
+        return next(q for q in self.live() if q["question"].endswith(f"[cos {qid}]"))
+
+    def merges(self):
+        return [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
+
+    def ask(self, event, questions, tid, answers=None, env=None):
+        """The asker's AskUserQuestion call tid as Claude Code hands it to a PreToolUse or PostToolUse hook."""
         given = {"questions": questions, **({"answers": answers} if answers else {})}
         done = {"tool_response": {"questions": questions, "answers": answers or {}}} if event == "PostToolUse" else {}
-        return self.hook(event, env, tool_name="AskUserQuestion", tool_input=given, tool_use_id=tid, prompt_id=prompt_id,
-                         **done)
+        return self.hook(event, env, tool_name="AskUserQuestion", tool_input=given, tool_use_id=tid, **done)
 
     def decisions(self):
         return [(e["item"], e["verdict"], e["reason"]) for e in self.log() if e["kind"] == "decision"]
 
-    def test_the_chiefs_question_records_the_humans_answers_and_tells_each_asker(self):
+    def test_the_askers_loop_records_the_humans_answers_and_tells_each_asker(self):
         self.chief()
-        qs = self.asked("p1")
-        # The ledger's asks, then its ready PRs, as cos queue ranks them: no prompt (Rex is not read), no stalled PR.
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs],
-                         ["cos-x:ask:#13]", "cos-x:ask:#15]", "cos-x:ready:g]", "cos-x:ready:r]"])
-        # A question the note did not give (another ledger's, a relabelled option) never reaches the human.
+        seen, notes = [], []
+        # One decision at a time, each once: the asks, then the ready PRs, as cos queue ranks them (no prompt, since
+        # Rex is not read, and no stalled PR). The human's own text, an option's label, no answer, and Hold.
+        for n, answer in enumerate(("use 9090", "squash (Recommended)", None, "Hold")):
+            q = self.waited()
+            seen.append(q["question"].rsplit(" [cos ", 1)[1])
+            self.assertIsNone(self.ask("PreToolUse", [q], f"t{n}"))
+            said = self.ask("PostToolUse", [q], f"t{n}", {q["question"]: answer} if answer else None)
+            notes.append(said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(seen, ["cos-x:ask:#13]", "cos-x:ask:#15]", "cos-x:ready:g]", "cos-x:ready:r]"])
+        # The task-less ask's asker is the chief, another session than this one: it is told over Reason.
+        for note, want in zip(notes, (("answered inbox item #13: approve: use 9090", "told the chief: sent to its session"),
+                                      ("answered inbox item #15: approve: squash", "told r: sent to its session"),
+                                      ("cos-x:ready:g: not answered; nothing recorded",),
+                                      ("cos-x:ready:r: held; nothing recorded",))):
+            for line in want:
+                self.assertIn(line, note)
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090"), ("cos-x:ask:#15", "approve", "squash")])
+        self.assertEqual([(e["actor"], e["by"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [("human", "human", "dialog")] * 2)
+        self.assertEqual(self.sends(), [
+            'me/chief@m cos decide: the human decided cos-x:ask:#13 (your question "Which port? 8080 is taken"): '
+            'approve, reason: use 9090',
+            'me/r@m cos decide: the human decided cos-x:ask:#15 (your question "Squash or merge?"): '
+            'approve, option "squash: one commit"'])
+
+    def test_a_dialog_closed_with_no_answer_is_not_asked_again_in_that_conversation(self):
+        # Dismissed, a dialog may end with no PostToolUse: a question PreToolUse let through to the human counts as
+        # asked, so the loop moves on to the next, and the item waits in cos queue.
+        first = self.waited()
+        self.assertIsNone(self.ask("PreToolUse", [first], "t0"))
+        second = self.waited()
+        self.assertNotEqual(second["question"], first["question"])
+        # One dialog at a time: the next one the asker opens ends the dismissed one's clearance, so nothing records
+        # an answer to it later.
+        self.assertIsNone(self.ask("PreToolUse", [second], "t1"))
+        self.assertIsNone(self.ask("PostToolUse", [first], "t0", {first["question"]: "use 9090"}))
+        self.assertEqual(self.decisions(), [])
+
+    def test_a_question_with_answers_or_not_exactly_as_cos_gave_it_is_denied_and_records_nothing(self):
+        qs = self.live()
+        # A question cos did not give (another ledger's, a relabelled or swapped option, a multiSelect, one decided
+        # meanwhile) never reaches the human.
         foreign = dict(qs[0], question="Which port? [cos cos-y:ask:#1]")
         relabelled = dict(qs[1], options=[dict(o, label=o["label"].replace(" (Recommended)", ""))
                                           for o in qs[1]["options"]])
@@ -1145,220 +1215,134 @@ class Queue(unittest.TestCase):
                                        dict(qs[1]["options"][1], description=qs[1]["options"][0]["description"])])
         for edited in (qs + [foreign], [qs[0], relabelled], [qs[0], swapped], [dict(qs[0], multiSelect=True)]):
             said = self.ask("PreToolUse", edited, "t0")["hookSpecificOutput"]
-            self.assertEqual(said["permissionDecision"], "deny")
-            self.assertIn("exactly as cos's note gave it", said["permissionDecisionReason"])
-        self.assertIsNone(self.ask("PostToolUse", qs, "t0", {qs[0]["question"]: "Approve"}))
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        # An option's label, and the human's own text typed in Other.
-        answers = {qs[0]["question"]: "use 9090", qs[1]["question"]: "squash (Recommended)"}
-        said = self.ask("PostToolUse", qs, "t1", answers)["hookSpecificOutput"]
-        self.assertEqual(said["hookEventName"], "PostToolUse")
-        # The task-less ask's asker is this chief: its answer is in this note, never a Reason send to itself, which
-        # Reason refuses (measured: "no session called ...").
-        for want in ("answered inbox item #13: approve: use 9090", "told the chief: in this note",
-                     "answered inbox item #15: approve: squash", "told r: sent to its session",
-                     "cos-x:ready:g: not answered; nothing recorded"):
-            self.assertIn(want, said["additionalContext"])
-        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090"), ("cos-x:ask:#15", "approve", "squash")])
-        self.assertEqual([(e["actor"], e["by"], e["via"]) for e in self.log() if e["kind"] == "decision"],
-                         [("human", "human", "dialog")] * 2)
-        self.assertEqual(self.sends(), [
-            'me/r@m cos decide: the human decided cos-x:ask:#15 (your question "Squash or merge?"): '
-            'approve, option "squash: one commit"'])
-
-    def test_an_answer_the_model_wrote_records_nothing(self):
-        qs = self.asked("p1")
+            self.assertEqual((said["hookEventName"], said["permissionDecision"]), ("PreToolUse", "deny"))
+            self.assertIn("exactly as cos asker --wait gave it", said["permissionDecisionReason"])
         said = self.ask("PreToolUse", qs, "t1", {qs[1]["question"]: "squash (Recommended)"})["hookSpecificOutput"]
-        self.assertEqual((said["hookEventName"], said["permissionDecision"]), ("PreToolUse", "deny"))
+        self.assertEqual(said["permissionDecision"], "deny")
         self.assertIn("ask it again without answers", said["permissionDecisionReason"])
-        # The denied call's PostToolUse, and one whose PreToolUse never ran, record nothing.
-        for tid in ("t1", "t3"):
+        # A denied call's PostToolUse, and one whose PreToolUse never ran, record nothing.
+        for tid in ("t0", "t1", "t3"):
             self.assertIsNone(self.ask("PostToolUse", qs, tid, {qs[0]["question"]: "Approve"}))
         self.assertEqual(self.decisions(), [])
+        self.decide("cos-x:ask:#15", "approve")
+        said = self.ask("PreToolUse", qs[:2], "t2")["hookSpecificOutput"]
+        self.assertIn("exactly as cos asker --wait gave it", said["permissionDecisionReason"])
         # A cleared call records once.
-        self.assertIsNone(self.ask("PreToolUse", qs, "t2"))
-        self.assertIsNotNone(self.ask("PostToolUse", qs, "t2", {qs[0]["question"]: "use 9090"}))
-        self.assertIsNone(self.ask("PostToolUse", qs, "t2", {qs[1]["question"]: "merge"}))
-        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        self.assertIsNone(self.ask("PreToolUse", qs[:1], "t4"))
+        self.assertIsNotNone(self.ask("PostToolUse", qs[:1], "t4", {qs[0]["question"]: "use 9090"}))
+        self.assertIsNone(self.ask("PostToolUse", qs[:1], "t4", {qs[0]["question"]: "use 7070"}))
+        self.assertEqual(self.decisions(), [("cos-x:ask:#15", "approve", ""), ("cos-x:ask:#13", "approve", "use 9090")])
 
-    def test_a_cos_question_on_a_turn_whose_note_did_not_offer_it_is_denied(self):
-        qs = self.asked("p1")
-        # A lead's message reaches the chief as a prompt, the human's turn no more: with no decision waiting 10 hours,
-        # it is told nothing.
-        late = dict(self.chief_env(), COS_ASK_AFTER_MIN="600")
-        self.assertIsNone(self.hook("UserPromptSubmit", late, prompt=LEAD, prompt_id="p2"))
-        # On that turn, and at p1, an earlier turn whose note did offer them.
-        for prompt_id in ("p2", "p1"):
-            said = self.ask("PreToolUse", qs, f"t-{prompt_id}", prompt_id=prompt_id)["hookSpecificOutput"]
+    def test_a_dialog_answered_after_its_item_was_decided_elsewhere_records_nothing(self):
+        q = self.question("cos-x:ask:#15")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.decide("cos-x:ask:#15", "reject", "--reason", "merge, keep history")
+        said = self.ask("PostToolUse", [q], "t1", {q["question"]: "squash (Recommended)"})["hookSpecificOutput"]
+        self.assertIn("cos-x:ask:#15 is not in the queue", said["additionalContext"])
+        self.assertEqual(self.decisions(), [("cos-x:ask:#15", "reject", "merge, keep history")])
+
+    def test_a_cos_question_outside_the_asker_is_denied_and_records_nothing(self):
+        qs = self.live()
+        self.chief()
+        chief = dict(self.asker_env(), COS_ROLE="chief")
+        lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1")  # a session, no COS_ROLE
+        for env in (chief, lead):
+            said = self.ask("PreToolUse", qs[:1], "t1", env=env)["hookSpecificOutput"]
             self.assertEqual(said["permissionDecision"], "deny")
-            self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
-        self.assertIsNone(self.ask("PostToolUse", qs, "t-p2", {qs[0]["question"]: "Approve"}, prompt_id="p2"))
-        self.assertEqual(self.decisions(), [])
-        # The chief's own questions, untagged, are not cos's.
+            self.assertIn("(cos asker) puts cos's decisions to the human", said["permissionDecisionReason"])
+            self.assertIsNone(self.ask("PostToolUse", qs[:1], "t1", {qs[0]["question"]: "Approve"}, env=env))
+        # Their own questions, untagged, are not cos's.
         own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
                 "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
-        self.assertIsNone(self.ask("PreToolUse", own, "t-own", prompt_id="p2"))
+        for env in (chief, lead):
+            self.assertIsNone(self.ask("PreToolUse", own, "t-own", env=env))
+        # The chief's prompt is filed as a request, and no decision is handed to it to ask.
+        said = self.hook("UserPromptSubmit", chief, prompt="what needs me?", prompt_id="p1")
+        self.assertEqual(said["hookSpecificOutput"]["additionalContext"],
+                         "cos: filed req-20; ledger set <task> request=req-20 links the work it starts.")
+        self.assertEqual((self.decisions(), self.sends()), ([], []))
 
-    def test_a_decision_waiting_past_the_threshold_is_asked_on_any_turn_and_recorded_as_the_humans(self):
-        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
-        # A lead's message: the decisions 2 hours old or more (ask #13 at 3 h, the ready PRs at 4 and 5 h, after= PR h
-        # at 3 h), not ask #15 at 1 h, which waits for the human's own prompt.
-        qs = self.asked("p1", env, prompt=LEAD)
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs],
-                         ["cos-x:ask:#13]", "cos-x:ready:g]", "cos-x:ready:r]", "cos-x:ready:h]"])
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        said = self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"})["hookSpecificOutput"]
-        self.assertIn("answered inbox item #13: approve: use 9090", said["additionalContext"])
-        self.assertEqual([(e["item"], e["by"], e["via"]) for e in self.log() if e["kind"] == "decision"],
-                         [("cos-x:ask:#13", "human", "dialog")])
-        # Asked once: a cos notice's turn is offered none of them again.
-        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt="cos: a decision waits on the human.",
-                                    prompt_id="p2"))
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3")], ["cos-x:ask:#15]"])
+    def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
+        # Its tag dropped, the human's answer would record nothing, so the human never sees it.
+        q = self.waited()
+        untagged = [dict(q, question=q["question"].rsplit(" [cos ", 1)[0])]
+        self.assertEqual(self.ask("PreToolUse", untagged, "t1"), {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": "the asker asks only the questions cos asker --wait prints, exactly as printed"}})
+        self.assertIsNone(self.ask("PostToolUse", untagged, "t1", {untagged[0]["question"]: "use 9090"}))
+        self.assertEqual((self.decisions(), self.waited()), ([], q))
 
-    def test_a_chief_started_before_it_asked_overdue_decisions_asks_on_the_humans_prompt_alone(self):
-        # Its chief.json has asks but not overdue: its terms and hooks predate the untyped turn's question, and with
-        # no PermissionRequest hook a dialog nobody answers would hold its leads.
-        (self.ledger / "chief.json").write_text(json.dumps({"procs": [{"pid": os.getpid()}], "asks": True}))
-        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
-        self.handled()
-        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt=LEAD, prompt_id="p1"))
-        self.assertEqual(len(self.asked("p2", env)), 4)
+    def test_the_askers_bash_never_runs_a_decide(self):
+        # Its tool shells run under the asker, where ledger decide --dialog looks for the asker's hooks.
+        for command in ("ledger decide cos-x:ask:#15 approve --dialog t1", "cos decide cos-x:ask:#15 approve",
+                        "cd /tmp && cos ledger decide cos-x:ask:#15 approve --dialog t1"):
+            said = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": command})["hookSpecificOutput"]
+            self.assertEqual(said["permissionDecision"], "deny", command)
+            self.assertIn("the asker never records a decision", said["permissionDecisionReason"])
+        self.assertIsNone(self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "cos asker --wait"}))
+        # Elsewhere the human check refuses it: this hook leaves it be.
+        chief = dict(self.asker_env(), COS_ROLE="chief")
+        self.assertIsNone(self.hook("PreToolUse", chief, tool_name="Bash",
+                                    tool_input={"command": "ledger decide cos-x:ask:#15 approve"}))
 
-    def test_a_question_from_an_earlier_turn_is_denied(self):
-        qs = self.asked("p1", prompt=LEAD)
-        later = self.asked("p2", prompt=LEAD)
-        self.assertEqual(bare(later), bare(qs))
-        said = self.ask("PreToolUse", qs, "t1", prompt_id="p1")["hookSpecificOutput"]
-        self.assertEqual(said["permissionDecision"], "deny")
-        self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
-        self.assertIsNone(self.ask("PreToolUse", later, "t2", prompt_id="p2"))
-
-    def test_a_call_with_no_turn_id_is_denied(self):
-        qs = self.asked("p1")
-        # A state file written before the hook kept turn, and a payload with no prompt_id: no turn matches.
-        state = next((self.ledger / "asks").glob("*.json"))
-        old = json.loads(state.read_text())
-        del old["turn"]
-        state.write_text(json.dumps(dict(old, typed="previous-turn")))
-        said = self.ask("PreToolUse", qs, "t1", prompt_id=None)["hookSpecificOutput"]
-        self.assertEqual(said["permissionDecision"], "deny")
-        self.assertIn("only on the turn whose note offers it", said["permissionDecisionReason"])
-        self.assertEqual(json.loads(state.read_text())["cleared"], [])
-
-    def test_overdue_decisions_wait_while_something_waits_on_the_chief(self):
-        # Lead r's DONE and the fixture's heartbeat alerts wait on the chief: a lead's message hands no question.
-        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r")
-        self.assertEqual(self.cos("ledger", "ask", "r", "DONE: PR #1", "--to", "driver", env=env).returncode, 0)
-        self.assertIsNone(self.hook("UserPromptSubmit", prompt=LEAD, prompt_id="p1"))
-        # It spends no hold: the human's next prompt is still held once.
-        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p2")
-        self.assertIn("held while these wait on you: 3 open items", said["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual(len(self.asked("p3", prompt=LEAD)), 4)
-
-    def test_a_question_left_unanswered_comes_again_only_on_the_humans_prompt(self):
-        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
-        qs = self.asked("p1", env, prompt=LEAD)
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        said = self.hook("PermissionRequest", dict(env, COS_ASK_MIN="0.02"), tool_name="AskUserQuestion",
-                         tool_input={"questions": qs}, prompt_id="p1")
-        self.assertEqual(said["hookSpecificOutput"]["decision"]["behavior"], "deny")
-        # The human is away: a later lead's message asks them none of it again.
-        self.assertIsNone(self.hook("UserPromptSubmit", env, prompt=LEAD, prompt_id="p2"))
-        # Once ask #15 is overdue too, it comes alone: the ones left unanswered wait for the human.
-        sooner = dict(env, COS_ASK_AFTER_MIN="30")
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p3", sooner, prompt=LEAD)],
-                         ["cos-x:ask:#15]"])
-        # The human's own prompt hands every one, and after it a lead's message asks the overdue ones by themselves.
-        self.assertEqual(len(self.asked("p4")), 4)
-        self.assertEqual(bare(self.asked("p5", env, prompt=LEAD)), bare(qs))
-
-    def test_the_chiefs_question_names_when_cos_closes_it(self):
-        # COS_ASK_MIN after the note, capped at 14 minutes, in the human's local time.
-        for minutes, waits in (("7", 7), ("60", 14)):
-            before = time.time()
-            qs = self.asked(f"p{minutes}", dict(self.chief_env(), COS_ASK_MIN=minutes))
-            after = time.time()
-            at = {time.strftime("%H:%M", time.localtime(t + waits * 60)) for t in (before, after)}
-            for q in qs:
-                text, tag = q["question"].rsplit(" [cos ", 1)
-                self.assertIn(text[-len(CLOSES.format("00:00")):], {CLOSES.format(a) for a in at})
-            # The chief asks the questions as the note gave them, close time and all.
-            self.assertIsNone(self.ask("PreToolUse", qs, f"t{minutes}", prompt_id=f"p{minutes}"))
-
-    def test_a_question_answered_or_closed_is_known_on_a_turn_with_another_close_time(self):
-        env = dict(self.chief_env(), COS_ASK_AFTER_MIN="120")
-        qs = self.asked("p1", env, prompt=LEAD)
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        self.hook("PermissionRequest", dict(env, COS_ASK_MIN="0.02"), tool_name="AskUserQuestion",
-                  tool_input={"questions": qs}, prompt_id="p1")
-        # Closed unanswered: a lead's message whose note would say another close time asks none of it again.
-        self.assertIsNone(self.hook("UserPromptSubmit", dict(env, COS_ASK_MIN="3"), prompt=LEAD, prompt_id="p2"))
-        qs = self.asked("p3")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p3"))
-        self.ask("PostToolUse", qs, "t3", prompt_id="p3")
-        # Asked: the human's next prompt, its close time another, asks none of it again.
-        said = json.dumps(self.hook("UserPromptSubmit", dict(self.chief_env(), COS_ASK_MIN="3"), prompt="and now?",
-                                    prompt_id="p4"))
-        for q in qs:
-            self.assertNotIn(q["question"].rsplit(" [cos ", 1)[1], said)
-
-    def test_the_chiefs_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
-        qs = self.asked("p1")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+    def test_the_askers_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
+        g, r = self.question("cos-x:ready:g"), self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [g, r], "t1"))
         self.prs["r"]["sha"] = "9" * 40  # r's lead pushed while the human read the question
         self.sync()
-        said = self.ask("PostToolUse", qs, "t1", {qs[2]["question"]: "Merge #2 @2222222",
-                                                  qs[3]["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
+        said = self.ask("PostToolUse", [g, r], "t1", {g["question"]: "Merge #2 @2222222",
+                                                      r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
         self.assertIn("merged https://github.com/o/r/pull/2 at 2222222 (squash)", said["additionalContext"])
         self.assertIn("cos decide: cos-x:ready:r: the head is 9999999 now, not 1111111 as shown; nothing recorded",
                       said["additionalContext"])
-        merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
-        self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/2 --squash --match-head-commit {'2' * 40}"])
+        merged = [f"pr merge https://github.com/o/r/pull/2 --squash --match-head-commit {'2' * 40}"]
+        self.assertEqual(self.merges(), merged)
         self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", "")])
         # Asked again at its new head: Hold records nothing, and the human's own text sends it back.
-        qs = self.asked("p2")
-        r = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:r]"))
+        r = self.question("cos-x:ready:r")
         self.assertEqual([o["label"] for o in r["options"]],
                          ["Merge #1 @9999999", "Merge when verified @9999999", "Hold"])
-        self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
-        said = self.ask("PostToolUse", qs, "t2", {r["question"]: "Hold"}, prompt_id="p2")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t2"))
+        said = self.ask("PostToolUse", [r], "t2", {r["question"]: "Hold"})
         self.assertIn("cos-x:ready:r: held; nothing recorded", said["hookSpecificOutput"]["additionalContext"])
-        # Each question once a session: the held merge, and the asks asked at p1, are not offered again.
-        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p3")
-        self.assertNotIn("AskUserQuestion", json.dumps(said))
-        # At its next head it is another question, offered again.
-        self.prs["r"]["sha"] = "8" * 40
-        self.sync()
-        qs = self.asked("p4")
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in qs], ["cos-x:ready:r]"])
-        r = qs[0]
-        self.assertIsNone(self.ask("PreToolUse", qs, "t3", prompt_id="p4"))
-        self.ask("PostToolUse", qs, "t3", {r["question"]: "split the migration first"}, prompt_id="p4")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t3"))
+        self.ask("PostToolUse", [r], "t3", {r["question"]: "split the migration first"})
         self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", ""),
                                             ("cos-x:ready:r", "reject", "split the migration first")])
         self.assertIn("reject, reason: split the migration first; treat it as a review", self.sends()[-1])
-        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], merges)
+        self.assertEqual(self.merges(), merged)
 
-    def test_the_chiefs_merge_when_verified_records_nothing_once_the_base_it_showed_changed(self):
-        qs = self.asked("p1")
-        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
+    def test_the_askers_merge_when_verified_records_nothing_once_the_base_it_showed_changed(self):
+        g = self.question("cos-x:ready:g")
         self.assertIn(f" https://github.com/o/r/pull/2 into main at {'2' * 40}. ", g["question"])
-        self.prs["g"]["base"] = "release"
+        self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
+        self.prs["g"]["base"] = "release"  # retargeted while the human read the question
         self.sync()
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge when verified @2222222"})
+        said = self.ask("PostToolUse", [g], "t1", {g["question"]: "Merge when verified @2222222"})
         self.assertIn("cos decide: cos-x:ready:g: its base is release now, not main as shown; nothing recorded",
                       said["hookSpecificOutput"]["additionalContext"])
         self.assertEqual((self.decisions(), self.merges()), ([], []))
 
-    def test_the_chiefs_merge_when_verified_records_a_standing_approval_at_the_head_shown(self):
-        qs = self.asked("p1")
-        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
+    def test_the_askers_merge_records_nothing_once_github_reads_another_base_or_head(self):
+        # Retargeted, or pushed, on GitHub before Restate read it: GitHub, read right before the merge, refuses it.
+        g = self.question("cos-x:ready:g")
+        for tid, base, sha, why in (
+                ("t1", "release", "2" * 40, "its base is release on GitHub, not main as shown"),
+                ("t2", "main", "9" * 40, f"its head is {'9' * 40} on GitHub, not {'2' * 40} as shown")):
+            with self.subTest(why=why):
+                self.on_github(2, base, sha)
+                self.assertIsNone(self.ask("PreToolUse", [g], tid))
+                said = self.ask("PostToolUse", [g], tid, {g["question"]: "Merge #2 @2222222"})
+                self.assertIn(f"cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: {why}",
+                              said["hookSpecificOutput"]["additionalContext"])
+                self.assertEqual((self.merges(), self.decisions()), ([], []))
+
+    def test_the_askers_merge_when_verified_records_a_standing_approval_at_the_head_shown(self):
+        g = self.question("cos-x:ready:g")
         self.assertEqual([o["label"] for o in g["options"]],
                          ["Merge #2 @2222222", "Merge when verified @2222222", "Hold"])
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge when verified @2222222"})
+        self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
+        said = self.ask("PostToolUse", [g], "t1", {g["question"]: "Merge when verified @2222222"})
         self.assertIn("cos merge-verified merges https://github.com/o/r/pull/2 once verified",
                       said["hookSpecificOutput"]["additionalContext"])
         e = next(e for e in self.log() if e["kind"] == "decision")
@@ -1369,8 +1353,7 @@ class Queue(unittest.TestCase):
 
     def test_a_pr_off_the_merge_list_is_offered_no_merge_when_verified_and_the_ledger_refuses_one(self):
         (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other, corgea/r"}))
-        qs = self.asked("p1")
-        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
+        g = self.question("cos-x:ready:g")
         self.assertEqual([o["label"] for o in g["options"]], ["Merge #2 @2222222", "Hold"])
         before = len(self.log())
         out = self.decide("--standing", f"cos-x:ready:g@{'2' * 40}", code=1)
@@ -1382,179 +1365,292 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.merging(), {})
 
     def test_a_merge_the_ledger_refuses_is_refused_before_it_merges(self):
-        qs = self.asked("p1")
-        g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        # Cleared before this build: its state names no ids, so ledger decide --dialog refuses the record.
+        g = self.question("cos-x:ready:g")
+        # Every other decision asked already: only g can be handed again.
+        for n, q in enumerate(q for q in self.live() if q != g):
+            self.assertIsNone(self.ask("PreToolUse", [q], f"t0-{n}"))
+        self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
+        # Its state names no ids for the call, so ledger decide --dialog refuses the record.
         state = next((self.ledger / "asks").glob("*.json"))
         state.write_text(json.dumps(dict(json.loads(state.read_text()), ids={})))
-        said = self.ask("PostToolUse", qs, "t1", {g["question"]: "Merge #2 @2222222"})
+        said = self.ask("PostToolUse", [g], "t1", {g["question"]: "Merge #2 @2222222"})
         self.assertIn("cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: ledger: Only the human "
                       "decides", said["hookSpecificOutput"]["additionalContext"])
-        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr " + "merge")], [])
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+        # Its answer recorded nothing: it is asked again, as it still waits.
+        self.assertEqual(self.waited(), g)
+
+    def test_two_runs_of_the_answer_hook_at_once_on_one_call_record_it_once(self):
+        # cos's hook installed twice: two PostToolUse runs on one call at once. Both wait on the call's state lock,
+        # held here until each has reached it; one records the answer, the other says and records nothing, and the
+        # call ends neither cleared nor answering.
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        answers = {q["question"]: "use 9090"}
+        body = self.tmp / "post.json"
+        body.write_text(json.dumps({"hook_event_name": "PostToolUse", "session_id": "asker-s", "cwd": str(self.tmp),
+                                    "tool_name": "AskUserQuestion", "tool_use_id": "t1",
+                                    "tool_input": {"questions": [q], "answers": answers},
+                                    "tool_response": {"questions": [q], "answers": answers}}))
+        # Each run notes every lock it takes, before it waits on it.
+        waits = self.tmp / "waits"
+        code = (f"import fcntl, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import claim\n"
+                "take = fcntl.flock\n"
+                "def flock(f, op):\n"
+                f"    open({str(waits)!r}, 'a').write('wait\\n')\n"
+                "    take(f, op)\n"
+                "fcntl.flock = flock\n"
+                "claim.main('claude-code')")
+        state = self.ledger / "asks/asker-s.json"
+        with open(state.with_name("asker-s.json.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            runs = []
+            for _ in range(2):
+                with body.open() as given:
+                    run = subprocess.Popen([sys.executable, "-c", code], stdin=given, stdout=subprocess.PIPE,
+                                           stderr=subprocess.PIPE, text=True, env=self.asker_env())
+                self.addCleanup(lambda run=run: run.poll() is None and run.kill())
+                runs.append(run)
+            deadline = time.monotonic() + 60
+            while (not waits.exists() or len(waits.read_text().splitlines()) < 2) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual([run.poll() for run in runs], [None, None])
+        said = sorted(run.communicate(timeout=60) for run in runs)
+        self.assertEqual([err for _, err in said], ["", ""])
+        self.assertEqual(said[0][0], "")
+        self.assertIn("answered inbox item #13: approve: use 9090",
+                      json.loads(said[1][0])["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        got = json.loads(state.read_text())
+        self.assertEqual((got["cleared"], got["answering"]), ([], []))
+
+    def test_an_asker_whose_conversation_changed_records_under_its_new_one(self):
+        # /clear in the asker's pane: the same process, a new conversation. Its next cleared question moves
+        # asker.json to that conversation, so the answer records.
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": os.getpid(), "start": ""}],
+                                                            "conv": "asker-old"}))
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})
+        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
+        self.assertEqual(json.loads((self.ledger / "asker.json").read_text())["conv"], "asker-s")
+
+    def test_a_question_outside_the_recorded_asker_is_denied_and_moves_no_record(self):
+        # Its answer could not record: another asker's record, a claude nested in the asker (its own session, not the
+        # asker's), or a process table ps cannot read. The record keeps its conversation.
+        q, nested, broken = self.question("cos-x:ask:#13"), self.tmp / "nested", self.tmp / "broken"
+        for folder, table in ((nested, 'echo "$PPID 4194307 ?? /usr/bin/python3"\n'
+                                       'echo "4194307 $FAKE_PS_AGENT_PID ?? /usr/local/bin/claude"\n'
+                                       'echo "$FAKE_PS_AGENT_PID 1 ?? /usr/local/bin/claude"'), (broken, "exit 1")):
+            folder.mkdir()
+            stub(folder, "ps", f'[ "$*" = "-A -o pid=,ppid=,tty=,comm=" ] || exec /bin/ps "$@"\n{table}')
+        mine = {"procs": [{"pid": os.getpid(), "start": ""}], "conv": "asker-old"}
+        for n, (rec, ps) in enumerate(((dict(mine, procs=[{"pid": 4194306, "start": ""}]), None), (mine, nested),
+                                       (mine, broken))):
+            (self.ledger / "asker.json").write_text(json.dumps(rec))
+            env = self.asker_env() if ps is None else dict(self.asker_env(), PATH=f"{ps}:{self.env['PATH']}")
+            said = self.ask("PreToolUse", [q], f"t{n}", env=env)["hookSpecificOutput"]
+            self.assertEqual(said["permissionDecision"], "deny", ps)
+            self.assertIn("not the ledger's recorded asker", said["permissionDecisionReason"])
+            self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), rec)
+            self.assertIsNone(self.ask("PostToolUse", [q], f"t{n}", {q["question"]: "use 9090"}, env=env))
         self.assertEqual(self.decisions(), [])
+
+    def test_a_hook_waits_for_a_new_askers_record_and_leaves_it(self):
+        # cos asker writes asker.json under asker.json.lock: a hook that reads it meanwhile waits for the new asker's
+        # record, so it never writes the old asker back over it.
+        q = self.question("cos-x:ask:#13")
+        body = json.dumps({"hook_event_name": "PreToolUse", "session_id": "asker-s", "cwd": str(self.tmp),
+                           "tool_name": "AskUserQuestion", "tool_input": {"questions": [q]}, "tool_use_id": "t1"})
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(['claim-hook']))"
+        env, new = self.asker_env(), {"procs": [{"pid": 4194306, "start": "x"}], "conv": "asker-new"}
+        with open(self.ledger / "asker.json.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            hook = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, env=env)
+            self.addCleanup(lambda: hook.poll() is None and hook.kill())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                hook.communicate(body, timeout=2)
+            (self.ledger / "asker.json").write_text(json.dumps(new))
+        out, err = hook.communicate(timeout=60)
+        self.assertEqual((hook.returncode, err), (0, ""))
+        said = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), new)
+
+    def test_a_question_the_hook_cannot_check_is_denied_and_records_nothing(self):
+        # asker.json.lock read-only, so the check that the hook runs in the recorded asker raises: let through, the
+        # dialog's answer could not record.
+        q, env, lock = self.question("cos-x:ask:#13"), self.asker_env(), self.ledger / "asker.json.lock"
+        lock.touch()
+        lock.chmod(0o444)
+        self.addCleanup(lock.chmod, 0o644)
+        said = self.ask("PreToolUse", [q], "t1", env=env)
+        self.assertIsNotNone(said, "let through")
+        said = said["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        why = said["permissionDecisionReason"]
+        self.assertTrue(why.startswith("cos: cannot check this question (PermissionError: ")
+                        and why.endswith("); nothing recorded"), why)
+        self.assertIsNone(self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"}, env=env))
+        self.assertEqual(self.decisions(), [])
+
+    def test_the_next_question_ends_what_a_killed_answer_hook_left_answering(self):
+        # A PostToolUse killed mid-record leaves its call answering. The model runs no tool during one, so at the next
+        # PreToolUse none runs: that call alone is cleared, and none answering.
+        first, second = self.question("cos-x:ask:#13"), self.question("cos-x:ask:#15")
+        self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
+        state = self.ledger / "asks/asker-s.json"
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))  # killed mid-record
+        self.assertIsNone(self.ask("PreToolUse", [second], "t2"))
+        got = json.loads(state.read_text())
+        self.assertEqual((got["cleared"], got["answering"]), (["t2"], []))
+
+    def test_a_ledger_whose_name_has_a_space_records_the_humans_answer(self):
+        # LEDGER_DIR may name any folder, and the tag's id starts with the ledger's name.
+        self.ledger = self.ledger.rename(self.ledger.with_name("team x"))
+        q = self.waited()
+        self.assertTrue(q["question"].endswith(" [cos team x:ask:#13]"), q["question"])
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})
+        self.assertEqual([(e["item"], e["verdict"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [("team x:ask:#13", "approve", "dialog")])
+
+    def test_a_question_whose_text_holds_an_open_cos_tag_records_the_humans_answer(self):
+        # The id is the last [cos <id>]'s, whatever the text before it holds, and a bracket in the ledger's name too.
+        self.ledger = self.ledger.rename(self.ledger.with_name("a[b"))
+        n = self.append(kind="ask", task=None, to="human", text="Keep the [cos prefix in tags?", options=[])
+        q = self.question(f"a[b:ask:#{n}")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "yes"})
+        self.assertEqual([(e["item"], e["verdict"], e["reason"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [(f"a[b:ask:#{n}", "approve", "yes", "dialog")])
+
+    def test_a_decision_that_left_the_queue_and_came_back_is_handed_again_by_the_wait_running(self):
+        # Every decision asked, r held by the human. The chief holds r, so it leaves the queue, then releases it at
+        # the same head: the wait that ran all along hands it again.
+        r = self.question("cos-x:ready:r")
+        for n, q in enumerate(q for q in self.live() if q != r):
+            self.assertIsNone(self.ask("PreToolUse", [q], f"t0-{n}"))
+        self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
+        self.ask("PostToolUse", [r], "t1", {r["question"]: "Hold"})
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker; asker.TICK_S = 0.05; "
+                "sys.exit(asker.main(['--wait']))")
+        waiting = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                   text=True, env=dict(self.asker_env(), CLAUDE_CODE_SESSION_ID="asker-s"))
+        self.addCleanup(lambda: waiting.poll() is None and waiting.kill())
+        self.append(kind="set", task="r", fields={"held": "1" * 40})
+        # Released once the wait has read r gone: it no longer counts r as asked.
+        state, deadline = self.ledger / "asks/asker-s.json", time.monotonic() + 10
+        while r in json.loads(state.read_text())["asked"] and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertIsNone(waiting.poll())
+        self.append(kind="set", task="r", fields={"held": ""})
+        out, err = waiting.communicate(timeout=20)
+        self.assertEqual((waiting.returncode, err), (0, ""))
+        self.assertEqual(json.loads(out), [r])
+
+    def test_past_100_asked_each_waiting_question_is_handed_before_any_again(self):
+        # asked keeps each question that still waits, however many, and drops one that no longer does; a pass with
+        # Restate down, which reads no ready PR, drops none.
+        for n in range(100):
+            self.append(kind="ask", task=None, to="human", text=f"Question {n}?", options=[])
+        live = self.live()
+        ask15, last = self.question("cos-x:ask:#15"), live[101]
+        self.assertEqual((len(live), last["question"]), (105, "Question 99? [cos cos-x:ask:#119]"))
+        gone = dict(ask15, question="Decided meanwhile? [cos cos-x:ask:#1]")
+        state = self.ledger / "asks/asker-s.json"
+        state.parent.mkdir()
+        state.write_text(json.dumps({"cleared": [], "answering": [], "ids": {},
+                                     "asked": [gone] + [q for q in live if q not in (ask15, last)]}))
+        self.assertIsNone(self.ask("PreToolUse", [ask15], "t1"))
+        self.assertNotIn(gone, json.loads(state.read_text())["asked"])
+        self.assertEqual(self.waited(), last)
+        down = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
+        self.assertIsNone(self.ask("PreToolUse", [last], "t2", env=down))
+        code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
+
+    def test_an_answer_whose_record_raises_is_said_and_asked_again(self):
+        q = self.waited()
+        qid = q["question"].rsplit(" [cos ", 1)[1].rstrip("]")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        # The state folder unlistable while the hook records: reading the queue raises PermissionError.
+        state = self.ledger.parent
+        state.chmod(0o300)
+        try:
+            said = self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})["hookSpecificOutput"]
+        finally:
+            state.chmod(0o755)
+        note = said["additionalContext"]
+        self.assertTrue(note.startswith(f"cos: {qid}: PermissionError: ")
+                        and note.endswith("; asked again while it still waits"), note)
+        self.assertEqual(self.decisions(), [])
+        self.assertEqual(self.waited(), q)
 
     def test_a_merge_the_chief_held_while_the_human_read_it_is_refused(self):
-        qs = self.asked("p1")
-        r = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:r]"))
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
         self.append(kind="set", task="r", fields={"held": "1" * 40})
-        said = self.ask("PostToolUse", qs, "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
+        said = self.ask("PostToolUse", [r], "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
         self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
-        self.assertEqual(self.decisions(), [])
-        self.assertEqual([c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")], [])
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
 
-    def test_the_chief_is_handed_no_question_while_its_leads_wait_on_it(self):
-        # Lead r's DONE and the fixture's two heartbeat alerts wait on the chief (its own note to itself does not):
-        # the dialog would hold the chief's turn with them unread, so the hook names them and hands no question.
-        env = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r")
-        self.assertEqual(self.cos("ledger", "ask", "r", "DONE: PR #1", "--to", "driver", env=env).returncode, 0)
-        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p1")
-        note = said["hookSpecificOutput"]["additionalContext"].splitlines()[-1]
-        self.assertEqual(note, "cos: 5 decisions wait on the human, held while these wait on you: 3 open items in "
-                               "ledger inbox. Handle them first; the decisions come with the human's next prompt.")
-        # Held one prompt at most: an item the chief leaves open never keeps the decisions from the human, and the
-        # held ones were never asked, so all 4 come; one asked on the held turn is refused.
-        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p2")
-        qs = json.loads(said["hookSpecificOutput"]["additionalContext"].split("questions=", 1)[1])
-        self.assertEqual(len(qs), 4)
-        self.assertEqual(self.ask("PreToolUse", qs, "t1")["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t2", prompt_id="p2"))
-        self.handled()
-        # A lead's permission prompt relayed to the chief (rex-agents' pending request under the chief's owner hash).
-        folder = self.tmp / "xdg/rex-agents/requests" / hashlib.sha256(b"claude-code:chief-s").hexdigest()[:16]
-        folder.mkdir(parents=True)
-        (folder / f"{'a' * 32}.json").write_text("{}")
-        (folder / f"{'a' * 32}.verdict.json").write_text("{}")
-        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p3")
-        self.assertIn("held while these wait on you: 1 lead permission prompt (rex-agents answer). Handle",
-                      said["hookSpecificOutput"]["additionalContext"])
-        self.assertIn("AskUserQuestion", json.dumps(self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p4")))
-        # One older than rex-agents' longest wait was left by a killed relay: no prompt waits.
-        old = time.time() - 300
-        os.utime(folder / f"{'a' * 32}.json", (old, old))
-        said = self.hook("UserPromptSubmit", prompt="and now?", prompt_id="p5")
-        self.assertIn("end this reply with one AskUserQuestion call", said["hookSpecificOutput"]["additionalContext"])
+    def test_a_dialog_on_a_pr_its_task_left_at_the_same_head_records_nothing(self):
+        # Off the merge list too, a ready PR's question shows its PR, base and whole head. r and g move to new PRs
+        # at the same heads while the human reads the dialog: neither its merge nor its send-back reaches them.
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
+        g, r = self.question("cos-x:ready:g"), self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [g, r], "t1"))
+        for task, n, sha in (("g", 7, "2"), ("r", 6, "1")):
+            self.append(kind="set", task=task, fields={"pr": f"https://github.com/o/r/pull/{n}"})
+            self.prs[f"{task}{n}"] = dict(pr(n, True, 3600, 4 * 3600), sha=sha * 40)
+        self.sync()
+        said = self.ask("PostToolUse", [g, r], "t1", {g["question"]: "split it", r["question"]: "Merge #1 @1111111"})
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+        for task, now, was in (("g", 7, 2), ("r", 6, 1)):
+            self.assertIn(f"cos decide: cos-x:ready:{task}: its PR is https://github.com/o/r/pull/{now} now, not "
+                          f"https://github.com/o/r/pull/{was} as shown; nothing recorded",
+                          said["hookSpecificOutput"]["additionalContext"])
+        # Asked again on its new PR, the same head merges it.
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t2"))
+        self.ask("PostToolUse", [r], "t2", {r["question"]: "Merge #6 @1111111"})
+        self.assertEqual(self.merges(), [f"pr merge https://github.com/o/r/pull/6 --squash --match-head-commit {'1' * 40}"])
 
-    def test_a_question_left_unanswered_is_closed_and_records_nothing(self):
-        qs = self.asked("p1")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
-        started = time.monotonic()
-        said = self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": qs},
-                         prompt_id="p1")["hookSpecificOutput"]
-        self.assertGreaterEqual(time.monotonic() - started, 1)
-        self.assertEqual((said["hookEventName"], said["decision"]["behavior"]), ("PermissionRequest", "deny"))
-        self.assertIn("nothing was recorded", said["decision"]["message"])
-        # Denied, the call has no PostToolUse (measured on 2.1.334), and it is no longer cleared: ledger decide
-        # --dialog records nothing for it.
-        state = json.loads(next((self.ledger / "asks").glob("*.json")).read_text())
-        self.assertEqual((state["cleared"], state["ids"]), ([], {}))
-        self.assertEqual(self.decisions(), [])
-        self.assertEqual(self.ask("PreToolUse", qs, "t2")["hookSpecificOutput"]["permissionDecision"], "deny")
-        # Never asked, so the human's next prompt hands them again.
-        self.assertEqual(len(self.asked("p2")), 4)
+    def test_a_dialogs_send_back_of_a_pr_approved_elsewhere_to_merge_when_verified_records_nothing(self):
+        # Approved to merge when verified in a terminal while its dialog stayed open, g is no question the asker
+        # asks: the dialog's own text no longer sends it back, which would end that approval.
+        g = self.question("cos-x:ready:g")
+        self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="g", item="cos-x:ready:g",
+                    item_kind="ready", verdict="approve", reason="", sha="2" * 40, standing=True)
+        self.assertEqual(list(self.merging()), ["cos-x:ready:g"])
+        said = self.ask("PostToolUse", [g], "t1", {g["question"]: "Please split the change"})
+        self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", "")])
+        self.assertIn("cos: cos-x:ready:g is no question the asker asks now (merging when verified: not judged at "
+                      "2222222 yet); nothing recorded", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(list(self.merging()), ["cos-x:ready:g"])
 
-    def test_an_answer_given_as_the_question_closes_is_recorded(self):
-        qs = self.asked("p1")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
-        self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": qs}, prompt_id="p1")
-        # The human answered before Claude Code took the deny, which it then ignores (measured on 2.1.334): only a
-        # human's answer brings a PostToolUse, so it records as the human's.
-        said = self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"})["hookSpecificOutput"]
-        self.assertIn("answered inbox item #13: approve: use 9090", said["additionalContext"])
-        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
-        # Once.
-        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[1]["question"]: "merge"}))
-        self.assertEqual(len(self.decisions()), 1)
+    def test_a_failed_ledger_read_keeps_what_the_asker_asked(self):
+        # One `ledger board` read fails while Restate is up: the wait keeps every question asked, so once the ledger
+        # reads again it hands the next decision, not the first again.
+        first = self.waited()
+        self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
+        (self.tmp / "board-fails").touch()
+        code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
+        self.assertFalse((self.tmp / "board-fails").exists(), "the read failed")
+        self.assertNotEqual(self.waited(), first)
 
-    def test_a_question_the_human_answers_ends_its_wait(self):
-        qs = self.asked("p1")
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        body = json.dumps({"hook_event_name": "PermissionRequest", "session_id": "chief-s", "cwd": str(self.tmp),
-                           "tool_name": "AskUserQuestion", "tool_input": {"questions": qs}, "prompt_id": "p1"})
-        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['claim-hook', '--harness', 'claude-code']!r}))"
-        waiting = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   text=True, env=dict(self.chief_env(), COS_ASK_MIN="1"))
-        waiting.stdin.write(body)
-        waiting.stdin.close()
-        self.addCleanup(waiting.kill)
-        time.sleep(1)
-        self.assertIsNone(waiting.poll())
-        self.assertIsNotNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "use 9090"}))
-        self.assertEqual(waiting.wait(timeout=10), 0)
-        self.assertEqual(waiting.stdout.read(), "")
-        self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
-
-    def test_the_chiefs_own_question_left_unanswered_is_closed_and_a_recording_one_is_not(self):
-        qs = self.asked("p1")
-        env = dict(self.chief_env(), COS_ASK_MIN="0.02")
-        own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
-                "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
-        said = self.hook("PermissionRequest", env, tool_name="AskUserQuestion", tool_input={"questions": own},
-                         prompt_id="p1")["hookSpecificOutput"]
-        self.assertIn("the human is away. Ask it on their next prompt", said["decision"]["message"])
-        # Its close leaves the turn's cos questions as they were.
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        # A call whose answers PostToolUse is still recording (a merge's gh calls take minutes) is left to finish.
-        state = next((self.ledger / "asks").glob("*.json"))
-        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))
-        self.assertIsNone(self.hook("PermissionRequest", env, tool_name="AskUserQuestion",
-                                    tool_input={"questions": qs}, prompt_id="p1"))
-        self.assertIn("t1", json.loads(state.read_text())["cleared"])
-
-    def test_a_question_whose_dialog_closed_ends_its_wait(self):
-        # The chief's registry reads waiting while its dialog shows, then busy once the human answered or pressed Esc.
-        config = self.tmp / "claude"
-        (config / "sessions").mkdir(parents=True)
-        entry = config / "sessions" / f"{os.getpid()}.json"
-        entry.write_text(json.dumps({"pid": os.getpid(), "sessionId": "chief-s", "status": "waiting"}))
-        own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
-                "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
-        body = json.dumps({"hook_event_name": "PermissionRequest", "session_id": "chief-s", "cwd": str(self.tmp),
-                           "tool_name": "AskUserQuestion", "tool_input": {"questions": own}, "prompt_id": "p1"})
-        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['claim-hook', '--harness', 'claude-code']!r}))"
-        waiting = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                   text=True, env=dict(self.chief_env(), COS_ASK_MIN="1", CLAUDE_CONFIG_DIR=str(config)))
-        waiting.stdin.write(body)
-        waiting.stdin.close()
-        self.addCleanup(waiting.kill)
-        time.sleep(2)
-        self.assertIsNone(waiting.poll())
-        entry.write_text(json.dumps({"pid": os.getpid(), "sessionId": "chief-s", "status": "busy"}))
-        self.assertEqual(waiting.wait(timeout=10), 0)
-        self.assertEqual(waiting.stdout.read(), "")
-
-    def test_a_question_outside_a_chief_is_never_closed(self):
-        lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1", COS_ASK_MIN="0.02")
-        self.assertIsNone(self.hook("PermissionRequest", lead, tool_name="AskUserQuestion",
-                                    tool_input={"questions": []}, prompt_id="p1"))
-
-    def test_with_restate_down_the_chief_is_asked_the_asks_alone(self):
-        env = dict(self.chief_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
-        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1", env)],
+    def test_with_restate_down_the_asker_is_handed_the_asks_alone(self):
+        env = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live(env)],
                          ["cos-x:ask:#13]", "cos-x:ask:#15]"])
-
-    def test_a_chief_started_before_its_hooks_read_the_dialog_is_never_told_to_ask(self):
-        # Its chief.json has no asks: its PreToolUse and PostToolUse hooks match Bash alone, so an answer would be lost.
-        (self.ledger / "chief.json").write_text(json.dumps({"procs": []}))
-        said = self.hook("UserPromptSubmit", prompt="what needs me?", prompt_id="p1")
-        self.assertNotIn("AskUserQuestion", json.dumps(said))
-        qs = [{"question": "Which port? [cos cos-x:ask:#13]", "header": "Decision", "multiSelect": False,
-               "options": [{"label": "Approve", "description": ""}, {"label": "Reject", "description": ""}]}]
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
-        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "Approve"}))
-        self.assertEqual(self.decisions(), [])
-
-    def test_a_cos_question_outside_a_chief_records_nothing(self):
-        lead = dict(self.env, LEDGER_DIR=str(self.ledger), LEDGER_AS="r", CLAUDECODE="1")  # a session, no COS_ROLE
-        self.assertIsNone(self.hook("UserPromptSubmit", lead, prompt="go on", prompt_id="p1"))
-        qs = [{"question": "Which port? [cos cos-x:ask:#13]", "header": "Decision", "multiSelect": False,
-               "options": [{"label": "Approve", "description": ""}, {"label": "Reject", "description": ""}]}]
-        self.assertIsNone(self.ask("PreToolUse", qs, "t1", env=lead))
-        self.assertIsNone(self.ask("PostToolUse", qs, "t1", {qs[0]["question"]: "Approve"}, env=lead))
-        self.assertEqual((self.decisions(), self.sends()), ([], []))
 
 
 class Questions(unittest.TestCase):
@@ -1592,8 +1688,8 @@ class Questions(unittest.TestCase):
         self.assertEqual([q["question"] for q in got], [
             "Which?\nPick. [cos cos-x:ask:#1]", "Which?\nPick. [cos cos-x:ask:#2]",
             "Which?\nPick.\nOther options: e: five; f [cos cos-x:ask:#3]",
-            "Merge #1 Add x? https://github.com/o/r/pull/1 Type something to send it back to its lead with your words as "
-            "the reason. [cos cos-x:ready:r]"])
+            f"Merge #1 Add x? https://github.com/o/r/pull/1 into main at {'1' * 40}. Type something to send it back to "
+            "its lead with your words as the reason. [cos cos-x:ready:r]"])
         self.assertEqual([[o["label"] for o in q["options"]] for q in got],
                          [["Approve", "Reject"], ["deploy (Recommended)", "Reject"],
                           ["a (Recommended)", "b", "c", "d"],
