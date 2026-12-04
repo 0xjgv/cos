@@ -772,7 +772,8 @@ HELP = (
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
             "it fails unless the brief check's file at the PR head (.cos/brief-check/<head>.md: a `# sha: <head>` "
-            "line, then `## Rules`, `## Writers` and `## Deleting paths`) gives its Rules as `(none)` or lines `- R<n>: "
+            "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
+            "gives its Rules as `(none)` or lines `- R<n>: "
             "<rule> | asked by: \"<line>\"` or `- R<n>: <rule> | UNASKED`, each id once, and the evidence file's "
             "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
             "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "

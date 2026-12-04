@@ -3,6 +3,8 @@ The lead's brief check writes `.cos/brief-check/<head>.md`: each rule the diff a
 `cos evidence` fails while that file is missing at the PR head,
 names another head,
 lacks a section header,
+is not UTF-8,
+holds a second Rules heading or opens with another,
 holds no Rules line,
 a malformed one (an `asked by` must quote a line) or one id on two,
 and while an UNASKED rule's id is missing from the evidence's new `rules` list (`{id, rule, decision}`, each id once, the decision `asked <item>`, `assumption` or `removed`),

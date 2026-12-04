@@ -52,4 +52,5 @@ A last log record still being written (cut short, no newline) leaves the reviewe
 It refuses an evidence id not of the form `R<n>` (blank, lowercase), a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
 It refuses a file with more than one `## Rules` line, fenced under Writers or not.
 It refuses a brief-check file whose first heading is not `## Rules` (Rules behind a fenced example under Writers), so a later `## Rules` can hide no rule.
-It refuses a brief-check file that is not UTF-8, in the C locale too (`iconv`), as `cos serve` may run it.
+It refuses a brief-check file that is not UTF-8, in the C locale too, a code point past U+10FFFF included (Python's decoder, the one the merge question reads it with), as `cos serve` may run it.
+Headings are read with trailing blanks and a CR stripped: a `## Rules ` beside a `## Rules` is a second Rules heading and fails.

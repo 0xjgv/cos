@@ -122,12 +122,15 @@ else
   elif [[ $(head -n 1 "$bc") != "# sha: $head" ]]; then
     problem "rules: $bc is for another head, not ${head:0:7}; rerun the brief check"
   else
+    # Headings are read as the loop below reads every line: trailing blanks and a CR stripped.
     for header in "## Rules" "## Writers" "## Deleting paths"; do
-      grep -qxF -- "$header" "$bc" || problem "rules: $bc lacks its $header line"
+      grep -qxE -- "$header[[:space:]]*" "$bc" || problem "rules: $bc lacks its $header line"
     done
-    (( $(grep -cxF "## Rules" "$bc") <= 1 )) || problem "rules: $bc holds more than one ## Rules line"
-    # In any locale, cos serve's included: a byte that is no UTF-8 is refused, as review_queue.py's unasked() reads it.
-    iconv -f UTF-8 -t UTF-8 "$bc" >/dev/null 2>&1 || problem "rules: $bc is not UTF-8"
+    (( $(grep -cxE '## Rules[[:space:]]*' "$bc") <= 1 )) || problem "rules: $bc holds more than one ## Rules line"
+    # In any locale, cos serve's included: a file that is no UTF-8 is refused, by the decoder review_queue.py's
+    # unasked() reads it with.
+    python3 -c 'import sys; open(sys.argv[1], "rb").read().decode()' "$bc" 2>/dev/null ||
+      problem "rules: $bc is not UTF-8"
     # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
     is_asked='^- (R[0-9]+): .*[^[:space:]].* [|] asked by: ".*[^[:space:]].*"$'
     is_unasked='^- (R[0-9]+): (.*[^[:space:]].*) [|] UNASKED$'
@@ -140,7 +143,7 @@ else
         elif [[ -z $section && $line == "## Rules" ]]; then
           section=rules
         elif [[ -z $section ]]; then
-          ! grep -qxF "## Rules" "$bc" || problem "rules: $bc's first heading is $line, not ## Rules"
+          ! grep -qxE '## Rules[[:space:]]*' "$bc" || problem "rules: $bc's first heading is $line, not ## Rules"
           section=done
         fi
         continue
@@ -172,7 +175,7 @@ else
       [[ $seen != *" $rid "* ]] || problem "rules: $bc names $rid on more than one Rules line"
       seen+="$rid "
     done < <(tail -n +2 "$bc")
-    if (( held == 0 )) && grep -qxF "## Rules" "$bc"; then
+    if (( held == 0 )) && grep -qxE '## Rules[[:space:]]*' "$bc"; then
       problem "rules: $bc's Rules hold neither (none) nor a rule line"
     elif (( none && asked + unasked > 0 )); then
       problem "rules: $bc's Rules hold (none) beside rule lines"

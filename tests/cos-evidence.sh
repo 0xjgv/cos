@@ -342,9 +342,16 @@ refuses "a fenced example under Writers with its own ## Rules" "cos-evidence: a:
 printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
   "## Deleting paths" "(none)" >"$bcf"
 refuses "a second ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+printf '%s\n' "# sha: $sha" "## Rules " "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths$(printf '\r')" "(none)" >"$bcf"
+refuses "a second ## Rules, the first with a trailing blank" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
 briefcheck "(none)"
 printf '%s\n' "## Writers" "- caf$(printf '\351').py:1 now x" >>"$bcf"
 LC_ALL=C refuses "a byte that is no UTF-8, in the C locale" "cos-evidence: a: rules: $bcf is not UTF-8"
+briefcheck "- R2: a 404 drops the row $(printf '\364\220\200\200') | UNASKED"
+evidence '.rules = [{id: "R2", rule: "x", decision: "assumption"}]'
+LC_ALL=C refuses "a code point past U+10FFFF" "cos-evidence: a: rules: $bcf is not UTF-8"
+evidence
 briefcheck $'- R2: a 404 drops the row | UNASKED \r'
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
 rules "trailing blanks and a CR" "rules: 0 asked, 1 unasked

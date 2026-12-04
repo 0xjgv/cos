@@ -1686,15 +1686,24 @@ class Questions(unittest.TestCase):
             self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 "
                                                            "drops the row. Its brief check is incomplete, so there may "
                                                            "be more. https"), rules)
-        # A byte that is no UTF-8 outside Rules, or a header with a trailing blank (cos evidence's grep -x misses it).
+        # A byte that is no UTF-8 anywhere, under Writers too, fails cos evidence's whole file: the rules that parse are
+        # named, the count incomplete.
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
             f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n- caf\xe9.py:1 now x\n"
             "## Deleting paths\n(none)\n".encode("latin-1"))
         self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
-                                                       "the row. https"))
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
+        # Headings are read with trailing blanks and a CR stripped, as every line is: a header so written counts, and a
+        # `## Rules ` beside another `## Rules` is a second Rules heading.
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
-            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\n(none)\n")
-        self.assertEqual(question(brief), warned)
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\r\n(none)\n")
+        self.assertEqual(question(brief), want)
+        for first in ("## Rules ", "## Rules\r"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+                f"# sha: {'1' * 40}\n{first}\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+                "(none)\n## Deleting paths\n(none)\n".encode())
+            self.assertEqual(question(brief), warned, first)
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
             f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R1: a retry | asked by: \"caf\xe9\"\n"
             "## Writers\n(none)\n## Deleting paths\n(none)\n".encode("latin-1"))

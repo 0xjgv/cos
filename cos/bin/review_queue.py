@@ -784,9 +784,12 @@ def unasked(item):
         return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
         return missing
-    rules, section, ids, none, bad = {}, "", [], False, False
-    # Whole lines, as cos evidence's grep -x, and one Rules heading alone, so no second one can hide a rule.
-    headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"} and lines.count("## Rules") == 1
+    rules, section, ids, none = {}, "", [], False
+    # Headings stripped as every line is, as cos evidence reads them, and one Rules heading alone, so no second one
+    # can hide a rule; a byte that is no UTF-8 anywhere fails cos evidence's whole file.
+    stripped = [line.rstrip() for line in lines]
+    headers = set(stripped) >= {"## Rules", "## Writers", "## Deleting paths"} and stripped.count("## Rules") == 1
+    bad = any(re.search("[\udc80-\udcff]", line) for line in lines)
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):  # Rules is the first heading and runs to the next, as in cos evidence
