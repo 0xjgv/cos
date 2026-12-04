@@ -150,6 +150,8 @@ class LeadRules(unittest.TestCase):
         self.assertEqual(effects.lead_panes(t, [pane("a"), pane("a", "claude-code:x"), pane("b")]),
                          ([pane("a"), pane("a", "claude-code:x")], [pane("a")]))
         self.assertEqual(effects.lead_panes(task("a", owner=None), [pane("a")]), ([pane("a")], []))
+        # The chief's own task (no lead) has no pane, not one named after its id.
+        self.assertEqual(effects.lead_panes(task("a", lead=None), [pane("a")]), ([], []))
 
     def test_open_rows_give_each_open_tasks_after_and_wait(self):
         def waits(*tasks):

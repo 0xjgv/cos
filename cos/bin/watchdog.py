@@ -208,7 +208,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             s = state["last"] if isinstance(state.get("last"), dict) else {}
             if s.get("state") in ("MERGED", "CLOSED"):
                 continue
-            conv, subs = effects.lead_conversation(t), ingress.subscribers(state)
+            # A task with no lead (the chief's own) has no lead conversation, even one rex-agents records under its id.
+            led = prstate.has_lead(t)
+            conv, subs = (effects.lead_conversation(t) if led else None), ingress.subscribers(state)
             if conv and all(x["conv"] != conv for x in subs):
                 if auto:
                     subscribe(t, url, conv, live)
@@ -218,7 +220,6 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
             missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
             waits = bool(s.get("flags")) or s.get("ready") is True
-            led = prstate.has_lead(t)
             gone = led and not missed and waits and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
             if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:

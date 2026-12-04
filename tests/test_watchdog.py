@@ -622,8 +622,12 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.to(), [CHIEF_AT], "once per head")
 
     def test_a_task_with_no_lead_is_the_chiefs_and_never_reads_as_a_gone_lead(self):
-        # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own.
+        # The chief's own task (ledger new with no --lead): no lead, no lead conversation, no pane of its own. The
+        # rex-agents record of a former lead named after it stays, and is not its lead.
         (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        former = self.tmp / "xdg/rex-agents/workers" / identities.owner_hash(CHIEF) / "a.json"
+        former.parent.mkdir(parents=True)
+        former.write_text(json.dumps({"kind": "claude", "id": SID}))
         mine = {"lead": "", "lead_conversation": ""}
         self.ledger(("a", mine))
         self.assertEqual((self.tick(), self.sent()), ("", []), "no PR: no lead to watch")

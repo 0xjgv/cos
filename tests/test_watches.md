@@ -14,7 +14,8 @@ an unreachable admin API leaving the rows and the PR states out with `restate: u
 exit 1);
 each watcher's session live (a lead's pane, its address from Reason), gone or unknown (a failed `reason-network who` or `rex-agents status --all`, exit 1 and no crash);
 a PR row flagged for a woken owner gone or unknown,
-the ledger task row of a task with no lead (the chief's own) reading `chief`,
+the ledger task row of a task with no lead (the chief's own) reading `chief` with no conversation,
+not even a former lead's that rex-agents still records under its id,
 not woken and never flagged gone,
 and `never read` or `not read <age>` when a ledger task or a subscriber that has not declined follows it (a branch's offline subscriber, not woken, included) and its `PR` object's last read is missing or two polls (`COS_POLL_S`, 330 s) old,
 a PR whose one subscriber declined,

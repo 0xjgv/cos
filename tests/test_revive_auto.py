@@ -125,6 +125,20 @@ class Auto(World):
         self.tick(1)
         self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
+    def test_a_lead_whose_task_changed_hands_during_the_pass_is_not_resumed(self):
+        # The pass read the task led by a; by the resume, the chief took it over (lead cleared) or gave it to b. The
+        # ledger drops the lead's conversation as the lead changes.
+        for lead in (None, "b"):
+            with self.subTest(lead=lead):
+                def taken(conv):
+                    self.board = {"tasks": [lead_task(lead=lead, fields={"lead_conversation": ""})]}
+                    return self.t
+                with mock.patch.object(revive, "tracked", taken):
+                    for minutes in (60, 3):
+                        self.board = {"tasks": [lead_task()]}
+                        self.tick(minutes)
+                self.assertEqual(self.reopened, [])
+
     def test_a_lead_live_elsewhere_or_unread_on_reason_is_not_resumed(self):
         for address in ("lp/s-1", effects.READ_FAILED):
             self.address = address

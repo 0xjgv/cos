@@ -128,10 +128,10 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
         if not key:
             continue
         try:
-            conv = f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t.get("lead") or t["id"])
+            led = prstate.has_lead(t)
+            conv = (f.get("lead_conversation") or worker_conversation(f.get("owner") or "", t["lead"])) if led else None
             row = rows.setdefault(key, new_row(key, url))
-            who = contacts.lead(t, conv) if prstate.has_lead(t) else \
-                {"status": "chief", "address": None, "woken": False}
+            who = contacts.lead(t, conv) if led else {"status": "chief", "address": None, "woken": False}
             row["watch"].append(dict(who, how="ledger task", ledger=name, task=t["id"],
                                      state=t.get("state"), conv=conv or "", name=t.get("lead") or t["id"],
                                      worktree=f.get("worktree") or ""))

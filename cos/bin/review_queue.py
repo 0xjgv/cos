@@ -113,7 +113,7 @@ TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
-            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
+            '(ledger say {} "lesson: ..."), push once, then end your turn')
 # The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
 REJECTED_HERE = "rejected in the chief's question"
@@ -229,9 +229,11 @@ def redeliver():
         requests = {r.get("id") for r in found.get("requests") or []}
         live = effects.live_workers() if live is None else live
         for i in waiting:
-            # A request's answer, like a task-less one's or one on a task with no lead (the chief's own), is the chief's.
+            # The chief's: one recorded for it (to driver), even once its task has a lead; a task-less or request one;
+            # and one whose task has no lead now.
             t = tasks.get(i["task"])
-            chiefs = not i.get("task") or i["task"] in requests or t is not None and not prstate.has_lead(t)
+            chiefs = i.get("to") == "driver" or not i.get("task") or i["task"] in requests or \
+                t is not None and not prstate.has_lead(t)
             t = {} if chiefs else t
             who = "the chief" if chiefs else i["to"]
             if t is None:
@@ -667,8 +669,9 @@ def picked(item, verdict, reason):
     return None, reason
 
 
-def answer(item, verdict, reason, merged):
-    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one."""
+def answer(item, verdict, reason, merged, say_as):
+    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one. say_as is the
+    task the asker's `ledger say` names: "$LEDGER_AS" in a lead's session, the task id in the chief's (driver)."""
     kind = item["kind"]
     if verdict == "note" or kind not in ("ask", "ready", "stalled"):
         return None, None
@@ -679,7 +682,7 @@ def answer(item, verdict, reason, merged):
         if kind == "stalled" and verdict == "approve" else ""
     return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
             + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
-            + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
+            + (REJECTED.format(say_as) if kind != "ask" and verdict == "reject" else "")), short
 
 
 def act(item, qid, verdict, reason, live, tid=None):
@@ -701,7 +704,7 @@ def act(item, qid, verdict, reason, live, tid=None):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    text, short = answer(item, verdict, reason, merged)
+    text, short = answer(item, verdict, reason, merged, '"$LEDGER_AS"' if t else item["task"])
     args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
     ok, out, err = run(*args, "--json")
     try:

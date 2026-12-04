@@ -316,6 +316,13 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r", r.stdout)
         self.assertIn("rex-agents status --all failed", r.stderr)
 
+    def test_a_task_with_no_lead_lists_no_prompt_of_a_pane_named_after_it(self):
+        # p's pane waits on a prompt; once the chief owns task p (lead cleared), that pane is no lead of p's.
+        self.append(kind="set", task="p", fields={"lead": ""})
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("cos-x:prompt:p", r.stdout)
+
     def decide(self, *args, code=0):
         r = self.cos("decide", *args)
         self.assertEqual(r.returncode, code, r.stdout + r.stderr)
@@ -492,6 +499,33 @@ class Queue(unittest.TestCase):
                          r"delivered #\d+ to the chief: sent to its session")
         self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
                                         '(your question "Ship it?"): reject, reason: split it'])
+
+    def test_an_answer_for_the_chief_still_reaches_the_chief_once_its_task_has_a_lead(self):
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME})
+        n = self.append(kind="ask", task="n", to="human", text="Ship it?", options=[])
+        self.decide(f"cos-x:ask:#{n}", "reject", "--reason", "split it", code=1)
+        # The task gets a lead, r's live session, before the retry: the answer was the chief's, and stays so.
+        self.append(kind="set", task="n", fields={"lead": "r"})
+        self.chief()
+        self.assertRegex(self.decide("cos-x:ready:g", "note", "--reason", "later"),
+                         r"delivered #\d+ to the chief: sent to its session")
+        self.assertEqual(self.sends(), [f'me/chief@m cos decide: the human decided cos-x:ask:#{n} '
+                                        '(your question "Ship it?"): reject, reason: split it'])
+
+    def test_a_reject_on_a_task_with_no_lead_tells_the_chief_to_say_the_lesson_on_the_task(self):
+        # The chief's ledger name is driver, so $LEDGER_AS in its session names no task: the text names the task.
+        self.append(kind="new", task="n", title="Task n", lead=None)
+        self.append(kind="set", task="n", fields={"state": "review", "owner": ME, "pr": "https://github.com/o/r/pull/8"})
+        self.prs["n"] = pr(8, True, 3600, 3600)
+        self.sync()
+        self.chief()
+        out = self.decide("cos-x:ready:n", "reject", "--reason", "split it")
+        self.assertIn("told the chief: sent to its session", out)
+        self.assertEqual(self.sends(), ["me/chief@m cos decide: the human decided cos-x:ready:n (your PR "
+                                        "https://github.com/o/r/pull/8 @ 8888888): reject, reason: split it; treat it as "
+                                        "a review that requested changes: fix what it names, record the correction "
+                                        '(ledger say n "lesson: ..."), push once, then end your turn'])
 
     def test_a_crash_between_record_and_delivery_delivers_once_on_the_next_run(self):
         # An earlier build's heartbeat item for a reject the human told by hand is not ours to send.
@@ -1264,7 +1298,7 @@ class Questions(unittest.TestCase):
         item = ask(6, "a: one", "a: two")
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
-            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None, '"$LEDGER_AS"')[1])
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -1274,7 +1308,7 @@ class Questions(unittest.TestCase):
             with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
                 self.assertEqual(review_queue.press(item, key, {"passed": set(), "typed": ""})[0], "next")
             verdict, reason = decide.call_args.args[1:3]
-            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None, '"$LEDGER_AS"')[1])
         for key, want in (("1", ("a: first", "use 8081")), ("2", ("a: second", "use 8081"))):
             with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
                 review_queue.press(item, key, {"passed": set(), "typed": "use 8081"})
