@@ -189,6 +189,14 @@ class DeliveryTests(unittest.TestCase):
                                   "address": "", "started": False}, 100.99], ack_s="0.5")
         self.assertEqual([s["delay"] for s in got["sends"] if s["handler"] == "timeout"], [0.5])
 
+    def test_a_reader_offered_its_wake_again_keeps_the_deadline_its_first_read_set(self):
+        wake = record(packet="P", phase="offered", to=A, gen="g1", at=iso(109), tried=[], sent={A: 100}, read={A: 100})
+        [got] = steps({"subscribers": [entry(A)], "last": last(), "wakes": {K: wake}},
+                      ["report", {"owner": A, "key": K, "gen": "g1", "result": "delivered", "why": "", "address": "",
+                                  "started": False}, 111], ack_s="10")
+        self.assertEqual([s["delay"] for s in got["sends"] if s["handler"] == "timeout"], [None], "due at once")
+        self.assertEqual(got["state"]["wakes"][K]["read"], {A: 100})
+
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class SettleTests(unittest.TestCase):
@@ -225,6 +233,42 @@ class SettleTests(unittest.TestCase):
                      subscribers=[entry(A, "offline", "no ack")], notified={"aaaaaaa1": True})
         got = steps(state, *(["observe", {"s": read(), "cycle": f"c{t}"}, t] for t in (1000, 1060, 1120)))
         self.assertEqual([(s["runs"], offers(s)) for s in got], [([], [])] * 3)
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class OfferTests(unittest.TestCase):
+    """Who an offer goes to, and the next it names."""
+
+    def test_a_reader_whose_delivery_failed_gets_its_wake_again_once_its_backoff_is_up(self):
+        state = dict(due(packet="P", sent={A: 900}, read={A: 900}, backoff={A: {"n": 1, "until": 950}}),
+                     subscribers=[entry(A, "offline", "deliver failed")])
+        [got] = steps(state, ["observe", {"s": read(), "cycle": "c1"}, 1000])
+        self.assertEqual([to for to, _ in offers(got)], [A])
+
+    def test_the_footer_names_the_next_the_handoff_would_take(self):
+        state = dict(due(packet="P", backoff={A: {"n": 1, "until": 2000}}), subscribers=[entry(A), entry(B), entry(C)])
+        [got] = steps(state, ["observe", {"s": read(), "cycle": "c1"}, 1000])
+        self.assertEqual([(s["key"], s["arg"]["next"]) for s in got["sends"] if s["handler"] == "offer"], [(B, "a/c3")])
+
+    def test_a_read_offers_the_wake_to_one_that_missed_it_fewer_times_first(self):
+        state = dict(due(packet="P", backoff={A: {"n": 1, "until": 900}}), subscribers=[entry(A), entry(B)])
+        [got] = steps(state, ["observe", {"s": read(), "cycle": "c1"}, 1000])
+        self.assertEqual([to for to, _ in offers(got)], [B])
+
+    def test_a_retry_timer_offers_the_wake_to_one_that_missed_it_fewer_times_first(self):
+        state = dict(due(packet="P", phase="retry", to=B, gen="g1", at=iso(400), tried=[A], failover=True,
+                         backoff={B: {"n": 1, "until": 900}}), subscribers=[entry(A), entry(B), entry(C)])
+        [got] = steps(state, ["timeout", {"key": K, "to": B, "gen": "g1"}, 1000])
+        self.assertEqual([to for to, _ in offers(got)], [C])
+
+    def test_a_handoff_passes_over_a_reader_whose_ack_delay_ran_out(self):
+        state = dict(due(packet="P", phase="held", to=B, gen="g1", at=iso(102), tried=[], sent={A: 100, B: 102},
+                         read={A: 100, B: 102}), subscribers=[entry(A), entry(B), entry(C)], owner=B)
+        [got] = steps(state, ["timeout", {"key": K, "to": B, "gen": "g1"}, 112], ack_s="10")
+        self.assertEqual([to for to, _ in offers(got)], [C])
+        self.assertEqual([(s["conv"], s["status"], (s["offline"] or {}).get("why"))
+                          for s in got["state"]["subscribers"]],
+                         [(A, "offline", "no ack"), (B, "offline", "no ack"), (C, "active", None)])
 
 
 if __name__ == "__main__":

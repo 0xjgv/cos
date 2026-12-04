@@ -237,8 +237,8 @@ HELP = (
             "hold began however often its key changed, so a hung check or a stream of comments cannot hold it",
             "PR alone picks who gets each WAKE and each subscriber's own Owner (key: its conversation) reaches it: PR "
             "offers the wake to one subscriber at a time (Owner.offer: the owner while active, then the rest in "
-            "order, an offline one included unless it declined, and one that did not ack only from the next wake "
-            "key on); the Owner sends the packet "
+            "order, an offline one included unless it declined, and one whose ack delay for that wake ran out not "
+            "again but on its resume or `cos watch --take`); the Owner sends the packet "
             "(`round <k>` from the second CI round on the same checks), naming the next subscriber, to the "
             "`cos teammate host` of the session's machine, which finds the session there (`cos help teammate`), "
             "and answers PR.report from its reply: delivered (for a host reply of delivered or resumed); "
@@ -246,9 +246,9 @@ HELP = (
             "or unread (`unknown`, or no reply in COS_DELIVER_S seconds), which leaves it to the next read",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
             "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour (the `backoff` of the wake's "
-            "record): meanwhile the "
-            "walk passes over one whose offer failed and holds the wake for one whose offer went unread (a failover "
-            "does not hold), and the pop-up is tried at each read until it goes out; that subscriber's push, "
+            "record): meanwhile a read or a retry timer offers the wake to the first subscriber not backed off "
+            "from it, fewest misses of it first, and holds it only when every one is backed off (a failover gives it "
+            "to an active one anyway), and the pop-up is tried at each read until it goes out; that subscriber's push, "
             "`cos watch`, live session start, delivery or ack, or a new wake key, starts it over, and failover at "
             "the ack timeout, the next subscriber and the pop-up never wait on it",
             "a delivered wake fails over when its owner does not ack within COS_ACK_MIN minutes (15; COS_ACK_S "

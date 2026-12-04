@@ -5,13 +5,16 @@ An answered wake never comes again, and an unanswered one comes again when its k
 A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued.
 `cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder, a session whose delivery reported after another took the wake included.
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
-A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, and a wake that reaches a session again after its ack delay ran out gets a new one.
+A session back live is offered afresh a wake it read before a read moved past it, once its key comes back.
+A wake offered again to a session inside its ack delay keeps that deadline, though its delivery reports after it, while one offered after the delay ran out, or asked for with `cos watch --take`, gets a new one;
+no offer the PR makes by itself (a read, a timer, a decline, a session's end, a failed delivery) goes to a session whose ack delay for that wake ran out.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
 A `git push --dry-run`, a prefix git takes for it (`--dr`, `--dry-ru`), `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 As in git, the last of `--dry-run`, `--no-dry-run` and `-n` wins, so `git push -n --no-dry-run` subscribes.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
-A candidate backed off from a wake is skipped for the next one not backed off, so an unread first subscriber no longer holds the wake from a live second; the wake holds only when every candidate is backed off.
-A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or went offline count as tried.
+A candidate backed off from a wake is skipped for the next one not backed off, and among those one that missed the wake fewer times goes first, at a read and at a retry timer alike, so an unread subscriber whose backoff keeps running out no longer starves a live one;
+the wake holds only when every candidate is backed off, and the packet's `Next if you don't answer` names the candidate that order puts next.
+A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or ended count as tried; one whose delivery failed is offered it again once its backoff is up.
 A key that comes back unanswered settles again before it goes, whatever key came between, an answered one included, with a packet built from the read that settles it and kept while the key stays, so reads of a missed wake fetch no more CI logs; `cos watch --take` waits for that read too.
 The deliver request carries a `wake` field,
 `{pr, key, ack_s}`,

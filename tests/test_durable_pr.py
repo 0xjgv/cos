@@ -1527,10 +1527,11 @@ class DeliverTests(Wakes, unittest.TestCase):
                 self.backoff_due(n)
                 self.observe(n, "c2")
                 first, second = self.deliveries(n)
-                self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1)] * 2)
+                self.assertEqual([r["request"]["conv"] for r in (first, second)], [conv(n, 1), conv(n, 2)],
+                                 "the one that missed it fewer times first")
                 self.assertNotEqual(first["request"]["id"], second["request"]["id"])
                 self.assertNotEqual(first["request"]["reply"], second["request"]["reply"])
-                self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
+                self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 2), 1))
 
     def test_an_end_notice_its_machine_cannot_read_or_never_answers_is_retried_for_that_subscriber_only(self):
         self.subscribe(410, 1, 2, 3)

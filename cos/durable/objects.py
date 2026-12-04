@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 from ..bin.identities import conversation
 from ..bin.ingress import (LEGACY, LIVE, OFFER, Subscriber, ack_s, answered_by, answers, current, deliver_s,
                            held, subscribers, wakes_of, walk, watched)
-from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
+from ..bin.prstate import epoch, flags_since, no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -180,10 +180,15 @@ def forgive(wakes, who):
 
 
 def began(rec, who, now):
-    """When who's ack delay for the wake rec began: at its read while that is still inside the ack delay, so a wake
-    that reaches it again gets only the time it had left, else now."""
+    """When who's ack delay for the wake rec began: at its read while that was still inside the ack delay when the
+    live offer went (its at), so a wake that reaches it again keeps the deadline it had, else now."""
     read = rec["read"].get(who)
-    return read if read is not None and read + ack_s() > now else now
+    return read if read is not None and read + ack_s() > (epoch(rec.get("at")) or now) else now
+
+
+def lapsed(rec, now):
+    """The sessions the wake rec reached whose ack delay ran out."""
+    return [c for c, at in rec["read"].items() if at + ack_s() <= now]
 
 
 def backed_off(rec, who, now):
@@ -273,6 +278,17 @@ def offline(subs, owner, why, at):
             else s for s in subs]
 
 
+def ranked(rec, subs, owner, tried, first, now):
+    """(ready, every): the candidates for the wake rec in the order an offer takes them, walk's with first first, then
+    each not backed off from it, fewest misses of it first; every adds the active ones backed off, which only a
+    failover takes."""
+    found = [s for s in walk(subs, owner, tried, first)
+             if s["owner"] == first or s["status"] == "active" or not backed_off(rec, s["owner"], now)]
+    ready = sorted((s for s in found if s["owner"] == first or not backed_off(rec, s["owner"], now)),
+                   key=lambda s: (s["owner"] != first, (rec["backoff"].get(s["owner"]) or {}).get("n", 0)))
+    return ready, ready + [s for s in found if s not in ready]
+
+
 def footer_next(rest):
     return (rest[0]["address"] or rest[0]["owner"]) if rest else "none"
 
@@ -302,23 +318,29 @@ async def nobody(ctx, wakes, key, subs):
 
 
 async def offer(ctx, wakes, key, tried=(), failover=False, first=None):
-    """Offers the wake key to first, else to the first candidate (walk) not backed off from this wake (back_off). With
-    every candidate backed off, an offline one is skipped and an active one (its offer went unread) gets the wake in a
-    failover, which a timer or a session's end runs; else the wake holds (stale) and the next read due for it tries
-    again."""
+    """Offers the wake key to first, else to the first candidate not backed off from this wake (back_off), fewest
+    misses of it first (ranked). A session it reached whose ack delay ran out counts as tried and goes offline (no
+    ack), so the wake fails over from it though its key came and went. With every candidate backed off, an offline one
+    is skipped and an active one (its offer went unread) gets the wake in a failover, which a timer or a session's end
+    runs; else the wake holds (stale) and the next read due for it tries again."""
     from .owner import offer as owner_offer
     url, subs, rec, now = ctx.key(), await entries_of(ctx), wakes[key], await ctx.time()
-    found = [s for s in walk(subs, await ctx.get("owner", type_hint=str), tried, first)
-             if s["owner"] == first or s["status"] == "active" or not backed_off(rec, s["owner"], now)]
-    ready = [s for s in found if s["owner"] == first or not backed_off(rec, s["owner"], now)]
+    late = [c for c in lapsed(rec, now) if c != first and c not in tried]
+    gone = [s["owner"] for s in subs if s["owner"] in late and s["status"] == "active"]
+    for c in gone:
+        subs = offline(subs, c, "no ack", iso(now))
+    if gone:
+        ctx.set("subscribers", subs)
+    tried, failover = [*tried, *late], failover or bool(late)
+    ready, found = ranked(rec, subs, await ctx.get("owner", type_hint=str), tried, first, now)
     if not found:
         return await nobody(ctx, wakes, key, subs)
     if not ready and not failover:
         wakes[key] = phased(rec, "stale")
         await save(ctx, wakes)
         return False
-    target, gen = (ready or found)[0], ctx.request().id
-    to, rest = target["owner"], [s for s in found if s != target]
+    target, gen = found[0], ctx.request().id
+    to, rest = target["owner"], found[1:]
     wakes[key] = phased(rec, "offered", to=to, gen=gen, at=iso(now), tried=list(tried),
                         **({"failover": True} if failover else {}), sent={to: int(now), **rec["sent"]})
     await save(ctx, wakes)
@@ -331,20 +353,15 @@ async def offer(ctx, wakes, key, tried=(), failover=False, first=None):
 
 
 async def offer_again(ctx, wakes, key):
-    """Offers the unanswered wake key once more. A session it reached (read) whose ack delay ran out since counts as
-    tried and goes offline (no ack), so a wake whose key comes and goes still fails over, as does one that went
-    offline since (an ended or unreachable session: its resume or watch takes the wake back). The last one still
-    inside its ack delay goes first, unless backed off from it."""
-    rec, now, delay, subs = wakes[key], await ctx.time(), ack_s(), await entries_of(ctx)
-    gone = {s["owner"] for s in subs if s["status"] == "offline"}
-    tried = [c for c, at in rec["read"].items() if at + delay <= now or c in gone]
-    inside = sorted((at, c) for c, at in rec["read"].items() if c not in tried and not backed_off(rec, c, now))
-    late = [s["owner"] for s in subs if s["owner"] in tried and s["status"] == "active"]
-    for c in late:
-        subs = offline(subs, c, "no ack", iso(now))
-    if late:
-        ctx.set("subscribers", subs)
-    await offer(ctx, wakes, key, tried, failover=bool(tried), first=inside[-1][1] if inside else None)
+    """Offers the unanswered wake key once more, first to the last session it reached still inside its ack delay and
+    not backed off from it. One it reached that went offline since by a clean end or no ack counts as tried (its
+    resume or watch takes the wake back); one whose delivery failed is offered it again once its backoff is up."""
+    rec, now, subs = wakes[key], await ctx.time(), await entries_of(ctx)
+    gone = [s["owner"] for s in subs if s["owner"] in rec["read"] and s["status"] == "offline"
+            and (s.get("offline") or {}).get("why") != "deliver failed"]
+    inside = sorted((at, c) for c, at in rec["read"].items()
+                    if c not in gone and at + ack_s() > now and not backed_off(rec, c, now))
+    await offer(ctx, wakes, key, gone, failover=bool(gone), first=inside[-1][1] if inside else None)
 
 
 async def hold(ctx, wakes, key, rec, delay):
@@ -491,6 +508,8 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     # already offered to it, and settled: its packet built (a key back waits for the read that settles it).
     if rec["phase"] == "missed" or take and rec["phase"] != "answered" and rec["packet"] \
             and not (rec["phase"] in LIVE and rec["to"] == me):
+        # Asked for, the wake starts a new ack delay at its delivery.
+        wakes[key] = dict(rec, read={c: at for c, at in rec["read"].items() if c != me})
         offered = await offer(ctx, wakes, key, first=me)
     else:
         offered = False
@@ -665,7 +684,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         rec, read = wakes[key], began(wakes[key], who, now)
         started = {"started": True} if arg.get("started") is True else {}
         await hold(ctx, wakes, key, dict(rec, phase="held", read={**rec["read"], who: read}, **started),
-                   timedelta(seconds=read + ack_s() - now))
+                   timedelta(seconds=max(0, read + ack_s() - now)))
     elif result == "failed":
         ctx.set("subscribers", offline(subs, who, why, iso(now)))
         wakes[key] = back_off(rec, who, now)
@@ -683,8 +702,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
 @pr.handler()
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     """An ack delay after a delivery, {key, to, gen}: its holder did not answer, so it is offline (no ack) and the wake
-    goes to the next. A retry timer (an unread report in a failover) offers it again. One whose offer is no longer
-    the wake's live one does nothing. An earlier build sent its whole pending, which holds key, to and gen too."""
+    goes to the next. A retry timer (an unread report in a failover) offers it again, in offer's order, so the unread
+    session comes after one that missed it fewer times. One whose offer is no longer the wake's live one does nothing. An earlier build sent its whole pending, which holds key, to and gen too."""
     key = arg.get("key") if isinstance(arg, dict) else None
     wakes = await load(ctx)
     rec = wakes.get(key) if isinstance(key, str) else None
@@ -695,8 +714,7 @@ async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("subscribers", offline(await entries_of(ctx), rec["to"], "no ack", iso(now)))
         await offer(ctx, wakes, key, [*rec["tried"], rec["to"]], failover=True)
     else:
-        await offer(ctx, wakes, key, rec["tried"], failover=True,
-                    first=None if backed_off(rec, rec["to"], now) else rec["to"])
+        await offer(ctx, wakes, key, rec["tried"], failover=True)
 
 
 @pr.handler()
@@ -752,7 +770,8 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if not again and (rec["phase"] != "missed" or owner):
         await save(ctx, wakes)
         return {"changed": status == "offline" or moved, "packet": None}
-    gen, nxt, t = ctx.request().id, footer_next(walk(subs, me, tried=[me])), int(now)
+    gen, t = ctx.request().id, int(now)
+    nxt = footer_next(ranked(rec, subs, me, [me, *lapsed(rec, now)], None, now)[1])
     resumed = dict(rec, at=iso(now), gen=gen, started=True) if again else \
         phased(rec, "held", to=me, gen=gen, at=iso(now), tried=[], started=True, sent={me: t, **rec["sent"]})
     # A new gen: the timer the earlier delivery armed no longer matches, so it does nothing; the ack delay starts over.

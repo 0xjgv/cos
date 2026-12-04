@@ -931,10 +931,18 @@ The host sends the packet to a live pane's session, or resumes a gone one with i
 It types a wake into one session at most once per ack delay, the `ack_s` the request carries from the orchestrator: a request with the same packet text for the same Reason session (its `since`) and address within it replies `delivered` and sends nothing, while changed text is typed.
 It dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, or past a week, how long the host keeps a mark in `deliveries.json`.
 A send Reason only queued (its `queued:` receipt: the session went offline since `who`) replies `failed` and marks nothing.
-`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack (from this read once that first delay ran out);
+`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack: a wake offered to it again inside that delay keeps its deadline, and one offered after the delay ran out, or asked for with `cos watch --take`, starts a new one;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
-`unknown`, no reply, or a reply to another `id` backs the candidate off from that wake and holds it for the next read, which offers it with a new `id` to the first candidate not backed off, that one again once its backoff is up.
+`unknown`,
+no reply,
+or a reply to another `id` backs the candidate off from that wake and holds it for the next read,
+which offers it with a new `id` to the first candidate not backed off,
+fewest misses of that wake first,
+so a candidate whose offer went unread comes after one that missed it fewer times once its backoff is up;
+a retry timer orders them the same way.
 A failover (an ack timer, a session's end) gives it to an active candidate even backed off.
+No offer the PR makes by itself goes to a session the wake reached whose ack delay ran out: it is `no ack`, and its resume or `cos watch --take` takes the wake back.
+The packet's `Next if you don't answer` names the candidate that order puts after the one it goes to.
 A session on the mini goes the same way, to the mini's own `cos-actions`.
 The `Owner` keeps each PR's last reply as `prs[<pr>].delivery`.
 An entry an earlier build wrote names no machine, and is delivered through this machine's own host.

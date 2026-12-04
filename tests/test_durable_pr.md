@@ -123,7 +123,7 @@ the stub host resolving the `reply` awakeable,
 the `Owner` keeping the reply as `delivery` and a later read past the wait sending nothing again;
 a gone one `resumed`, owning the wake with no Reason send, its resume's hook printing nothing more;
 `failed` going to the next candidate;
-`unknown`, no reply and a reply naming another id or no JSON holding the wake (no owner, the wake `stale`) and the next read offering it again with a new `id` and awakeable;
+`unknown`, no reply and a reply naming another id or no JSON holding the wake (no owner, the wake `stale`) and the next read offering it again with a new `id` and awakeable, to the subscriber that missed it fewer times;
 a session on another machine is `tests/test_durable_two_machines.py`'s, against that machine's real host, but for an earlier build's entry with no `person`, woken through its address's machine, and told there when its PR merges;
 with `COS_POLL_S` at an hour,
 so no tick carries a push,
