@@ -71,6 +71,26 @@ def _deadlined(base):
         def __init__(self, *args, deadline, **kwargs):
             super().__init__(*args, **kwargs)
             self._deadline = deadline
+            self._create_connection = self._connect
+
+        def _connect(self, address, timeout=None, source_address=None):
+            """socket.create_connection, but each address it tries gets what is left of the deadline, not all of it."""
+            failed = None
+            for family, kind, proto, _, at in socket.getaddrinfo(*address, 0, socket.SOCK_STREAM):
+                left = self._deadline - time.monotonic()
+                if left <= 0:
+                    break
+                sock = socket.socket(family, kind, proto)
+                try:
+                    sock.settimeout(left)
+                    if source_address:
+                        sock.bind(source_address)
+                    sock.connect(at)
+                    return sock
+                except OSError as e:
+                    failed = e
+                    sock.close()
+            raise failed or socket.timeout("timed out")
 
         def connect(self):
             self.timeout = max(self._deadline - time.monotonic(), 0.001)

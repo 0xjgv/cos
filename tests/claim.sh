@@ -278,7 +278,7 @@ for hang in /query /restate/send/; do
     session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
     [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
       fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
-    [[ $hang == /query ]] || ! tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -q "SessionEnd: POST [^ ]*/query" || continue
+    [[ $hang == /query ]] || ! tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -q "SessionEnd: POST [^ ]*/query: .*timed out" || continue
     break
   done
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
