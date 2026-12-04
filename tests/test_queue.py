@@ -1777,7 +1777,8 @@ class Questions(unittest.TestCase):
         self.assertEqual(question({"worktree": "", "brief": str(tmp / "brief.md")}), warned)
         os.chdir(cwd)
         # A stored worktree or brief that is no string warns for its own item and leaves the others' questions be.
-        for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7}):
+        for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7},
+                       {"worktree": str(tmp), "brief": 0}):
             qs = review_queue.questions([dict(ready, t={"id": "r", "fields": fields}),
                                          dict(ready, id="cos-x:ready:s", task="s", t={"id": "s", "fields": {}})])
             self.assertEqual([q["question"] for q in qs], [warned, want.replace("ready:r", "ready:s")], fields)

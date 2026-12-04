@@ -780,10 +780,12 @@ def unasked(item):
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
-    brief, worktree = fields.get("brief") or "", fields.get("worktree")
+    brief, worktree = fields.get("brief"), fields.get("worktree")
     missing = " No brief check names this head's rules."
-    if not isinstance(brief, str):  # a stored brief that is no string may be gated; say so, never stop the others
-        return missing
+    if brief is None:
+        return ""
+    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
+        return missing  # the others
     try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
         gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
     except (OSError, ValueError):
