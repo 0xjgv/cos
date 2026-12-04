@@ -257,11 +257,12 @@ def cmd_decide(store, a):
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
-            # A decision whose answer the ledger lost, stopping between the two writes, still holds: the same verdict
-            # and reason again writes what it lost under it, and any other is refused.
+            # A decision whose answer the ledger lost, stopping between the two writes, still holds: the same decision
+            # again (item, kind, task, head, verdict and reason) writes what it lost under it, and any other is refused.
             prior = next((e for e in events if e.get("kind") == "decision" and e.get("n") == a.answer), None)
-            need(prior is None or (prior.get("verdict"), prior.get("reason")) == (a.verdict, a.reason or ""),
-                 "decided", f"#{a.answer} was decided already; nothing recorded.")
+            same = (a.id, a.kind, task, a.sha or "", a.verdict, a.reason or "")
+            need(prior is None or tuple(prior.get(k) for k in ("item", "item_kind", "task", "sha", "verdict", "reason"))
+                 == same, "decided", f"#{a.answer} was decided already; nothing recorded.")
         if a.verdict != "note" and a.sha and prior is None:
             need(not any(e.get("kind") == "decision" and e.get("item") == a.id
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),

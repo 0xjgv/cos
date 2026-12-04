@@ -25,7 +25,8 @@ an old `remind` event in the log still loading (no `reminders` on the board, `sh
 a `decision` event with `by: human` and `via: terminal` that moves no state, `--answer` answering its item under the same lock, a closed item, a missing reason, an unknown task and any agent marker (`ANTIGRAVITY_CONVERSATION_ID` and `COS_ROLE` too) refused with nothing written, `show` rendering it;
 another verdict or reason with `--answer` on an item whose decision lost its answer (the ledger stopped between the two writes) refused as `decided` with nothing written,
 a note on it still recorded,
-and the same verdict and reason again writing the answer and `--tell` item it lost under that decision,
+and the same decision again (queue id, kind, task, head, verdict and reason) writing the answer and `--tell` item it lost under that decision,
+while another id or head is refused,
 with no second one;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
 `--dialog <tool_use_id>`, under `claude` with no terminal and the chief's markers set, recording with `via: dialog` only an item a call cleared in `<ledger>/asks/` asked (a torn state file skipped), and only under the `claude` `chief.json` records;

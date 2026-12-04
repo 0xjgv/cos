@@ -669,7 +669,7 @@ A second approve or reject of the same item at the same non-empty `--sha` is ref
 An open item N whose decision the ledger wrote without its answer,
 stopping between the two,
 takes no other: `--answer N` with another verdict or reason is refused with `decided`,
-and the same verdict and reason again writes the answer and the `--tell` item it lost under that decision,
+and the same decision again (queue id, kind, task, head, verdict and reason) writes the answer and the `--tell` item it lost under that decision,
 with no second one.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
 `--dialog <tool_use_id>` is the chief's dialog hook's alone: it records only an item that call asked, while it is cleared in `<ledger>/asks/`, and only under a process `chief.json` records, with `via: dialog` (else `terminal`).

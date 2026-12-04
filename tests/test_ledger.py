@@ -463,6 +463,11 @@ class Ledger(unittest.TestCase):
         self.lose_last()
         self.lose_last()
         self.assertEqual([i["n"] for i in self.json("inbox", "--for", "human")], [n])
+        # The same verdict and reason under another queue id or head is another decision: refused, nothing written.
+        for i, other in ((argv.index("--id") + 1, "l:ask:#99"), (argv.index("--sha") + 1, "def5678")):
+            r = self.run_l(*argv[:i], other, *argv[i + 1:], "--json", ok=False)
+            self.assertEqual(json.loads(r.stderr)["error"], "decided", other)
+        self.assertEqual([e["kind"] for e in self.log()], ["new", "ask", "decision"])
         # Retried as it was, it writes what the ledger lost under the first decision, and no second one.
         again = self.json(*argv)
         self.assertEqual((again["seq"], again["tell"]), (decided["seq"], decided["tell"]))
