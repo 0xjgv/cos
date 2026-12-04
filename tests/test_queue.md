@@ -49,7 +49,7 @@ and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
-A reject of such a task's PR tells the chief to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
+A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
 The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
 a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;

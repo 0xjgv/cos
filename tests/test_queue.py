@@ -555,7 +555,7 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decision()["reason"], "split the migration")
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 "
                                         "@ 1111111): reject, reason: split the migration; treat it as a review that requested "
-                                        'changes: fix what it names, record the correction (ledger say "$LEDGER_AS" '
+                                        'changes: fix what it names, record the correction (ledger say r '
                                         '"lesson: ..."), push once, then end your turn'])
         self.assertEqual(self.read("resumed"), "")
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
@@ -1298,7 +1298,7 @@ class Questions(unittest.TestCase):
         item = ask(6, "a: one", "a: two")
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
-            self.assertIn(want, review_queue.answer(item, verdict, reason, None, '"$LEDGER_AS"')[1])
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))
@@ -1308,7 +1308,7 @@ class Questions(unittest.TestCase):
             with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
                 self.assertEqual(review_queue.press(item, key, {"passed": set(), "typed": ""})[0], "next")
             verdict, reason = decide.call_args.args[1:3]
-            self.assertIn(want, review_queue.answer(item, verdict, reason, None, '"$LEDGER_AS"')[1])
+            self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
         for key, want in (("1", ("a: first", "use 8081")), ("2", ("a: second", "use 8081"))):
             with mock.patch.object(review_queue, "decide", return_value=(0, "")) as decide:
                 review_queue.press(item, key, {"passed": set(), "typed": "use 8081"})

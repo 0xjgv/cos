@@ -1,8 +1,7 @@
 `tests/cos-start-recover.sh` (it sources `tests/cos-start.bash`, then makes the accounts and Codex plugin the other `tests/cos-start-*.sh` make): `cos start --recover`.
 `--recover` refuses a dropped task, a live worker, a task whose PR merged (`--dry-run` too) or cannot be read (`--dry-run` still prints the unknown state), or whose PR ended between the first read and the relaunch;
 and, for a lead with a rex-agents record, one that exited cleanly or runs elsewhere on Reason, checked after the refresh.
-It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record;
-a resume sets `lead=<lead>` on a task that names none, and nothing on one that names its lead.
+It resumes as the task's owner, placed by a launch's flags (`--new-session <ledger>-leads` with no playground yet; `tests/test_leadpane.py` has `--with` a lead in a tab with room), and writes no rex-agents record.
 A recover brief holds the task's brief, done, head, PR state, unpushed commits, uncommitted files, lessons and decisions, never the old terms;
 the terms go in a new terms file, and a foreign one there refuses;
 a failed launch says so on the task and matches `--dry-run`, and a rerun recovers from that brief, records it, sets `lead=<lead>` on a task that names none, sets no state and makes no worktree;

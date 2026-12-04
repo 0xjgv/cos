@@ -126,12 +126,12 @@ class Auto(World):
         self.assertEqual(self.reopened, ["a", "a"], "the first try came only now, so the retry waits one minute")
 
     def test_a_lead_whose_task_changed_hands_during_the_pass_is_not_resumed(self):
-        # The pass read the task led by a; by the resume, the chief took it over (lead cleared) or gave it to b. The
-        # ledger drops the lead's conversation as the lead changes.
-        for lead in (None, "b"):
-            with self.subTest(lead=lead):
+        # The pass read the task led by a; by the resume, the chief took it over (lead cleared), gave it to b, or
+        # another chief took it (owner changed, lead kept). The ledger drops the lead's conversation as either changes.
+        for lead, owner in ((None, CHIEF), ("b", CHIEF), ("a", "claude-code:other-chief")):
+            with self.subTest(lead=lead, owner=owner):
                 def taken(conv):
-                    self.board = {"tasks": [lead_task(lead=lead, fields={"lead_conversation": ""})]}
+                    self.board = {"tasks": [lead_task(lead=lead, fields={"lead_conversation": "", "owner": owner})]}
                     return self.t
                 with mock.patch.object(revive, "tracked", taken):
                     for minutes in (60, 3):

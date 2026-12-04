@@ -76,17 +76,11 @@ rm -f "$tmp/log"
 out=$(recover) || fail "recover resumable: exited $?"
 [[ $(tail -n 1 <<<"$out") == "cos-start: rex-agents resume reopened r: nothing to recover" ]] ||
   fail "recover resumable: got '$out'"
-# r's task names no lead: the resume names r, as a relaunch does.
-[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed -n 2p "$tmp/log" | cut -d ' ' -f 1-6) == "rex-agents resume --new-session cos-chief-leads --name r" && $(sed 1,2d "$tmp/log") == "ledger set r lead=r" && ! -e $new1 ]] ||
+[[ $(head -1 "$tmp/log") == "wt-impl feat-r in $repo" && $(sed 1d "$tmp/log" | cut -d ' ' -f 1-6) == "rex-agents resume --new-session cos-chief-leads --name r" && ! -e $new1 ]] ||
   fail "recover resumable: ran $(cat "$tmp/log")"
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents resume --new-session cos-chief-leads --name r --task "* ]] ||
   fail "recover resumable: not a new playground tab: $(tail -n 1 "$tmp/argv")"
 [[ ! -e $tmp/home/.local/state/rex-agents ]] || fail "recover resumable: cos wrote rex-agents state"
-jq '.lead = "r"' "$tmp/r.before" >"$tmp/tasks/r.json"
-: >"$tmp/workers"
-rm -f "$tmp/log"
-recover >/dev/null || fail "recover resumable, led: exited $?"
-grep -q '^ledger set' "$tmp/log" && fail "recover resumable, led: set $(cat "$tmp/log")"
 cp "$tmp/r.before" "$tmp/tasks/r.json"
 rm "$tmp/resumable"
 : >"$tmp/workers"

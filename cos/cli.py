@@ -1719,8 +1719,9 @@ def _stuck(reads, objects, now):
             "and no `cos check` log"
         found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
-            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
-            f"{t.get('lead') or t['id']}'s pane: {pane}; do: {do}"), None)
+            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); "
+            + (f"lead {t['lead']}'s pane: {pane}; do: {do}" if prstate.has_lead(t) else
+               f"no lead, the chief owns it; do: {todo}, then push")), None)
     return found
 
 

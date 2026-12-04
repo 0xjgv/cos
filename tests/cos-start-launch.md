@@ -6,11 +6,10 @@ The start that launches sets the task `active`, so a rerun once its worker is go
 `--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
 The task records the cos version as its sha, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
 a second parent (`sid-b`) records its own address, also in its `CHIEF`, and a failed launch rerun from `sid-b` rewrites the terms with its address, at the end of the brief too when rex-agents lacks `--append-system-prompt-file`.
-A rerun on a brief an older `cos start` wrote, its terms ending in a profile's block under `## Profile: lead`, replaces that block with the poteto lead's, the task's text and Code Mode terms kept, leaving the brief a fresh start writes.
 A start with no Reason address and no pane launches in `<ledger>-leads` with one stderr line and a `CHIEF` of `none`, its terms sending each message through `cos tell`, which leaves it in the ledger inbox.
 An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.
 A lead with a live worker is not started again, another conversation's live worker with the lead's name is refused, and an active task with no live worker points at `cos start --recover`.
-A start on a task made with no lead (the chief's own) sets `lead=<lead>`, as does a rerun that finds its worker live, and a rerun on a task that names its lead sets none.
+A start on a task made with no lead (the chief's own) sets `lead=<lead>`, and a rerun on a task that names its lead sets none.
 `COS_LEAD_CONFIG` is the launch's `CLAUDE_CONFIG_DIR` and the task's `account`.
 `--account <name>` (`~/.claude-<name>` holding `.claude.json`) launches with `--env CLAUDE_CONFIG_DIR=<it>` over `COS_LEAD_CONFIG` and the caller's `CLAUDE_CONFIG_DIR`;
 `--account default` launches with no `CLAUDE_CONFIG_DIR`, in its flags or rex-agents' environment;

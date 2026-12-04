@@ -548,10 +548,10 @@ class DoctorTests(unittest.TestCase):
         got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
         return json.loads(got.stdout)
 
-    def task(self, ledger, task, **fields):
-        """An open task in ledger holding fields, written by the real ledger."""
+    def task(self, ledger, task, lead=None, **fields):
+        """An open task in ledger holding fields, written by the real ledger, led by lead (none: the chief's own)."""
         env = dict(self.env, LEDGER_DIR=str(self.state / ledger))
-        for args in (["new", task, f"Task {task}"], ["set", task, *(f"{k}={v}" for k, v in fields.items())]):
+        for args in (["new", *(["--lead", lead] if lead else []), task, f"Task {task}"], ["set", task, *(f"{k}={v}" for k, v in fields.items())]):
             got = cos(["ledger", *args], env=env)
             self.assertEqual(got.returncode, 0, got.stderr)
 
@@ -627,7 +627,7 @@ class DoctorTests(unittest.TestCase):
         (wt / ".cos/check/old.log").write_text("# exit: 0 wall_seconds: 9\n")
         os.utime(wt / ".cos/check/old.log", (0, 0))
         (wt / ".cos/check/new.log").write_text("# sha: c\nmake test\n# exit: 2 wall_seconds: 1587\n")
-        self.task("cos-b", "t212", pr=PR212, worktree=str(wt), owner="claude-code:lead212")
+        self.task("cos-b", "t212", lead="t212", pr=PR212, worktree=str(wt), owner="claude-code:lead212")
         stub(self.bin, "rex-agents", f'echo "$*" >>"{self.logs}/rex-agents.log"\ncase $1 in status) '
                                      """echo '{"workers": []}';; *) echo "  --settings <json>  """
                                      '--append-system-prompt-file <file>";; esac')
@@ -656,6 +656,10 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(item["text"].endswith(": " + want.removeprefix("PROBLEM ")), item["text"])
         self.assertEqual((self.pops(), self.alerted()), ([], [cli._stuck_key(PR212, "c" * 40)]))
         self.assertIn(want, self.problems(self.doctor()))
+        cos(["ledger", "set", "t212", "lead="], env=dict(self.env, LEDGER_DIR=str(self.state / "cos-b")))
+        chiefs = want.split("; lead t212's pane")[0] + "; no lead, the chief owns it; do: merge main in and resolve " \
+            "the conflicts, then push"
+        self.assertIn(chiefs, self.problems(self.doctor()))
 
     def test_a_failed_admin_read_keeps_the_poller_and_stuck_keys_so_an_answered_item_is_not_filed_again(self):
         """The chief answered the lag's item; Restate's admin is down for one run, then the lag still stands."""

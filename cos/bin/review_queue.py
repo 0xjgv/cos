@@ -669,9 +669,8 @@ def picked(item, verdict, reason):
     return None, reason
 
 
-def answer(item, verdict, reason, merged, say_as):
-    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one. say_as is the
-    task the asker's `ledger say` names: "$LEDGER_AS" in a lead's session, the task id in the chief's (driver)."""
+def answer(item, verdict, reason, merged):
+    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one."""
     kind = item["kind"]
     if verdict == "note" or kind not in ("ask", "ready", "stalled"):
         return None, None
@@ -682,7 +681,7 @@ def answer(item, verdict, reason, merged, say_as):
         if kind == "stalled" and verdict == "approve" else ""
     return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
             + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
-            + (REJECTED.format(say_as) if kind != "ask" and verdict == "reject" else "")), short
+            + (REJECTED.format(item["task"]) if kind != "ask" and verdict == "reject" else "")), short
 
 
 def act(item, qid, verdict, reason, live, tid=None):
@@ -704,7 +703,7 @@ def act(item, qid, verdict, reason, live, tid=None):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    text, short = answer(item, verdict, reason, merged, '"$LEDGER_AS"' if t else item["task"])
+    text, short = answer(item, verdict, reason, merged)
     args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
     ok, out, err = run(*args, "--json")
     try:
