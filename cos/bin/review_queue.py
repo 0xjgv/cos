@@ -792,6 +792,8 @@ def unasked(item):
             section = line
         elif section != "## Rules" or not line:
             continue
+        elif "\ufffd" in line:  # a byte that is no UTF-8: cos evidence refuses the line, so the count is incomplete
+            bad = True
         elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
             rows += 1
             rule = prstate.one_line(m[2])

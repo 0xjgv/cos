@@ -1694,6 +1694,12 @@ class Questions(unittest.TestCase):
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
             f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\n(none)\n")
         self.assertEqual(question(brief), warned)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R1: a retry | asked by: \"caf\xe9\"\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n".encode("latin-1"))
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
         # A brief path no file can have: no rules read, and the question still asked.
         self.assertEqual(question({"worktree": str(tmp), "brief": "bad\0.md"}), want)
 
