@@ -419,6 +419,29 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertIn("subscribers", self.state(118))
         self.assertIn(URL.format(118), self.h.state("Poller", "o")["keys"])
 
+    def test_an_answered_key_read_again_is_kept_while_newer_keys_come(self):
+        self.subscribe(191, 1)
+        shas = [f"{i + 1:08x}" for i in range(20)]
+        self.put(191, lambda st: st.update(wakes={pr_state(191, sha=sha)["wake_key"]: {
+            "packet": "WAKE", "phase": "answered", "sent": {}, "read": {}, "backoff": {},
+            "answered": {"by": conv(191, 1), "how": "ack", "at": 1, "sha": sha}} for sha in shas}))
+        self.observe(191, sha=shas[0])
+        self.observe(191, "c2", sha="ffffffff")
+        self.observe(191, "c3", sha=shas[0])
+        self.assertEqual(len(self.deliveries(191)), 1, "the new key alone")
+        self.assertEqual(len(self.state(191)["wakes"]), 20)
+
+    def test_an_earlier_builds_current_key_outlives_the_trim_to_20(self):
+        shas = [f"{i + 1:08x}" for i in range(21)]
+        s = pr_state(192, sha=shas[0])
+        self.subscribe(192, 1)
+        self.put(192, lambda st: st.update(last=dict(s, read_at="2026-11-01T00:00:00Z"), delivered={
+            pr_state(192, sha=sha)["wake_key"]: conv(192, 1) for sha in shas}))
+        self.session(192, 1, True)
+        self.assertIn(s["wake_key"], list(self.state(192)["wakes"]))
+        self.observe(192, sha=shas[0])
+        self.assertEqual(self.deliveries(192), [], "the key it delivered is not offered again")
+
     def test_a_reopened_pr_wakes_again_for_the_same_state(self):
         self.subscribe(119, 1)
         self.observe(119)

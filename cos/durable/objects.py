@@ -144,9 +144,14 @@ async def load(ctx) -> dict:
 
 
 async def save(ctx, wakes):
-    kept = dict(list(wakes.items())[-KEPT:])
-    if kept != (await ctx.get("wakes", type_hint=dict) or {}):
-        ctx.set("wakes", kept) if kept else ctx.clear("wakes")
+    """Writes wakes in their order, oldest first: the last KEPT, and the current key's (the last read's) and the live
+    one's however old."""
+    current_key = (await ctx.get("last", type_hint=dict) or {}).get("wake_key")
+    items = list(wakes.items())
+    kept = [(k, r) for i, (k, r) in enumerate(items)
+            if i >= len(items) - KEPT or k == current_key or r["phase"] in LIVE]
+    if kept != list((await ctx.get("wakes", type_hint=dict) or {}).items()):
+        ctx.set("wakes", dict(kept)) if kept else ctx.clear("wakes")
 
 
 def phased(rec, phase, **fields):

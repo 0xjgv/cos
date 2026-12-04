@@ -907,7 +907,8 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
 
-`PR` keeps one record per wake key, the last 20, in `wakes`.
+`PR` keeps one record per wake key in `wakes`: the last 20 read, a key read again counting as the newest, and the current key's and the live offer's however old.
+An answered key 20 newer keys pushed out is offered again should it come back.
 A record holds the wake's packet, when it was first sent to and read by each session, and each session's backoff.
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.

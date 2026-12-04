@@ -1,4 +1,4 @@
-The `PR` object keeps one record per wake key, the last 20, in `wakes`, in place of `pending`, `missed`, `delivered`, `wake` and `backoff`, and decides every offer, report, timer, push and ack from the record of its own key, so no answered WAKE comes back and no unanswered one is lost.
+The `PR` object keeps one record per wake key in `wakes` (the last 20 read and the current one) in place of `pending`, `missed`, `delivered`, `wake` and `backoff`, and decides each event from its key's record alone, so no answered WAKE comes back and no unanswered one is lost.
 A push of another head by a session a wake was sent to, made at or after the send, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined; a push from before the send answers nothing.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued.
