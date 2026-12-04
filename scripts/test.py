@@ -3,6 +3,7 @@
 Every runner on the machine shares one budget of a slot per core: a unit starts only once it holds a free slot.
 
 Usage: scripts/test.py [-j N] [FILTER ...]  (a FILTER keeps the unit it names, else the units whose name contains it)
+       scripts/test.py --list [--root DIR] [FILTER ...]  (print each unit's name, of DIR's tests, and run nothing)
 """
 import argparse
 import fcntl
@@ -49,11 +50,11 @@ def base():
     return {**env, **JUNK}
 
 
-def units(env):
-    found = [(p.name, ["bash", f"tests/{p.name}"]) for p in sorted(ROOT.glob("tests/*.sh"))]
-    files = sorted(p.name for p in ROOT.glob("tests/test_*.py"))
+def units(env, root=ROOT):
+    found = [(p.name, ["bash", f"tests/{p.name}"]) for p in sorted(root.glob("tests/*.sh"))]
+    files = sorted(p.name for p in root.glob("tests/test_*.py"))
     with tempfile.TemporaryDirectory(prefix="cos-test-home-") as home:  # discovery imports every test module
-        classes = json.loads(subprocess.run([sys.executable, "-c", COLLECT, *files], cwd=ROOT, check=True,
+        classes = json.loads(subprocess.run([sys.executable, "-c", COLLECT, *files], cwd=root, check=True,
                                             env={**env, "HOME": home}, stdout=subprocess.PIPE, text=True).stdout)
     for f, names in classes.items():
         discover = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f]
@@ -119,14 +120,21 @@ def run(todo, jobs, done, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("-j", type=int, default=os.cpu_count(), metavar="N", help="units at a time (default: cores)")
+    parser.add_argument("--list", action="store_true", help="print each unit's name, one a line, and run nothing")
+    parser.add_argument("--root", type=Path, metavar="DIR", help="with --list, list DIR's tests (default: this repo's)")
     parser.add_argument("filters", nargs="*", metavar="FILTER")
     args = parser.parse_args()
     if args.j < 1:
         parser.error("-j must be at least 1")
+    if args.root and not args.list:
+        parser.error("--root needs --list")
     env = base()
-    found = units(env)
+    found = units(env, args.root.resolve() if args.root else ROOT)
     names = {name for name, _ in found}
     todo = [u for u in found if not args.filters or any(u[0] == f if f in names else f in u[0] for f in args.filters)]
+    if args.list:
+        print("".join(f"{name}\n" for name in sorted(name for name, _ in todo)), end="")
+        return
     if not todo:
         sys.exit(f"no unit matches {' '.join(args.filters)}")
     for sig in (signal.SIGTERM, signal.SIGHUP):

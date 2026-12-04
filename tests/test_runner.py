@@ -167,6 +167,25 @@ class RunnerTests(unittest.TestCase):
                               text=True, timeout=60)
         self.assertIn("scripts/test.py claim.sh\n", make.stdout)
 
+    def test_list_prints_each_units_name_of_its_root_and_runs_nothing(self):
+        root = self.tree({"test_pair.py": PAIR, "test_broken.py": "import no_such_module_here\n",
+                          "ok.sh": "touch ran.sh\n"})
+        other = self.tree({"b.sh": "true\n", "test_one.py": module("OneTests", 1)})
+
+        def listed(*args):
+            run = subprocess.run([sys.executable, "scripts/test.py", "--list", *args], cwd=root, capture_output=True,
+                                 text=True, timeout=60)
+            self.assertEqual((run.returncode, run.stderr), (0, ""), args)
+            return run.stdout
+        self.assertEqual(listed(), "ok.sh\ntest_broken\ntest_pair.FailTests\ntest_pair.PassTests\n")
+        self.assertEqual(listed("pair"), "test_pair.FailTests\ntest_pair.PassTests\n")
+        self.assertEqual(listed("--root", str(other)), "b.sh\ntest_one.OneTests\n")
+        self.assertFalse((root / "ran.txt").exists() or (root / "ran.sh").exists() or (other / "ran.txt").exists())
+        run = subprocess.run([sys.executable, "scripts/test.py", "--root", str(other)], cwd=root, capture_output=True,
+                             text=True, timeout=60)
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("--root needs --list", run.stderr)
+
     def test_sigterm_ends_the_running_units_and_prints_the_failures_so_far(self):
         root = self.tree({"a-fails.sh": "echo a-fails-output\nexit 1\n", "sleeper.sh": SLEEPER})
         runner = self.start(root)

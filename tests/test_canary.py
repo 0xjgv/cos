@@ -149,7 +149,8 @@ class CanaryTests(unittest.TestCase):
         record, units = canary.result(), TODAY.split()[1:]
         self.assertEqual([e["unit"] for e in record["triage"]], units, "each failed unit, in order, one at a time")
         for e in record["triage"]:
-            self.assertEqual((e["exit"], e["log"]), (0, str(self.logs / f"{__version__}-{sha[:7]}.{e['unit']}.log")))
+            self.assertEqual((e["exit"], e["exits"], e["log"]),
+                             (0, [0], str(self.logs / f"{__version__}-{sha[:7]}.{e['unit']}.log")), "no rerun after a pass")
             self.assertIn(f"rerun {e['unit']}\n", Path(e["log"]).read_text(), "make test with UNITS=<unit>")
             self.assertIsInstance(e["load"], float)
         [(key, (target, text, _))] = cli._canary_problems().items()
@@ -182,16 +183,32 @@ class CanaryTests(unittest.TestCase):
         self.exit, self.output = 2, "FAILED: test_durable_pr.AckTests claim.sh\n"
         self.run_pass()
         triage = canary.result()["triage"]
-        self.assertEqual([(e["unit"], e["exit"]) for e in triage], [("test_durable_pr.AckTests", 0), ("claim.sh", 2)])
+        self.assertEqual([(e["unit"], e["exit"], e["exits"]) for e in triage],
+                         [("test_durable_pr.AckTests", 0, [0]), ("claim.sh", 2, [2, 2, 2])])
+        self.assertEqual(Path(triage[1]["log"]).read_text().count("rerun claim.sh\n"), 3, "each rerun's output kept")
         [(key, (_, text, _))] = cli._canary_problems().items()
         first, *rest = text.splitlines()
         self.assertEqual(first, f"the installed cos check ({__version__}) fails on main @ {sha[:7]}: a defect: "
-                                f"claim.sh fails run alone too; reproduce it with `make test UNITS=claim.sh` in a cos "
-                                f"checkout at {sha[:7]} and fix it on main; its rerun's log {triage[1]['log']}, the "
-                                f"pass's {canary.result()['log']}; its rerun ends:")
+                                f"claim.sh fails run alone 3 of 3 times; reproduce it with `make test UNITS=claim.sh` "
+                                f"in a cos checkout at {sha[:7]} and fix it on main; its rerun's log "
+                                f"{triage[1]['log']}, the pass's {canary.result()['log']}; its rerun ends:")
         self.assertIn("  AssertionError: boom", rest)
         self.assertEqual(self.alert()[0], 1)
         self.assertEqual([i["key"] for i in self.items()], [key])
+
+    def test_a_unit_that_fails_alone_then_passes_is_a_flake_not_a_defect(self):
+        """test_teammate.OverReasonTest's case: its first two reruns alone fail and its third passes."""
+        count = self.dir / "reruns"
+        sha = self.commit(f'test:\n\t@echo "rerun $(UNITS)"; echo x >>"{count}"; if [ $$(wc -l <"{count}") -lt 3 ]; '
+                          'then echo "1 units, 1 failed"; exit 1; fi; echo "1 units, 0 failed"\n')
+        self.exit, self.output = 2, "FAILED: test_teammate.OverReasonTest\n"
+        self.run_pass()
+        [(key, (_, text, _))] = cli._canary_problems().items()
+        self.assertEqual(key, f"canary:{sha[:7]}:load")
+        self.assertIn("load or a flake, not a defect", text)
+        [entry] = canary.result()["triage"]
+        self.assertEqual((entry["exits"], entry["exit"]), ([2, 2, 0], 0))
+        self.assertEqual(Path(entry["log"]).read_text().count("rerun test_teammate.OverReasonTest\n"), 3)
 
     def test_a_rerun_interrupted_or_ended_before_its_unit_did_is_no_verdict(self):
         """claim.sh's rerun interrupted (scripts/test.py's summary says so) and test_board.Board's killed before any
@@ -228,7 +245,7 @@ class CanaryTests(unittest.TestCase):
     def test_a_unit_past_the_passs_deadline_or_not_a_unit_name_is_not_rerun(self):
         sha = self.commit(RERUN.format(self.dir / "fails"))
         self.run_pass()
-        log, left = self.logs / "x.log", {"load": None, "exit": None, "log": None}
+        log, left = self.logs / "x.log", {"load": None, "exit": None, "exits": [], "log": None}
         self.assertEqual(canary.triage("FAILED: test_board.Board claim.sh\n", self.repo, dict(os.environ),
                                        time.monotonic(), log),
                          [dict(left, unit="test_board.Board"), dict(left, unit="claim.sh")], "no time left")

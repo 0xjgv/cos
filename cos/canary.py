@@ -1,11 +1,11 @@
 """The canary: the installed `cos check` contract, `make test` as a lead's check runs it, on a clean checkout of the cos
 repo's main, once per installed cos version and main SHA. `cos serve` runs a pass every 15 minutes on the orchestrator;
-a failed check's units (its last `FAILED:` line, scripts/test.py's) are each rerun alone, so `cos doctor` can tell a
-defect from load, and `--alert` files it once for the cos ledger's chief.
+a failed check's units (its last `FAILED:` line, scripts/test.py's) are each rerun alone up to RERUNS times, so `cos
+doctor` can tell a defect from load, and `--alert` files it once for the cos ledger's chief.
 
 It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
-each pass with the one task `canary`; logs/<version>-<sha7>.log, and logs/<version>-<sha7>.<unit>.log per rerun;
+each pass with the one task `canary`; logs/<version>-<sha7>.log, and logs/<version>-<sha7>.<unit>.log per rerun unit;
 result.json, the last pass's {version, sha, exit, log, at, load, triage}; lock, held by the pass that runs; running,
 the process group of the command a pass runs and the pass's deadline, which a pass killed with `cos serve` leaves
 behind; and unfetched, the first failure to fetch main since the last fetch."""
@@ -34,6 +34,8 @@ FAILED = re.compile(r"^FAILED: (.+)$", re.M)
 INTERRUPTED = re.compile(r"^\d+ units \(interrupted\),", re.M)
 RAN = re.compile(r"^1 units, ", re.M)
 UNIT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+# How many times triage reruns a failed unit alone: a defect fails every one, a flake passes one.
+RERUNS = 3
 # How long main goes unfetched before `cos doctor` reports it: a pass that clones or fetches nothing records no result.
 UNFETCHED_S = 3600
 TASK = "canary"
@@ -134,20 +136,26 @@ def load():
 
 def triage(text, repo, env, end, log):
     """Each unit the last FAILED: line in text names, rerun alone in repo, one after another, through `make test
-    UNITS=<unit>` so make test's environment applies: {unit, load before it, exit, log}, its output in
-    <log's stem>.<unit>.log; a unit past end, or a name no unit has, is not rerun (load, exit and log None), and a
-    rerun that did not run its unit to the end (no RAN summary: interrupted or killed) is no verdict (exit None)."""
+    UNITS=<unit>` so make test's environment applies, until a rerun passes or RERUNS have run: {unit, load before its
+    first rerun, exits, exit, log}, each rerun's output appended to <log's stem>.<unit>.log. exits holds each rerun's
+    exit, None for one that did not run its unit to the end (no RAN summary: interrupted or killed); exit is 0 when one
+    passed (a flake), the last exit when all RERUNS ran and failed (a defect), else None (no verdict). A unit past end,
+    or a name no unit has, is not rerun (load, exit and log None, exits empty)."""
     found = FAILED.findall(text)
     out = []
     for unit in found[-1].split() if found else []:
         if not UNIT.fullmatch(unit) or time.monotonic() >= end:
-            out.append({"unit": unit, "load": None, "exit": None, "log": None})
+            out.append({"unit": unit, "load": None, "exit": None, "exits": [], "log": None})
             continue
-        before = load()
-        code, rerun = command(["make", "test", f"UNITS={unit}"], repo, end, env)
-        path = log.with_name(f"{log.stem}.{unit}.log")
-        path.write_text(rerun)
-        out.append({"unit": unit, "load": before, "exit": code if RAN.search(rerun) else None, "log": str(path)})
+        before, exits, path = load(), [], log.with_name(f"{log.stem}.{unit}.log")
+        with path.open("w") as f:
+            while len(exits) < RERUNS and 0 not in exits and time.monotonic() < end:
+                code, rerun = command(["make", "test", f"UNITS={unit}"], repo, end, env)
+                f.write(f"canary: rerun {len(exits) + 1} of {RERUNS}\n{rerun}")
+                exits.append(code if RAN.search(rerun) else None)
+        failed = len(exits) == RERUNS and not {0, None} & set(exits)
+        out.append({"unit": unit, "load": before, "exit": 0 if 0 in exits else exits[-1] if failed else None,
+                    "exits": exits, "log": str(path)})
     return out
 
 

@@ -258,35 +258,38 @@ evidence
 task
 evidence
 
-# The local check: with a check field, a passing cos check log for that command at the PR head.
+# The local check: with a check field, cos verify's passing record for that command at the PR head.
 jq '.fields.check = "make test"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
-clog="$wt/.cos/check/$sha.log"
-checklog() {  # checklog <command> <exit> [<sha>]: the log cos check writes at the PR head, its header naming sha
-  mkdir -p "${clog%/*}"
-  printf '# sha: %s\n# tree: t\n# command: %s\n# host: h\n# started: 2026-12-01T12:00:00Z\nok\n# exit: %s wall_seconds: 42\n' \
-    "${3:-$sha}" "$1" "$2" >"$clog"
+rec="$COS_STATE/verify/$sha.json"
+record() {  # record <command> <verdict> [<sha>]: cos verify's record where it writes the PR head's, naming sha
+  mkdir -p "${rec%/*}"
+  jq -n --arg s "${3:-$sha}" --arg c "$1" --arg v "$2" '{sha: $s, command: $c, verdict: $v,
+    why: (if $v == "pass" then [] else ["not run or failed: a.sh"] end), units: null}' >"$rec"
 }
-refuses "no check log" "cos-evidence: a: check: no passing make test log at 1111111; run cos check"
-checklog "make test" 1
-refuses "red check log" "cos-evidence: a: check: make test failed at 1111111; see $clog"
-checklog "make ci" 0
-refuses "check log for another command" "cos-evidence: a: check: $clog is for another command, not make test; run cos check"
-# A passing log of another head, copied to where cos check writes this one's.
-checklog "make test" 0 2222222222222222222222222222222222222222
-refuses "check log for another head" "cos-evidence: a: check: $clog is for another head, not 1111111; run cos check"
-checklog "make test" 0
-got=$("$root/bin/cos-evidence" a) || fail "green check log: exited $?"
+refuses "no record" "cos-evidence: a: verify: no record; run cos verify"
+record "make test" fail
+refuses "failed record" "cos-evidence: a: verify: not run or failed: a.sh; run cos verify"
+record "make ci" pass
+refuses "record for another command" "cos-evidence: a: verify: for another command; run cos verify"
+# A passing record of another head, copied to where cos verify writes this one's.
+record "make test" pass 2222222222222222222222222222222222222222
+refuses "record for another head" "cos-evidence: a: verify: for another head; run cos verify"
+echo $$ >"${rec%.json}.running"
+refuses "run in progress" "cos-evidence: a: verify: running; run cos verify"
+rm "${rec%.json}.running"
+record "make test" pass
+got=$("$root/bin/cos-evidence" a) || fail "passing record: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
-check: make test passed at 1111111 in 42s
+verify: make test passed at 1111111 ($rec)
 unverified: brief check: $sha is not a commit in $wt
 review waived by driver: doc-only
 review: bin/x:12: the retry loop ends on the first error
-unproven: not run on Linux" ]] || fail "green check log: got '$got'"
+unproven: not run on Linux" ]] || fail "passing record: got '$got'"
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
-refuses "green check log, not at the PR head" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222
-cos-evidence: a: check: no passing make test log at 2222222; run cos check"
+refuses "passing record, not at the PR head" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222
+cos-evidence: a: verify: no record; run cos verify"
 echo "$sha" >"$tmp/head"
-rm -r "$wt/.cos/check"
+rm -r "$COS_STATE/verify"
 task
 
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
@@ -412,11 +415,16 @@ for lead in "claude-code:$(sed 's/1111/9999/' <<<"$conv")" "codex:$conv"; do
     fail "transcript not here ($lead): got '$got'"
 done
 
-# End to end: the log cos check writes at the head passes.
+# End to end: the record cos verify writes at the head passes; it fetches the base from origin, here for this alone.
 jq '.fields.check = "echo checked"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
-"$root/bin/cos-check" a >/dev/null || fail "cos check: exited $?"
-got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
-[[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
+git init -q --bare "$tmp/origin.git"
+git -C "$wt" push -q "$tmp/origin.git" HEAD:refs/heads/main
+git -C "$wt" remote add origin "$tmp/origin.git"
+"$root/bin/verify.py" a >/dev/null || fail "cos verify: exited $?"
+git -C "$wt" remote remove origin
+got=$("$root/bin/cos-evidence" a) || fail "cos verify's record: exited $?"
+[[ $(sed -n 2p <<<"$got") == "verify: echo checked passed at ${sha:0:7} ($COS_STATE/verify/$sha.json)" ]] ||
+  fail "cos verify's record: got '$got'"
 
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
 # commit (baseRefOid), or an ancestor of it, and git's merge of its parents (cos merge-verified --covers): a conflict

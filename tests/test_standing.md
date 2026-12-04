@@ -43,8 +43,8 @@ the human's reject of another of the task's items leaving the approval live, a l
 evidence not yet at H' waiting and failing there lapsing, a review waiver the lead set itself too;
 `cos evidence` unable to read the open task ("no open task") waiting, with one stderr line, nothing lapsed, its wait noted without `cos evidence`'s own words (`cos evidence could not read the PR, the task or the repo`);
 a gpt reviewer's answer to the claude lead at its first head keeping an approval at a clean merge of main, and, once git fails walking from that head (a `git` first on `PATH` failing that `rev-list`), `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
-a check log not yet written at H' waiting, a failed one lapsing, a passing one merging;
-a task with no check field lapsing, and a check log holding bytes that are not UTF-8 read to its footer, the next task judged too;
+no `cos verify` record at H' yet (`not verified at <H'> yet: no record`) or a run there in progress (`... yet: running`) waiting, a failed record lapsing on its first why, a passing one merging;
+a task with no check field lapsing, and a record holding bytes that are not UTF-8 read as no record, which waits, the next task judged too;
 open review threads, changes requested, a closed PR and the chief's held= at H' lapsing;
 CONFLICTING, UNKNOWN, checks pending and a stale read waiting, the stale one naming when it was read;
 what a wait waits on noted once (`standing-waits:<seq>@<sha7>: <why>`) until it changes,
@@ -73,8 +73,8 @@ with no reviewer's answer,
 lapsing on `cos evidence --strict`'s exit (`independent review: none at <sha7>, and --strict takes no waiver (...)`),
 though `cos evidence`'s output holds a line like a reviewer's answer (the lead's brief-check Agent call names a subagent type that holds one),
 and a reviewer's answer beside the waiver merging;
-a check field changed while `cos evidence` reads waiting on the ledger's read right before the merge (`its task changed since it was judged`), unmerged, and the next run, judging with the new field, lapsing (`its check is make full, and its check log at <sha7> ran make test`);
-a check log at H' whose `# sha:` header names H lapsing (`its check log at <H'> is for another head (<H>)`);
+a check field changed while `cos evidence` reads waiting on the ledger's read right before the merge (`its task changed since it was judged`), unmerged, and the next run, judging with the new field, lapsing (`not verified at <sha7>: for another command`);
+H's passing record copied to where `cos verify` writes H''s lapsing (`not verified at <H'>: for another head`);
 101 review threads, the first 100 resolved on the PR's read: the next page (asked for by its `endCursor`) unreadable waiting, its thread 101 open lapsing, and resolved merging;
 GitHub's last read waiting when it reads main's tip at another commit than the one judged, then merging once it reads that one;
 that read naming the PR in another repo (a moved one), Corgea's or another listed one, lapsing;
@@ -133,8 +133,8 @@ The task's fields and history read in one `ledger show` after its board: a held=
 `cos evidence --strict` run in that last read: the lead's model changed to its reviewer's family, or its evidence file come to fail a criterion, during GitHub's read lapses (`cos evidence fails at <sha7>: cos-evidence: a: ...`), unmerged.
 `cos evidence --strict` given the base tip the merger fetched: a review at H, kept against GitHub's older base commit B1 (`bases/1`) but not against main's tip B2, which turns the change back, lapses (`independent review: none at <H'>`).
 `cos evidence --strict` judging the head judged: GitHub's head moved with evidence,
-check log and review there while it reads waits (`cos evidence read another head or PR than the one judged: cos-evidence: a: head: GitHub reads <J>, not <H>`),
-and a check log at H rewritten for another head during GitHub's read lapses (`its check log at <H> is for another head (<J>)`).
+a `cos verify` record and review there while it reads waits (`cos evidence read another head or PR than the one judged: cos-evidence: a: head: GitHub reads <J>, not <H>`),
+and the record at H rewritten for another head during GitHub's read lapses (`not verified at <H>: for another head`).
 A lapse whose ask fails: its note written, stdout saying the human is not told yet, the thread resolving merging nothing, the next run asking (`told the human: ...`) and noting `standing-told:<seq>:`, and the run after writing nothing.
 A base whose branch merges through GitHub's merge queue (`mergeQueue`) lapsing unsubmitted, `--dry-run` saying the same.
 A repo that allows no squash merge (`squashMergeAllowed` false),

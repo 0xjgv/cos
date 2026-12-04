@@ -63,20 +63,13 @@ jq -e '.review | type == "array" and length >= 1 and length <= 3
 jq -e '(has("consults") | not) or (.consults | type == "array"
   and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' <<<"$doc" >/dev/null 2>&1 ||
   problem "consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
-# The local check: the log `cos check` writes for the task's check field at the PR head.
+# The local check: `cos verify`'s record for the task's check field at the PR head, judged by verify.py alone.
 cmd=$(field .fields.check) ran=
 if [[ -n $cmd ]]; then
-  log="$wt/.cos/check/$head.log" pass='^# exit: 0 wall_seconds: ([0-9]+)$'
-  if [[ ! -f $log ]]; then
-    problem "check: no passing $cmd log at ${head:0:7}; run cos check"
-  elif [[ $(grep -m 1 '^# command: ' "$log") != "# command: $cmd" ]]; then
-    problem "check: $log is for another command, not $cmd; run cos check"
-  elif [[ $(head -n 1 "$log") != "# sha: $head" ]]; then
-    problem "check: $log is for another head, not ${head:0:7}; run cos check"
-  elif [[ $(tail -n 1 "$log") =~ $pass ]]; then
-    ran="check: $cmd passed at ${head:0:7} in ${BASH_REMATCH[1]}s"
+  if got=$(python3 "$(dirname "$(realpath "$0")")/verify.py" --judge "$head" "$cmd"); then
+    ran="verify: $cmd passed at ${head:0:7} ($got)"
   else
-    problem "check: $cmd failed at ${head:0:7}; see $log"
+    problem "verify: ${got:-its record could not be judged}; run cos verify"
   fi
 fi
 # The brief check (lead terms, Verification and review scope): a fresh-context Agent call after the evidence SHA was

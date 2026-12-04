@@ -20,16 +20,16 @@ while it is live. For each ledger and each open task with a live one, at the hea
 (<state root>/.verify/<owner>/<repo>.git, as refs/cos/verify/<n>/head and base), B the base branch's tip it fetched:
   lapse  the task's pr not the PR approved (by human.pr_id: owner and repo in any case), its base not the one approved,
          H' not keeping the approval at H (survives), what H' lands on B holding an empty directory anywhere (git's
-         squash drops one, and whether GitHub's keeps it is unverified), no check field, the check log at H' failed,
-         of another command than that field (its # command: header) or of another head (its # sha: header), cos
-         evidence --strict H' <url> B failing, which passes only on evidence at the whole of H' (a SHA short of it,
-         of any length, fails) and a reviewer's answer (its independent review) at exactly that head and PR, or at
-         an earlier head H' keeps against B, never the chief's review_waived, held= at H', open review threads or
-         changes requested, the PR closed
+         squash drops one, and whether GitHub's keeps it is unverified), no check field, cos verify's record at H'
+         failed or of another command than that field (verify.judge), cos evidence --strict H' <url> B failing,
+         which passes only on evidence at the whole of H' (a SHA short of it, of any length, fails) and a reviewer's
+         answer (its independent review) at exactly that head and PR, or at an earlier head H' keeps against B, never
+         the chief's review_waived, held= at H', open review threads or changes requested, the PR closed
   wait   the PR read stale or behind the fetched head, git's merge of H' with B conflicting (nothing lands until the
          lead merges B), after= on an open task whose PR has not merged or that names no task (- among them; one
          resolution, effects.open_rows', for the merger, cos queue and the chief), GitHub CONFLICTING or UNKNOWN,
-         checks pending or failed, the review not done, the check log or the evidence not written at H' yet, cos
+         checks pending or failed, the review not done, cos verify's record at H' not written yet (or its run in
+         progress) or the evidence not written there yet, cos
          evidence reading another head or PR, a git, gh or ledger call that failed (one stderr line; cos evidence's
          included), a fault of its own judging the task (an error it did not expect: one stderr line naming it, and
          the run exits 1), which waits that task alone, so the sweep goes on to the next
@@ -38,7 +38,7 @@ while it is live. For each ledger and each open task with a live one, at the hea
          Restate's no_checks_since at H' as the poller reads it, no merge queue on its base and neither GitHub's
          merge queue nor auto-merge holding the PR, a squash merge allowed, its review threads resolved on every
          page, read a page at a time while each page's cursor is new and at most THREAD_PAGES of them; a failed gh
-         call or an answer with errors waits), the check log at H' (passing, of the check field and head judged), cos
+         call or an answer with errors waits), cos verify's record at H' (passing, of the check field judged), cos
          evidence --strict H' <url> B, run here alone when nothing else waits (with a wait it runs in the judgment,
          so a lapse wins; and here the two are judged before GitHub's readiness once GitHub reads H' and B, so their
          lapse wins over GitHub's wait), then the ledger last: its board, for the task's after as resolved, then the
@@ -50,23 +50,23 @@ while it is live. For each ledger and each open task with a live one, at the hea
          closed lapses all the same), another base, an open review thread or changes requested, more review
          thread pages than it reads, a merge queue or auto-merge, a repo that allows no squash merge (a merge commit
          lands H''s merges of B as history, and a rebase replays its commits, so either can land other than git's
-         merge of H' with B, which a squash lands alone), or a check log at H' now failed or of another head or
+         merge of H' with B, which a squash lands alone), or cos verify's record at H' now failed or of another
          command, or cos evidence failing, which lapse. Then, once GitHub reads the PR merged at H', a
          standing-merged:<seq> note on the task, an item for its lead (sent to its session as cos decide sends one)
          and one for the human, each naming H, H' and the method.
 After the merge exits 0 GitHub is read once: a PR not merged at H' (its merge queue took it, say) lapses the approval
 at once, saying "GitHub queued #<n> to merge at <H' sha7>; watch it or dequeue it": no run waits on it or submits it
 again.
-A lapse wins over a wait, but for a stale read, a head past it, a merge of H' with B that conflicts or a check log not
-yet written. A lapse first writes its standing-lapsed:<seq>: why note, which ends the approval whatever fails next (a
-failed write lapses nothing: the next run tries again), then asks the human, naming the approval's PR (key
+A lapse wins over a wait, but for a stale read, a head past it, a merge of H' with B that conflicts or a cos verify
+record not yet written. A lapse first writes its standing-lapsed:<seq>: why note, which ends the approval whatever
+fails next (a failed write lapses nothing: the next run tries again), then asks the human, naming the approval's PR (key
 standing-lapsed:<seq>), and notes standing-told:<seq>: once asked; a run that finds a lapse note with no told note asks
 again, so a failed ask is retried and never merges, from the ledger alone, with no read of the PR or Restate down
 (which judges nothing and exits 1). The PR returns to cos queue to decide, its row saying why until the human decides
 that PR (human.pr_id; a decision of another PR on the task ends no lapse), read of it or not. A
 wait notes what it waits on, standing-waits:<seq>@<H' sha7>: why (a failed call's why without its own words, which
 change from run to run), only when that differs from the latest such note; cos queue and cos board show it. Evidence
-and the check log are read, never rerun.
+and cos verify's record are read, never rerun.
 
 H' keeps the approval at H (survives) when H is in H', each commit on H''s first-parent line back to H is a merge of
 two parents whose second is in B, and what H' lands on B (H''s own tree when H' holds B, else git merge-tree
@@ -125,13 +125,13 @@ import human
 import ingress
 import prstate
 import review_queue
+import verify
 from effects import run
 
 HERE = Path(__file__).resolve().parent
 ACTOR = "merge-verified"
 # Its note that the human was asked about a lapse: standing-told:<seq>: (a lapse note with none is asked again).
 TOLD = "standing-told:"
-PASSED = re.compile(r"# exit: 0 wall_seconds: [0-9]+")
 # cos evidence's lines for a read that failed, not for evidence that fails: the next run reads again. It judges only a
 # task the merger's own ledger read found open, so its "no open task" is a ledger read that failed too; "could not
 # judge" is git failing on a review at an earlier head (--covers' exit 2).
@@ -161,8 +161,6 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # The kinds of git merge-tree -z's messages that leave a merge to the line rule: an informational one, and a conflict in
 # a file's lines.
 AUTO, CONTENTS = b"Auto-merging", b"CONFLICT (contents)"
-# The headers of cos check's log that name the head and the command it ran.
-SHA, COMMAND = b"# sha: ", b"# command: "
 # A hunk header of git diff --unified=0, @@ -<start>[,<count>] +...: where it sits in the old text and how many of
 # its lines it removes (1 when it names no count).
 HUNK = re.compile(rb"@@ -(\d+)(?:,(\d+))? ")
@@ -484,39 +482,26 @@ def merge_lines(base, changes):
     return out + lines[at:]
 
 
-def checked(wt, sha, cmd):
-    """None when cos check's log at sha in the worktree wt ran cmd, the task's check field (its # command: header), at
-    sha (its # sha: header), and passed; else (lapse or wait, why), waiting while no log is written."""
-    log = Path(wt) / ".cos" / "check" / f"{sha}.log"
-    try:
-        # As bytes: a byte that is not UTF-8 in the command's output must not end the sweep.
-        lines = log.read_bytes().splitlines()
-    except OSError:
-        lines = []
-    if not lines:
-        return "wait", f"no check log at {sha[:7]} yet"
-    ran = next((x[len(COMMAND):].decode(errors="replace") for x in lines if x.startswith(COMMAND)), "")
-    if ran != cmd:
-        return "lapse", f"its check is {cmd or 'none'}, and its check log at {sha[:7]} ran {ran or 'none'}"
-    at = lines[0][len(SHA):].decode(errors="replace") if lines[0].startswith(SHA) else ""
-    if at != sha:
-        return "lapse", f"its check log at {sha[:7]} is for another head ({at[:7] or 'none'})"
-    if not PASSED.fullmatch(lines[-1].decode("ascii", "replace")):
-        return "lapse", f"its check failed at {sha[:7]} ({log})"
-    return None
+def checked(sha, cmd):
+    """None when cos verify's record at sha passed cmd, the task's check field (verify.judge); else (lapse or wait,
+    why), waiting while no record is written or a run at sha is in progress."""
+    why = verify.judge(sha, cmd)
+    if why in (verify.NO_RECORD, verify.RUNNING):
+        return "wait", f"not verified at {sha[:7]} yet: {why}"
+    return ("lapse", f"not verified at {sha[:7]}: {why}") if why else None
 
 
 def verified(t, sha):
-    """None when the task's check log for its check field (checked) passes at sha and its evidence file is written at
-    sha or a SHA short of it; else (lapse or wait, why). cos evidence judges the evidence itself in the read right
-    before the merge (evidenced), and fails one short of sha."""
+    """None when cos verify's record for the task's check field (checked) passes at sha and its evidence file is
+    written at sha or a SHA short of it; else (lapse or wait, why). cos evidence judges the evidence itself in the read
+    right before the merge (evidenced), and fails one short of sha."""
     f = t["fields"]
     wt = f.get("worktree") or ""
     if not f.get("check"):
         return "lapse", "no check configured, so nothing verifies it"
     if not (wt and Path(wt).is_dir()):
-        raise Wait(f"no worktree ({wt or 'none'}) to read its check log in")
-    got = checked(wt, sha, f["check"])
+        raise Wait(f"no worktree ({wt or 'none'}) to read its evidence in")
+    got = checked(sha, f["check"])
     if got:
         return got
     ev = f.get("evidence") or ""
@@ -651,17 +636,17 @@ def judge(ledger, t, after, d, s, objects, known):
 
 
 def recheck(ledger, env, t, after, d, s, objects, tip):
-    """None, to merge by squash, when, read again right before the merge, GitHub, the check log, the evidence and then
-    the ledger are as judge read them: GitHub's PR (in the repo approved, open, ready, at s["sha"], its base's tip at
-    tip, no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, a squash merge allowed,
-    every page of its review threads resolved), task t's check log at s["sha"] for the check field judged (checked),
+    """None, to merge by squash, when, read again right before the merge, GitHub, cos verify's record, the evidence and
+    then the ledger are as judge read them: GitHub's PR (in the repo approved, open, ready, at s["sha"], its base's tip
+    at tip, no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, a squash merge allowed,
+    every page of its review threads resolved), cos verify's record at s["sha"] for the check field judged (checked),
     cos evidence at s["sha"] (evidenced), both before GitHub's open state and readiness once GitHub reads s["sha"] and
     tip, then the ledger last, the task's fields and history from one read (t's after as the board resolves it, its
     open state, its held, pr, after, worktree, evidence, check, model, harness, review_waived, mode and
     lead_conversation fields, and the live approval d that covers it). (lapse, why) when GitHub names the PR in another
     repo, reads it closed or merged, reads an objection to d (objection), holds it to merge later (queued), merges its
     base through a merge queue or allows no squash merge, a later page holds an open review thread or more pages than
-    it reads (threads), or the check log or cos evidence now lapses it; else Wait."""
+    it reads (threads), or cos verify's record or cos evidence now lapses it; else Wait."""
     f, url = t["fields"], t["fields"]["pr"]
     # Read whole, unlike the poller's read, which keeps the rest of an answer with a GraphQL error (on its review
     # threads, say).
@@ -711,8 +696,8 @@ def recheck(ledger, env, t, after, d, s, objects, tip):
                    + (f" ({'+'.join(live['flags'])})" if live["flags"] else ""))
     if live["sha"] != s["sha"]:
         raise unready
-    # At the head and base judged, a lapse wins over GitHub's readiness: the check log and the evidence first.
-    got = checked(f.get("worktree") or "", s["sha"], f.get("check") or "")
+    # At the head and base judged, a lapse wins over GitHub's readiness: cos verify's record and the evidence first.
+    got = checked(s["sha"], f.get("check") or "")
     if got and got[0] == "wait":
         raise Wait(f"not merged: {got[1]}")
     if got:

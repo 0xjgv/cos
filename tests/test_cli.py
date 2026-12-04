@@ -620,13 +620,12 @@ class DoctorTests(unittest.TestCase):
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
     def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):
-        """A #212-like PR: CONFLICTING with no push, its task's newest cos check 1587 s."""
+        """A #212-like PR: CONFLICTING with no push, its cos verify run at its head 1587 s."""
         self.real_ledger()
         wt = self.dir / "wt212"
-        (wt / ".cos/check").mkdir(parents=True)
-        (wt / ".cos/check/old.log").write_text("# exit: 0 wall_seconds: 9\n")
-        os.utime(wt / ".cos/check/old.log", (0, 0))
-        (wt / ".cos/check/new.log").write_text("# sha: c\nmake test\n# exit: 2 wall_seconds: 1587\n")
+        (self.state / "verify").mkdir(parents=True)
+        (self.state / "verify" / ("b" * 40 + ".json")).write_text(json.dumps({"sha": "b" * 40, "wall_s": 9}))
+        (self.state / "verify" / ("c" * 40 + ".json")).write_text(json.dumps({"sha": "c" * 40, "wall_s": 1587}))
         self.task("cos-b", "t212", lead="t212", pr=PR212, worktree=str(wt), owner="claude-code:lead212")
         stub(self.bin, "rex-agents", f'echo "$*" >>"{self.logs}/rex-agents.log"\ncase $1 in status) '
                                      """echo '{"workers": []}';; *) echo "  --settings <json>  """
@@ -645,7 +644,7 @@ class DoctorTests(unittest.TestCase):
                          ["PROBLEM the Poller is behind"], "a read 12 minutes old: the Poller's lag, not a stuck PR")
         flagged(40 * 60)
         want = (f"PROBLEM PR {PR212} (t212) is flagged conflict with no push for 40m, past its bound of 37m (2 Poller "
-                f"reads of 330 s plus 1587 s, the newest `cos check` in {wt}); lead t212's pane: gone (no Rex pane); "
+                f"reads of 330 s plus 1587 s, the `cos verify` run at ccccccc); lead t212's pane: gone (no Rex pane); "
                 "do: resume the lead (`cos revive`) or reassign t212, then have it merge main in and resolve the "
                 "conflicts")
         for _ in range(2):

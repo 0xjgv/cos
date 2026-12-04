@@ -31,7 +31,7 @@ from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
-SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
+SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "verify": "verify.py",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
            "side": "side.py", "merge-verified": "standing.py",
@@ -91,13 +91,13 @@ HELP = (
             "wait behind it",
             "<state root>/.distill-failed names a failed distill's day, attempts and log, .distill-ran the last good "
             "run; the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
-            "unit alone found (a unit that fails alone is a defect, shown with the end of its output and the `make "
-            "test UNITS=` line to reproduce it; all passing alone is load or a flake, with the loads) and the log, a "
-            "pass is a plain line",
+            "unit alone up to 3 times found (a unit that fails alone 3 of 3 times is a defect, shown with the end of "
+            "its output and the `make test UNITS=` line to reproduce it; each passing alone once is load or a flake, "
+            "with the loads) and the log, a pass is a plain line",
             "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
             "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
             "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
-            "have stood with no push for 2 × COS_POLL_S plus its task's newest `cos check` wall time is stuck, named "
+            "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is stuck, named "
             "with its lead's pane and what to do",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
@@ -393,7 +393,7 @@ HELP = (
             "a rerun without the flag, refused when malformed and with `--recover`); the lead terms tell it to read "
             "the field, run each skill and add a `skill <name>` criterion to its evidence",
             "`--check <cmd>` records the repo's one CI check (check=<cmd> on the task, refused empty and with "
-            "`--recover`), which the lead runs with `cos check` before each push "
+            "`--recover`), which the lead runs with `cos verify` before each push "
             "and `cos evidence` requires at the PR head (README's Local check)",
             "`--code-mode` pilots Claude Code's Code Mode on one lead: mode=codemode on the task, kept by "
             "`--recover`, split out by `cos retro`; `--recover --code-mode` is refused",
@@ -758,10 +758,22 @@ HELP = (
             "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
             "refuses a done or dropped task, and a dirty worktree: commit first",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
-            "seconds; `cos evidence` needs a passing one at the PR head (README's Local check)",
+            "seconds; for development and the canary: `cos evidence` reads `cos verify`'s record instead",
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
+        ("verify", "[<task>]", "run a lead's check at its HEAD in a clean worktree and record the verdict", "wL",
+         ("verify [<task>]",), (
+            "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, at its worktree's HEAD "
+            "checked out under <state root>/verify/work/, with origin's default branch fetched as the base; "
+            "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
+            "the base's scripts/test.py --list names the units the head must run: it fails on a unit with no `ok` "
+            "line, a unit dropped whose file the diff leaves alone, or no unit run; one whose file the diff changes "
+            "is removed in diff, which passes",
+            "writes <state root>/verify/<sha>.json (and <sha>.log): the verdict `cos evidence`, `cos queue` and "
+            "`cos merge-verified` read at the PR head (README's Local check)",
+            "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
+            "fail, 2 when it refuses")),
         ("evidence", "[--strict <40-hex head> <PR URL> <40-hex base>] <task>",
          "check a lead's evidence file against its PR head",
          "rL", ("evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>",), (
@@ -772,9 +784,9 @@ HELP = (
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
             "on a pass it prints the places to review first and what the lead left unproven",
-            "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head "
-            "(.cos/check/<head>.log, its `# sha:` header that head), and prints `check: <cmd> passed at <sha7> in "
-            "<s>s` after `ok` (README's Local check)",
+            "with a `check` field it fails unless `cos verify`'s record at the PR head "
+            "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> (<record>)` after `ok` (README's Local "
+            "check)",
             "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
             "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
             "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
@@ -1712,9 +1724,10 @@ def _canary():
 
 
 def _canary_failure(record, sha):
-    """A failed pass's verdict and text, by its triage (canary.triage, each failed unit rerun alone): defect, a unit
-    that fails alone, shown with the end of its rerun; load, every one passing alone (a flake too); unknown, no triage
-    (the pass's log), a unit not rerun or the check interrupted."""
+    """A failed pass's verdict and text, by its triage (canary.triage, each failed unit rerun alone up to
+    canary.RERUNS times): defect, a unit that fails every rerun, shown with the end of its last; load, every one
+    passing a rerun (a flake too); unknown, no triage (the pass's log), a unit with no verdict or the check
+    interrupted."""
     head, log = f"the installed cos check ({__version__}) fails on main @ {sha}", record.get("log")
     reruns = [e for e in record.get("triage") or [] if isinstance(e, dict)]
     alone = [e for e in reruns if e.get("exit") not in (0, None)]
@@ -1728,8 +1741,8 @@ def _canary_failure(record, sha):
             tail = []
         return "defect", (
             f"{head}: a defect: {', '.join(str(e.get('unit')) for e in alone)} "
-            f"fail{'s' if len(alone) == 1 else ''} run alone too; reproduce it with "
-            f"`make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
+            f"fail{'s' if len(alone) == 1 else ''} run alone {canary.RERUNS} of {canary.RERUNS} times; reproduce it "
+            f"with `make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
             f"{first['log']}, the pass's {log}; its rerun ends:" + "".join(f"\n  {line}" for line in tail))
     if not reruns:
         return "unknown", f"{head}; log {log}"
@@ -1810,21 +1823,17 @@ def _poller_lag(reads, now):
         f"read {prstate.ago(now - at)} ago; {why}"), None)}
 
 
-def _check_seconds(worktree):
-    """The wall seconds of the newest `cos check` log in worktree (its `# exit: N wall_seconds: W` line), else 0."""
-    try:
-        logs = sorted(Path(worktree).glob(".cos/check/*.log"), key=lambda p: p.stat().st_mtime) if worktree else []
-        found = re.findall(r"^# exit: \S+ wall_seconds: (\d+)$", logs[-1].read_text(errors="replace"), re.M) \
-            if logs else []
-    except OSError:
-        return 0
-    return int(found[-1]) if found else 0
+def _check_seconds(sha):
+    """The wall seconds of the `cos verify` run at sha (its record's wall_s), else 0."""
+    import verify
+    wall = (verify.read(sha) or {}).get("wall_s")
+    return wall if isinstance(wall, int) and wall > 0 else 0
 
 
 def _stuck(reads, objects, now):
     """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
-    the Poller's reads plus the task's measured `cos check` time, as a problem for its ledger's chief naming the lead's
-    pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
+    the Poller's reads plus the wall time of the `cos verify` run at its head, as a problem for its ledger's chief
+    naming the lead's pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
     (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags."""
     import board
     import effects
@@ -1836,7 +1845,7 @@ def _stuck(reads, objects, now):
         url, f = t["fields"]["pr"], t["fields"]
         pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.pr_key(url))) or {})
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
-        check = _check_seconds(f.get("worktree"))
+        check = _check_seconds(s["sha"])
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
         if age <= bound:
             continue
@@ -1848,8 +1857,8 @@ def _stuck(reads, objects, now):
         todo = "; ".join(prstate.todo(s))
         do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
             and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
-        measured = f"plus {check} s, the newest `cos check` in {f.get('worktree')}" if check else \
-            "and no `cos check` log"
+        measured = f"plus {check} s, the `cos verify` run at {s['sha'][:7]}" if check else \
+            "and no `cos verify` record"
         found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
             f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); "

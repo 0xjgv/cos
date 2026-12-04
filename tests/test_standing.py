@@ -21,9 +21,9 @@ def iso(ago_s=0):
     return datetime.fromtimestamp(time.time() - ago_s, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def passed(sha):
-    """cos check's log of a passing make test at head sha."""
-    return f"# sha: {sha}\n# command: make test\n# exit: 0 wall_seconds: 3\n"
+def passed(sha, **over):
+    """cos verify's record of a passing make test at head sha, but for what over sets."""
+    return json.dumps({"sha": sha, "command": "make test", "verdict": "pass", "why": [], "units": None, **over})
 
 
 def stub(folder, name, body):
@@ -262,7 +262,7 @@ class MergeVerified(unittest.TestCase):
 
     def evidence(self, name, n, sha, passing=True, pr=None):
         """Task name's evidence at sha for PR n (pr, else o/r's), passing or not, listing its consult of the
-        reviewer (reviewed), and its check log there, passing."""
+        reviewer (reviewed), and cos verify's record there, passing."""
         (self.tmp / f"evidence-{name}.json").write_text(json.dumps({
             "pr": pr or f"https://github.com/o/r/pull/{n}", "sha": sha, "assumptions": [], "open_risks": [],
             "criteria": [{"criterion": "works", "command": "true", "exit_code": 0 if passing else 1,
@@ -270,13 +270,13 @@ class MergeVerified(unittest.TestCase):
             "review": [{"where": "a.txt:1", "why": "the change"}],
             "consults": [{"teammate": "reviewer", "thread": f"th-{name}", "question": "review the diff",
                           "outcome": "fixed one"}]}))
-        self.check_log(name, sha).write_text(passed(sha))
+        self.verify_record(sha).write_text(passed(sha))
 
-    def check_log(self, name, sha):
-        """Where cos check writes task name's log at sha."""
-        log = self.tmp / name / ".cos/check" / f"{sha}.log"
-        log.parent.mkdir(parents=True, exist_ok=True)
-        return log
+    def verify_record(self, sha):
+        """Where cos verify writes its record at sha."""
+        path = self.tmp / "state/verify" / f"{sha}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
 
     def read(self, n, sha, **over):
         """Restate's last read of PR n at head sha, its base origin's main now, ready unless over says otherwise;
@@ -557,12 +557,12 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x b {url2}: merged {url2} at {second[:7]} "
                                                                  "(squash)\n", ""))
 
-    def test_no_check_lapses_and_a_check_log_that_is_not_utf8_ends_no_sweep(self):
+    def test_no_check_lapses_and_a_verify_record_that_is_not_utf8_ends_no_sweep(self):
         second = self.task("b", 2)
-        *header, footer = passed(self.head).encode().splitlines(keepends=True)
-        self.check_log("a", self.head).write_bytes(b"".join(header) + b"\xff\xfe not utf-8\n" + footer)
-        self.assertEqual(self.verdicts(), {"a": f"merge: verified at {self.head[:7]}",
+        self.verify_record(self.head).write_bytes(passed(self.head).encode()[:-1] + b', "x": "\xff\xfe"}')
+        self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: no record",
                                            "b": f"merge: verified at {second[:7]}"})
+        self.verify_record(self.head).write_text(passed(self.head))
         self.append(kind="set", task="a", fields={"check": ""})
         self.assertEqual(self.verdicts()["a"], "lapse: no check configured, so nothing verifies it")
 
@@ -659,7 +659,7 @@ class MergeVerified(unittest.TestCase):
         self.base("b.txt", 8, "main's change")
         h2 = self.merge_base(self.tmp / "a", 1)
         self.read(1, h2)
-        self.check_log("a", h2).write_text(passed(h2))
+        self.verify_record(h2).write_text(passed(h2))
         self.assertEqual(self.verdicts(), {"a": f"wait: no evidence at {h2[:7]} yet"})
         self.evidence("a", 1, h2, passing=False)
         self.assertEqual(self.verdicts(), {"a": f"lapse: cos evidence fails at {h2[:7]}: cos-evidence: a: fails: works "
@@ -709,13 +709,17 @@ class MergeVerified(unittest.TestCase):
                          [f"standing-waits:{seq}@{h2[:7]}: cos evidence could not read the PR, the task or the repo"])
         self.assertEqual(self.merges(), [])
 
-    def test_the_check_log_not_yet_written_waits_and_a_failed_one_lapses(self):
-        log = self.check_log("a", self.head)
-        log.unlink()
-        self.assertEqual(self.verdicts(), {"a": f"wait: no check log at {self.head[:7]} yet"})
-        log.write_text(f"# sha: {self.head}\n# command: make test\n# exit: 2 wall_seconds: 3\n")
-        self.assertEqual(self.verdicts(), {"a": f"lapse: its check failed at {self.head[:7]} ({log})"})
-        log.write_text(passed(self.head))
+    def test_no_verify_record_yet_or_a_run_in_progress_waits_and_a_failed_record_lapses(self):
+        path = self.verify_record(self.head)
+        path.unlink()
+        self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: no record"})
+        running = path.with_suffix(".running")
+        running.write_text(str(os.getpid()))
+        self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: running"})
+        running.unlink()
+        path.write_text(passed(self.head, verdict="fail", why=["the check exited 2", "not run or failed: a.sh"]))
+        self.assertEqual(self.verdicts(), {"a": f"lapse: not verified at {self.head[:7]}: the check exited 2"})
+        path.write_text(passed(self.head))
         self.assertEqual(self.verdicts(), {"a": f"merge: verified at {self.head[:7]}"})
 
     def test_held_threads_changes_requested_another_base_or_closed_lapse(self):
@@ -898,22 +902,20 @@ class MergeVerified(unittest.TestCase):
                          (0, "", f"cos merge-verified: cos-x a {url}: wait: not merged: its task changed since it was "
                                  "judged\n"))
         self.assertEqual(self.merges(), [])
-        # Judged with the new check, the log of the old one lapses it.
-        why = f"its check is make full, and its check log at {h} ran make test"
+        # Judged with the new check, the record of the old one lapses it.
+        why = f"not verified at {h}: for another command"
         r = self.cos("merge-verified")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"cos-x a {url}: lapsed {url} at {h}: {why}\n", ""))
         self.assertEqual(self.merges(), [])
 
-    def test_a_check_log_whose_header_names_another_head_lapses(self):
-        # The passing log of the approved head, copied to where cos check writes the new head's.
+    def test_a_verify_record_of_another_head_lapses(self):
+        # The passing record of the approved head, copied to where cos verify writes the new head's.
         self.base("b.txt", 8, "main's change")
         h2 = self.merge_base(self.tmp / "a", 1)
         self.evidence("a", 1, h2)
-        log = self.check_log("a", h2)
-        log.write_text(passed(self.head))
+        self.verify_record(h2).write_text(passed(self.head))
         self.read(1, h2)
-        self.assertEqual(self.verdicts(), {"a": f"lapse: its check log at {h2[:7]} is for another head "
-                                                f"({self.head[:7]})"})
+        self.assertEqual(self.verdicts(), {"a": f"lapse: not verified at {h2[:7]}: for another head"})
 
     def test_review_threads_past_the_first_page_are_read_page_by_page(self):
         # 101 threads: the first 100 resolved on the page the PR's read holds, thread 101 on the next.
@@ -1371,13 +1373,13 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(self.merges(), [])
 
     def test_cos_evidence_judges_the_head_judged_and_the_last_read_checks_the_logs_head(self):
-        # GitHub's head moves to J, with evidence, a check log and a review there, as cos evidence reads: it judged
+        # GitHub's head moves to J, with evidence, a verify record and a review there, as cos evidence reads: it judged
         # another head than the one the merge pins.
         url, h, wt = "https://github.com/o/r/pull/1", self.head[:7], self.tmp / "a"
         self.edit(wt, "a.txt", 5, "a later change")
         j = self.git(wt, "rev-parse", "HEAD")
         self.reviewed("a", j)
-        self.check_log("a", j).write_text(passed(j))
+        self.verify_record(j).write_text(passed(j))
         moved = self.tmp / "evidence-j.json"
         self.evidence("a", 1, j)
         (self.tmp / "evidence-a.json").rename(moved)
@@ -1389,15 +1391,14 @@ class MergeVerified(unittest.TestCase):
                                    f"than the one judged: cos-evidence: a: head: GitHub reads {j}, not "
                                    f"{self.head}\n")
         self.assertEqual(self.merges(), [])
-        # The check log at the head rewritten for another while GitHub is read right before the merge.
+        # The verify record at the head rewritten for another while GitHub is read right before the merge.
         self.evidence("a", 1, self.head)
         (self.tmp / "heads/1").write_text(self.head)
-        log = self.check_log("a", self.head)
-        (self.tmp / "on-graphql").write_text(f"printf '{passed(j)}' >{log}\n")
+        path = self.verify_record(self.head)
+        (self.tmp / "on-graphql").write_text(f"printf '{passed(j)}' >{path}\n")
         r = self.cos("merge-verified")
         self.assertEqual((r.returncode, r.stdout, r.stderr),
-                         (0, f"cos-x a {url}: lapsed {url} at {h}: its check log at {h} is for another head "
-                             f"({j[:7]})\n", ""))
+                         (0, f"cos-x a {url}: lapsed {url} at {h}: not verified at {h}: for another head\n", ""))
         self.assertEqual(self.merges(), [])
 
     def test_a_lapse_is_noted_before_the_human_is_asked_and_a_failed_ask_is_asked_again(self):

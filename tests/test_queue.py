@@ -237,6 +237,34 @@ class Queue(unittest.TestCase):
         self.assertTrue(question["question"].startswith("Merge #1 [review waived: doc-only: a README line] PR 1? "),
                         question["question"])
 
+    def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_verify_passes_at_its_head(self):
+        def rows():
+            return {i["id"]: i["ask"] for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
+
+        sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        # g has no check: ready as before.
+        self.assertEqual(rows(), {"cos-x:stalled:r": f"not verified at 1111111: no record: {line}",
+                                  "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        verify = self.tmp / "state/verify"
+        verify.mkdir()
+        record = {"sha": sha, "command": "make test", "verdict": "fail", "why": ["not run or failed: a.sh"],
+                  "units": {"removed": []}}
+        (verify / f"{sha}.json").write_text(json.dumps(record))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: not run or failed: a.sh: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(record, command="make ci", verdict="pass", why=[])))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: for another command: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[])))
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(record, verdict="pass", why=[],
+                                                            units={"removed": ["test_b.B2", "c.sh"]})))
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line} (removed in diff: test_b.B2, c.sh)")
+        # A run at its head in progress: still stalled, saying so.
+        (verify / f"{sha}.json").unlink()
+        (verify / f"{sha}.running").write_text(str(os.getpid()))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
+
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
         self.watch(watched(4), watched(2), watched(7))
