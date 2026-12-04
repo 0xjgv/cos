@@ -121,7 +121,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos failover [--dry-run] \| --auto` | Moves a lead or chief whose Claude account hit its usage cap to the next account |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
-| `cos verify [<task>]` | Runs a lead's check at its HEAD in a clean worktree, audits its units by the base's runner and records the verdict |
+| `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
 | `cos evidence [--strict <head> <PR URL> <base>] <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
 | `cos retro` | One JSON line per closed task, for `cos distill` |
@@ -1649,7 +1649,7 @@ and a read-only object store refuses a clean base merge.
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
 `cos verify` is the installed cos and the runner at the tip of the default branch, never the lead's branch, so no commit of the lead's changes the code that judges its head.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
-It refuses a done task,
+It refuses a done or dropped task,
 one with no check field and a dirty worktree,
 fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
 makes the commit that landing the head on the base's tip lands: the head itself when either holds the other,

@@ -265,7 +265,7 @@ class Queue(unittest.TestCase):
         verify = self.tmp / "state/verify"
         verify.mkdir()
         (verify / f"{sha}.running").touch()  # the marker a run makes before its record
-        record ={"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
+        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
                   "units": {"removed": []}}
         passed = dict(record, exit=0, verdict="pass", why=[])
         (verify / f"{sha}.json").write_text(json.dumps(record))

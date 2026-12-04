@@ -24,10 +24,9 @@ No gh call and no write. Ranked:
               record at its head passing (verify.judge), its ask and its merge question's title ending
               (removed in diff: <units>; <n> tests skipped) when that one read of it lists any, and its
               ask alone with `verified on <default>@<base sha7>`, `, <n> behind` after it while the
-              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); one held by its after
-              field (an open task whose PR
-              has not merged, or a name no task has) names it as after, and only a standing
-              approval approves it; one whose
+              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); one held
+              by its after field (an open task whose PR has not merged, or a name no task has) names it
+              as after, and only a standing approval approves it; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
               watch PR is listed while its PR object reads it ready and a cos watch subscriber has
               not declined it, as watch:ready:<o/r#n>

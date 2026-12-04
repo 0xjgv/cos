@@ -150,7 +150,8 @@ class CanaryTests(unittest.TestCase):
         self.assertEqual([e["unit"] for e in record["triage"]], units, "each failed unit, in order, one at a time")
         for e in record["triage"]:
             self.assertEqual((e["exit"], e["exits"], e["log"]),
-                             (0, [0], str(self.logs / f"{__version__}-{sha[:7]}.{e['unit']}.log")), "no rerun after a pass")
+                             (0, [0], str(self.logs / f"{__version__}-{sha[:7]}.{e['unit']}.log")),
+                             "no rerun after a pass")
             self.assertIn(f"rerun {e['unit']}\n", Path(e["log"]).read_text(), "make test with UNITS=<unit>")
             self.assertIsInstance(e["load"], float)
         [(key, (target, text, _))] = cli._canary_problems().items()

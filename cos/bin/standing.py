@@ -30,10 +30,9 @@ while it is live. For each ledger and each open task with a live one, at the hea
          resolution, effects.open_rows', for the merger, cos queue and the chief), GitHub CONFLICTING or UNKNOWN,
          checks pending or failed, the review not done, cos verify's record at H' not written yet (or its run in
          progress), as read here or by cos evidence when its verify line alone fails, or the evidence not written
-         there yet, cos
-         evidence reading another head or PR, a git, gh or ledger call that failed (one stderr line; cos evidence's
-         included), a fault of its own judging the task (an error it did not expect: one stderr line naming it, and
-         the run exits 1), which waits that task alone, so the sweep goes on to the next
+         there yet, cos evidence reading another head or PR, a git, gh or ledger call that failed (one stderr line;
+         cos evidence's included), a fault of its own judging the task (an error it did not expect: one stderr line
+         naming it, and the run exits 1), which waits that task alone, so the sweep goes on to the next
   merge  none of these, the PR ready, and, read again right before it in this order, GitHub (the PR open, ready and at
          H', in the repo approved, its base the one approved with its tip at B, a PR with no checks ready from
          Restate's no_checks_since at H' as the poller reads it, no merge queue on its base and neither GitHub's

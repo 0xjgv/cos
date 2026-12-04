@@ -97,9 +97,9 @@ HELP = (
             "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
             "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
             "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
-            "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is stuck, named "
-            "with its lead's pane and what to do, unless its lead has waited under an hour on a "
-            "`cos teammate ask`",
+            "have stood with no push for 2 × COS_POLL_S plus the wall time of the `cos verify` run at its head is "
+            "stuck, named with its lead's pane and what to do, unless its lead has waited under an hour on a `cos "
+            "teammate ask`",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
@@ -784,8 +784,8 @@ HELP = (
             "the default branch tip's scripts/test.py --list names the units the head must run, before the check "
             "runs: it fails on a unit with no `ok` line, a unit dropped whose file neither the head's diff nor the "
             "tip's touches, no unit run, or a tree it cannot list; one whose file the head's diff changes is "
-            "removed in diff, which passes; a "
-            "check that exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails too",
+            "removed in diff, which passes; a check that exits non-zero, moves HEAD, changes tracked files or leaves "
+            "a HEAD git cannot read fails too",
             "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence`, "
             "`cos queue` and `cos merge-verified` read at the PR head (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
@@ -801,8 +801,8 @@ HELP = (
             "or `cos audit` fails",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
-            "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> (<record>)` after `ok` (README's Local "
-            "check)",
+            "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
+            "(<record>)` after `ok` (README's Local check)",
             "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
             "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
             "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
@@ -1857,10 +1857,10 @@ def _check_seconds(sha):
 def _stuck(reads, objects, now):
     """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
     the Poller's reads plus the wall time of the `cos verify` run at its head, as a problem for its ledger's chief
-    naming the lead's pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
-    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags. Nor is
-    a PR whose lead has a `cos teammate ask` in flight under waiting.WAIT_S: it sits in that ask, as many minutes as
-    the teammate's queue takes."""
+    naming the lead's pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read
+    that is not current (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound
+    confirms the flags. Nor is a PR whose lead has a `cos teammate ask` in flight under waiting.WAIT_S: it sits in that
+    ask, as many minutes as the teammate's queue takes."""
     import board
     import effects
     found, workers = {}, False
@@ -1868,7 +1868,7 @@ def _stuck(reads, objects, now):
         since = prstate.epoch((s or {}).get("flags_since") or "")
         if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
             continue
-        url, f = t["fields"]["pr"], t["fields"]
+        url = t["fields"]["pr"]
         pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.pr_key(url))) or {})
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
         check = _check_seconds(s["sha"])
@@ -1884,8 +1884,7 @@ def _stuck(reads, objects, now):
         todo = "; ".join(prstate.todo(s))
         do = f"resume the lead (`cos revive`) or reassign {t['id']}, then have it {todo}" if workers is not None \
             and not mine else f"tell the lead to {todo}, then push: it got one WAKE for this head"
-        measured = f"plus {check} s, the `cos verify` run at {s['sha'][:7]}" if check else \
-            "and no `cos verify` record"
+        measured = f"plus {check} s, the `cos verify` run at {s['sha'][:7]}" if check else "and no `cos verify` record"
         found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
             f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); "
