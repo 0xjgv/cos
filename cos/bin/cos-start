@@ -9,6 +9,7 @@ usage="usage: cos start <lead> --repo <dir> --branch <branch> --title <title> --
        cos start --recover <lead> [--dry-run]"
 die() { echo "cos-start: $*" >&2; exit 1; }
 q() { local s; s=$(printf '%q ' "$@"); printf '%s' "${s% }"; }
+sq() { local r="'\\''"; printf "'%s'" "${1//\'/$r}"; }
 
 case ${1-} in
   -h|--help) echo "$usage"; exit 0 ;;
@@ -187,7 +188,7 @@ if (( ! recover )); then
     jq -er 'arrays | map(select((.kind == "ready" or .kind == "stalled") and (.merging | not)) | .pr) | join(" ")' 2>/dev/null); then
     read -ra waiting <<<"$waiting"
     (( ${#waiting[@]} < max )) || die "${#waiting[@]} PRs wait on the human (COS_QUEUE_MAX=$max): ${waiting[*]}
-cos-start: hold $lead until one merges or closes, then rerun: $(q "${invoked_as[@]}" "${argv[@]}")"
+cos-start: hold $lead as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<$max' -- $(sq "held: $(q "${invoked_as[@]}" "${argv[@]}")")"
   else
     echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
   fi

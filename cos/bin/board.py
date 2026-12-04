@@ -87,7 +87,8 @@ def cut(text, width):
 
 def requests_lines(board, width):
     """The open requests on board (ledger board --json, --all or not), grouped by owner: an owner line, then a line
-    per request, each at most width columns (a request's title is cut, never its id). [] when none is open."""
+    per request, each at most width columns (a request's title, and a held one's when after it, is cut, never its
+    id). [] when none is open."""
     groups, lines = {}, []
     for r in board.get("requests") or []:
         if r["status"] not in ("done", "dropped"):
@@ -96,7 +97,8 @@ def requests_lines(board, width):
         lines.append(cut(owner + ":", width))
         for r in found:
             head = f"  {r['id']} {r['status']} "
-            lines.append((head + cut(prstate.one_line(r["title"]), width - len(head))).rstrip())
+            text = prstate.one_line(r["title"]) + (f"  when {r['when']}" if r["status"] == "held" else "")
+            lines.append((head + cut(text, width - len(head))).rstrip())
     return lines
 
 

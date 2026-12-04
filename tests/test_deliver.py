@@ -780,8 +780,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_failover": None, "auto_canary": None, "auto_merge": None, "auto_chief_revive": None,
-                "merge_repos": None}
+                "auto_failover": None, "auto_promises": None, "auto_canary": None, "auto_merge": None,
+                "auto_chief_revive": None, "merge_repos": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -812,6 +812,11 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_failover="off")), "a later write keeps it")
         want["auto_failover"] = "off"
+        self.assertEqual((run("--write", "--auto-promises", "off").returncode, written()),
+                         (0, dict(want, auto_promises="off")))
+        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
+                         (0, dict(want, auto_promises="off")), "a later write keeps it")
+        want["auto_promises"] = "off"
         self.assertEqual((run("--write", "--auto-canary", "off").returncode, written()),
                          (0, dict(want, auto_canary="off")))
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
@@ -842,7 +847,8 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
                      ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"],
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
-                     ["--write", "--auto-failover", "no"],
+                     ["--write", "--auto-failover", "no"], ["--write", "--auto-promises"],
+                     ["--write", "--auto-promises", "1"],
                      ["--write", "--auto-canary"], ["--write", "--auto-canary", "1"],
                      ["--write", "--auto-merge", "yes"], ["--write", "--merge-repos"],
                      ["--write", "--merge-repos", "-o/r"],

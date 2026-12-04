@@ -721,6 +721,72 @@ class AckTests(Wakes, unittest.TestCase):
         self.assertTrue(self.woken(175)[1].startswith("send a175/s1 WAKE ci-failed · PR #175 @ bbbbbbb"))
         self.assertEqual(self.state(175)["delivered"].get(new["wake_key"]), conv(175, 1))
 
+    def push(self, n, k, sha, branch=True):
+        """k pushes sha now: the subscribe Branch.subscribe forwards (branch), else the one Branch.promote sends."""
+        self.live(n, k)
+        self.call(n, "subscribe", {"sub": sub(n, k, push={"sha": sha, "at": int(time.time())}), "take": False,
+                                   **({"branch": True} if branch else {})})
+
+    def test_a_push_of_another_head_by_the_session_the_missed_wake_went_to_answers_it(self):
+        s = self.missed(176, 1)
+        self.push(176, 1, "bbbbbbb2")
+        st = self.state(176)
+        self.assertEqual((len(self.woken(176)), "missed" in st, "owner" in st, self.statuses(176)),
+                         (1, False, False, [("1", "active", None)]),
+                         "the missed wake is not offered again, and the push takes no ownership")
+        self.assertEqual(st["delivered"], {s["wake_key"]: conv(176, 1)})
+        new = self.observe(176, "c2", sha="bbbbbbb2")
+        wait_until(lambda: len(self.woken(176)) == 2)
+        self.assertTrue(self.woken(176)[1].startswith("send a176/s1 WAKE ci-failed · PR #176 @ bbbbbbb"))
+        self.assertEqual(self.state(176)["delivered"].get(new["wake_key"]), conv(176, 1))
+
+    def test_a_push_answers_the_missed_wake_while_another_keys_offer_waits_on_its_report(self):
+        self.missed(177, 1)
+        self.flag("slow-a177_s1")
+        url, threaded = URL.format(177), pr_state(177, flags=("ci-failed", "review-threads"), threads=[THREAD])
+        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": threaded, "cycle": "c2"}, f"observe:{url}:c2"))
+        wait_until(lambda: len(self.woken(177)) == 2)
+        owner = self.state(177).get("owner")
+        self.h.call("PR", url, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
+                                             "take": False, "branch": True})
+        st = self.state(177)
+        self.assertEqual((st["pending"]["phase"], "missed" in st, st.get("owner")), ("offered", False, owner))
+        self.wait_undelayed(177)
+        self.assertEqual([e.split(" · ")[0] for e in self.woken(177)],
+                         ["send a177/s1 WAKE ci-failed", "send a177/s1 WAKE ci-failed+review-threads"])
+
+    def test_a_push_from_a_session_the_missed_wake_never_went_to_or_of_its_own_head_gets_the_missed_packet(self):
+        for n, k, sha in ((178, 2, "bbbbbbb2"), (179, 1, "aaaaaaa1")):
+            with self.subTest(k=k, sha=sha):
+                self.missed(n, 1)
+                self.push(n, k, sha)
+                wait_until(lambda: len(self.woken(n)) >= 2)
+                self.assertEqual([e.split(" · ")[0] for e in self.woken(n)[:2]],
+                                 [f"send a{n}/s1 WAKE ci-failed", f"send a{n}/s{k} WAKE ci-failed"])
+
+    def test_a_push_branch_promote_carries_leaves_the_missed_wake_to_its_session(self):
+        # Branch.promote forwards each push its branch kept, which may predate the wake.
+        self.missed(182, 1)
+        self.push(182, 1, "bbbbbbb2", branch=False)
+        wait_until(lambda: len(self.woken(182)) >= 2)
+        self.assertEqual([e.split(" · ")[0] for e in self.woken(182)], ["send a182/s1 WAKE ci-failed"] * 2)
+
+    def test_a_push_that_answers_the_missed_wake_retires_its_offer_to_another_subscriber(self):
+        url = URL.format(183)
+        self.missed(183, 1)
+        self.flag("slow-a183_s2")
+        self.flag("fail-a183_s2")
+        self.live(183, 2)
+        self.h.call("PR", url, "subscribe", {"sub": sub(183, 2)})
+        wait_until(lambda: len(self.woken(183)) == 2)
+        self.h.call("PR", url, "subscribe", {"sub": sub(183, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
+                                             "take": False, "branch": True})
+        self.wait_undelayed(183)
+        st = self.state(183)
+        self.assertEqual(([e.split(" · ")[0] for e in self.woken(183)], "pending" in st, "missed" in st, "owner" in st),
+                         (["send a183/s1 WAKE ci-failed", "send a183/s2 WAKE ci-failed"], False, False, False),
+                         "the failed offer's report hands the answered wake to nobody")
+
     def test_a_late_ack_with_ask_pops_the_human_up(self):
         s = self.missed(171, 1)
         self.assertEqual(self.ack(171, 1, "merge now?", ask=True), {"acked": True, "key": s["wake_key"], "popped": True})

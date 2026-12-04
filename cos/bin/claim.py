@@ -28,7 +28,9 @@ except ImportError:
 
 FRESH_S = 600
 END_S = 0.8
-STOP_S = 1.5
+# Stop has no short harness limit, as SessionEnd has: the hook waits for Owner.stop, which marks each wake it names
+# as named, so a hook that gave up first loses the refusal for this stop and the next.
+STOP_S = 5
 PROMPT_S = 3
 ASK_MIN = 10  # how long a chief's question waits on the human before the hook closes it (COS_ASK_MIN)
 ASK_MAX_MIN = 14  # under the chief's 15-minute hook timeout, past which Claude Code kills the hook and the dialog stays

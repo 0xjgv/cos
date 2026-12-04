@@ -47,9 +47,16 @@ jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(
   >"$tmp/query.json"
 held() { local s; s=$(printf '%q ' "$root/bin/cos-start" "$@")
   printf '%s\n%s' "cos-start: 2 PRs wait on the human (COS_QUEUE_MAX=2): https://github.com/o/r/pull/1 https://github.com/o/r/pull/2" \
-    "cos-start: hold a until one merges or closes, then rerun: ${s% }"; }
+    "cos-start: hold a as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<2' -- 'held: ${s% }'"; }
 COS_QUEUE_MAX=2 refuses "queue full" "$(held a "${ok_args[@]}")" a "${ok_args[@]}"
 COS_QUEUE_MAX=2 refuses "queue full, dry run" "$(held a "${ok_args[@]}" --dry-run)" a "${ok_args[@]}" --dry-run
+# The promise it prints is one shell line whose text is the rerun line, a quote in an argument included.
+got=$(COS_QUEUE_MAX=2 "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D 2>&1) &&
+  fail "queue full, a quote: started"
+rerun=$(printf '%q ' "$root/bin/cos-start" a --repo "$repo" --branch feat-a --title "Ana's fix" --brief "$tmp/brief a.md" --done D)
+eval "set -- ${got##*then: }"
+[[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when queue<2 --" && $7 == "held: ${rerun% }" ]] ||
+  fail "queue full, a quote: the promise reads $# words: $*"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
