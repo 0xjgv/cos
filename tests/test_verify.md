@@ -39,7 +39,7 @@ whose ASCII cannot decode git's path bytes: its stdout escapes what that locale 
 its stderr is empty,
 and its record and `--judge` read `conflicts with main@<tip7>: café.txt`.
 A head that drops `B2` by adding `tests/skip_b2` fails `dropped: test_b.B2` though main changed `tests/test_b.py` (a comment at its top), since main's tip still lists `B2`.
-A head that merged main's tip runs alone, `merged` the head and `c.sh` listed; once main takes the head and moves on with `tests/d.sh`, the head, now the merge-base, runs alone again, `d.sh` not listed.
+A head that merged main's tip runs alone, `merged` the head and `c.sh` listed; once main takes the head and moves on with `tests/d.sh`, what lands is main's tip, so the check runs there, `merged` the tip and `d.sh` listed.
 A unit main deletes after the lead branched (`tests/a.sh`) is neither dropped nor removed: an unrelated head passes with 3 units required and 2 listed and run.
 A base whose runner predates `--list` (argparse refuses it, though a comment in its text names it) records `units: null` and judges by the exit alone: a pass on exit 0, `the check exited 2` on a failing Makefile; so does one with no `scripts/test.py` at all.
 A head forked from a main whose runner predated `--list`, main taking it after, is audited by main's runner: its `make test` running `a.sh` alone fails `not run or failed: test_b.B1` and `test_b.B2`, its record naming the fork as the merge-base and 3 units required.
@@ -74,3 +74,4 @@ It refuses, exit 2, writing no record: a dirty worktree (an edited file; the lea
 `Marker`, `verify.judge` and `verify.claim` in this process: the first `judge` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `judge` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `judge` reads the failure;
 a judge's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.
+A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.

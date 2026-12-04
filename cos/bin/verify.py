@@ -266,13 +266,15 @@ def base_tip(wt):
 
 
 def merge(wt, sha, base, fork):
-    """(the commit that landing sha on base lands, []): sha itself when either holds the other (fork, their
-    merge-base, is one of them), else sha merged into base, as GitHub merges a PR into its base: git merge-tree
+    """(the commit that landing sha on base lands, []): base when it holds sha already, sha when sha holds base (fork,
+    their merge-base, is one of them), else sha merged into base, as GitHub merges a PR into its base: git merge-tree
     --write-tree's tree of base, then sha, by base's own attributes (GIT_ATTR_SOURCE), not the checkout's, committed by
     git commit-tree with base the first parent, by MERGER, unsigned, dated a second after the newer parent's committer
     date; (None, the paths the merge conflicts on, a byte that is not UTF-8 escaped) when it conflicts. No worktree is
     touched: only objects are written."""
-    if fork in (sha, base):
+    if fork == sha:
+        return base, []
+    if fork == base:
         return sha, []
     done = subprocess.run([*GIT, "-C", wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base,
                            sha], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), "GIT_ATTR_SOURCE": base})

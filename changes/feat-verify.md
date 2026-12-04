@@ -1,7 +1,8 @@
 `cos verify [<task>]` runs a task's `check` on its worktree's HEAD merged onto the tip of origin's default branch, which it fetches as the base, in a clean worktree of the installed cos's own.
 It records the verdict at that HEAD in `<state root>/verify/<sha>.json` (its output in `<sha>.<attempt>.log`, which only that record names, so no rerun writes over it).
 The record names the head (`sha`), the tip (`base`, `default_branch`), `merge_base` and the commit the check ran on (`merged`).
-That commit is the head itself when either holds the other,
+That commit is the base's tip when it holds the head already,
+the head when the head holds the tip,
 else the head merged into the tip as GitHub merges a PR into its base,
 from `git merge-tree --write-tree <tip> <head>`,
 which reads the tip's `.gitattributes`,

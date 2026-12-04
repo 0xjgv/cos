@@ -260,6 +260,17 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.verify("a").returncode, 0)
         self.assertEqual(self.record(sha)["merged"], sha)
 
+    def test_a_head_main_already_holds_runs_on_mains_tip(self):
+        # main takes the head, then adds a unit that fails: what lands is main's tip, not the head alone.
+        sha = self.commit({"tests/d.sh": "exit 0\n"})
+        self.git(self.wt, "push", "-q", "origin", f"{sha}:refs/heads/main")
+        self.git(self.seed, "pull", "-q", "--ff-only", str(self.tmp / "origin.git"), "main")
+        tip = self.main_moves_on({"tests/e.sh": "exit 1\n"})
+        r = self.verify("a")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertEqual(self.record(sha)["merged"], tip)
+        self.assertIn("not run or failed: e.sh", r.stdout.splitlines())
+
     def test_a_head_that_conflicts_with_mains_tip_fails_and_runs_nothing(self):
         # main and the head each append to tests/test_b.py.
         tip = self.main_moves_on({"tests/test_b.py": TEST_B + B3})
@@ -335,20 +346,20 @@ class Verify(unittest.TestCase):
         self.assertEqual(self.record(sha)["units"],
                          {"required": 3, "listed": 2, "ok": 2, "not_run": [], "dropped": ["test_b.B2"], "removed": []})
 
-    def test_a_head_that_holds_mains_tip_or_that_main_holds_runs_alone(self):
+    def test_a_head_that_holds_mains_tip_runs_alone_and_one_main_holds_runs_on_mains_tip(self):
         self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
         self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
         sha = self.commit()
         self.assertEqual(self.verify("a").returncode, 0)
         self.assertEqual((self.record(sha)["merged"], self.record(sha)["units"]["listed"]), (sha, 4))
-        # main takes the head, then moves on with d.sh: the head is behind main, and its check runs on it, not main.
+        # main takes the head, then moves on with d.sh: what lands is main's tip, so the check runs there.
         self.git(self.wt, "push", "-q", "origin", "HEAD:main")
         self.git(self.seed, "pull", "-q", "--no-rebase", str(self.tmp / "origin.git"), "main")
         tip = self.main_moves_on({"tests/d.sh": "echo d: ok\n"})
         r = self.verify("a")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         rec = self.record(sha)
-        self.assertEqual((rec["base"], rec["merge_base"], rec["merged"], rec["units"]["listed"]), (tip, sha, sha, 4))
+        self.assertEqual((rec["base"], rec["merge_base"], rec["merged"], rec["units"]["listed"]), (tip, sha, tip, 5))
 
     def test_a_unit_main_deletes_after_the_branch_point_is_neither_dropped_nor_removed(self):
         self.main_moves_on({"tests/a.sh": None})
