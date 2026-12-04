@@ -415,10 +415,11 @@ def one_line(text):
     return " ".join("".join(c for c in text if c.isprintable() or c.isspace()).split())[:200]
 
 
-def board(prs, live, rows, inbox=None, activity=None, human=()):
+def board(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
     """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
     tasks whose lead has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines
-    for asks and answers waiting in the inbox, first under needs the human."""
+    for asks and answers waiting in the inbox, first under needs the human, and merging maps a task whose open PR cos
+    merge-verified merges to what it waits on, its next, under quiet."""
     live = f" {live} "
     out = [inbox_line(inbox)]
     groups = {"needs the human": list(human), "leads stuck": [], "leads working": [], "quiet": []}
@@ -450,6 +451,8 @@ def board(prs, live, rows, inbox=None, activity=None, human=()):
                 nxt = "close"
             elif nxt:
                 pass
+            elif t["id"] in (merging or {}):
+                nxt = f"merging when verified: {merging[t['id']]}"
             elif gone:
                 nxt = "resume"
             else:
@@ -457,7 +460,7 @@ def board(prs, live, rows, inbox=None, activity=None, human=()):
                 group = "leads working" if nxt in ("lead fixing", "CI running") else "needs the human"
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
-                elif nxt == "human merges" and after != "-":
+                elif nxt == "human merges" and after:
                     nxt += f" after {after}"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")

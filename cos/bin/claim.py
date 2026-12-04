@@ -131,8 +131,10 @@ def overdue(item):
 
 
 def state_root():
+    """LEDGER_DIR's parent as named, never a link's target's (human.merge_repos reads the same machine.json), else
+    COS_STATE, else <XDG_STATE_HOME or ~/.local/state>/cos."""
     if os.environ.get("LEDGER_DIR"):
-        return os.path.dirname(os.path.realpath(os.environ["LEDGER_DIR"]))
+        return os.path.dirname(os.path.abspath(os.environ["LEDGER_DIR"]))
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
 
 
@@ -839,7 +841,7 @@ def answered(kind, conv, hook):
             if qid.split(":", 1)[0] != Path(ledger).name:
                 lines.append(f"cos: {qid} is not this chief's ledger's; nothing recorded")
                 continue
-            lines.append(review_queue.dialog(qid, answers.get(question), shown.get(question), tid)[1])
+            lines.append(review_queue.dialog(qid, answers.get(question), shown.get(question), tid, question)[1])
     finally:
         # Cleared until now: ledger decide --dialog records only while it is.
         with asks(ledger, conv) as state:

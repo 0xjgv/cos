@@ -211,9 +211,14 @@ def resume_hint(t):
     return f"cd {shlex.quote(f['cwd']) if f.get('cwd') else '~'} && {resume}"
 
 
-def open_rows(board):
+def open_rows(board, prs=None):
+    """[task, after, wait_for, wait state] for each open task on board. after, what the task's PR waits on to merge,
+    resolved here alone for every caller: its after field while that names an open task whose PR has not merged, or a
+    name no task has (- among them), else None, which no task's name can be; prs, board.reads' last read of each
+    task's PR, ends an after= on a task whose PR reads merged, before cos closes that task."""
     tasks = board["tasks"]
     is_open = lambda t: t.get("state") not in ("done", "dropped")
+    merged = lambda t: ((prs or {}).get(t.get("id")) or {}).get("state") == "MERGED"
 
     def wait_state(t, seen):
         w = (t.get("fields") or {}).get("wait_for") or ""
@@ -231,8 +236,9 @@ def open_rows(board):
     rows = []
     for t in filter(is_open, tasks):
         f = t.get("fields") or {}
-        a = f.get("after") or ""
-        after = a if any(x.get("id") == a and is_open(x) for x in tasks) else "-"
+        # Over once its task is done or dropped, or its PR reads merged.
+        a = f.get("after") or None
+        after = None if any(x.get("id") == a and (not is_open(x) or merged(x)) for x in tasks) else a
         rows.append([t, after, f.get("wait_for") or "-", wait_state(t, [t.get("id")])])
     return rows
 
