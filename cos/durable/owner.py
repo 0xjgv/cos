@@ -11,6 +11,7 @@ from ..bin.prstate import pr_key
 from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, iso, keep, location,
                       my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
+from .objects import offering as pr_offering
 from .objects import report as pr_report
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -116,7 +117,7 @@ async def session_read(ctx, arg):
 @owner.handler()
 async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner reads the PR
-    (PR.get) and asks the cos-actions session of the session's machine (person) to deliver the packet (with its CI
+    (PR.offering) and asks the cos-actions session of the session's machine (person) to deliver the packet (with its CI
     round from 2, and the footer naming next) to the session in pane, resuming it in cwd when it is gone: the packet,
     the read (s), person, pane and cwd as that read holds them, not as the offer was queued. It reports the reply:
     delivered or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as
@@ -138,7 +139,7 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     if arg.get("delivered"):
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
-    state = await ctx.object_call(pr_get, key=url, arg=None)
+    state = await ctx.object_call(pr_offering, key=url, arg={"key": key})
     rec = wakes_of(state).get(key) or {}
     entry = next((s for s in subscribers(state) if s["owner"] == me), None)
     # shortcut: a wake answered after this read is still sent; serializing answer and send at the host would close it.

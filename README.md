@@ -1103,7 +1103,8 @@ the PR is back at that head, at the wake's own key while its flags are the same,
 The latest push is one of the session's pushes, so forwarding it alone answers no wake the whole series would not: it can add a delivery, never lose one.
 A known limit, stale and never lost: a `cos watch --take` that is a PR's first handler after the upgrade, while an earlier build's pending wake's key is due, gets the packet that build stored at once, which can name other failed checks than the last read;
 should the taker not answer, the next read rebuilds the packet and the taker's ack timer hands the new one on, but an ack from the taker answers the key, so a check the old packet did not name wakes no one at that head.
-An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler, any but `PR.get`, the same records whenever it runs: a delivered key is `answered` (`legacy`), and a pending or missed one `stale` with its packet and no send, read or backoff times.
+An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler, any but `PR.get` and `PR.offering`, the same records whenever it runs.
+A delivered key is `answered` (`legacy`), and a pending or missed one `stale` with its packet and no send, read or backoff times.
 A read of the PR merged or closed drops them with its wakes, and the read that finds a PR reopened (its last read merged or closed, however its end notices went) drops what the PR kept from before, an earlier build's fields and `settle` too, so its key settles anew and is offered again.
 So a PR that held a pending or missed wake at the upgrade has it offered once more at the read that settles its key, with a packet built from that read, and an earlier build's offer or ack timer still on its way matches nothing.
 `cos durable status` counts the PRs that still hold an earlier build's field.
@@ -1114,6 +1115,7 @@ so each hook records where its session runs on the PR entry: `cos claim-hook`'s 
 `pane` (`REX_BLOCK`) and `cwd` (the session's real one),
 and a later reading replaces them.
 The `Owner` reads the PR before it sends: the packet, the read its CI round counts from, and the session's `person`, `pane` and `cwd` are the ones that read holds, so a read that rebuilt the packet or a resume that moved the session while the offer waited counts.
+That read is `PR.offering`, which returns only those and the offer's phase, `gen` and `to`, so its reply stays small however much else the PR keeps: Restate caps a message at 32 MiB, and a reply past it would leave the wake `offered` with no send, report or timer.
 A read of the live offer's key keeps the packet it rebuilds before the read itself, and the `Owner`'s read finds the PR as of one moment (Restate hands a handler the object's whole state at its start), so it never pairs that read with an older read's packet.
 A known limit, stale and never lost: a read that rebuilds the packet after the `Owner`'s read lets the older packet go, and the session's ack of it answers the key.
 The `Owner` makes a Restate awakeable,

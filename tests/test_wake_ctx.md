@@ -1,6 +1,6 @@
 `python3.13 -m unittest tests.test_wake_ctx`: `PR` handlers and `Owner.offer` run on an in-memory Restate context at the times each step names, no `restate-server`, under the harness's Python (uv when this one lacks `restate-sdk`, skipped with neither), with a stub packet builder and pop-up;
 a step may name a tick, the time each `ctx.time()` adds as the handler runs.
-`objects.load` rebuilding an earlier build's fields: at every point it awaits, a shared read of the state (`PR.get`, as `Owner.offer` makes) projects the same records, and the old fields are gone at the end;
+`objects.load` rebuilding an earlier build's fields: at every point it awaits, a shared read of the state (`PR.get`) projects the same records, and the old fields are gone at the end;
 an earlier build's `pending` of a key the last read had moved past offered again once a read comes back to that key and settles;
 `PR.decide`, a ledger subscribe of a listed session and `PR.prune` building `wakes` from the old fields too, and a closed read of an ended PR and an end notice's `PR.report` leaving none of them;
 an earlier build's PR closed with its key's settle due settling that key anew once it reopens, and one whose one end notice reported unknown after the upgrade, which leaves no `told`, `telling` or `ended`, offering the key the earlier build delivered again once it reopens.
@@ -32,4 +32,5 @@ a promoted push back to the wake's head answering nothing, so the wake fails ove
 and a take first after the upgrade getting the earlier build's packet, the next session the rebuilt one.
 A push of another head answering the wake only in a second after its send's, not in that second.
 `Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined, and sending the packet, the read and the session's place that read holds, not those it was queued with;
+its read of the PR (`PR.offering`, run on the PR's state) under 10 kB though the PR keeps a 1 MB answered packet and a 100 kB decision;
 and `PR.observe` of the live offer's key with other failed checks: at every point it awaits, a shared read that finds the new read finds the packet built from it.

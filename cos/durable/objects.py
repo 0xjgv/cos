@@ -625,7 +625,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     if s["state"] == "OPEN" and prev.get("state") in ("MERGED", "CLOSED"):
         for name in ("ended", "told", "telling", "settle", "notified", "wakes", *LEGACY):
             ctx.clear(name)
-    # A read of the live offer's key builds its packet before the read is kept (last): a shared read (PR.get, as
+    # A read of the live offer's key builds its packet before the read is kept (last): a shared read (PR.offering, as
     # Owner.offer makes) finds the PR as of one moment, so it never finds this read with an older read's packet.
     wakes = await load(ctx)
     live = wakes.get(s["wake_key"]) if s["state"] == "OPEN" and s["flags"] else None
@@ -895,6 +895,23 @@ async def pr_decide(ctx: restate.ObjectContext, arg: dict) -> dict:
 @pr.handler(kind="shared")
 async def get(ctx: restate.ObjectSharedContext) -> dict:
     return {name: await ctx.get(name) for name in await ctx.state_keys()}
+
+
+@pr.handler(kind="shared")
+async def offering(ctx: restate.ObjectSharedContext, arg: dict) -> dict:
+    """Owner.offer's read of the PR before it sends, {key}: PR.get's shape cut to what that offer reads, so the reply
+    never grows with the PR's other wakes, decisions or acks (Restate caps a message at 32 MiB): last's state, flags,
+    wake key, head and checks, key's record's phase, live offer and packet, and the entry of the session it is offered
+    to. It reads last before wakes, as PR.observe saves a packet it rebuilds before the read it built it from."""
+    key = arg.get("key") if isinstance(arg, dict) else None
+    if not isinstance(key, str):
+        raise restate.TerminalError(f"PR.offering: {arg!r} is not {{key}}")
+    last = await ctx.get("last", type_hint=dict) or {}
+    rec = (await ctx.get("wakes", type_hint=dict) or {}).get(key)
+    to = next((s for s in await entries_of(ctx) if rec and s["owner"] == rec.get("to")), None)
+    return {"last": {k: last[k] for k in ("state", "flags", "wake_key", "sha", "checks") if k in last},
+            "wakes": {key: {k: rec[k] for k in ("phase", "gen", "to", "packet") if k in rec}} if rec else {},
+            "subscribers": [to] if to else []}
 
 
 @branch.handler(name="subscribe")

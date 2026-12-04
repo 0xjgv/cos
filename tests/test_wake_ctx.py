@@ -62,12 +62,12 @@ class Sent(Exception):
 
 class Ctx:
     """A virtual object's context: its state, the state a shared handler reads at each await, the sends and the
-    ctx.run names of each step, and the PR state an Owner's PR.get call returns."""
+    ctx.run names of each step, and the PR state an Owner's call of a PR handler runs on, with the replies it got."""
 
     def __init__(self, state, key=URL, pr=None):
         self.state, self.key_, self.pr, self.now, self.id = copy.deepcopy(state), key, pr, 0, "inv_test"
         self.tick, self.ticks = 0, 0
-        self.reads, self.sends, self.runs = [], [], []
+        self.reads, self.sends, self.runs, self.replies = [], [], [], []
 
     def key(self):
         return self.key_
@@ -78,6 +78,9 @@ class Ctx:
     async def get(self, name, type_hint=None):
         self.reads.append(copy.deepcopy(self.state))
         return copy.deepcopy(self.state.get(name))
+
+    async def state_keys(self):
+        return list(self.state)
 
     async def time(self):
         """now, later by tick at each call, as a journaled clock moves on while a handler runs."""
@@ -104,7 +107,9 @@ class Ctx:
         return True
 
     async def object_call(self, handler, key, arg):
-        return copy.deepcopy(self.pr)
+        got = await handler.__wrapped__(Ctx(self.pr, key), *([] if arg is None else [arg]))
+        self.replies.append(copy.deepcopy(got))
+        return got
 
     def awakeable(self, serde=None):
         return "awakeable", None
@@ -143,15 +148,16 @@ def seen(spec):
 
 
 def owner_offer(spec):
-    """Owner.offer of arg, the Owner's state state, with PR.get returning pr: the person it asked to deliver and the
-    request's pane, cwd and packet, or None when it asked nothing."""
+    """Owner.offer of arg, the Owner's state state, on the PR state pr: the person it asked to deliver, the request's
+    pane, cwd and packet, and the bytes of the PR's replies it read before (read), or None when it asked nothing."""
     from cos.durable import owner
     ctx = Ctx(spec.get("state") or {}, key=spec["me"], pr=spec["pr"])
     try:
         asyncio.run(owner.offer.__wrapped__(ctx, spec["arg"]))
     except Sent as sent:
         person, request = sent.args
-        return {"person": person, **{k: request[k] for k in ("pane", "cwd", "packet")}}
+        return {"person": person, **{k: request[k] for k in ("pane", "cwd", "packet")},
+                "read": len(json.dumps(ctx.replies))}
     return None
 
 
@@ -633,6 +639,17 @@ class OwnerOfferTests(unittest.TestCase):
                       at=iso(0), tried=[], sent={A: 0}), last=last(lint), subscribers=[entry(A)])
         found = run("seen", {"state": pr, "step": ["observe", {"s": unit, "cycle": "c1"}, 100]})
         self.assertEqual({s["wakes"][K]["packet"] for s in found if s["last"]["note"] == "unit"}, {f"WAKE {K} unit"})
+
+    def test_an_offers_read_of_the_pr_does_not_grow_with_the_rest_of_the_pr(self):
+        # Restate caps a message at 32 MiB, and a reply past it strands the offer: the read carries what the offer
+        # sends, not the PR's other wakes, decisions or acks.
+        pr = copy.deepcopy(self.PR)
+        pr["wakes"][L] = record(packet="x" * 1_000_000, phase="answered",
+                                answered={"by": B, "how": "ack", "at": 1, "sha": "ccccccc3"})
+        pr["decisions"] = [{"sha": "aaaaaaa1", "verdict": "note", "reason": "y" * 100_000, "at": iso(0), "told": None}]
+        got = run("owner_offer", {"me": A, "pr": pr, "arg": self.ARG})
+        self.assertEqual((got["packet"].split("\n")[0], got["pane"]), ("P", "block:c1"))
+        self.assertLess(got["read"], 10_000)
 
 
 if __name__ == "__main__":
