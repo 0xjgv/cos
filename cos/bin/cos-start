@@ -186,10 +186,12 @@ free_branch() {
 }
 if (( ! recover )); then
   max=${COS_QUEUE_MAX:-5}
-  [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
+  [[ $max =~ ^[1-9][0-9]{0,5}$ ]] || die "COS_QUEUE_MAX must be a whole number from 1 to 999999: '$max'"
   load_max=${COS_LOAD_MAX:-3}
-  [[ $load_max =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ && $load_max =~ [1-9] && ${#load_max} -le 20 ]] ||
-    die "COS_LOAD_MAX must be a number above 0 of at most 20 characters, the 1-minute load per core: '$load_max'"
+  # At most 6 digits before the point and 4 after, so a float holds N, the cap times the cores, as exactly as the
+  # promise's load<N reads it.
+  [[ $load_max =~ ^([0-9]{1,6}(\.[0-9]{0,4})?|\.[0-9]{1,4})$ && $load_max =~ [1-9] ]] ||
+    die "COS_LOAD_MAX must be a number above 0 with at most 6 digits before the point and 4 after, the 1-minute load per core: '$load_max'"
   # A held start's rerun line keeps each cap set for it, so the rerun holds against the caps its promise waited on.
   rerun=("${invoked_as[@]}" "${argv[@]}")
   [[ -z ${COS_LOAD_MAX+set} ]] || rerun=("COS_LOAD_MAX=$COS_LOAD_MAX" "${rerun[@]}")
@@ -208,7 +210,6 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
   # the package's directory, so no module in the caller's directory shadows the standard library's.
   if (( ! dry )); then
     if read -r load cores below over < <(cd "$pkg" && python3 -c 'import decimal, os, sys
-decimal.getcontext().prec = 60
 load, cores = os.getloadavg()[0], os.cpu_count()
 below = format((decimal.Decimal(sys.argv[1]) * cores).normalize(), "f")
 print(f"{load:.2f}", cores, below, int(not load < float(below)))' "$load_max" 2>/dev/null); then
