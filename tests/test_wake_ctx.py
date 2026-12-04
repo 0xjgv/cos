@@ -456,6 +456,49 @@ class OfferTests(unittest.TestCase):
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class LimitTests(unittest.TestCase):
+    """README's known limits on a take and a promoted push: the wake still reaches a live session, or goes missed and
+    pops up the human."""
+
+    def test_a_take_by_a_retrys_target_whose_read_ran_out_goes_missed_and_pops_up_the_human(self):
+        state = dict(due(packet="P", phase="retry", to=B, gen="g1", at=iso(400), tried=[A], failover=True,
+                         sent={A: 50, B: 100}, read={A: 50, B: 100}, backoff={B: {"n": 1, "until": 1060}}),
+                     subscribers=[entry(A, "offline", "no ack"), entry(B)])
+        got = steps(state, took(B, 500), ["timeout", {"key": K, "to": B, "gen": "g1"}, 1060])
+        self.assertEqual([offers(s) for s in got], [[], []])
+        self.assertEqual((got[-1]["state"]["wakes"][K]["phase"], got[-1]["runs"]), ("missed", ["popup:aaaaaaa1"]))
+
+    def test_a_wake_two_sessions_took_goes_to_the_earlier_taker_then_the_later_one_an_ack_delay_on(self):
+        state = {"subscribers": [entry(A), entry(B)], "last": last(read(flags=())),
+                 "wakes": {K: record(packet="P", taker=A, sent={A: 0}, read={A: 0})}}
+        got = steps(state, took(B, 100), ["observe", {"s": read(pending=True), "cycle": "c1"}, 160],
+                    ["observe", {"s": read(), "cycle": "c2"}, 220], reported(A, "inv_2", at=230),
+                    ["timeout", {"key": K, "to": A, "gen": "inv_2"}, 830])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [A], [], [B]])
+        self.assertEqual(timers(got[3]), [600.0])
+
+    def test_a_promoted_push_back_to_the_wakes_head_answers_nothing_so_the_wake_fails_over(self):
+        # A pushed J, then H, the wake's head, again: promotion carries only H.
+        state = dict(due(packet="P", phase="held", to=A, gen="g1", at=iso(100), tried=[], sent={A: 100},
+                         read={A: 100}), subscribers=[entry(A), entry(B)], owner=A)
+        for why, sha, then in (("J alone", "bbbbbbb2", ("answered", [])), ("H last", "aaaaaaa1", ("held", [B]))):
+            with self.subTest(why):
+                got = steps(state, ["subscribe", {"sub": {"conv": A, "via": "push", "push": {"sha": sha, "at": 300}},
+                                                  "take": False}, 300],
+                            ["timeout", {"key": K, "to": A, "gen": "g1"}, 700])
+                self.assertEqual((got[0]["state"]["wakes"][K]["phase"], [to for to, _ in offers(got[1])]), then)
+
+    def test_a_take_first_after_the_upgrade_gets_the_earlier_builds_packet_and_the_next_the_rebuilt_one(self):
+        state = {"subscribers": [entry(A), entry(B)], "last": last(read(failed=("unit",), note="unit")),
+                 "settle": {"key": K, "first_seen": 0, "due": True}, "pending": MigrationTests.PENDING,
+                 "wake": {"key": K, "packet": "WAKE lint"}}
+        got = steps(state, took(B, 1000), reported(B, "inv_0", at=1010),
+                    ["observe", {"s": read(failed=("unit",), note="unit"), "cycle": "c1"}, 1060],
+                    ["timeout", {"key": K, "to": B, "gen": "inv_0"}, 1610])
+        self.assertEqual([offers(s) for s in got], [[(B, "WAKE lint")], [], [], [(A, f"WAKE {K} unit")]])
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class OwnerOfferTests(unittest.TestCase):
     PR = {"subscribers": [entry(A), entry(B)], "last": last(),
           "wakes": {K: record(packet="P", phase="offered", to=A, gen="g1", at=iso(0), tried=[], sent={A: 0})}}

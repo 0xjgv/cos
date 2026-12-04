@@ -2,7 +2,8 @@
 a step may name a tick, the time each `ctx.time()` adds as the handler runs.
 `objects.load` rebuilding an earlier build's fields: at every point it awaits, a shared read of the state (`PR.get`, as `Owner.offer` makes) projects the same records, and the old fields are gone at the end;
 an earlier build's `pending` of a key the last read had moved past offered again once a read comes back to that key and settles;
-`PR.decide`, a ledger subscribe of a listed session and `PR.prune` building `wakes` from the old fields too, and a closed read of an ended PR and an end notice's `PR.report` leaving none of them.
+`PR.decide`, a ledger subscribe of a listed session and `PR.prune` building `wakes` from the old fields too, and a closed read of an ended PR and an end notice's `PR.report` leaving none of them;
+an earlier build's PR closed with its key's settle due settling that key anew once it reopens.
 `PR.report`'s first `delivered` at a fractional time arms the ack timer for the whole ack delay (`COS_ACK_S` 0.5), not less, and a `delivered` that reports after the deadline of a session offered its wake again inside its ack delay keeps that deadline, its timer due at once;
 so does a read that picks a reader inside its ack delay while the clock runs past it before the offer;
 a `--take` of a missed wake its session read letting that session ack while the new delivery is out, and the delivery starting a new ack delay.
@@ -20,5 +21,11 @@ a read and a retry timer offering the wake to the candidate that missed it fewer
 an ack timer's handoff passing over a reader whose ack delay ran out, which goes `no ack`, and a decline's passing over a reader that exited;
 a retry timer offering the wake to a session tried before whose delivery failed, once it resumed or its backoff is up;
 a resume that took a missed wake keeping that wake's backoff cleared, so the wake comes back to it;
-and an unread offer in a failover retried once the first candidate is out of its backoff, at once when one is, never at once at an ack delay of 0.
-`Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined.
+a session back live while another holds its wake, or while the wake waits on a retry, offered it at that timer, its read before still letting it ack;
+an unread offer in a failover retried once the first candidate is out of its backoff, at once when one is, never at once at an ack delay of 0;
+and its retry waiting past a candidate whose ack delay ran out or runs out before its backoff, and, with none it could take, until each is out of its backoff.
+README's known limits, each wake still reaching a live session or going missed with a pop-up: a take by a retry's target whose read ran out going missed and popping up the human;
+a wake two sessions took going to the earlier taker, then to the later one an ack delay on;
+a promoted push back to the wake's head answering nothing, so the wake fails over, where a push of another head answers it;
+and a take first after the upgrade getting the earlier build's packet, the next session the rebuilt one.
+`Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined, and sending the packet, the read and the session's place that read holds, not those it was queued with.
