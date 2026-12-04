@@ -714,8 +714,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   So it holds no older commit, stash, tag, remote URL or untracked file, and `git diff <base>...HEAD` there finds no base: give the teammate the diff of committed work.
   The prompt names each snapshot and the repo it copies, and the answer names the repo's paths; `snapshots` in `cos/teammate.py` says why.
   codex's fence (`codex_argv`) reads `/` but the credentials, each worktree, git dir and object store of the repo and each disk under `/Volumes`, and of your home only the snapshot, the teammate's folder and codex's own files.
-  It writes only its run's copy of `memory/` and its run's own `tmp/`, its shell's `TMPDIR`.
-  agy's settings (`agy_argv`) allow reading the snapshots and reading and writing its run's copy of `memory/` and deny the credential paths;
+  It writes only its run's copy of `memory/` and its run's own `tmp/`, its shell's `TMPDIR`, and reads no `memory/` but that copy, which passed the secret check: another run may merge into `memory/` meanwhile.
+  agy's settings (`agy_argv`) allow reading the snapshots and reading and writing its run's copy of `memory/` and deny reading `memory/` itself and the credential paths;
   measured on agy 1.5.22, its tools write only its memory (on 1.5.24, its run's copy and not `memory/`), reach no network and read neither the repo nor the rest of your home.
   Before either starts, cos refuses, with one line and an `error` in the log, a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path (`.ssh/`, `.aws/`, `.config/`).
   Names match in any case.
@@ -740,7 +740,6 @@ The asker decides whether a question continues an earlier answer's thread; any o
   A note it removed goes only while `memory/` still holds that version, never one the merge could not read in the copy, and a dir that leaves empty goes with it.
   Removals go first, so a note can take the place of a dir of notes, or of one whose name differs only in case on a disk that ignores case.
   A note whose path in `memory/` the merge cannot read is left as it is, with one stderr line.
-  A note under a credential's name or path (`.netrc`, `*.pem`, in any case) is never saved, with one stderr line, since another run's harness reads `memory/`; that run's removals then wait, so a note moved to such a name keeps its place.
   The merge writes nothing through a link in `memory/`, keeps a note's permissions, gives a new note its copy's less the umask's bits, and then empties the run's dir.
   A resumed thread's prompt names its run's copy, since its earlier turns may name another run's: without that, a resumed agy run tried a write its settings refuse and failed (measured on agy 1.5.24).
   The harness holds its slot's lock too, so when its `cos teammate ask` is killed, the slot and its dir stay the harness's until it ends.

@@ -320,7 +320,7 @@ class OtherHarnessTest(RepoTest):
         self.assertEqual(fs["/"], "read")
         self.assertEqual({p: v for p, v in fs.items() if v == "write"},
                          {str(run_dir / "tmp"): "write", str(run_dir / "memory"): "write"})
-        self.assertEqual(access(fs, str(self.home / "memory/x.md")), "read")  # its run's copy alone
+        self.assertEqual(access(fs, str(self.home / "memory/x.md")), "deny")  # its run's copy alone
         (snapshot, _), = copies(args).items()
         secrets = [*(str(Path.home() / p) for p in (".config", ".ssh", ".aws", ".reason", ".codex", ".docker",
                                                     ".claude.json", ".netrc")),
@@ -446,7 +446,7 @@ class OtherHarnessTest(RepoTest):
         # the snapshot and codex exec's start all ran so. A repo that holds the snapshot keeps a deny per entry beside
         # it, since git stats each dir above the snapshot.
         later = [self.repo / "late.txt", self.repo / "newdir/late.txt", self.repo / "teammates/late.txt"]
-        own = lambda args: {self.home / "PROFILE.md": "read", self.home / "memory/new.md": "read",
+        own = lambda args: {self.home / "PROFILE.md": "read", self.home / "memory/new.md": "deny",
                             memory_of(args) / "new.md": "write"}
         for home in (Path.home(), self.tmp):  # the repo outside the home dir, then under it
             with mock.patch.dict(os.environ, HOME=str(home)):
@@ -579,7 +579,7 @@ class OtherHarnessTest(RepoTest):
         reads = [Path(*copies(args)) / "FACT.txt", self.home / "PROFILE.md", self.tmp / ".codex/AGENTS.md",
                  Path("/usr/bin/git"), self.tmp, codex]
         self.assert_grants(args, {**dict.fromkeys(reads, "read"), **dict.fromkeys(denies, "deny"),
-                                  self.home / "memory/note.md": "read", memory_of(args) / "note.md": "write"})
+                                  self.home / "memory/note.md": "deny", memory_of(args) / "note.md": "write"})
 
     def test_a_codex_teammate_runs_codex_itself_and_reads_agents_md_but_nothing_else_in_codex_home(self):
         _, args, _ = self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)
@@ -643,7 +643,7 @@ class OtherHarnessTest(RepoTest):
         for path in (".config/gh", ".config/cos/teammates/qa", ".ssh"):
             self.assertIn(str(home / path), deny)
         self.assertFalse([p for p in deny if p in (str(home / ".config"), str(home / ".config/cos"))
-                          or p.startswith(str(self.home)) and "**" not in p], deny)
+                          or p.startswith(str(self.home)) and "**" not in p and p != str(self.home / "memory")], deny)
         self.assertEqual([p for p in deny if "**" in p], [f"{self.home}/**/{glob}" for glob in SECRET_FILES])
 
     def test_an_agy_teammate_runs_its_own_agent_in_the_sandbox_with_memory_its_only_write(self):
@@ -684,7 +684,7 @@ class OtherHarnessTest(RepoTest):
         self.assertEqual(settings["permissions"]["allow"],
                          [f"read_file({snapshot})", f"read_file({memory})", f"write_file({memory})"])
         deny = settings["permissions"]["deny"]
-        for rule in ("mcp(*)", f"write_file({self.home}/PROFILE.md)", f"write_file({folder})",
+        for rule in ("mcp(*)", f"write_file({self.home}/PROFILE.md)", f"write_file({folder})", f"read_file({self.home}/memory)",
                      f"read_file({Path.home()}/.ssh)", f"read_file({Path.home()}/.config)"):
             self.assertIn(rule, deny)
         # agy reads a file that a deny glob names (measured on agy 1.5.22), so it gets none: snapshots keep them out.
@@ -1179,27 +1179,6 @@ class ParallelTest(StateTest):
         self.assertEqual(copied, [["MEMORY.md", "tables.md"]])
         self.assertEqual(sorted(p.relative_to(self.memory).as_posix() for p in self.memory.rglob("*") if p.is_file()),
                          [".git/HEAD", "MEMORY.md", "docs/.Git/id_rsa", "sub/.git/id_rsa", "tables.md"])
-
-    def test_a_note_a_run_saves_under_a_credentials_name_is_one_stderr_line_and_unsaved(self):
-        def saves(memory):
-            (memory / ".NETRC").write_text("machine x login y password z\n")
-            (memory / "keys").mkdir()
-            (memory / "keys/id.pem").write_text("-----BEGIN-----\n")
-            (memory / "jobs.md").write_text("nightly: 02:00\n")
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.at_once(saves)
-        self.assertEqual((self.memory / "jobs.md").read_text(), "nightly: 02:00\n")
-        self.assertFalse((self.memory / ".NETRC").exists() or (self.memory / "keys/id.pem").exists())
-        self.assertEqual(err.getvalue().count("is a credential's"), 2)
-
-    def test_a_note_a_run_moves_to_a_credentials_name_stays_where_it_was(self):
-        def moves(memory):
-            (memory / "tables.md").rename(memory / ".env.EXAMPLE")
-        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            self.at_once(moves)
-        self.assertEqual((self.memory / "tables.md").read_text(), "orders: db1\n")
-        self.assertFalse((self.memory / ".env.EXAMPLE").exists())
-        self.assertIn("is a credential's", err.getvalue())
 
     def test_a_file_whose_name_a_save_draws_for_its_temp_stays(self):
         taken = uuid.UUID(int=1)

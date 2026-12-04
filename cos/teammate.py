@@ -459,7 +459,8 @@ def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
                              f"teammate on claude")
     filesystem = {"/": "read", **dict.fromkeys(map(str, closed), "deny"), **dict.fromkeys(map(str, reads), "read"),
                   **dict.fromkeys(secret_paths(home, [*copies, *repos]), "deny"), str(tmp): "write",
-                  str(memory): "write"}
+                  # memory/ itself is closed: another run may merge into it what this run's secret check never saw.
+                  str(home.absolute() / "memory"): "deny", str(memory): "write"}
     table = ",".join(f"{toml(path)}={toml(access)}" for path, access in filesystem.items())
     # git dies on a global config it cannot read. codex's own temp dir is the asker's $TMPDIR, which may be unset or in
     # a repo, and a zsh here-doc with nowhere to write empties the file it redirects to.
@@ -496,6 +497,7 @@ def agy_argv(home, run_dir, terms, harness, prompt, resume, repos):
                 "permissions": {"allow": [*(f"read_file({path})" for path in repos), f"read_file({memory})",
                                           f"write_file({memory})"],
                                 "deny": ["mcp(*)", f"write_file({home / 'PROFILE.md'})", f"write_file({folder})",
+                                         f"read_file({home.absolute() / 'memory'})",
                                          *(f"read_file({p})" for p in secret_paths(home, repos) if "*" not in p)]}}
     return ["agy", "-p", prompt, "--add-dir", str(folder), "--agent", "cos-teammate", "--model", harness["model"],
             *(["--effort", harness["effort"]] if harness["effort_given"] else []), "--sandbox",
@@ -770,18 +772,12 @@ def merge(memory, base, mine, unread, modes):
     only while memory holds base's, and each dir that leaves empty goes with it; then a note it added or changed is
     taken whole while memory holds base's (or none), else merged with memory's (union). Removals go first, so a note
     takes the place of a dir, or of a note whose name differs only in case on a disk that ignores case. A note that
-    fails, or whose path in memory could not be read, is named on stderr and the others still go. One whose name or
-    path is a credential's (secret) is named on stderr, unsaved, and then the run's removals wait for a later run."""
+    fails, or whose path in memory could not be read, is named on stderr and the others still go."""
     current, closed, _ = regular_files(memory)
     under = lambda paths, name: paths & {name, *map(str, PurePosixPath(name).parents)}
-    # Never saved, since another run's harness reads memory/ past its own secret check; and while one waits, no
-    # removal goes either, so a note moved to such a name keeps its old place.
-    refused = sorted(name for name in mine if mine[name] != base.get(name) and secret(name))
-    for name in refused:
-        print(f"cos teammate: {memory / name} not saved: its name or path is a credential's", file=sys.stderr, flush=True)
-    removed = [] if refused else sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
-                                        and (current.get(name) == base[name] or under(closed, name)))
-    for name in [*removed, *sorted(n for n in mine if mine[n] != base.get(n) and n not in refused)]:
+    removed = sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
+                     and (current.get(name) == base[name] or under(closed, name)))
+    for name in [*removed, *sorted(name for name in mine if mine[name] != base.get(name))]:
         old, new, now = base.get(name), mine.get(name), current.get(name)
         try:
             if under(closed, name):

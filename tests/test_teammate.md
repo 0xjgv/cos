@@ -64,8 +64,6 @@ A note or dir of the copy the merge cannot read (mode 000) is kept, not removed,
 A note `memory/` cannot read when the run ends (mode 000) is left as it is, with one stderr line.
 Nothing under a `.git` in `memory/`, `.Git` included, is copied to a run, and nothing a run writes under one is saved.
 A file whose name a save draws for its temp stays.
-A note a run saves under a credential's name or path (`.NETRC`, `keys/id.pem`) is one stderr line, unsaved.
-A note a run moves to such a name stays where it was, since a run with a refused note removes nothing.
 A note that replaces a dir of notes is saved, as is one renamed only in case, where the disk ignores case.
 A saved note keeps its permissions (0600),
 a new note takes its copy's less the umask's bits (0600 stays 0600 and 0664 saves 0644 under umask 022),
