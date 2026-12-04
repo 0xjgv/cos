@@ -44,7 +44,8 @@ def sweep(waits, now):
 def hold(ledger, name, lead):
     """Record in ledger that lead waits on the teammate name while the block runs; nothing without a ledger and a lead,
     or once the ledger's folder is gone. The file is locked before it takes its name, so no reader sees a live ask's
-    file unlocked. Best effort: an OSError leaves the ask unrecorded, never failed or held up."""
+    file unlocked; a staging file a sweep removed before it was locked is made once more. Best effort: an OSError
+    leaves the ask unrecorded, never failed or held up."""
     f = at = None
     if ledger and lead:
         waits = Path(ledger) / "teammate-waits" / name
@@ -56,6 +57,10 @@ def hold(ledger, name, lead):
             at = mine.with_suffix(".tmp")
             f = at.open("w")
             fcntl.flock(f, fcntl.LOCK_EX)
+            if not os.fstat(f.fileno()).st_nlink:  # swept before its lock: an ask stalled over STAGED_S in between
+                f.close()
+                f = at.open("w")
+                fcntl.flock(f, fcntl.LOCK_EX)
             json.dump({"lead": lead, "since": time.time()}, f)
             f.flush()
             os.replace(at, mine)
@@ -75,16 +80,25 @@ def hold(ledger, name, lead):
 def live(root):
     """Each recorded ask in flight in the ledgers under root, as {teammate, ledger (its folder's name), lead, since,
     queue}: queue counts the recorded asks in flight on the same teammate, from any ledger under root, that started
-    before it. A file that cannot be read is skipped."""
-    found = []
-    for path in Path(root).glob("*/teammate-waits/*/*.json"):
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError), path.open() as f:
-            if held(f):
-                w = json.load(f)
-                found.append({"teammate": path.parent.name, "ledger": path.parents[2].name, "lead": str(w["lead"]),
-                              "since": float(w["since"])})
+    before it, each file once, so a ledger reached twice (a symlink beside it) is listed under both names and counted
+    once. A ledger or file that cannot be read is skipped."""
+    found, files, ledgers = [], {}, []
+    with contextlib.suppress(OSError):
+        ledgers = list(Path(root).iterdir())
+    for ledger in ledgers:
+        try:
+            paths = list(ledger.glob("teammate-waits/*/*.json"))
+        except OSError:
+            continue
+        for path in paths:
+            with contextlib.suppress(OSError, ValueError, KeyError, TypeError), path.open() as f:
+                if held(f):
+                    w, st = json.load(f), os.fstat(f.fileno())
+                    found.append({"teammate": path.parent.name, "ledger": ledger.name, "lead": str(w["lead"]),
+                                  "since": float(w["since"])})
+                    files[st.st_dev, st.st_ino] = found[-1]
     for w in found:
-        w["queue"] = sum(o["teammate"] == w["teammate"] and o["since"] < w["since"] for o in found)
+        w["queue"] = sum(o["teammate"] == w["teammate"] and o["since"] < w["since"] for o in files.values())
     return found
 
 

@@ -657,6 +657,20 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
         self.assertEqual(self.to(), [CHIEF_AT])
 
+    def test_a_task_with_no_lead_is_not_silenced_by_the_wait_of_a_lead_named_like_it(self):
+        # The task a is the chief's own; a, login's lead, asks the reviewer.
+        missed = "b" * 40 + "/conflict/"
+        self.ledger(("login", {}), ("a", {"lead": "", "lead_conversation": "", "pr": self.PR}), leads={"login": "a"})
+        self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40),
+                                         subscribers=[{"conv": CHIEF, "status": "offline", "via": "watch"}],
+                                         missed={"key": missed, "packet": "WAKE conflict"})
+        self.teammate_ask(self.t - 10 * MIN)
+        dry = self.tick(argv=())
+        self.assertIn("cos-x/login: waiting on reviewer", dry)
+        self.assertNotIn("cos-x/a: waiting", dry)
+        self.tick()
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
+
     def test_a_flagged_pr_whose_lead_has_no_live_pane_goes_to_the_chief(self):
         last = self.read(flags=("review-threads",))
         # Delivered to its lead before it died: the key stays delivered, so the PR never sets missed.

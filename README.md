@@ -927,7 +927,7 @@ leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in 
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, read failed, or a PR that ended, `next: close`),
 then since last look: PRs that merged or closed in the last 24 hours.
 A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
-`<n>` counts the earlier recorded lead asks of that teammate still in flight in this machine's ledgers; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
+`<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
 
 **Every ledger.** `cos board --all` prints one section per ledger,

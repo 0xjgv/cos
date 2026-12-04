@@ -156,7 +156,7 @@ def show_tasks(board, env, objects, live, one_line):
     up, activity = from_rex(rows, workers, env)
     in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
     for t, *_ in rows:
-        w = teammate_waits.current(in_flight, env["LEDGER_DIR"], t.get("lead") or t["id"], time.time())
+        w = prstate.has_lead(t) and teammate_waits.current(in_flight, env["LEDGER_DIR"], t["lead"], time.time())
         if w:
             # A lead in a teammate ask sits in one tool call, which Rex reads as hung: it waits, and is not stuck.
             shown, prompt, state = activity.get(t["id"], (None, "", "unknown"))

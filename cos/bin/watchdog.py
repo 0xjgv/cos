@@ -227,7 +227,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             wake = missed or (s.get("wake_key") if gone else None)
             if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
                 continue
-            if waiting.current(waiting.live(Path(ledger).parent), ledger, t.get("lead") or t["id"], now()):
+            if led and waiting.current(waiting.live(Path(ledger).parent), ledger, t["lead"], now()):
                 continue
             item = "orphan:" + hashlib.sha256(f"{url}\n{wake}".encode()).hexdigest()[:16]
             if (recs.get(key) or {}).get("told") == item:
@@ -281,7 +281,7 @@ def watch(ledger, live, recs, save, auto):
         key = f"{label}/{t.get('id')}"
         kept.add(key)
         try:
-            asking = waiting.current(in_flight, ledger, t.get("lead") or t.get("id"), t0)
+            asking = waiting.current(in_flight, ledger, t["lead"], t0) if prstate.has_lead(t) else None
             conv, pane = scope(t, live, items, asking)
             r = recs.get(key)
             if r and conv and r.get("gen") != conv:  # a new conversation starts fresh

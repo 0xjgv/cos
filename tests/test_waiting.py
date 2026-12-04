@@ -67,6 +67,44 @@ class Waiting(unittest.TestCase):
         self.assertEqual(got, {"t1": ("reviewer", "cos-y", 0), "t2": ("reviewer", "cos-x", 1),
                                "t3": ("optimizer", "cos-x", 0), "t4": ("reviewer", "cos-x", 2)})
 
+    def test_a_ledger_reached_twice_lists_its_waits_under_both_names_and_queues_each_once(self):
+        (self.root / "cos-link").symlink_to(self.ledger)
+        with contextlib.ExitStack() as stack:
+            self.hold(stack, "ana", at=AT)
+            self.hold(stack, "bea", at=AT + 60)
+            got = sorted((w["ledger"], w["lead"], w["queue"]) for w in waiting.live(self.root))
+        self.assertEqual(got, [("cos-link", "ana", 0), ("cos-link", "bea", 1), ("cos-x", "ana", 0), ("cos-x", "bea", 1)])
+
+    def test_a_ledger_that_cannot_be_listed_drops_only_its_own_waits(self):
+        bad, glob = self.root / "cos-bad", Path.glob
+
+        def failing(path, pattern, **kw):
+            for found in glob(path, pattern, **kw):
+                if bad in found.parents:
+                    raise OSError(errno.EIO, "Input/output error")
+                yield found
+        bad.mkdir()
+        with contextlib.ExitStack() as stack:
+            self.hold(stack, "ana")
+            self.hold(stack, "bea", ledger=bad)
+            with mock.patch.object(Path, "glob", failing):
+                self.assertEqual([w["lead"] for w in waiting.live(self.root)], ["ana"])
+
+    def test_a_staging_file_swept_before_its_lock_is_made_again_and_the_wait_recorded(self):
+        flock, swept = fcntl.flock, []
+
+        def stalled(f, op):
+            if op == fcntl.LOCK_EX and not swept:  # another ask's sweep removes it between its open and its lock
+                swept.append(Path(f.name))
+                swept[0].unlink()
+            return flock(f, op)
+        with contextlib.ExitStack() as stack:
+            with mock.patch.object(fcntl, "flock", stalled):
+                self.hold(stack, "ana", at=AT)
+            self.assertEqual([p.suffix for p in swept], [".tmp"])
+            self.assertEqual([(w["lead"], w["since"]) for w in waiting.live(self.root)], [("ana", AT)])
+        self.assertEqual(self.files(), [])
+
     def test_a_killed_ask_leaves_no_live_wait_and_the_next_ask_removes_its_file(self):
         code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import waiting\n"
                 f"with waiting.hold({str(self.ledger)!r}, 'reviewer', 'ana'):\n"

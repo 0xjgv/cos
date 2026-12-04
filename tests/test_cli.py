@@ -663,11 +663,11 @@ class DoctorTests(unittest.TestCase):
         self.assertIn(chiefs, self.problems(self.doctor()))
 
     def test_a_stuck_pr_whose_lead_waits_on_a_teammate_under_an_hour_is_not_filed(self):
-        """login's lead, ana, sits in a `cos teammate ask` of the reviewer; the task ana, led by bea, does not."""
+        """login's lead, ana, sits in a `cos teammate ask` of the reviewer; the task ana, the chief's own, does not."""
         self.real_ledger()
         login, ana = PR212, "https://github.com/0xjgv/cos/pull/213"
         self.task("cos-b", "login", lead="ana", pr=login, owner="claude-code:ana")
-        self.task("cos-b", "ana", lead="bea", pr=ana, owner="claude-code:bea")
+        self.task("cos-b", "ana", pr=ana)
         stub(self.bin, "rex-agents", """echo '{"workers": []}'""")
         self.prs({url: {"last": pr_read(url, 60, flags=["conflict"], flags_since=iso(40 * 60))} for url in (login, ana)})
         for started_s, filed in ((50 * 60, [ana]), (61 * 60, [ana, login])):
