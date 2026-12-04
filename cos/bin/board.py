@@ -5,8 +5,9 @@ changed in the last 24h, then the open requests.
   cos board [--live] [--all]
 
 It reads the ledger (ledger board --all), the leads' panes from Rex (rex-agents status --all, then each lead's own
-pane) and one admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it
-(PR.last); the requests, grouped by owner, come from the ledger alone. No gh call and no write;
+pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, and a hung pane reads working) and one
+admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
+grouped by owner, come from the ledger alone. No gh call and no write;
 when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
 open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
 exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
@@ -25,6 +26,7 @@ from pathlib import Path
 import effects
 import ingress
 import prstate
+import waiting as teammate_waits  # board's waiting() is the human's
 
 USAGE = "usage: cos board [--live] [--all]"
 
@@ -152,6 +154,15 @@ def show_tasks(board, env, objects, live, one_line):
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
+    in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
+    for t, *_ in rows:
+        w = prstate.has_lead(t) and teammate_waits.current(in_flight, env["LEDGER_DIR"], t["lead"], time.time())
+        if w:
+            # A lead in a teammate ask sits in one tool call, which Rex reads as hung: it waits, and is not stuck.
+            shown, prompt, state = activity.get(t["id"], (None, "", "unknown"))
+            state = "working" if state in ("hung", "unknown") else state
+            line = teammate_waits.line(w)
+            activity[t["id"]] = (f"{pane_line(state)}, {line}" if shown else line, prompt, state)
     print(prstate.board(prs, " ".join(up), rows, board.get("inbox"), activity, human, merging(rows, prs, env)))
     return 0
 

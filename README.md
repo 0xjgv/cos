@@ -725,6 +725,10 @@ The asker decides whether a question continues an earlier answer's thread; any o
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
+  An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
+  An ask with either unset records nothing.
+  The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait; the next ask on that teammate from that ledger removes such a file, and a staging file (`<id>.tmp`) no one holds that is over a minute old.
+  For an hour from its start, the wait keeps `cos watchdog` and `cos doctor --alert` off the lead, and `cos board` shows it (see Lead watchdog).
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was logged less than a day ago; if the resumed run fails, the question is answered fresh once.
   An unknown or older id answers fresh, with one note on stderr.
@@ -922,6 +926,8 @@ It groups each open task under needs the human (ready to merge, held by `after=`
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, read failed, or a PR that ended, `next: close`),
 then since last look: PRs that merged or closed in the last 24 hours.
+A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
+`<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
 
 **Every ledger.** `cos board --all` prints one section per ledger,
@@ -1416,8 +1422,10 @@ Sending the note over Reason leaves `/restart` the one thing typed, which narrow
 
 **Lead watchdog.** `cos watchdog --auto` chases a lead with no PR that has gone quiet: first one nudge to the lead, then a Reason message to its chief, then a pop-up to you.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
-It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open inbox item on its task, from it or to it, whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
+It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open inbox item on its task, from it or to it, and no `cos teammate ask` in flight that started under an hour ago, whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
 Such an item means the lead waits on someone: an ask it filed, its question its chief passed on to you, or an answer not yet delivered.
+So does a teammate ask (see Teammates): the lead sits in it with no write for as long as the teammate's queue and answer take, and `cos watchdog` alone prints `waiting on <teammate> since <HH:MM>Z (queue <n>)` for it.
+An ask an hour old silences nothing, so a lead still waiting then is chased as any other.
 A Claude Code lead is read from Claude Code's registry for the pid in its pane's foreground, as Stale sessions reads it, with its transcript and its subagents' transcripts (`<config>/projects/<dir>/<sessionId>/subagents/*.jsonl`); a Codex or agy lead from its Rex pane's status records.
 Four kinds of quiet open an incident: `idle` for 4 minutes, counted from the registry's last status change or the last transcript write (a Rex pane idle or done), nudges the lead;
 `waiting` for 150 seconds (a permission prompt; a Rex pane blocked) goes to its chief, the prompt in the message;
@@ -1448,7 +1456,7 @@ When that object lists no entry for the task's lead conversation, in any status,
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
 A PR read open whose wake no live session takes is `missed` (no subscriber could take it), or flagged or ready to merge while the lead has no live pane (a wake delivered before the lead died stays delivered and never sets `missed`, and a ready head is no wake);
-one that another active subscriber owns is not, since that session holds the wake.
+one that another active subscriber owns is not, since that session holds the wake, and neither is one whose lead has a `cos teammate ask` in flight that started under an hour ago.
 For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex digits of the SHA-256 of the PR and wake key (a wake key can outrun the 128 characters an item key holds), and rings the chief with the same text.
 The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
@@ -1519,6 +1527,7 @@ A PR never read in full is not late: no session has subscribed it yet.
 `PR.last` holds `flags_since`, when its head was first read with flags, kept while that head keeps flags and reset by a new head.
 A PR read open, and not late, is stuck when its flags have stood past its bound with no push since by any subscriber (`push.at`); a late read is the Poller's lag, not a stuck PR.
 The bound is two of the Poller's reads plus the wall time of the newest `cos check` log in its task's worktree (`# exit: N wall_seconds: W`; none counts 0), since its lead may sit in a check that long.
+A PR whose lead has a `cos teammate ask` in flight that started under an hour ago is not stuck: the lead sits in that ask, queued behind the other asks on that teammate.
 Each stuck PR is one problem per head, keyed `stuck:<hash of the PR and head>` and filed in its task's ledger.
 It names the flags, the age, the bound and how it is made, and the lead's pane as `cos board` reads it from Rex (unknown when Rex does not answer).
 It says what to do: the steps its WAKE named (a conflict: merge the base in), or, with no pane, resume the lead (`cos revive`) or reassign the task.

@@ -32,6 +32,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from cos import __commit__, __version__, cli  # noqa: E402
+from cos.bin import waiting  # noqa: E402
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
 
@@ -660,6 +661,22 @@ class DoctorTests(unittest.TestCase):
         chiefs = want.split("; lead t212's pane")[0] + "; no lead, the chief owns it; do: merge main in and resolve " \
             "the conflicts, then push"
         self.assertIn(chiefs, self.problems(self.doctor()))
+
+    def test_a_stuck_pr_whose_lead_waits_on_a_teammate_under_an_hour_is_not_filed(self):
+        """login's lead, ana, sits in a `cos teammate ask` of the reviewer; the task ana, the chief's own, does not."""
+        self.real_ledger()
+        login, ana = PR212, "https://github.com/0xjgv/cos/pull/213"
+        self.task("cos-b", "login", lead="ana", pr=login, owner="claude-code:ana")
+        self.task("cos-b", "ana", pr=ana)
+        stub(self.bin, "rex-agents", """echo '{"workers": []}'""")
+        self.prs({url: {"last": pr_read(url, 60, flags=["conflict"], flags_since=iso(40 * 60))} for url in (login, ana)})
+        for started_s, filed in ((50 * 60, [ana]), (61 * 60, [ana, login])):
+            with self.subTest(started_s=started_s), contextlib.ExitStack() as ask:
+                with mock.patch("time.time", return_value=time.time() - started_s):
+                    ask.enter_context(waiting.hold(self.state / "cos-b", "reviewer", "ana"))
+                got = self.doctor("--alert")
+                self.assertEqual(got.stderr, "")
+                self.assertEqual([i["key"] for i in self.inbox("cos-b")], [cli._stuck_key(u, "c" * 40) for u in filed])
 
     def test_a_failed_admin_read_keeps_the_poller_and_stuck_keys_so_an_answered_item_is_not_filed_again(self):
         """The chief answered the lag's item; Restate's admin is down for one run, then the lag still stands."""

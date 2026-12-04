@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -140,14 +141,15 @@ class Watchdog(unittest.TestCase):
         self.log.parent.mkdir(parents=True)
         self.log.write_text("{}\n")
 
-    def ledger(self, *tasks, asks=()):
+    def ledger(self, *tasks, asks=(), leads=None):
+        """The ledger's tasks, each led by its namesake unless leads names another."""
         events = []
 
         def ev(kind, actor="driver", **f):
             events.append({"seq": len(events) + 1, "v": 3, "at": "2026-12-01T10:00:00Z", "actor": actor,
                            "kind": kind, **f})
         for task, fields in tasks:
-            ev("new", task=task, title=f"Task {task}", lead=task)
+            ev("new", task=task, title=f"Task {task}", lead=(leads or {}).get(task, task))
             ev("set", task=task, fields=dict({"state": "active", "owner": CHIEF, "lead_conversation": LEAD}, **fields))
         for a in asks:
             ev("ask", options=[], **a)
@@ -195,6 +197,20 @@ class Watchdog(unittest.TestCase):
     def record(self):
         f = self.tmp / "state/.sessions/watchdog.json"
         return json.loads(f.read_text()) if f.exists() else {}
+
+    def teammate_ask(self, since, lead="a"):
+        """lead's `cos teammate ask` of reviewer, in flight since since in a process of its own: killing that process
+        is the ask dying."""
+        code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import waiting\n"
+                f"time.time = lambda: {since!r}\n"
+                f"with waiting.hold({str(self.dir)!r}, 'reviewer', {lead!r}):\n"
+                "    print('held', flush=True); time.sleep(600)")
+        ask = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(ask.stdout.close)
+        self.addCleanup(ask.wait)
+        self.addCleanup(ask.kill)
+        self.assertEqual(ask.stdout.readline(), "held\n")
+        return ask
 
     # Each class at its threshold, and nothing below it.
 
@@ -409,6 +425,41 @@ class Watchdog(unittest.TestCase):
                 self.tick(MIN)
                 self.assertEqual(self.sent(), [])
 
+    def test_a_lead_waiting_on_a_teammate_is_left_alone_for_an_hour(self):
+        self.claude("busy", 40 * MIN)  # a `cos teammate ask` in the foreground: no write while it waits
+        self.teammate_ask(self.t - 40 * MIN)
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        self.assertIn("cos-x/a: waiting on reviewer since 13:06Z (queue 0)\n", self.tick(argv=()))
+        self.tick(20 * MIN - 1)
+        self.assertEqual(self.sent(), [])
+        self.tick(1)
+        self.assertEqual(self.to(), [CHIEF_AT], "an hour on, the wait silences nothing")
+
+    def test_a_lead_whose_teammate_ask_died_or_is_another_leads_is_watched(self):
+        self.claude("busy", 40 * MIN)
+        ask = self.teammate_ask(self.t - 10 * MIN)
+        self.teammate_ask(self.t - 10 * MIN, lead="b")
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        ask.send_signal(signal.SIGKILL)
+        ask.wait()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_a_wait_silences_the_task_its_lead_runs_not_the_task_named_like_its_lead(self):
+        # login is led by a, whose pane this is; the task a is led by bea, which runs no pane here.
+        self.ledger(("login", {}), ("a", {}), leads={"login": "a", "a": "bea"})
+        self.claude("busy", 40 * MIN)
+        by_lead = self.teammate_ask(self.t - 10 * MIN)
+        self.teammate_ask(self.t - 10 * MIN, lead="login")  # login's id, which names no lead
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        by_lead.send_signal(signal.SIGKILL)
+        by_lead.wait()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
     def test_a_lead_that_exited_cleanly_or_has_no_single_pane_is_out_of_scope(self):
         self.claude("idle", 30 * MIN)
         end = self.tmp / "state/.sessions/ended" / LEAD
@@ -591,6 +642,34 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.items()[-1], ("driver", self.orphan(again), "open"))
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.restate.sent, [])
+
+    def test_a_missed_wake_is_not_filed_while_its_lead_waits_on_a_teammate(self):
+        missed = "b" * 40 + "/conflict/"
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[gone],
+                     missed={"key": missed, "packet": "WAKE conflict"})
+        ask = self.teammate_ask(self.t - 10 * MIN)
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        ask.send_signal(signal.SIGKILL)
+        ask.wait()
+        self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_a_task_with_no_lead_is_not_silenced_by_the_wait_of_a_lead_named_like_it(self):
+        # The task a is the chief's own; a, login's lead, asks the reviewer.
+        missed = "b" * 40 + "/conflict/"
+        self.ledger(("login", {}), ("a", {"lead": "", "lead_conversation": "", "pr": self.PR}), leads={"login": "a"})
+        self.restate.prs[self.PR] = dict(last=self.read(flags=("conflict",), sha="b" * 40),
+                                         subscribers=[{"conv": CHIEF, "status": "offline", "via": "watch"}],
+                                         missed={"key": missed, "packet": "WAKE conflict"})
+        self.teammate_ask(self.t - 10 * MIN)
+        dry = self.tick(argv=())
+        self.assertIn("cos-x/login: waiting on reviewer", dry)
+        self.assertNotIn("cos-x/a: waiting", dry)
+        self.tick()
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
 
     def test_a_flagged_pr_whose_lead_has_no_live_pane_goes_to_the_chief(self):
         last = self.read(flags=("review-threads",))
