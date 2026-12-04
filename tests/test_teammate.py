@@ -438,7 +438,8 @@ class OtherHarnessTest(RepoTest):
                              (".codex/history.jsonl", True), (".codex/hooks/.aws/credentials", True),
                              (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True),
                              (".codex/hooks/stop/.aws/credentials", True), (".codex/.env.example", True),
-                             (".\u017fsh/config", True)):  # \u017f, long s, casefolds to s
+                             (".\u017fsh/config", True), (".env.d/setting", True),
+                             (".codex/hooks/x/.codex/hooks/y/auth.json", True)):  # \u017f, long s, casefolds to s
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
@@ -459,12 +460,11 @@ class OtherHarnessTest(RepoTest):
             (self.repo / path).write_text("{}\n")
         self.git("add", ".codex", cwd=self.repo)
         self.git("commit", "-qm", "codex hooks", cwd=self.repo)
-        (self.home / ".codex/hooks").mkdir(parents=True)  # the teammate's own folder reads alike
-        (self.home / ".codex/hooks.json").write_text("{}\n")
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
         self.assertEqual(self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)[0][0], "ANSWER: 7")
-        (self.home / ".codex/history.jsonl").write_text("{}\n")
-        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.home / '.codex/history.jsonl'))}"):
+        (self.home / ".codex/hooks").mkdir(parents=True)  # the teammate's own folder has no hooks exception
+        (self.home / ".codex/hooks/x.sh").write_text("{}\n")
+        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.home / '.codex/hooks/x.sh'))}"):
             self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail(f"{args[0]} ran"))
 
     def test_a_snapshot_whose_head_moved_after_its_check_is_refused(self):
