@@ -1334,8 +1334,9 @@ one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped
 A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait;
 clearing it, as the item asks, leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
 An open item keyed `fired:<task>` that is not on the task from `cos` to the driver (on another task, or a human's or chief's ask on it) is no FIRED item: a set leaves it open and it consumes no arming,
-and while it is open `ledger fire` refuses with `key_conflict`,
-and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others.
+and while it is open a trigger otherwise due gets `key_conflict` from `ledger fire`,
+and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others;
+an open ask on a request itself makes the request `waiting`, so its `when` waits (`not_due`, printing nothing) until the ask is answered.
 cos only tells the chief: starting the work stays the chief's.
 `cos promises` alone prints each held promise and blocked task's `wait_for`, each term and whether it holds now, and what `--auto` would fire or that it fired already (`ledger board --json` gives a task whose `wait_for` fired since it was set `armed: null`); it writes and sends nothing.
 `cos serve` runs `--auto` each minute on every machine, over its own ledgers, unless `cos machine --write --auto-promises off` (read each minute, so with no restart) or `COS_AUTO_PROMISES=0` in its environment switches it off.
