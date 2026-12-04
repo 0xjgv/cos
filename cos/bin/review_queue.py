@@ -757,6 +757,9 @@ def choices(item):
     return got + [reject] if len(got) == 1 else got
 
 
+BLANKS = " \t\n\r\v\f"  # what cos evidence's [[:space:]] is in the C locale it parses a brief check in
+
+
 def unasked(item):
     """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
     <worktree>/.cos/brief-check/<head>.md as cos evidence reads it: an UNASKED line is `- R<n>: <rule> | UNASKED` under
@@ -787,24 +790,24 @@ def unasked(item):
     rules, section, ids, none = {}, "", [], False
     # Headings stripped as every line is, as cos evidence reads them, and one Rules heading alone, so no second one
     # can hide a rule; a byte that is no UTF-8 anywhere fails cos evidence's whole file.
-    stripped = [line.rstrip() for line in lines]
+    stripped = [line.rstrip(BLANKS) for line in lines]
     headers = set(stripped) >= {"## Rules", "## Writers", "## Deleting paths"} and stripped.count("## Rules") == 1
     bad = any(re.search("[\udc80-\udcff]", line) for line in lines)
     for line in lines[1:]:
-        line = line.rstrip()
+        line = line.rstrip(BLANKS)
         if line.startswith("## "):  # Rules is the first heading and runs to the next, as in cos evidence
-            bad = bad or not section and line != "## Rules"
+            bad = bad or not section and line != "## Rules" or section == "rules" and line != "## Writers"
             section = "rules" if not section and line == "## Rules" else "done"
         elif section != "rules" or not line:
             continue
         elif re.search("[\udc80-\udcff]", line):  # a byte that is no UTF-8: cos evidence refuses the line, so the count
             # is incomplete
             bad = True
-        elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
+        elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line, re.ASCII):
             ids.append(m[1])
             rule = prstate.one_line(m[2])
             rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
-        elif m := re.fullmatch(r'- (R[0-9]+): .*\S.* \| asked by: ".*\S.*"', line):
+        elif m := re.fullmatch(r'- (R[0-9]+): .*\S.* \| asked by: ".*\S.*"', line, re.ASCII):
             ids.append(m[1])
         elif line == "(none)":
             none = True

@@ -1699,6 +1699,11 @@ class Questions(unittest.TestCase):
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
             f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\r\n(none)\n")
         self.assertEqual(question(brief), want)
+        # A no-break space is no blank: `## Rules\xa0` after Rules is a heading other than Writers, so incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Rules\xa0\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+            "(none)\n## Deleting paths\n(none)\n", encoding="utf-8")
+        self.assertEqual(question(brief), warned)
         for first in ("## Rules ", "## Rules\r"):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
                 f"# sha: {'1' * 40}\n{first}\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"

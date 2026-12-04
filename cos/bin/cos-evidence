@@ -117,6 +117,8 @@ else
     [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
   fi
   bc="$wt/.cos/brief-check/$head.md"
+  # The C locale for the parse below: [[:space:]] is ASCII blanks alone in it, as review_queue.py's unasked() strips.
+  locale=${LC_ALL-unset} LC_ALL=C
   if [[ ! -f $bc ]]; then
     problem "rules: no brief check file at ${head:0:7}: $bc"
   elif [[ $(head -n 1 "$bc") != "# sha: $head" ]]; then
@@ -138,7 +140,8 @@ else
     while IFS= read -r line || [[ -n $line ]]; do  # a last line with no newline is read too
       line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
       if [[ $line == "## "* ]]; then  # Rules is the first heading and runs to the next; what follows goes ungated
-        if [[ $section == rules ]]; then
+        if [[ $section == rules ]]; then  # Writers alone ends Rules, so no look-alike heading can hide rules after it
+          [[ $line == "## Writers" ]] || problem "rules: $bc's heading after Rules is $line, not ## Writers"
           section=done
         elif [[ -z $section && $line == "## Rules" ]]; then
           section=rules
@@ -182,6 +185,7 @@ else
     fi
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
+  if [[ $locale == unset ]]; then unset LC_ALL; else LC_ALL=$locale; fi
 fi
 # The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
 # by another model family than the task's, at the PR head or at an earlier one whose change the head keeps through

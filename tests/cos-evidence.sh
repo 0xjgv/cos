@@ -341,10 +341,18 @@ printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers" '```' "## Rules" "-
 refuses "a fenced example under Writers with its own ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
 printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
   "## Deleting paths" "(none)" >"$bcf"
-refuses "a second ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+refuses "a second ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's heading after Rules is ## Rules, not ## Writers"
 printf '%s\n' "# sha: $sha" "## Rules " "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
   "## Deleting paths$(printf '\r')" "(none)" >"$bcf"
-refuses "a second ## Rules, the first with a trailing blank" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+refuses "a second ## Rules, the first with a trailing blank" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's heading after Rules is ## Rules, not ## Writers"
+for lc in C en_US.UTF-8; do  # a no-break space is no blank to either reader, in any locale
+  printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules$(printf '\302\240')" "- R2: a 404 drops the row | UNASKED" \
+    "## Writers" "(none)" "## Deleting paths" "(none)" >"$bcf"
+  LC_ALL=$lc refuses "a no-break space after a ## Rules ($lc)" "cos-evidence: a: rules: $bcf's heading after Rules is \
+## Rules$(printf '\302\240'), not ## Writers"
+done
 briefcheck "(none)"
 printf '%s\n' "## Writers" "- caf$(printf '\351').py:1 now x" >>"$bcf"
 LC_ALL=C refuses "a byte that is no UTF-8, in the C locale" "cos-evidence: a: rules: $bcf is not UTF-8"
@@ -369,7 +377,8 @@ for header in "## Rules" "## Writers" "## Deleting paths"; do
   # With no Writers header, the Writers lines read as more Rules lines.
   [[ $header != "## Writers" ]] || want+="
 cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: \
-<rule> | UNASKED: - .fields.state: bin/x:9 now sets done"
+<rule> | UNASKED: - .fields.state: bin/x:9 now sets done
+cos-evidence: a: rules: $bcf's heading after Rules is ## Deleting paths, not ## Writers"
   refuses "a brief check file with no $header" "$want"
 done
 # A citation is a quoted line of the brief or ticket with something in it: an empty or blank quote, or none, is refused.
