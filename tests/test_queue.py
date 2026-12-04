@@ -1587,13 +1587,16 @@ class Covering(unittest.TestCase):
         self.addCleanup(shutil.rmtree, tmp, True)
         d = {"seq": 4, "kind": "decision", "verdict": "approve", "item": "cos-x:ready:a", "sha": "1" * 40,
              "standing": True}
-        for owner, listed, covered in (("O", None, False), ("O", "o/rr", False), ("O", "o/r/x", False),
-                                       ("O", "o/r", True), ("O", " x/y, O/R ", True), ("Corgea", "corgea/r", False),
-                                       ("corgea", "o/r,CORGEA/R", False), ("CoRgEa", "Corgea/R", False)):
-            with self.subTest(owner=owner, listed=listed):
+        for repo, listed, covered in (("O/R", None, False), ("O/R", "o/rr", False), ("O/R", "o/r/x", False),
+                                      ("O/R", "o/r", True), ("O/R", " x/y, O/R ", True),
+                                      ("Corgea/R", "corgea/r", False), ("corgea/R", "o/r,CORGEA/R", False),
+                                      ("CoRgEa/R", "Corgea/R", False), ("Corgea/fusion", "corgea/fusion", False),
+                                      ("juangaitanv/corgea", "juangaitanv/corgea", False),
+                                      ("JuanGaitanV/CORGEA", "o/r, juangaitanv/Corgea", False)):
+            with self.subTest(repo=repo, listed=listed):
                 (tmp / "machine.json").write_text(json.dumps({"reason": "m", **({"merge_repos": listed}
                                                                                  if listed else {})}))
-                t = {"id": "a", "fields": {"pr": f"https://github.com/{owner}/R/pull/1"}}
+                t = {"id": "a", "fields": {"pr": f"https://github.com/{repo}/pull/1"}}
                 self.assertEqual(review_queue.covering(tmp / "cos-x", t, [d]), d if covered else None)
 
 

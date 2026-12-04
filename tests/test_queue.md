@@ -122,7 +122,11 @@ its text showing the PR,
 base and whole head that approves,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
-`covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma), never for no list, another repo or an entry that is no <owner>/<repo>, and never for a Corgea repo, listed in any case.
+`covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),
+never for no list,
+another repo or an entry that is no <owner>/<repo>,
+and never for a Corgea repo (owner or name corgea),
+listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

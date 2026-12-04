@@ -286,7 +286,7 @@ judges or merges a PR by any other,
 so the repo the merge list admits is the one every GitHub read and the merge name.
 Only a PR whose repo is on the merge list takes one: `merge_repos` in the `machine.json` beside the ledger, `<owner>/<repo>` names joined by commas, which `cos machine --write --merge-repos <owner>/<repo>,...` writes and `off` empties.
 That is the `machine.json` of the state root the ledger is found under: a ledger linked into it from elsewhere takes the root's list, never the one beside its target.
-The list is empty until you write it, and it never admits a Corgea repo (owner `Corgea`, in any case): a write that names one is refused with one line and writes nothing.
+The list is empty until you write it, and it never admits a Corgea repo (owner or name `corgea`, in any case, as `Corgea/fusion` or `<you>/corgea`): a write that names one is refused with one line and writes nothing.
 Only you add a repo to it: a write that adds one passes the same human check as a decision and, inside an agent, is refused with one line and writes nothing, while anyone may remove one or write `off`.
 Off the list the question and `cos queue --serve` offer no Merge when verified,
 `cos decide` points an after= PR at no `--standing`,

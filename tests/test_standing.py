@@ -1071,11 +1071,15 @@ class MergeVerified(unittest.TestCase):
                 r = self.cos("merge-verified")
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertEqual((self.merges(), self.waits()), ([], []))
-        # The same PR and approval in another owner's listed repo is judged; in a Corgea repo, in any case, never.
-        for owner, listed, judged in (("x", "x/r", True), ("Corgea", "Corgea/r", False),
-                                      ("Corgea", "o/r, corgea/R", False), ("cOrGeA", "CORGEA/r", False)):
-            with self.subTest(owner=owner, listed=listed):
-                pr = f"https://github.com/{owner}/r/pull/1"
+        # The same PR and approval in another owner's listed repo is judged; in a Corgea repo (its owner or its
+        # name corgea), in any case, never.
+        for repo, listed, judged in (("x/r", "x/r", True), ("Corgea/r", "Corgea/r", False),
+                                     ("Corgea/r", "o/r, corgea/R", False), ("cOrGeA/r", "CORGEA/r", False),
+                                     ("Corgea/fusion", "Corgea/fusion", False),
+                                     ("juangaitanv/corgea", "juangaitanv/corgea", False),
+                                     ("juangaitanv/CORGEA", "o/r, JuanGaitanV/Corgea", False)):
+            with self.subTest(repo=repo, listed=listed):
+                pr = f"https://github.com/{repo}/pull/1"
                 self.allow(listed)
                 self.append(kind="set", task="a", fields={"pr": pr})
                 self.append(**self.decision("a", self.head, "approve", standing=True, pr=pr, base="main"))

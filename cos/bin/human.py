@@ -116,5 +116,6 @@ def repos(listed):
 
 
 def corgea(repo):
-    """Whether repo, <owner>/<repo> in any case, is Corgea's, whose PRs cos never merges."""
-    return repo.strip().lower().startswith("corgea/")
+    """Whether repo, <owner>/<repo> in any case, is Corgea's (its owner or its name corgea), whose PRs cos never
+    merges."""
+    return "corgea" in repo.strip().lower().split("/")

@@ -85,7 +85,8 @@ a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs, and `--dry-run` runs for anyone: no terminal, `claude` above it, or `LEDGER_AS` set.
 A task whose history cannot be read waiting, with one stderr line, and, unreadable again right before the merge, waiting with that noted.
-A PR whose repo is off the merge list (no list, another repo, an entry that is no <owner>/<repo>) neither judged, noted nor merged; the same PR in another owner's listed repo judged, and in a Corgea repo never, listed in any case.
+A PR whose repo is off the merge list (no list, another repo, an entry that is no <owner>/<repo>) neither judged, noted nor merged;
+the same PR in another owner's listed repo judged, and in a Corgea repo (owner or name corgea, `juangaitanv/corgea` and `Corgea/fusion` among them) never, listed in any case.
 `cos merge-verified --covers <H> <H'>` from a lead's shell (agent markers, no terminal, restate-server unreachable, no ledger),
 in the repo it runs in: `keep:` and exit 0 for H itself,
 a clean merge of main (H as 7 characters, H' as `HEAD`, the base as a ref or an oid) and a merge that resolves a conflict beside the PR's change keeping both;

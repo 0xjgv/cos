@@ -81,7 +81,7 @@ bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-merge yes`;
 `--auto-chief-revive` with no value or `yes`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;
-a write that names a Corgea repo (in any case, beside another or not) refused, the human's too, with one stderr line naming it and nothing written;
+a write that names a Corgea repo (owner or name corgea, in any case, beside another or not) refused, the human's too, with one stderr line naming it and nothing written;
 a write that adds a repo to the merge list (in any case, or after `off`) refused inside an agent (`CLAUDECODE`) with one stderr line naming the repo and the reason and nothing written,
 the other keys in the same write included,
 while naming a listed repo again,

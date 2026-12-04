@@ -552,7 +552,10 @@ class Ledger(unittest.TestCase):
         for listed, url in ((None, "https://github.com/o/r/pull/1"), ("o/other", "https://github.com/o/r/pull/1"),
                             ("Corgea/r", "https://github.com/Corgea/r/pull/1"),
                             ("o/r, CORGEA/R", "https://github.com/corgea/r/pull/1"),
-                            ("cOrGeA/r", "https://github.com/CoRgEa/r/pull/1")):
+                            ("cOrGeA/r", "https://github.com/CoRgEa/r/pull/1"),
+                            ("Corgea/fusion", "https://github.com/Corgea/fusion/pull/1"),
+                            ("juangaitanv/corgea", "https://github.com/juangaitanv/corgea/pull/1"),
+                            ("o/r, JuanGaitanV/Corgea", "https://github.com/juangaitanv/CORGEA/pull/1")):
             with self.subTest(listed=listed, url=url):
                 self.allow(listed)
                 r = standing(url)
