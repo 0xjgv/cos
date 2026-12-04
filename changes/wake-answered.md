@@ -7,15 +7,19 @@ A late report or timer of a key the PR has moved past changes nothing, and `Owne
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
 A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, and a wake that reaches a session again after its ack delay ran out gets a new one.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
-A `git push --dry-run`, `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
+A `git push --dry-run`, a prefix git takes for it (`--dr`, `--dry-ru`), `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
+As in git, the last of `--dry-run`, `--no-dry-run` and `-n` wins, so `git push -n --no-dry-run` subscribes.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
 A candidate backed off from a wake is skipped for the next one not backed off, so an unread first subscriber no longer holds the wake from a live second; the wake holds only when every candidate is backed off.
 A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or went offline count as tried.
 A key that comes back unanswered settles again before it goes, with the packet of the read that brought it back.
 The deliver request carries a `wake` field,
 `{pr, key, ack_s}`,
-and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat within it replies `delivered` and sends nothing,
-while a session that ended and came back is a new Reason session and gets it.
+and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat of its packet text to the same Reason session and address within it replies `delivered` and sends nothing,
+while changed text for the same wake is typed,
+and a session that ended and came back is a new Reason session and gets it.
+The host dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, which it accepts, or past a week, how long it keeps a mark.
+A send Reason only queued for a session gone offline since `who` replies `failed` and marks nothing.
 A host on an earlier build ignores the unknown `wake` key and types every request, so until each machine updates, a wake that comes back unanswered is typed again there.
 The PR's next handler, any but `PR.get`, builds `wakes` from an earlier build's fields and only then clears them, the same records whenever it runs: a `delivered` key is answered (`legacy`), and a `pending` or `missed` key is `stale` with its packet and no send, read or backoff;
 so a PR holding a pending or missed wake at the upgrade has that wake offered once more, and an earlier build's offer or ack timer still on its way matches nothing, the next read offering the wake again.
