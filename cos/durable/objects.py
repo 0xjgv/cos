@@ -450,8 +450,6 @@ async def end(ctx, s, cycle):
         telling = {**telling, sub["owner"]: notice["end"]}
     if telling:
         ctx.set("telling", telling)
-    for name in ("wakes", *LEGACY):
-        ctx.clear(name)
     await close(ctx, subs, told, telling, now)
 
 
@@ -599,7 +597,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
     if s["state"] in ("MERGED", "CLOSED"):
-        ctx.clear("ready")
+        # The PR's wakes and settle end with it, an earlier build's fields too: a reopen settles each key anew.
+        for name in ("ready", "settle", "wakes", *LEGACY):
+            ctx.clear(name)
         if await ctx.get("ended", type_hint=dict):
             unwatch_key(ctx)
         else:
@@ -622,7 +622,14 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         wakes[wake_key] = rec  # the current key is the newest kept
     # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles,
     # with a packet built from the read that settled it and kept while the key stays.
-    if not wake_key or rec and rec["phase"] not in ("stale", "missed") or not await settled(ctx, key, s):
+    if not wake_key or rec and rec["phase"] not in ("stale", "missed"):
+        # A key that needs no offer still moves an unsettled key's settle to it, so that key settles anew if it comes
+        # back; the time the hold began stays (wake_due).
+        if rec and settle and not settle.get("due") and settle["key"] != wake_key:
+            ctx.set("settle", dict(settle, key=wake_key))
+        await save(ctx, wakes)
+        return
+    if not await settled(ctx, key, s):
         await save(ctx, wakes)
         return
     rec = rec or {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}}
@@ -647,6 +654,7 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         if not isinstance(arg["end"], str) or not isinstance(arg.get("ok"), bool) \
                 or arg.get("notice", "missed") not in NOTICES:
             raise restate.TerminalError(f"PR.report: {arg!r} is not {{owner, end: <its end's at>, ok}}")
+        await load(ctx)
         telling = await ctx.get("telling", type_hint=dict) or {}
         if telling.get(who) != arg["end"]:
             return

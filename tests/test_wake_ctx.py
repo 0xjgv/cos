@@ -21,11 +21,13 @@ URL, A, B, C = "https://github.com/o/r/pull/1", "claude-code:c1", "claude-code:c
 LEGACY = ("delivered", "backoff", "missed", "pending", "wake")
 
 
-def read(sha="aaaaaaa1", flags=("ci-failed",), pending=False, note=""):
-    """A PR read, its checks pending or not; note marks the packet the stub builds from it."""
+def read(sha="aaaaaaa1", flags=("ci-failed",), pending=False, note="", failed=()):
+    """A PR read, its checks pending or not, failed the checks it names; note marks the packet the stub builds from
+    it."""
     s = {"state": "OPEN", "number": 1, "title": "t", "url": URL, "branch": "feat", "base": "main", "base_sha": "b" * 40,
          "sha": sha, "flags": list(flags), "threads": [], "comments": [], "note": note,
-         "checks": {"failed": [], "pending": ["e2e"] if pending else [], "rollup": "PENDING" if pending else "FAILURE"}}
+         "checks": {"failed": [{"name": n, "url": f"{URL}/checks/{n}"} for n in failed],
+                    "pending": ["e2e"] if pending else [], "rollup": "PENDING" if pending else "FAILURE"}}
     return dict(s, wake_key=prstate.wake_key(s))
 
 
@@ -64,6 +66,7 @@ class Ctx:
 
     def __init__(self, state, key=URL, pr=None):
         self.state, self.key_, self.pr, self.now, self.id = copy.deepcopy(state), key, pr, 0, "inv_test"
+        self.tick, self.ticks = 0, 0
         self.reads, self.sends, self.runs = [], [], []
 
     def key(self):
@@ -77,8 +80,10 @@ class Ctx:
         return copy.deepcopy(self.state.get(name))
 
     async def time(self):
+        """now, later by tick at each call, as a journaled clock moves on while a handler runs."""
         self.reads.append(copy.deepcopy(self.state))
-        return self.now
+        self.ticks += 1
+        return self.now + self.tick * (self.ticks - 1)
 
     def set(self, name, value):
         self.state[name] = copy.deepcopy(value)
@@ -104,11 +109,12 @@ class Ctx:
 
 
 def drive(spec):
-    """PR handlers run in turn on one state: each step [handler, arg, now]. The state, sends and runs after each."""
+    """PR handlers run in turn on one state: each step [handler, arg, now] or [handler, arg, now, tick], tick the time
+    each ctx.time() call adds. The state, sends and runs after each."""
     from cos.durable import objects
     ctx, steps = Ctx(spec["state"]), []
-    for i, (name, arg, now) in enumerate(spec["steps"]):
-        ctx.now, ctx.id, ctx.sends, ctx.runs = now, f"inv_{i}", [], []
+    for i, (name, arg, now, *tick) in enumerate(spec["steps"]):
+        ctx.now, ctx.tick, ctx.ticks, ctx.id, ctx.sends, ctx.runs = now, (tick or [0])[0], 0, f"inv_{i}", [], []
         got = asyncio.run(getattr(objects, name).__wrapped__(ctx, arg))
         steps.append({"returned": got, "state": copy.deepcopy(ctx.state), "sends": ctx.sends, "runs": ctx.runs})
     return steps
@@ -151,6 +157,23 @@ def offers(step):
     return [(s["key"], s["arg"]["packet"]) for s in step["sends"] if s["handler"] == "offer"]
 
 
+def timers(step):
+    return [s["delay"] for s in step["sends"] if s["handler"] == "timeout"]
+
+
+def reported(who, gen, result="delivered", at=0):
+    return ["report", {"owner": who, "key": K, "gen": gen, "result": result, "why": "", "address": "",
+                       "started": False}, at]
+
+
+def resumed(who, at):
+    return ["session", {"conv": who, "live": True, "person": "me", "pane": f"block:{who[-2:]}", "cwd": "/w"}, at]
+
+
+def took(who, at):
+    return ["subscribe", {"sub": {"conv": who, "via": "watch"}, "take": True}, at]
+
+
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class MigrationTests(unittest.TestCase):
     PENDING = {"key": K, "to": A, "at": "2026-11-01T00:00:00Z", "gen": "inv_old", "phase": "offered", "tried": []}
@@ -177,6 +200,14 @@ class MigrationTests(unittest.TestCase):
                 [got] = steps(legacy, [name, arg, 1000])
                 self.assertEqual(sorted(k for k in LEGACY if k in got["state"]), [])
                 self.assertEqual(got["state"]["wakes"], {K: record(packet="WAKE")})
+
+    def test_a_closed_read_of_an_ended_pr_and_an_end_notices_report_leave_no_earlier_builds_field(self):
+        legacy = {"subscribers": [entry(A)], "last": last(), "ended": {"at": iso(0)}, "delivered": {K: A}}
+        for name, arg in (("observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}),
+                          ("report", {"owner": A, "end": iso(0), "ok": True})):
+            with self.subTest(handler=name):
+                [got] = steps(legacy, [name, arg, 1000])
+                self.assertEqual(sorted(k for k in LEGACY if k in got["state"]), [])
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
@@ -219,6 +250,23 @@ class SettleTests(unittest.TestCase):
                     ["subscribe", {"sub": {"conv": B, "via": "watch"}, "take": True}, 170],
                     ["observe", {"s": read(note="unit e2e"), "cycle": "c3"}, 230])
         self.assertEqual([offers(s) for s in got], [[], [], [], [(A, f"WAKE {K} unit e2e")]])
+
+    def test_a_key_settling_when_an_answered_key_came_between_settles_anew(self):
+        state = {"subscribers": [entry(A)], "last": last(read(sha="ccccccc3")),
+                 "wakes": {L: record(phase="answered", answered={"by": A, "how": "ack", "at": 1, "sha": "ccccccc3"})}}
+        got = steps(state, ["observe", {"s": read(pending=True), "cycle": "c1"}, 100],
+                    ["observe", {"s": read(sha="ccccccc3"), "cycle": "c2"}, 160],
+                    ["observe", {"s": read(), "cycle": "c3"}, 220],
+                    ["observe", {"s": read(), "cycle": "c4"}, 280])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [], [A]])
+
+    def test_a_pr_closed_and_reopened_settles_its_key_anew(self):
+        state = dict(due(packet="P", phase="held", to=A, gen="g0", at=iso(0), tried=[], sent={A: 0}, read={A: 0}),
+                     subscribers=[entry(A)], owner=A)
+        got = steps(state, ["observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}, 100],
+                    ["observe", {"s": read(pending=True), "cycle": "c2"}, 160],
+                    ["observe", {"s": read(), "cycle": "c3"}, 220])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [A]])
 
     def test_a_resume_while_a_missed_key_is_back_settling_prints_nothing(self):
         state = dict(due(packet="WAKE lint", phase="missed", sent={A: 0}, read={A: 0}),
