@@ -51,6 +51,7 @@ Two runs that save notes at once keep both notes and both index lines, merged by
 A note a run removes goes while `memory/` holds what the run was given, and stays when another run changed it meanwhile.
 A killed run's dir is emptied, its notes and snapshot unsaved, by the next run to start, in its slot or another, while a dir whose slot a run holds stays.
 A harness whose `cos` was killed keeps its slot and dir until it ends: the next run takes another slot, and once the harness ends, that one.
+A slot whose lock cannot be opened is one stderr line, and the run goes on.
 A run past `RUNS` at once waits until one of them ends.
 A link or FIFO a run leaves in its copy saves nothing it points to.
 Nothing is written through a link in `memory/`: a note saved at a link's path replaces the link, and one under a linked dir is one stderr line, unsaved.
@@ -59,7 +60,11 @@ A note `memory/` cannot read when the run ends (mode 000) is left as it is, with
 Nothing under a `.git` in `memory/`, `.Git` included, is copied to a run, and nothing a run writes under one is saved.
 A file whose name a save draws for its temp stays.
 A note that replaces a dir of notes is saved, as is one renamed only in case, where the disk ignores case.
-A saved note keeps its permissions (0600), a new note takes its copy's less the umask's bits (0600 stays 0600 and 0664 saves 0644 under umask 022), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
+A saved note keeps its permissions (0600),
+a new note takes its copy's less the umask's bits (0600 stays 0600 and 0664 saves 0644 under umask 022),
+the temp file a save writes is never more open than the note it replaces,
+a run's dir is its owner's alone (0700),
+and a note whose name takes 255 bytes saves.
 A run's start removes an older cos's `tmp/`, `snapshots/` and `agy/` in the state folder, a read-only subtree included, and a relative `COS_STATE` reaches the harness as an absolute path.
 What of them it cannot remove is one stderr line, and the run goes on.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.

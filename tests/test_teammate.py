@@ -1203,7 +1203,8 @@ class ParallelTest(StateTest):
             return real_open(path, flags, mode, **kw)
         with mock.patch.object(teammate.os, "open", side_effect=opens):
             self.at_once(edits)
-        self.assertEqual(sorted(made[self.memory])[0], 0o600)  # tables.md's: never more open than the note
+        # tables.md's is 0600 as the note is, never more open even for a moment; keys.md's and jobs.md's their copies'
+        self.assertEqual(sorted(made[self.memory]), [0o600, 0o600, 0o664])
         tables, keys, jobs = (self.memory / f"{name}.md" for name in ("tables", "keys", "jobs"))
         self.assertEqual((modes, tables.read_text(), *(note.stat().st_mode & 0o777 for note in (tables, keys, jobs))),
                          ([0o700], "orders: db2\n", 0o600, 0o600, 0o644))
