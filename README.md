@@ -1333,7 +1333,7 @@ and the ring;
 one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
 A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait;
 clearing it, as the item asks, leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
-An open item keyed `fired:<task>` that `ledger fire` did not file (on another task, or anyone's ask on the task) is no FIRED item: a set leaves it open and it consumes no arming,
+An open item keyed `fired:<task>` that is not on the task from `cos` to the driver (on another task, or a human's or chief's ask on it) is no FIRED item: a set leaves it open and it consumes no arming,
 and while it is open `ledger fire` refuses with `key_conflict`,
 and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others.
 cos only tells the chief: starting the work stays the chief's.
