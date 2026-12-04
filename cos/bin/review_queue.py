@@ -757,6 +757,26 @@ def choices(item):
     return got + [reject] if len(got) == 1 else got
 
 
+def unasked(item):
+    """What ready item's merge question says of the rules its lead's evidence lists as unasked (its rules, all but
+    those removed): the first 3, each cut to 80 characters, and how many more its PR body holds; "" with none, or
+    with no evidence file cos can read. A lead writes them, so they go before the PR the question shows, as its title
+    does: dialog takes the last PR, base and head in the text."""
+    f = (item.get("t") or {}).get("fields") or {}
+    if not (f.get("worktree") and f.get("evidence")):
+        return ""
+    try:
+        doc = json.loads((Path(f["worktree"]) / f["evidence"]).read_text())
+        rules = [prstate.one_line(r["rule"])[:80] for r in doc["rules"] if r["decision"] != "removed"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    if not rules:
+        return ""
+    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
+            f"{'; '.join(rules[:3])}{more}.")
+
+
 def questions(items):
     """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
     at the end of its text ([cos <id>]): the chief's hook reads it there to record the answer (dialog)."""
@@ -772,7 +792,7 @@ def questions(items):
                                         "evidence and check pass there"}] if when_verified(i) else []
             # What a Merge when verified approves, whole: dialog records it only while each is the item's still.
             pr = f"{i['pr']} into {i['base']} at {i['sha']}." if verified else i["pr"]
-            got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {pr} Type something to send it back to "
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{after}{unasked(i)} {pr} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
                         "multiSelect": False})

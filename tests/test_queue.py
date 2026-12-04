@@ -1281,6 +1281,41 @@ class Queue(unittest.TestCase):
         for q in qs:
             self.assertNotIn(q["question"].rsplit(" [cos ", 1)[1], said)
 
+    def test_the_merge_question_lists_the_rules_the_ticket_did_not_ask_for(self):
+        # A lead's evidence file (its task's evidence field, under its worktree) lists the rules its brief check marked
+        # UNASKED: the question names those not removed, the first 3 each cut to 80 characters, before the PR it shows.
+        def evidence(task, text):
+            wt = self.tmp / f"wt {task}"
+            (wt / ".cos").mkdir(parents=True, exist_ok=True)
+            (wt / ".cos/evidence.json").write_text(text)
+            self.append(kind="set", task=task, fields={"worktree": str(wt), "evidence": ".cos/evidence.json"})
+
+        def rules(*given):
+            return json.dumps({"rules": [{"id": f"R{n}", "rule": rule, "decision": decision}
+                                         for n, (rule, decision) in enumerate(given, 1)]})
+
+        evidence("r", rules(("a 404 drops the row", "assumption"), ("an empty page ends the sync", "removed")))
+        evidence("g", rules(("one", "asked #12"), ("a retry waits " + "x" * 80, "assumption"),
+                            ("three\nlines", "assumption"), ("four", "removed"), ("five", "assumption"),
+                            ("six", "assumption")))
+        qs = {q["question"].rsplit(" [cos ", 1)[1]: q["question"] for q in bare(self.asked("p1"))}
+        self.assertEqual(qs["cos-x:ready:r]"], "Merge #1 PR 1? Adds 1 rule the ticket did not ask for: a 404 drops the "
+                                               f"row. https://github.com/o/r/pull/1 into main at {'1' * 40}. Type "
+                                               "something to send it back to its lead with your words as the reason. "
+                                               "[cos cos-x:ready:r]")
+        self.assertEqual(qs["cos-x:ready:g]"], "Merge #2 PR 2? Adds 5 rules the ticket did not ask for: one; a retry "
+                                               f"waits {'x' * 66}; three lines (+2 more in the PR body). "
+                                               f"https://github.com/o/r/pull/2 into main at {'2' * 40}. Type "
+                                               "something to send it back to its lead with your words as the reason. "
+                                               "[cos cos-x:ready:g]")
+        # None left but removed ones, or an evidence file cos cannot read: the question adds nothing.
+        evidence("r", rules(("an empty page ends the sync", "removed")))
+        evidence("g", '{"rules": ')
+        qs = {q["question"].rsplit(" [cos ", 1)[1]: q["question"] for q in self.asked("p2")}
+        self.assertTrue({"cos-x:ready:r]", "cos-x:ready:g]"} <= qs.keys(), qs)
+        for q in qs.values():
+            self.assertNotIn("Adds", q)
+
     def test_the_chiefs_merge_question_merges_at_the_head_shown_holds_or_sends_back(self):
         qs = self.asked("p1")
         self.assertIsNone(self.ask("PreToolUse", qs, "t1"))
@@ -1587,6 +1622,22 @@ class Questions(unittest.TestCase):
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
             self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+
+    def test_a_ready_pr_whose_evidence_lists_no_unasked_rule_adds_nothing_to_its_question(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ready = {"id": "cos-x:ready:r", "kind": "ready", "pr": "https://github.com/o/r/pull/1", "sha": "1" * 40,
+                 "title": "Add x", "task": "r", "base": "main"}
+        want = ("Merge #1 Add x? https://github.com/o/r/pull/1 Type something to send it back to its lead with your "
+                "words as the reason. [cos cos-x:ready:r]")
+        (tmp / "no-rules.json").write_text(json.dumps({"pr": ready["pr"], "sha": ready["sha"]}))
+        (tmp / "none.json").write_text(json.dumps({"rules": []}))
+        for fields in ({}, {"worktree": str(tmp)}, {"worktree": str(tmp), "evidence": "missing.json"},
+                       {"worktree": str(tmp), "evidence": "no-rules.json"}, {"worktree": str(tmp), "evidence": "none.json"}):
+            q, = review_queue.questions([dict(ready, t={"id": "r", "fields": fields})])
+            self.assertEqual(q["question"], want, fields)
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

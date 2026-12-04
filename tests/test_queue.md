@@ -109,6 +109,13 @@ its PR and its base (`via: dialog`) with no merge,
 and recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`),
 each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
+a ready PR's question naming the rules its lead's evidence (its task's `evidence` under its `worktree`) lists as unasked,
+those `removed` aside,
+before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.`,
+and for 5 the first 3 joined by `; `,
+each on one line and cut to 80 characters,
+then `(+2 more in the PR body)`;
+with only removed ones, or an evidence file that is no JSON, it adds nothing;
 and a session with no `COS_ROLE` recording nothing.
 The hooks run there as a chief's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `chief.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
@@ -125,6 +132,7 @@ its text showing the PR,
 base and whole head that approves,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
+A ready PR's question adds nothing for its rules when its task names no worktree or evidence, the evidence file is missing, has no `rules` or an empty list.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),
 never for no list,
 another repo or an entry that is no <owner>/<repo>,
