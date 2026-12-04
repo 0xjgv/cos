@@ -1003,7 +1003,8 @@ On agy (1.5.21) the hook answers `continue` rather than `block`, and agy's next 
 Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
-The hook gives up on restate-server 1.5 s after it starts; an error costs one `hook.log` line, and the stop stands.
+The hook sets the `Owner.stop` socket timeout to 5 s minus its elapsed startup time, with a 10 ms minimum; an error costs one `hook.log` line, and the stop stands.
+A wake that `Owner.stop` named for a hook that gave up first is not named again: `Owner.stop` still marks it.
 
 **Re-request.** When a reviewer's latest review commented or requested changes on an older head,
 they have not approved,
