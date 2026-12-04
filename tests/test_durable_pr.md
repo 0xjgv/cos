@@ -115,7 +115,7 @@ a declined subscriber's end and resume changing nothing,
 a resume recording its new `person`,
 `pane` and `cwd` so the next `deliver` names them,
 a malformed call (a bad `conv`, any `owner`, a `conv` with `delivered` and `key`, `pane` with `live: false`, a non-string `person`) failing terminally,
-and an earlier build's lead entries (the lead's push-made one read as its conversation's, its ledger's binding with no conversation dropped) and the offer its lead `Owner` held made again to that conversation with this read's packet,
+and an earlier build's lead entries (the lead's push-made one read as its conversation's, its ledger's binding with no conversation dropped) and the offer its lead `Owner` held made again to that conversation with its packet,
 delivered,
 and taken offline by its `SessionEnd`;
 `deliver` with a 2 s reply wait: a live session's wake sent to `me/cos-actions` (no `--from`) as `{id, conv, pane, cwd, packet, resume: true, reply, wake: {pr, key, ack_s}}` and delivered there,

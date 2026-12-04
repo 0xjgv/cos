@@ -2,4 +2,8 @@
 `objects.load` rebuilding an earlier build's fields: at every point it awaits, a shared read of the state (`PR.get`, as `Owner.offer` makes) projects the same records, and the old fields are gone at the end;
 an earlier build's `pending` of a key the last read had moved past offered again once a read comes back to that key and settles;
 `PR.decide`, a ledger subscribe of a listed session and `PR.prune` building `wakes` from the old fields too;
-and `PR.report`'s first `delivered` at a fractional time arms the ack timer for the whole ack delay (`COS_ACK_S` 0.5), not less.
+`PR.report`'s first `delivered` at a fractional time arms the ack timer for the whole ack delay (`COS_ACK_S` 0.5), not less.
+A due key that an answered key's read came between settles again before it goes;
+a key back after a read with no flags, its checks still running, not handed out by a `--take` and offered, once a read settles it, with that read's packet;
+a resume while a missed key is back and settling printing nothing;
+and reads of a missed key that no session can take building its packet no more.

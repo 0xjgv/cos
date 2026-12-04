@@ -12,7 +12,7 @@ As in git, the last of `--dry-run`, `--no-dry-run` and `-n` wins, so `git push -
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
 A candidate backed off from a wake is skipped for the next one not backed off, so an unread first subscriber no longer holds the wake from a live second; the wake holds only when every candidate is backed off.
 A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or went offline count as tried.
-A key that comes back unanswered settles again before it goes, with the packet of the read that brought it back.
+A key that comes back unanswered settles again before it goes, whatever key came between, an answered one included, with a packet built from the read that settles it and kept while the key stays, so reads of a missed wake fetch no more CI logs; `cos watch --take` waits for that read too.
 The deliver request carries a `wake` field,
 `{pr, key, ack_s}`,
 and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat of its packet text to the same Reason session and address within it replies `delivered` and sends nothing,

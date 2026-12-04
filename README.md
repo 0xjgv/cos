@@ -868,7 +868,8 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
-A wake nobody answered (Answering without a push) wakes again when its state comes back after another, settled as a new one is and with the packet of the read that brought it back; an answered one never does.
+A wake nobody answered (Answering without a push) wakes again when its state comes back after another, settled as a new one is whatever key came between, with a packet built from the read that settled it and kept while its state stays;
+until that read, `cos watch --take` does not hand it out, and an answered one never comes again.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).

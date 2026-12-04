@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -42,6 +43,15 @@ def record(**fields):
 
 def last(s=None, **more):
     return dict(s or read(), read_at="2026-11-01T00:00:00Z", **more)
+
+
+def due(**wake):
+    """PR state whose current key K is due: its read settled, its record wake."""
+    return {"last": last(), "settle": {"key": K, "first_seen": 0, "due": True}, "wakes": {K: record(**wake)}}
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
 
 
 class Sent(Exception):
@@ -178,6 +188,43 @@ class DeliveryTests(unittest.TestCase):
                       ["report", {"owner": A, "key": K, "gen": "inv_1", "result": "delivered", "why": "",
                                   "address": "", "started": False}, 100.99], ack_s="0.5")
         self.assertEqual([s["delay"] for s in got["sends"] if s["handler"] == "timeout"], [0.5])
+
+
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class SettleTests(unittest.TestCase):
+    """A key's settle and packet: a read moving past a wake drops its packet, the read that brings it back settles
+    again and builds the packet anew, and nothing hands it out before."""
+
+    def test_a_due_key_an_answered_key_came_between_settles_again(self):
+        state = dict(due(packet="P"), subscribers=[entry(A)])
+        state["wakes"][L] = record(phase="answered", answered={"by": A, "how": "ack", "at": 1, "sha": "ccccccc3"})
+        got = steps(state, ["observe", {"s": read(sha="ccccccc3"), "cycle": "c1"}, 100],
+                    ["observe", {"s": read(pending=True), "cycle": "c2"}, 160],
+                    ["observe", {"s": read(), "cycle": "c3"}, 220])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [A]])
+
+    def test_a_take_waits_for_a_key_back_to_settle_and_gets_the_packet_of_the_read_that_settled_it(self):
+        state = dict(due(packet="WAKE lint", phase="held", to=A, gen="g0", at=iso(0), tried=[], sent={A: 0},
+                         read={A: 0}), subscribers=[entry(A), entry(B)], owner=A)
+        got = steps(state, ["observe", {"s": read(flags=()), "cycle": "c1"}, 100],
+                    ["observe", {"s": read(pending=True, note="unit e2e"), "cycle": "c2"}, 160],
+                    ["subscribe", {"sub": {"conv": B, "via": "watch"}, "take": True}, 170],
+                    ["observe", {"s": read(note="unit e2e"), "cycle": "c3"}, 230])
+        self.assertEqual([offers(s) for s in got], [[], [], [], [(A, f"WAKE {K} unit e2e")]])
+
+    def test_a_resume_while_a_missed_key_is_back_settling_prints_nothing(self):
+        state = dict(due(packet="WAKE lint", phase="missed", sent={A: 0}, read={A: 0}),
+                     subscribers=[entry(A, "offline", "no ack")])
+        got = steps(state, ["observe", {"s": read(flags=()), "cycle": "c1"}, 100],
+                    ["observe", {"s": read(pending=True, note="unit e2e"), "cycle": "c2"}, 160],
+                    ["session", {"conv": A, "live": True, "person": "me", "pane": "block:c1", "cwd": "/w"}, 170])
+        self.assertIsNone(got[-1]["returned"]["packet"])
+
+    def test_reads_of_a_missed_key_build_its_packet_no_more(self):
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}),
+                     subscribers=[entry(A, "offline", "no ack")], notified={"aaaaaaa1": True})
+        got = steps(state, *(["observe", {"s": read(), "cycle": f"c{t}"}, t] for t in (1000, 1060, 1120)))
+        self.assertEqual([(s["runs"], offers(s)) for s in got], [([], [])] * 3)
 
 
 if __name__ == "__main__":

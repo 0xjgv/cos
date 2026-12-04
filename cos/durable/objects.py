@@ -369,10 +369,9 @@ async def grace(ctx, s):
 
 async def settled(ctx, key, s):
     settle = await ctx.get("settle", type_hint=dict)
-    sticky_due = bool(settle and settle.get("due"))
-    if sticky_due and settle["key"] == s["wake_key"]:
-        return True
-    due, record = wake_due(s, None if sticky_due else settle, await ctx.time())
+    if settle and settle.get("due"):
+        return True  # observe cleared a due settle of another key
+    due, record = wake_due(s, settle, await ctx.time())
     ctx.set("settle", dict(record, due=True) if due else record)
     if not due:
         ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
@@ -488,10 +487,10 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if owns or answered and not (rec["phase"] in LIVE and rec["to"] != me) \
             and any(s["owner"] == me and s["status"] != "declined" for s in merged or subs):
         ctx.set("owner", me)
-    # The current wake comes to the subscriber first when it was missed, and on a take when it is not answered and
-    # not already offered to it.
-    if rec["phase"] == "missed" \
-            or take and rec["phase"] != "answered" and not (rec["phase"] in LIVE and rec["to"] == me):
+    # The current wake comes to the subscriber first when it was missed, and on a take when it is not answered, not
+    # already offered to it, and settled: its packet built (a key back waits for the read that settles it).
+    if rec["phase"] == "missed" or take and rec["phase"] != "answered" and rec["packet"] \
+            and not (rec["phase"] in LIVE and rec["to"] == me):
         offered = await offer(ctx, wakes, key, first=me)
     else:
         offered = False
@@ -575,7 +574,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     now = await ctx.time()
     since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
-    if s["state"] == "OPEN" and not s["flags"]:
+    # A key that went is due again only once a read of it settles anew, whatever key came between.
+    settle = await ctx.get("settle", type_hint=dict) or {}
+    if s["state"] == "OPEN" and (not s["flags"] or settle.get("due") and settle["key"] != s["wake_key"]):
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
     if s["state"] in ("MERGED", "CLOSED"):
@@ -592,21 +593,23 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     await duty(ctx, s, cycle)
     wakes = await load(ctx)
     wake_key = s["wake_key"] if s["flags"] else None
-    # A read past a wake ends its live offer (its report and timer no longer match), and one with flags makes a missed
-    # wake stale too: each is unanswered, and offered again should its key come back.
+    # A read past an unanswered wake ends its live offer (its report and timer no longer match) and drops its packet:
+    # it is stale, offered again with a new packet should its key come back.
     for k, r in wakes.items():
-        if k != wake_key and (r["phase"] in LIVE or wake_key and r["phase"] == "missed"):
-            wakes[k] = phased(r, "stale")
+        if k != wake_key and r["phase"] != "answered" and (r["phase"] != "stale" or r["packet"]):
+            wakes[k] = phased(r, "stale", packet="")
     rec = wakes.pop(wake_key, None)
     if rec:
         wakes[wake_key] = rec  # the current key is the newest kept
-    # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles, with
-    # this read's packet.
+    # A new key, or one back unanswered (stale, or missed: no session could take it), goes once its read settles,
+    # with a packet built from the read that settled it and kept while the key stays.
     if not wake_key or rec and rec["phase"] not in ("stale", "missed") or not await settled(ctx, key, s):
         await save(ctx, wakes)
         return
-    packet = await ctx.run_typed(f"packet:{wake_key}", build_packet, RUN, s)
-    wakes[wake_key] = dict(rec or {"phase": "stale", "sent": {}, "read": {}, "backoff": {}}, packet=packet)
+    rec = rec or {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}}
+    if not rec["packet"]:
+        rec = dict(rec, packet=await ctx.run_typed(f"packet:{wake_key}", build_packet, RUN, s))
+    wakes[wake_key] = rec
     await offer_again(ctx, wakes, wake_key)
 
 
