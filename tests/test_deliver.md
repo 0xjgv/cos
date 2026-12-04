@@ -61,7 +61,9 @@ a gone session not resumed replying `gone: true`;
 a request naming its `wake` (`{pr, key}`, no `ack_s`) typed into a live session once,
 a repeat of its packet text within the ack delay (`COS_ACK_S`) replying `delivered` with no send,
 a repeat to a new Reason session of the conversation (another `since`) or to another address typed,
-changed packet text for the same wake typed,
+changed packet text for the same wake,
+or the same text for another wake key,
+typed,
 a repeat to a Reason session with no `since` typed each time,
 and the same one typed again past the ack delay;
 a wake carrying the orchestrator's `ack_s` typed again past that delay, not past this host's `COS_ACK_S`;

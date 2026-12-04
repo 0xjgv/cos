@@ -260,12 +260,15 @@ class Deliver(unittest.TestCase):
                 _, calls, _ = self.deliver(id=f"d-{days}-again", wake=wake)
                 self.assertEqual([c["argv"] for c in self.acts(calls)], again)
 
-    def test_a_wake_whose_packet_changed_is_typed_again_within_the_ack_delay(self):
+    def test_a_wake_whose_key_or_packet_changed_is_typed_again_within_the_ack_delay(self):
         self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-        wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": 600}
+        wake, reply_in_thread = ({"pr": PR, "key": "a" * 40 + f"/review-threads/{seen}", "ack_s": 600}
+                                 for seen in ("t1r1", "t1r2"))
         lint, more = "WAKE ci-failed · PR #7\nlint failed", "WAKE ci-failed · PR #7\nunit and e2e failed"
-        for i, (packet, sent) in enumerate(((lint, True), (lint, False), (more, True), (more, False))):
-            reply, calls, _ = self.deliver(id=f"d-{i}", wake=wake, packet=packet)
+        for i, (packet, sent, w) in enumerate(((lint, True, wake), (lint, False, wake), (more, True, wake),
+                                               (more, False, wake), (more, True, reply_in_thread),
+                                               (more, False, reply_in_thread))):
+            reply, calls, _ = self.deliver(id=f"d-{i}", wake=w, packet=packet)
             self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]),
                              ("delivered", [["send", f"lp/s-{NATIVE}", packet]] if sent else []), i)
 

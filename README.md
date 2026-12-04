@@ -1095,7 +1095,9 @@ sends `deliver` (`{id, conv, pane, cwd, packet, resume: true, reply: <the awakea
 the `cos teammate host` of that machine,
 and waits up to `COS_DELIVER_S` seconds (90) for the host to resolve the awakeable with its reply (`{id, result, why}`) at the orchestrator's ingress.
 The host sends the packet to a live pane's session, or resumes a gone one with it as its prompt (see [deliver.py](cos/bin/deliver.py)).
-It types a wake into one session at most once per ack delay, the `ack_s` the request carries from the orchestrator: a request with the same packet text for the same Reason session (its `since`) and address within it replies `delivered` and sends nothing, while changed text is typed.
+It types a wake into one session at most once per ack delay,
+the `ack_s` the request carries from the orchestrator: a request with the same wake key and packet text for the same Reason session (its `since`) and address within it replies `delivered` and sends nothing,
+while another key or changed text is typed.
 It dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, or past a week, how long the host keeps a mark in `deliveries.json`.
 A known limit: a PR closed and reopened inside the ack delay whose wake's packet comes back byte for byte is not typed again into the same Reason session, though the PR records it delivered.
 A send Reason only queued (its `queued:` receipt: the session went offline since `who`) replies `failed` and marks nothing.

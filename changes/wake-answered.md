@@ -18,8 +18,10 @@ A missed wake is offered at each read to a subscriber that can take it, such as 
 A key that comes back unanswered settles again before it goes, whatever key came between, an answered one included, with a packet built from the read that settles it and kept while the key stays, so reads of a missed wake fetch no more CI logs; `cos watch --take` waits for that read too.
 The deliver request carries a `wake` field,
 `{pr, key, ack_s}`,
-and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`, else the host's `COS_ACK_S`, else `COS_ACK_MIN`): a repeat of its packet text to the same Reason session and address within it replies `delivered` and sends nothing,
-while changed text for the same wake is typed,
+and the `cos teammate host` types a wake into a live Reason session at most once per ack delay (the orchestrator's `ack_s`,
+else the host's `COS_ACK_S`,
+else `COS_ACK_MIN`): a repeat of its wake key and packet text to the same Reason session and address within it replies `delivered` and sends nothing,
+while another key or changed text is typed,
 and a session that ended and came back is a new Reason session and gets it.
 The host dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, which it accepts, or past a week, how long it keeps a mark.
 A send Reason only queued for a session gone offline since `who` replies `failed` and marks nothing.

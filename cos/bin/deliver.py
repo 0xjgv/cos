@@ -353,13 +353,13 @@ def act(r):
     if at == "live":
         if not address:
             return "failed", off_reason(r)
-        # The mark names the live Reason session and address the packet was typed into, and its text: a session that
-        # ended and came back is a new one, which has not seen it, and changed text is a new packet. A packet that is
-        # no wake has no ack delay, so no mark.
+        # The mark names the live Reason session and address the packet was typed into, its wake key and its text: a
+        # session that ended and came back is a new one, which has not seen it, and another key or changed text is a
+        # new wake, though its text may read the same. A packet that is no wake has no ack delay, so no mark.
         # shortcut: deliveries.json keeps a mark KEEP_S, so an ack delay past it dedups nothing; give each mark its
         # own expiry if ack delays ever pass a week.
         ack = r["wake"].get("ack_s", ingress.ack_s()) if "wake" in r else 0
-        mark = (f"typed {conv} {since} {address} {hashlib.sha256(r['packet'].encode()).hexdigest()}"
+        mark = (f"typed {conv} {since} {address} {r['wake']['key']} {hashlib.sha256(r['packet'].encode()).hexdigest()}"
                 if since and 0 < ack <= KEEP_S else None)
         typed = (replies().get(mark) or {}).get("at") if mark else None
         if typed is not None and time.time() - typed < ack:
