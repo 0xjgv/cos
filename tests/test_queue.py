@@ -1703,7 +1703,7 @@ class Questions(unittest.TestCase):
         # A literal U+FFFD is UTF-8, and a rule like any other.
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
             f"# sha: {'1' * 40}\n## Rules\n- R2: bad input becomes \ufffd | UNASKED\n## Writers\n(none)\n"
-            "## Deleting paths\n(none)\n")
+            "## Deleting paths\n(none)\n", encoding="utf-8")
         self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: bad input "
                                                        "becomes \ufffd. https"))
         # A brief path no file can have: no rules read, and the question still asked.
