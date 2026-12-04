@@ -487,7 +487,17 @@ A" "cat <<'A' <(
 gh pr merge 7
 )
 x
-A" \
+A" "echo \"\$(cat <<'X'
+note
+X
+gh pr merge 7
+X
+)\"" "echo \`cat <<'X'
+note
+X
+gh pr merge 7
+X
+\`" \
            "printf 'a\\
 gh pr merge 7\\n' | tail -n1 | sh" "printf 'a\\
 gh pr merge 7\\n' | grep gh | sh" "cat <<'EOF' | tail -n1 | sh

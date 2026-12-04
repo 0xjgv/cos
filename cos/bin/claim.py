@@ -264,12 +264,13 @@ def scan(lexed, here, found, cd=True):
     return here
 
 
-def bodies(lines):
+def bodies(lines, top=False):
     """The indexes of lines inside a heredoc, terminator included, each to whether bash expands it (an unquoted word):
     a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
     A << counts where bash reads one, outside quotes, comments and $((...)), in a command substitution too (echo "a <<b"
     holds none). Its body starts on the line after the next newline outside quotes in its own command or process
-    substitution, and a << whose terminator never comes is not a heredoc, so its lines stay.
+    substitution, and a << whose terminator never comes is not a heredoc, so its lines stay. With top, only the
+    heredocs outside any substitution count: a substitution's own are read with its script (commands()).
     shortcut: a ) that ends a case pattern closes a command substitution here, and a comment in backticks runs past
     their close; read them when an agent merges that way."""
     text, inside, stack, ends, i = "\n".join(lines), {}, [("", 0)], [], 0
@@ -297,7 +298,8 @@ def bodies(lines):
                 close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
                              None)
                 if close is not None:
-                    inside.update(dict.fromkeys(range(k, close + 1), expands))
+                    if not top or not here:
+                        inside.update(dict.fromkeys(range(k, close + 1), expands))
                     k = close + 1
             ends, i = [e for e in ends if e[3] != here], starts[k]
 
@@ -521,7 +523,7 @@ def commands(text):
     read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
     its quoting as blanks (QUOTING)."""
     lines = joined(text).split("\n")
-    inside = bodies(lines)
+    inside = bodies(lines, top=True)
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
     kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
     lexed = tokens(kept, BashLex) or [
