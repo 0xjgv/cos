@@ -125,6 +125,9 @@ else
     for header in "## Rules" "## Writers" "## Deleting paths"; do
       grep -qxF -- "$header" "$bc" || problem "rules: $bc lacks its $header line"
     done
+    (( $(grep -cxF "## Rules" "$bc") <= 1 )) || problem "rules: $bc holds more than one ## Rules line"
+    # In any locale, cos serve's included: a byte that is no UTF-8 is refused, as review_queue.py's unasked() reads it.
+    iconv -f UTF-8 -t UTF-8 "$bc" >/dev/null 2>&1 || problem "rules: $bc is not UTF-8"
     # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
     is_asked='^- (R[0-9]+): .*[^[:space:]].* [|] asked by: ".*[^[:space:]].*"$'
     is_unasked='^- (R[0-9]+): (.*[^[:space:]].*) [|] UNASKED$'

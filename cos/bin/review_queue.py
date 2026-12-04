@@ -763,8 +763,8 @@ def unasked(item):
     `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
     characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the lead's terms
     ask for brief checks (cos evidence's gate) and no file at this head lists its rules in a shape cos evidence takes
-    (none there, another head's, a header missing, Rules empty, holding a line of another shape or (none) beside a
-    rule), it says so, after the rules that did parse; a lead whose terms predate them gets "".
+    (none there, another head's, a header missing, a second Rules heading or one not first, Rules empty, holding
+    a line of another shape, a byte that is no UTF-8, a repeated id or (none) beside a rule), it says so, after the rules that did parse; a lead whose terms predate them gets "".
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
@@ -785,7 +785,8 @@ def unasked(item):
     if lines[:1] != [f"# sha: {item['sha']}"]:
         return missing
     rules, section, ids, none, bad = {}, "", [], False, False
-    headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"}  # whole lines, as cos evidence's grep -x
+    # Whole lines, as cos evidence's grep -x, and one Rules heading alone, so no second one can hide a rule.
+    headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"} and lines.count("## Rules") == 1
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):  # Rules is the first heading and runs to the next, as in cos evidence

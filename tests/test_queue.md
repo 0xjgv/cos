@@ -146,5 +146,5 @@ A gated lead's question says ` No brief check names this head's rules.` when the
 with a valid UNASKED rule beside a line of another shape, it names the rule and adds ` Its brief check is incomplete, so there may be more.`;
 a brief path with a NUL reads no rules and still asks;
 the terms marker is read as bytes, so terms that are not UTF-8 still gate.
-A second `## Rules` fenced under Writers adds nothing; one id on two Rules lines names the rule once and marks the count incomplete; a literal U+FFFD is a rule like any other.
+A second `## Rules` line warns; one id on two Rules lines names the rule once and marks the count incomplete; a literal U+FFFD is a rule like any other.
 A file whose first heading is not `## Rules` gets ` No brief check names this head's rules.`

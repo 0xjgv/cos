@@ -1701,11 +1701,11 @@ class Questions(unittest.TestCase):
         self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
                                                        "the row. Its brief check is incomplete, so there may be more. "
                                                        "https"))
-        # A second `## Rules`, fenced under Writers, is no Rules section; one id on two lines is incomplete.
+        # A second `## Rules` line, fenced or not, could hide a rule: incomplete. One id on two lines is too.
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
-            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n```\n## Rules\n- R9: an example | UNASKED\n```\n"
-            "## Deleting paths\n(none)\n")
-        self.assertEqual(question(brief), want)
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+            "(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question(brief), warned)
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
             f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R2: a 404 drops it | UNASKED\n"
             "## Writers\n(none)\n## Deleting paths\n(none)\n")

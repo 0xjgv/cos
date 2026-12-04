@@ -335,10 +335,16 @@ unasked: R2 (asked #12): a 404 from the API drops the row"
 briefcheck "(none)"
 evidence
 rules "no rule" "rules: 0 asked, 0 unasked"
-# A second `## Rules`, as in an example fenced under Writers, is Writers' content, which goes ungated.
+# A second `## Rules` line, fenced or not, could hide a rule: the file holds one alone.
 printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers" '```' "## Rules" "- R9: an example | UNASKED" '```' \
   "## Deleting paths" "(none)" >"$bcf"
-rules "a fenced example under Writers" "rules: 0 asked, 0 unasked"
+refuses "a fenced example under Writers with its own ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths" "(none)" >"$bcf"
+refuses "a second ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+briefcheck "(none)"
+printf '%s\n' "## Writers" "- caf$(printf '\351').py:1 now x" >>"$bcf"
+LC_ALL=C refuses "a byte that is no UTF-8, in the C locale" "cos-evidence: a: rules: $bcf is not UTF-8"
 briefcheck $'- R2: a 404 drops the row | UNASKED \r'
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
 rules "trailing blanks and a CR" "rules: 0 asked, 1 unasked
@@ -395,7 +401,8 @@ done
 printf '%s\n' "# sha: $sha" "## Writers" '```' "## Rules" "(none)" "## Writers" '```' "## Deleting paths" "(none)" \
   "## Rules" "- R2: a 404 drops the row | UNASKED" >"$bcf"
 evidence
-refuses "Rules after another heading" "cos-evidence: a: rules: $bcf's first heading is ## Writers, not ## Rules
+refuses "Rules after another heading" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's first heading is ## Writers, not ## Rules
 cos-evidence: a: rules: $bcf's Rules hold neither (none) nor a rule line"
 briefcheck "- R2:    | UNASKED"
 refuses "a rule of blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | \
