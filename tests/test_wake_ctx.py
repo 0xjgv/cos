@@ -228,6 +228,14 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual([s["delay"] for s in got["sends"] if s["handler"] == "timeout"], [None], "due at once")
         self.assertEqual(got["state"]["wakes"][K]["read"], {A: 100})
 
+    def test_a_reader_offered_its_wake_as_its_ack_delay_runs_out_keeps_that_deadline(self):
+        # Each ctx.time() a quarter second after the last: the read picks A at 109.9, inside its delay (to 110).
+        state = dict(due(packet="P", sent={A: 100}, read={A: 100}), subscribers=[entry(A), entry(B)])
+        got = steps(state, ["observe", {"s": read(), "cycle": "c1"}, 109.4, 0.25], reported(A, "inv_0", at=111),
+                    ack_s="10")
+        self.assertEqual([to for to, _ in offers(got[0])], [A])
+        self.assertEqual(timers(got[1]), [None], "due at once")
+
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class SettleTests(unittest.TestCase):
@@ -324,7 +332,8 @@ class OfferTests(unittest.TestCase):
 
     def test_a_retry_timer_offers_the_wake_to_one_that_missed_it_fewer_times_first(self):
         state = dict(due(packet="P", phase="retry", to=B, gen="g1", at=iso(400), tried=[A], failover=True,
-                         backoff={B: {"n": 1, "until": 900}}), subscribers=[entry(A), entry(B), entry(C)])
+                         backoff={B: {"n": 1, "until": 900}}),
+                     subscribers=[entry(A, "offline", "no ack"), entry(B), entry(C)])
         [got] = steps(state, ["timeout", {"key": K, "to": B, "gen": "g1"}, 1000])
         self.assertEqual([to for to, _ in offers(got)], [C])
 
@@ -336,6 +345,52 @@ class OfferTests(unittest.TestCase):
         self.assertEqual([(s["conv"], s["status"], (s["offline"] or {}).get("why"))
                           for s in got["state"]["subscribers"]],
                          [(A, "offline", "no ack"), (B, "offline", "no ack"), (C, "active", None)])
+
+    def test_a_handoff_passes_over_a_reader_that_exited(self):
+        state = dict(due(packet="P", phase="held", to=B, gen="g1", at=iso(950), tried=[], sent={A: 900, B: 950},
+                         read={A: 900, B: 950}), subscribers=[entry(A, "offline", "session ended"), entry(B), entry(C)],
+                     owner=B)
+        [got] = steps(state, ["decline", {"conv": B}, 1000])
+        self.assertEqual([to for to, _ in offers(got)], [C])
+
+    def test_a_retry_timer_offers_the_wake_to_a_session_it_failed_to_reach_once_back_or_out_of_its_backoff(self):
+        H = "claude-code:c4"
+        for why, a in (("resumed", entry(A)), ("its backoff up", entry(A, "offline", "deliver failed"))):
+            with self.subTest(why):
+                state = dict(due(packet="P", phase="retry", to=B, gen="g1", at=iso(400), tried=[H, A], failover=True,
+                                 sent={H: 100, A: 300, B: 400}, read={H: 100},
+                                 backoff={A: {"n": 1, "until": 950}, B: {"n": 1, "until": 2000}}),
+                             subscribers=[entry(H, "offline", "no ack"), a, entry(B)])
+                [got] = steps(state, ["timeout", {"key": K, "to": B, "gen": "g1"}, 1000])
+                self.assertEqual([to for to, _ in offers(got)], [A])
+
+    def test_a_resumed_holders_footer_names_the_next_its_ack_timer_would_take(self):
+        state = dict(due(packet="P", phase="held", to=B, gen="g1", at=iso(900), tried=[C, A],
+                         sent={A: 800, B: 900, C: 850}, read={B: 900}, backoff={A: {"n": 1, "until": 950}}),
+                     subscribers=[entry(A, "offline", "deliver failed"), entry(B), entry(C, "offline", "session ended")],
+                     owner=B)
+        got = steps(state, resumed(B, 1000), ["timeout", {"key": K, "to": B, "gen": "inv_0"}, 1600])
+        self.assertIn("Next if you don't answer: a/c1.", got[0]["returned"]["packet"])
+        self.assertEqual([to for to, _ in offers(got[1])], [A])
+
+    def test_a_resume_that_takes_a_missed_wake_clears_its_backoff_for_good(self):
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}, backoff={A: {"n": 1, "until": 5000}}),
+                     subscribers=[entry(A, "offline", "no ack")])
+        got = steps(state, resumed(A, 1000), ["observe", {"s": read(flags=()), "cycle": "c1"}, 1060],
+                    ["observe", {"s": read(), "cycle": "c2"}, 1120], ["observe", {"s": read(), "cycle": "c3"}, 1180])
+        self.assertEqual([to for to, _ in offers(got[-1])], [A])
+
+    def test_an_unread_failover_is_retried_once_the_first_candidate_is_out_of_its_backoff(self):
+        H = "claude-code:c4"
+        for why, more in (("alone", []), ("another ready", [entry(C)])):
+            with self.subTest(why):
+                state = dict(due(packet="P", phase="offered", to=B, gen="g1", at=iso(990), tried=[H], failover=True,
+                                 sent={H: 100, B: 990}, read={H: 100}),
+                             subscribers=[entry(H, "offline", "no ack"), entry(B), *more])
+                [got] = steps(state, reported(B, "g1", "unread", 1000), ack_s="0")
+                until = got["state"]["wakes"][K]["backoff"][B]["until"]
+                self.assertEqual([d or 0 for d in timers(got)], [until - 1000 if why == "alone" else 0])
+                self.assertGreater(until, 1000)
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
