@@ -23,6 +23,7 @@ import threading
 import time
 import tomllib
 import unittest
+import uuid
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1097,6 +1098,49 @@ class ParallelTest(StateTest):
                           "sub/n.md": "n\n"})
         self.assertEqual(left(self.runs), [])  # a closed dir in its copy goes too
 
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file whatever its mode")
+    def test_a_note_memory_cannot_read_when_the_run_ends_is_one_stderr_line_and_left_as_it_is(self):
+        tables = self.memory / "tables.md"
+        self.addCleanup(tables.chmod, 0o600)
+
+        def edits(memory):
+            (memory / "tables.md").write_text("orders: db2\n")
+            tables.write_text("orders: db3\n")  # another's change, then closed
+            tables.chmod(0)
+        with mock.patch("sys.stderr") as err:
+            self.at_once(edits)
+        tables.chmod(0o600)
+        self.assertEqual(tables.read_text(), "orders: db3\n")
+        printed = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertEqual(printed.count("\n"), 1, printed)
+        self.assertIn(f"cos teammate: {tables} not saved: ", printed)
+
+    def test_nothing_under_a_git_dir_in_memory_is_copied_or_saved(self):
+        # The secret scan of a run's copy skips each .git, so a key there would reach the harness unchecked.
+        (self.memory / ".git").mkdir()
+        (self.memory / ".git/HEAD").write_text("ref: refs/heads/main\n")
+        (self.memory / "sub/.git").mkdir(parents=True)
+        (self.memory / "sub/.git/id_rsa").write_text("PRIVATE KEY\n")
+        copied = []
+
+        def writes(memory):
+            copied.append(sorted(p.relative_to(memory).as_posix() for p in memory.rglob("*")))
+            (memory / ".git").mkdir()
+            (memory / ".git/config").write_text("[core]\n")
+        self.at_once(writes)
+        self.assertEqual(copied, [["MEMORY.md", "tables.md"]])
+        self.assertEqual(sorted(p.relative_to(self.memory).as_posix() for p in self.memory.rglob("*") if p.is_file()),
+                         [".git/HEAD", "MEMORY.md", "sub/.git/id_rsa", "tables.md"])
+
+    def test_a_file_whose_name_a_save_draws_for_its_temp_stays(self):
+        taken = uuid.UUID(int=1)
+        other = self.memory / f".cos-{taken.hex[:12]}"
+        other.write_text("another's\n")
+        drawn, real = iter([taken]), uuid.uuid4
+        with mock.patch.object(teammate.uuid, "uuid4", side_effect=lambda: next(drawn, None) or real()):
+            self.at_once(lambda memory: (memory / "tables.md").write_text("orders: db2\n"))
+        self.assertEqual((other.read_text(), (self.memory / "tables.md").read_text()), ("another's\n", "orders: db2\n"))
+
     def test_a_note_that_replaces_a_dir_of_notes_is_saved(self):
         (self.memory / "jobs").mkdir()
         (self.memory / "jobs/nightly.md").write_text("02:00\n")
@@ -1114,16 +1158,20 @@ class ParallelTest(StateTest):
         self.assertEqual({p.name: p.read_text() for p in self.memory.iterdir()},
                          {"MEMORY.md": "- [tables](tables.md): where the tables live\n", "Tables.md": "orders: db1\n"})
 
-    def test_a_saved_note_keeps_its_permissions_and_a_runs_dir_is_its_owners_alone(self):
+    def test_a_saved_note_keeps_its_permissions_a_new_one_its_copys_and_a_runs_dir_is_its_owners_alone(self):
+        self.addCleanup(os.umask, os.umask(0o022))
         (self.memory / "tables.md").chmod(0o600)
         modes = []
 
         def edits(memory):
             modes.append(memory.parent.stat().st_mode & 0o777)
             (memory / "tables.md").write_text("orders: db2\n")
+            (memory / "keys.md").write_text("vault: kv/ds\n")
+            (memory / "keys.md").chmod(0o600)
         self.at_once(edits)
-        tables = self.memory / "tables.md"
-        self.assertEqual((modes, tables.read_text(), tables.stat().st_mode & 0o777), ([0o700], "orders: db2\n", 0o600))
+        tables, keys = self.memory / "tables.md", self.memory / "keys.md"
+        self.assertEqual((modes, tables.read_text(), tables.stat().st_mode & 0o777, keys.stat().st_mode & 0o777),
+                         ([0o700], "orders: db2\n", 0o600, 0o600))
 
     def test_a_note_whose_name_takes_255_bytes_is_saved(self):
         name = "n" * 252 + ".md"
@@ -1133,11 +1181,26 @@ class ParallelTest(StateTest):
     def test_an_older_cos_scratch_in_the_state_folder_goes(self):
         # An older cos kept its run's scratch there, under run.lock for the whole run: a killed one's stayed.
         folder = self.runs.parent
-        for path in ("tmp/zsh1", "snapshots/abc/FACT.txt", "agy/.agents/agents/cos-teammate.md"):
-            (folder / path).parent.mkdir(parents=True)
+        for path in ("tmp/zsh1", "tmp/go/mod/x.go", "snapshots/abc/FACT.txt", "agy/.agents/agents/cos-teammate.md"):
+            (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_text("x\n")
+        for closed in ("tmp/go/mod", "tmp/go"):  # as Go leaves its module cache
+            (folder / closed).chmod(0o555)
         self.at_once(lambda memory: None)
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["run.lock", "runs"])
+
+    @unittest.skipIf(os.geteuid() == 0, "root removes a file whatever its dir's mode")
+    def test_an_older_cos_scratch_that_cannot_go_is_one_stderr_line_and_the_run_goes_on(self):
+        tmp = self.runs.parent / "tmp"
+        tmp.mkdir(parents=True)
+        (tmp / "zsh1").write_text("x\n")
+        tmp.chmod(0o555)
+        self.addCleanup(tmp.chmod, 0o700)
+        with mock.patch("sys.stderr") as err:
+            self.at_once(lambda memory: None)
+        printed = "".join(c.args[0] for c in err.write.call_args_list)
+        self.assertEqual(printed.count("\n"), 1, printed)
+        self.assertIn(f"cos teammate: {tmp} not removed: ", printed)
 
     def test_a_relative_state_folder_reaches_the_harness_as_an_absolute_path(self):
         # The harness runs in the teammate's dir, where a relative path names another place.

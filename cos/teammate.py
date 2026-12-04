@@ -664,15 +664,17 @@ def clear(folder):
 
 
 def regular_files(top):
-    """({path under top: its bytes}, {path under top it could not read}): each regular file in top and the dirs under
-    it, each opened without following a link, so a link, FIFO or device a run left in its copy reads as nothing; and
+    """({path under top: its bytes}, {path under top it could not read}, {path under top: its permission bits}): each
+    regular file in top and the dirs under it, each opened without following a link, so a link, FIFO or device a run
+    left in its copy reads as nothing, and nothing under a `.git`, which the secret scan skips (secret_files); and
     each file or dir whose open or read failed (`.` for top), so a note there is not taken for one the run removed.
-    ({}, set()) when top is missing."""
-    found, unread = {}, set()
+    ({}, set(), {}) when top is missing."""
+    found, unread, modes = {}, set(), {}
 
     def walk(folder, prefix):
         with os.scandir(folder) as listed:
-            entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed if not e.is_symlink()]
+            entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed
+                       if not e.is_symlink() and e.name != ".git"]
         for name, is_dir in entries:
             try:
                 fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if is_dir else 0),
@@ -680,9 +682,10 @@ def regular_files(top):
                 try:
                     if is_dir:
                         walk(fd, f"{prefix}{name}/")
-                    elif stat.S_ISREG(os.fstat(fd).st_mode):
+                    elif stat.S_ISREG(mode := os.fstat(fd).st_mode):
                         with open(fd, "rb", closefd=False) as f:
                             found[prefix + name] = f.read()
+                        modes[prefix + name] = stat.S_IMODE(mode)
                 finally:
                     os.close(fd)
             except OSError:
@@ -690,22 +693,22 @@ def regular_files(top):
     try:
         fd = os.open(top, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     except FileNotFoundError:
-        return found, unread
+        return found, unread, modes
     except OSError:
-        return found, {"."}
+        return found, {"."}, modes
     try:
         walk(fd, "")
     except OSError:
         unread.add(".")
     finally:
         os.close(fd)
-    return found, unread
+    return found, unread, modes
 
 
-def put(memory, name, data):
+def put(memory, name, data, mode):
     """memory/name holds data, or is gone when data is None. Refused when memory or a dir on the way is a link, so
     nothing is written through one; a new file replaces the old, so a link there is replaced, never followed, and
-    keeps an old note's permissions."""
+    keeps an old note's permissions, else takes mode."""
     target = memory / name
     if memory.is_symlink() or target.parent.resolve() != memory.resolve() / PurePosixPath(name).parent:
         raise OSError(f"a link lies on the way to {target}")
@@ -713,12 +716,17 @@ def put(memory, name, data):
         target.unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
-    fresh = target.parent / f".cos-{uuid.uuid4().hex[:12]}"  # short: a note's own name may take all 255 bytes
+    while True:  # a name already there is another's, never ours to remove
+        fresh = target.parent / f".cos-{uuid.uuid4().hex[:12]}"  # short: a note's own name may take all 255 bytes
+        with contextlib.suppress(FileExistsError):
+            fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            break
     try:
-        with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666), "wb") as f:
+        with open(fd, "wb") as f:
             with contextlib.suppress(FileNotFoundError):
-                if stat.S_ISREG(mode := os.lstat(target).st_mode):
-                    os.fchmod(f.fileno(), stat.S_IMODE(mode))
+                if stat.S_ISREG(old := os.lstat(target).st_mode):
+                    mode = stat.S_IMODE(old)
+            os.fchmod(f.fileno(), mode)
             f.write(data)
         os.replace(fresh, target)
     except OSError:
@@ -739,20 +747,23 @@ def union(current, base, mine):
     return done.stdout
 
 
-def merge(memory, base, mine, unread):
-    """Save in memory what one run changed from base, the notes it was given, to mine, its copy now, but for unread,
-    what of the copy it could not read (regular_files). A note it removed goes only while memory holds base's, and
-    each dir that leaves empty goes with it; then a note it added or changed is taken whole while memory holds base's
-    (or none), else merged with memory's (union). Removals go first, so a note takes the place of a dir, or of a note
-    whose name differs only in case on a disk that ignores case. A note that fails is named on stderr and the others
-    still go."""
-    current, _ = regular_files(memory)
-    removed = sorted(name for name in base.keys() - mine.keys() if current.get(name) == base[name]
-                     and not unread & {name, *map(str, PurePosixPath(name).parents)})
+def merge(memory, base, mine, unread, modes):
+    """Save in memory what one run changed from base, the notes it was given, to mine, its copy now with modes, its
+    notes' permissions, but for unread, what of the copy it could not read (regular_files). A note it removed goes
+    only while memory holds base's, and each dir that leaves empty goes with it; then a note it added or changed is
+    taken whole while memory holds base's (or none), else merged with memory's (union). Removals go first, so a note
+    takes the place of a dir, or of a note whose name differs only in case on a disk that ignores case. A note that
+    fails, or whose path in memory could not be read, is named on stderr and the others still go."""
+    current, closed, _ = regular_files(memory)
+    under = lambda paths, name: paths & {name, *map(str, PurePosixPath(name).parents)}
+    removed = sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
+                     and (current.get(name) == base[name] or under(closed, name)))
     for name in [*removed, *sorted(name for name in mine if mine[name] != base.get(name))]:
         old, new, now = base.get(name), mine.get(name), current.get(name)
         try:
-            put(memory, name, new if now in (None, old) else union(now, old or b"", new))
+            if under(closed, name):
+                raise OSError("it, or a dir above it, could not be read there")
+            put(memory, name, new if now in (None, old) else union(now, old or b"", new), modes.get(name))
         except (OSError, RuntimeError) as e:
             print(f"cos teammate: {memory / name} not saved: {e}", file=sys.stderr, flush=True)
             continue
@@ -780,11 +791,16 @@ def scratch(name, memory):
     own, held = slot(runs)
     with held:
         with locked(folder / "run.lock"):
-            for legacy in ("tmp", "snapshots", "agy"):
-                shutil.rmtree(folder / legacy, ignore_errors=True)
+            for legacy in (folder / "tmp", folder / "snapshots", folder / "agy"):
+                if legacy.is_dir() and not legacy.is_symlink():
+                    try:
+                        clear(legacy)
+                        legacy.rmdir()
+                    except OSError as e:
+                        print(f"cos teammate: {legacy} not removed: {e}", file=sys.stderr, flush=True)
             clear(own)
             (own / "memory").mkdir()
-            base, _ = regular_files(memory)
+            base, _, _ = regular_files(memory)
             for note, data in base.items():
                 (own / "memory" / note).parent.mkdir(parents=True, exist_ok=True)
                 (own / "memory" / note).write_bytes(data)

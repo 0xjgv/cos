@@ -55,9 +55,13 @@ A run past `RUNS` at once waits until one of them ends.
 A link or FIFO a run leaves in its copy saves nothing it points to.
 Nothing is written through a link in `memory/`: a note saved at a link's path replaces the link, and one under a linked dir is one stderr line, unsaved.
 A note or dir of the copy the merge cannot read (mode 000) is kept, not removed, and the closed dir is emptied with the rest.
+A note `memory/` cannot read when the run ends (mode 000) is left as it is, with one stderr line.
+Nothing under a `.git` in `memory/` is copied to a run, and nothing a run writes under one is saved.
+A file whose name a save draws for its temp stays.
 A note that replaces a dir of notes is saved, as is one renamed only in case, where the disk ignores case.
-A saved note keeps its permissions (0600), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
-A run's start removes an older cos's `tmp/`, `snapshots/` and `agy/` in the state folder, and a relative `COS_STATE` reaches the harness as an absolute path.
+A saved note keeps its permissions (0600), a new note takes its copy's (0600 under umask 022), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
+A run's start removes an older cos's `tmp/`, `snapshots/` and `agy/` in the state folder, a read-only subtree included, and a relative `COS_STATE` reaches the harness as an absolute path.
+What of them it cannot remove is one stderr line, and the run goes on.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
 It hands the pending lessons as JSON after the tidy prompt to one run with the contract and role in the teammate's directory, and logs a `tidy` entry with its cost.
 A failed run is one stderr line with the cursor kept, and the cursor moves to the count read before the run, so a lesson logged during it waits.
