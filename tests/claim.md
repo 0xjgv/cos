@@ -7,14 +7,15 @@ the push (sha and its reflog time) and where the session runs (`person` from `ma
 keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`;
 a lead's push (`LEDGER_DIR` and `LEDGER_AS` set) subscribes its conversation as any session's does;
 a second session's push sends its own;
-a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec sends, as do `-qo <option>` and `-on`, whose `o` takes the next word or the rest of its group;
+a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec sends, as do `-qo <option>` and `-on`, whose `o` takes the next word or the rest of its group, and `-n --no-dry-run`, whose last word wins;
 a push on the line after a heredoc commit whose body holds an apostrophe sends, as does one on a later line of a `set -e` script, after a comment with an apostrophe, continued with a backslash-newline and piped to `tail`;
 and `git stash push`,
 a failed push after another session's push,
 a failed push of a new branch,
 a push whose reflog entry is older than 10 minutes,
-a `git push --dry-run`,
+a `git push --dry-run` or a prefix git takes for it (`--dr`, `--dry-ru`),
 `-n` or a short-option group holding `n` (`-vn`, `-qn`),
+`--no-dry-run -n`,
 another session's no-op or failed push of an already sent commit,
 malformed JSON,
 a bad session id,

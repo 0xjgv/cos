@@ -144,64 +144,70 @@ hook "a dry run after a hookless push" s-14 "$tmp/wt" "git push --dry-run origin
 hook "-n after a hookless push" s-14 "$tmp/wt" "git push -n origin $branch"
 hook "-vn after a hookless push" s-14 "$tmp/wt" "git push -vn origin $branch"
 hook "-qn after a hookless push" s-14 "$tmp/wt" "git push -qn origin $branch"
+hook "--dr after a hookless push" s-14 "$tmp/wt" "git push --dr origin $branch"
+hook "--dry-ru after a hookless push" s-14 "$tmp/wt" "git push --dry-ru origin $branch"
+hook "--no-dry-run -n after a hookless push" s-14 "$tmp/wt" "git push --no-dry-run -n origin $branch"
 none "a dry run pushes nothing" 3
+git -C "$tmp/wt" commit -q --allow-empty -m negated
+hook "-n --no-dry-run pushes" s-16 "$tmp/wt" "git push -n --no-dry-run origin $branch"
+subscribed "-n --no-dry-run pushes" s-16 "$branch" 4
 
 git -C "$tmp/wt" commit -q --allow-empty -m five
 hook "a non-GitHub remote" s-6 "$tmp/wt" "git push lab $branch"
-none "a non-GitHub remote" 3
+none "a non-GitHub remote" 4
 hook "an ssh-alias GitHub remote" s-6 "$tmp/wt" "git push work $branch"
-subscribed "an ssh-alias GitHub remote" s-6 "$branch" 4
+subscribed "an ssh-alias GitHub remote" s-6 "$branch" 5
 
 git -C "$tmp/wt" checkout -q main
 git -C "$tmp/wt" commit -q --allow-empty -m on-main
 hook "main, with no origin/HEAD" s-6 "$tmp/wt" "git push origin main"
-none "main, with no origin/HEAD" 4
+none "main, with no origin/HEAD" 5
 git -C "$tmp/wt" checkout -q -b trunk
 git -C "$tmp/wt" push -q origin trunk
 git -C "$tmp/wt" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/trunk
 git -C "$tmp/wt" commit -q --allow-empty -m on-trunk
 hook "the default branch origin/HEAD names" s-6 "$tmp/wt" "git push origin trunk"
-none "the default branch origin/HEAD names" 4
+none "the default branch origin/HEAD names" 5
 git -C "$tmp/wt" checkout -q main
 git -C "$tmp/wt" commit -q --allow-empty -m main-again
 echo '{"reason": "m", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
 (unset REX_BLOCK; hook "main, once origin/HEAD names another default" s-6 "$tmp/wt" "git push origin main")
-subscribed "main, not the default; the person from reason-network who, no pane" s-6 main 5 "$tmp/wt" who-person ""
+subscribed "main, not the default; the person from reason-network who, no pane" s-6 main 6 "$tmp/wt" who-person ""
 echo '{"reason": "m", "person": "m-person", "rex": null, "orchestrator": "boss"}' >"$tmp/state/machine.json"
 
 git -C "$tmp/wt" checkout -q "$branch"
 git -C "$tmp/wt" commit -q --allow-empty -m lead
 LEDGER_DIR=$tmp/state/cos-x LEDGER_AS=a-lead hook "a lead's push" s-10 "$tmp/wt" "git push origin $branch"
-subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch" 6
+subscribed "a lead's push subscribes its conversation, as any session's" s-10 "$branch" 7
 hook "a push on the line after a heredoc commit" s-11 "$tmp/wt" "git commit -q --allow-empty -F - <<'EOF'
 fix: the reader's claim
 
 it's renewed
 EOF
 git push -q origin $branch && git rev-parse HEAD"
-subscribed "a push on the line after a heredoc commit" s-11 "$branch" 7
+subscribed "a push on the line after a heredoc commit" s-11 "$branch" 8
 git -C "$tmp/wt" commit -q --allow-empty -m multi-line
 hook "a push on a later line, after a comment, continued" s-12 "$tmp/wt" "set -e
 git rev-parse HEAD  # it's the head
 git push -q origin \\
   $branch 2>&1 | tail -2"
-subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 8
+subscribed "a push on a later line, after a comment, continued" s-12 "$branch" 9
 git -C "$tmp/wt" commit -q --allow-empty -m heredoc-cd
 hook "a push after a heredoc whose body says cd" s-13 "$tmp/wt" "cat >/dev/null <<'EOF'
 cd /nonexistent/example
 EOF
 true && git push -q origin $branch"
-subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
+subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 10
 git -C "$tmp/wt" commit -q --allow-empty -m grouped-o
 hook "-qo takes the next word as its push option" s-15 "$tmp/wt" "git push -qo ci.skip origin $branch"
-subscribed "-qo takes the next word as its push option" s-15 "$branch" 10
+subscribed "-qo takes the next word as its push option" s-15 "$branch" 11
 git -C "$tmp/wt" commit -q --allow-empty -m inline-o
 hook "-on takes n as its push option, no dry run" s-15 "$tmp/wt" "git push -on origin $branch"
-subscribed "-on takes n as its push option, no dry run" s-15 "$branch" 11
+subscribed "-on takes n as its push option, no dry run" s-15 "$branch" 12
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 12
+subscribed "restate-server refuses: sent" s-9 "$branch" 13
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
