@@ -47,7 +47,7 @@ REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
 GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?)(?:\.git)?/*$")
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
-PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
+PUSH_VALUE = ("--push-option", "--repo", "--receive-pack", "--exec")
 CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
@@ -171,10 +171,16 @@ def git_push(words, here):
     for w in words[i + 1:]:
         if value:
             value = False
-        elif w in ("-d", "--delete", "-n", "--dry-run"):
+        elif w in ("--delete", "--dry-run"):
             return None
         elif w in PUSH_VALUE:
             value = True
+        elif re.fullmatch(r"-[^-].*", w):
+            # A short-option group: -o takes the rest of the group, else the next word, as its value.
+            flags, o, rest = w[1:].partition("o")
+            if {"d", "n"} & set(flags):
+                return None
+            value = bool(o) and not rest
         elif not w.startswith("-"):
             args.append(w)
     return here, (args[0] if args else None), args[1:]

@@ -142,6 +142,8 @@ git -C "$tmp/wt" commit -q --allow-empty -m hookless
 git -C "$tmp/wt" push -q origin "$branch"
 hook "a dry run after a hookless push" s-14 "$tmp/wt" "git push --dry-run origin $branch"
 hook "-n after a hookless push" s-14 "$tmp/wt" "git push -n origin $branch"
+hook "-vn after a hookless push" s-14 "$tmp/wt" "git push -vn origin $branch"
+hook "-qn after a hookless push" s-14 "$tmp/wt" "git push -qn origin $branch"
 none "a dry run pushes nothing" 3
 
 git -C "$tmp/wt" commit -q --allow-empty -m five
@@ -190,10 +192,16 @@ cd /nonexistent/example
 EOF
 true && git push -q origin $branch"
 subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
+git -C "$tmp/wt" commit -q --allow-empty -m grouped-o
+hook "-qo takes the next word as its push option" s-15 "$tmp/wt" "git push -qo ci.skip origin $branch"
+subscribed "-qo takes the next word as its push option" s-15 "$branch" 10
+git -C "$tmp/wt" commit -q --allow-empty -m inline-o
+hook "-on takes n as its push option, no dry run" s-15 "$tmp/wt" "git push -on origin $branch"
+subscribed "-on takes n as its push option, no dry run" s-15 "$branch" 11
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 10
+subscribed "restate-server refuses: sent" s-9 "$branch" 12
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"

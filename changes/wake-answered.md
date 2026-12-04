@@ -4,7 +4,7 @@ An answered wake never comes again, and an unanswered one comes again when its k
 A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued.
 `cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
-A `git push --dry-run` or `-n` no longer subscribes the session as a push.
+A `git push --dry-run`, `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.
 The deliver request carries a `wake` field,
 `{pr, key}`,
