@@ -279,12 +279,17 @@ class Board(unittest.TestCase):
             {"id": "req-8", "title": "Ship \x1b[31mit\x1b[0m", "status": "pending", "owner": ["chief"]},
             {"id": "req-9", "title": "Closed", "status": "done", "owner": []},
             {"id": "req-10", "title": "Dropped", "status": "dropped", "owner": []},
-            {"id": "req-11", "title": "Two leads", "status": "working", "owner": ["a", "b"]}]}
+            {"id": "req-11", "title": "Two leads", "status": "working", "owner": ["a", "b"]},
+            {"id": "req-12", "title": "Start the guard lead", "status": "held", "owner": ["cos"], "when": "a queue<5"},
+            {"id": "req-13", "title": "Fired", "status": "pending", "owner": ["chief"], "when": "a"}]}
         self.assertEqual(board.requests_lines(found, 60), [
             "a:", "  req-3 working Fix the login page",
             "a, b:", "  req-11 working Two leads",
-            "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it",
+            "chief:", "  req-5 pending Write the docs", "  req-8 pending Ship it", "  req-13 pending Fired",
+            "cos:", "  req-12 held Start the guard lead  when a queue<5",
             "human:", "  req-7 waiting Which port?"])
+        self.assertEqual(board.requests_lines({"requests": found["requests"][7:8]}, 40),
+                         ["cos:", "  req-12 held Start the guard lead  whe…"], "the when is cut with the title")
         long = {"requests": [{"id": "req-123", "title": "x" * 80, "status": "waiting",
                               "owner": ["cos-a-long-lead-name"]}]}
         self.assertEqual(board.requests_lines(long, 20), ["cos-a-long-lead-nam…", "  req-123 waiting x…"])

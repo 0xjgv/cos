@@ -326,9 +326,9 @@ session "Stop, a bad session id" "$(payload "bad id")" ""
   fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
 printf %s /restate/call/ >"$log.hang"
 session "Stop, restate-server hangs" "$(payload s-1)" ""
-# As above: the 30 s hang cut, within a bound a loaded machine keeps.
-[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
-  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 5 s"
+# The 30 s hang cut at the hook's 5 s budget, within a bound a loaded machine keeps.
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
+  fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 10 s"
 rm "$log.hang"
 touch "$log.down"
 session "Stop, restate-server refuses" "$(payload s-1)" ""

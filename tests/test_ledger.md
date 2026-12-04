@@ -36,3 +36,53 @@ and a request moves todo to done directly but never to review.
 A request's status and owners are derived, never written.
 An explicit close stands with no owner, then an open ask waits on whom it asks, then a live child works for its lead (its ID without one), then a reopened request or one with no done child task is the chief's (an answered ask alone hands it back), else it is done.
 `ledger board` keeps requests out of `tasks` and lists the open ones (all with `--all`) under `requests`, each `owner` a list, and in a `requests:` block grouped by owner.
+`--when` stores a request's terms,
+its spaces collapsed,
+on a promise or a human's request,
+a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not, or 71 characters long as `cos chief` names a second harness's) included,
+a PR URL pasted with a trailing `/`,
+`/files` or `#issuecomment-1` kept as the PR's own,
+and refuses with `bad_when`,
+writing nothing,
+a term that is no term,
+an unknown local task,
+a request ID,
+no term,
+a bad time,
+a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without `events.jsonl`) and one on a task not in that ledger;
+`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term or unknown ledger.
+A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
+fired, it waits on the driver, then is the chief's once answered, its `when` kept;
+a done child closes it and a cleared `when` hands it to the chief.
+`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for` (`null` once it fired), and `leads`, the open tasks with a lead, a request with one left out.
+`fire --armed <seq>` (what `cos promises --auto` writes) opens one item for the driver from `cos` (run as another, it is `not_cos`),
+keyed `fired:<task>`,
+its text composed as it writes: `FIRED <req>: <text> (when <terms>)` with the request's text as edited since,
+cut at 2000 characters with a pointer to `ledger show`,
+and refuses with `not_due`,
+writing nothing,
+while a local task term has not ended,
+one named by its ledger's own directory (`ledger/build`) too,
+or by another path to it (a symlink, and `cos-app` for `cos-App` where the volume folds case),
+which filing judges here as well (a request named so is refused),
+while `leads<N` does not hold,
+counted as the board counts it,
+for a setting other than the request's now (its `when` cleared and set again to the same terms),
+once it fired (its item open or answered),
+on a task term reopened since and on a request a child finished (`done`);
+a `when` set again after it fired holds the request again and fires once more;
+on a blocked task (named `123`) it fires its `wait_for` once its dependency ends,
+its text saying `was dropped` for a dependency done,
+reopened and dropped since the caller read it,
+refuses once it fired,
+and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
+a `wait_for` on a task that is not blocked fires only once the task is blocked;
+a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it closes nothing;
+a `wait_for` set on a request leaves its FIRED item open and its `when` unarmed, and a task given `when` and `wait_for` in one event (folded straight) arms its `wait_for` alone;
+a human's approval keyed `fired:<req>` is no FIRED item: a `when` set after it leaves it open, fire refuses `not_due` while it waits, one filed after the `when` keeps the arming, and both fire once answered;
+a chief's ask to the driver keyed `fired:<task>` stays open through a `wait_for` set again and fire refuses `key_conflict` until it is answered;
+while an open item on another task holds `fired:<task>`, fire refuses with `key_conflict`, writing nothing and leaving that item and its request as they were, and fires once it is answered;
+an unknown task is `unknown_task`.
+A `<ledger>/<task>` term in a ledger reached through a symlink (`cos-app.codex` to another disk's `cos-app`) names the `cos-app` beside the symlink: filing refuses a task only the target holds (`Unknown task: build in cos-app.`),
+and fire leaves that term to `cos promises`,
+filing a `cos-app/qa` promise though the target's own `qa` is todo.

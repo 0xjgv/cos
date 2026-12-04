@@ -504,9 +504,11 @@ class Contract(unittest.TestCase):
         text = (ROOT / "cos" / "agents" / "cos.md").read_text()
         section = text.partition("\n## Requests\n")[2].split("\n## ")[0]
         commands = re.findall(r"`(ledger [^`]+)`", section)
-        self.assertIn('ledger request --promise -- "<what you will do, and when or after what>"', commands)
-        self.assertIn('`ledger request --promise -- "held: <the rerun line>"`', text, "a held start is a promise")
-        for command in commands + ['ledger request --promise -- "held: <the rerun line>"']:
+        self.assertIn('ledger request --promise --when "<terms>" -- "<what you will do>"', commands)
+        self.assertIn('ledger set <req> when="<terms>"', commands)
+        held = "ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'"
+        self.assertIn(f"`{held}`", text, "a held start is the promise cos start prints, which fires when a slot frees")
+        for command in commands + [held]:
             with self.subTest(command), contextlib.redirect_stderr(io.StringIO()):
                 try:
                     ledger_cli.parser().parse_args(shlex.split(command)[1:])

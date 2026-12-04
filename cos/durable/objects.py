@@ -452,15 +452,28 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     owner = await ctx.get("owner", type_hint=str)
     owns = take and owner != me
     before = next((s["push"]["at"] for s in subs if s["owner"] == me and s.get("push")), -1)
+    pushed = bool(new["push"]) and new["push"]["at"] > before
     pending = await ctx.get("pending", type_hint=dict)
-    acks = bool(new["push"]) and new["push"]["at"] > before and owner == me \
-        and pending is not None and pending.get("phase") != "offered"
+    acks = pushed and owner == me and pending is not None and pending.get("phase") != "offered"
     missed = await ctx.get("missed", type_hint=dict)
+    # The session the missed wake went to answers it with a push of another head: it worked on it past its ack timer.
+    # Only the push cos claim-hook sends as it happens (Branch.subscribe's forward: branch) counts; one Branch.promote
+    # carries may predate the wake.
+    answered = pushed and arg.get("branch") is True and bool(missed) \
+        and missed["key"].split("/", 1)[0] != new["push"]["sha"] \
+        and (await ctx.get("delivered", type_hint=dict) or {}).get(missed["key"]) == me
     # An ended PR left the poller: a subscribe reads it again, in case it reopened.
     if merged is None and not owns and not acks and not missed and not ended:
         return {"changed": False}
     if merged is not None:
         ctx.set("subscribers", merged)
+    if answered:
+        ctx.clear("missed")
+        # An offer of the answered wake to another subscriber goes too, so its report hands it to nobody.
+        if pending is not None and pending["key"] == missed["key"]:
+            ctx.clear("pending")
+            pending = None
+        missed = None
     if owns:
         ctx.set("owner", me)
     if acks or owns and pending is not None and pending["to"] != me:
