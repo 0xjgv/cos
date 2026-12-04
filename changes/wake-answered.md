@@ -2,7 +2,7 @@ The `PR` object keeps one record per wake key in `wakes` (the last 20 read and t
 A push of another head by a session a wake was sent to, made at or after the send, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined or the current wake is offered to another session;
 a push from before the send answers nothing.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
-A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
+A late timer of a key the PR has moved past changes nothing, a late report nothing but a `delivered` one, which lets its session ack the wake, and `Owner.offer` drops an offer the PR answered or replaced while it was queued, whose key a read moved past, or whose session declined.
 `cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder, a session whose delivery reported after another took the wake included.
 `cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
 A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, or while its key is back and settling.

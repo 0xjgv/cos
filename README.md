@@ -913,7 +913,9 @@ An answered key 20 newer keys pushed out is offered again should it come back.
 A record holds the wake's packet, when it was first sent to and read by each session (a session back live forgets its reads of the wakes left `stale`, the current one included while its key is back and settling), and each session's backoff.
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
-Each event decides from the record of its own key alone, so a late report, timer or offer of a key the PR has moved past changes nothing.
+Each event decides from the record of its own key alone, so a late timer or offer of a key the PR has moved past changes nothing: `Owner.offer` sends only while its key is the current one, offered to its session with its `gen`, and that session has not declined.
+A late report changes nothing either but a `delivered` one, which records that the wake reached its session, so that session can ack it while nothing has answered it.
+A known limit: a `delivered` report held up past a close and reopen of the PR, or past its session's restart, counts for the wake as it stands then.
 An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler, any but `PR.get`, the same records whenever it runs: a delivered key is `answered` (`legacy`), and a pending or missed one `stale` with its packet and no send, read or backoff times.
 So a PR that held a pending or missed wake at the upgrade has it offered once more at the next read of its key, and an earlier build's offer or ack timer still on its way matches nothing.
 `cos durable status` counts the PRs that still hold an earlier build's field.
