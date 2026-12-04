@@ -25,6 +25,7 @@ else once each is out of its backoff,
 when the wake goes missed,
 where before it waited an ack delay,
 and at an ack delay of 0 retried the same session at once without end.
+A wake no session has read pops up the human once per wake key, with each subscriber's resume line, when an offer of it that goes unread backs its candidate off to the cap (an hour); its offers go on.
 A missed wake is offered at each read to a subscriber that can take it, such as one whose backoff ran out, while the sessions that read it and timed out or ended count as tried; one whose delivery failed is offered it again once its backoff is up.
 A key that comes back unanswered settles again before it goes,
 whatever key came between,
@@ -56,6 +57,7 @@ Known limits: a `delivered` report held up past a close and reopen of the PR, it
 and a session that reads a packet Reason only queued for it, while another session holds the wake, gets `acked: false` from `cos ack`.
 A known limit, late or duplicate and never lost: a `cos watch --take` from the session a retry or an offer in flight already names sends it nothing new;
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;
+a retry that goes on to a session that never read the wake, its offers unread, pops up the human once its backoff reaches the cap;
 an offer in flight keeps that read's deadline, so the ack timer its delivery arms can fire at once and hand the wake to the next session too.
 A known limit, late by at most one ack delay: a take made while the PR's last read holds no record of the wake's key (green, or the key's first read still settling) only makes the taker the owner, which an earlier take of that key (`taker`) or a later push that answers an older wake overrides;
 the wake goes first to that session, a live one, and to the later taker at that session's ack timer.

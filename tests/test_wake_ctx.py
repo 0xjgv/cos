@@ -519,7 +519,8 @@ def popups(step):
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class PopupTests(unittest.TestCase):
-    """The human's pop-up for a wake no session can take: once per wake key in each lifetime of the PR."""
+    """The human's pop-up for a wake no session can take, or none has read while its offers go unread: once per wake
+    key in each lifetime of the PR."""
 
     def test_a_wake_key_no_session_takes_pops_up_once_however_its_head_and_the_prs_close_went(self):
         # A's session is gone and each delivery to it fails, so each wake key goes missed.
@@ -535,6 +536,22 @@ class PopupTests(unittest.TestCase):
             with self.subTest(why):
                 got = steps(state, *missed, *then)
                 self.assertEqual([bool(popups(s)) for s in got], [False, True, False, False, True])
+
+    def test_a_wake_no_session_read_pops_up_once_when_an_unread_offer_reaches_the_backoff_cap_and_goes_on(self):
+        # A declined; B is left alone, and its host replies unknown before typing, so each offer to it goes unread.
+        # The seventh unread offer backs B off for the hour BACKOFF_MAX caps it at (COS_POLL_HOT_S 60).
+        retry = ["timeout", {"key": K, "to": B, "gen": "g1"}, 4600]
+        reread = ["observe", {"s": read(), "cycle": "c1"}, 4600]
+        for why, failover, again, read_by in (("in a failover", True, retry, {}), ("at a read", False, reread, {}),
+                                              ("a wake A read", True, retry, {A: 50})):
+            with self.subTest(why):
+                offer = {"tried": [A], "failover": True} if failover else {"tried": []}
+                state = dict(due(packet="P", phase="offered", to=B, gen="g1", at=iso(990), **offer, sent={A: 50, B: 100},
+                                 read=read_by, backoff={B: {"n": 6, "until": 0}}),
+                             subscribers=[entry(A, "declined"), entry(B)])
+                got = steps(state, reported(B, "g1", "unread", 1000), again, reported(B, "inv_1", "unread", 4610))
+                self.assertEqual([(bool(popups(s)), [to for to, _ in offers(s)]) for s in got],
+                                 [(not read_by, []), (False, [B]), (False, [])])
 
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")

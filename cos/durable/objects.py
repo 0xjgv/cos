@@ -320,21 +320,25 @@ def wake_text(key, base, nxt):
             f"cos unwatch {key} stops these.")
 
 
+async def tell_human(ctx, key, subs, why):
+    """Pops up the human, once per wake key (notified), that the PR needs key's flags and why, with each of subs'
+    resume lines; with no subs, nothing."""
+    notified = await ctx.get("notified", type_hint=dict) or {}
+    if key in notified or not subs:
+        return
+    hints = [effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in subs]
+    text = f"cos {ctx.key()} needs {key.split('/')[1].replace('+', ' ')} and {why}: " + "; ".join(hints)
+    if await ctx.run_typed(f"popup:{key}", popup, RUN, text):
+        ctx.set("notified", keep(notified, key, True))
+
+
 async def nobody(ctx, wakes, key, subs):
     ctx.clear("owner")
     wakes[key] = phased(wakes[key], "missed")
     await save(ctx, wakes)
-    flags = key.split("/")[1]
-    notified = await ctx.get("notified", type_hint=dict) or {}
     gone = sorted((s for s in subs if s["status"] == "offline"),
                   key=lambda s: -((s.get("push") or {}).get("at") or 0))
-    if key in notified or not gone:
-        return False
-    hints = [effects.resume_hint({"fields": {"owner": s["conv"], "cwd": s["worktree"]}}) for s in gone]
-    text = f"cos {ctx.key()} needs {flags.replace('+', ' ')} and no subscriber can take it. Reopen one: " \
-        + "; ".join(hints)
-    if await ctx.run_typed(f"popup:{key}", popup, RUN, text):
-        ctx.set("notified", keep(notified, key, True))
+    await tell_human(ctx, key, gone, "no subscriber can take it. Reopen one")
     return False
 
 
@@ -727,23 +731,30 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.set("subscribers", offline(subs, who, why, iso(now)))
         wakes[key] = back_off(rec, who, now)
         await offer(ctx, wakes, key, tried, failover)
-    elif failover:
-        wakes[key] = rec = dict(back_off(rec, who, now), phase="retry")
-        await save(ctx, wakes)
-        # The retry goes once the first candidate it could take is out of its backoff and not late by then: at once
-        # when one is, never at once to one backed off, such as who alone. With none such, it goes once each is out of
-        # its backoff, late by then, and the wake goes missed.
-        skip = left(subs, tried)
-        free = {s["owner"]: max(now, (rec["backoff"].get(s["owner"]) or {}).get("until", 0))
-                for s in walk(subs, None, skip)}
-        takes = [t for c, t in free.items() if c not in late(rec, subs, skip, None, t)]
-        due = min(takes) if takes else max(free.values(), default=now)
-        ctx.object_send(timeout, key=ctx.key(), arg={"key": key, "to": who, "gen": gen},
-                        send_delay=timedelta(seconds=due - now) or None,
-                        idempotency_key=f"timeout:{ctx.key()}:{key}:{who}:retry:{gen}")
     else:
-        wakes[key] = phased(back_off(rec, who, now), "stale")
-        await save(ctx, wakes)
+        rec = back_off(rec, who, now)
+        if failover:
+            wakes[key] = rec = dict(rec, phase="retry")
+            await save(ctx, wakes)
+            # The retry goes once the first candidate it could take is out of its backoff and not late by then: at
+            # once when one is, never at once to one backed off, such as who alone. With none such, it goes once each
+            # is out of its backoff, late by then, and the wake goes missed.
+            skip = left(subs, tried)
+            free = {s["owner"]: max(now, (rec["backoff"].get(s["owner"]) or {}).get("until", 0))
+                    for s in walk(subs, None, skip)}
+            takes = [t for c, t in free.items() if c not in late(rec, subs, skip, None, t)]
+            due = min(takes) if takes else max(free.values(), default=now)
+            ctx.object_send(timeout, key=ctx.key(), arg={"key": key, "to": who, "gen": gen},
+                            send_delay=timedelta(seconds=due - now) or None,
+                            idempotency_key=f"timeout:{ctx.key()}:{key}:{who}:retry:{gen}")
+        else:
+            wakes[key] = phased(rec, "stale")
+            await save(ctx, wakes)
+        # A wake no session has read pops up the human once its unread offers back one off to the cap; they go on.
+        if not rec["read"] and rec["backoff"][who]["until"] >= now + BACKOFF_MAX.total_seconds():
+            await tell_human(ctx, key, [s for s in subs if s["status"] != "declined"],
+                             f"no session has read it ({rec['backoff'][who]['n']} offers to {entry['address'] or who} "
+                             "went unread). Check one")
 
 
 @pr.handler()

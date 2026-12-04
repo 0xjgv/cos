@@ -1094,6 +1094,7 @@ A late report changes nothing either but a `delivered` one, which records that t
 A known limit: a `delivered` report held up past a close and reopen of the PR, past its session's restart or past the upgrade below, counts for the wake as it stands then, so that session can ack it before the new delivery reaches it.
 A known limit, late or duplicate and never lost: a `cos watch --take` from the session a retry or an offer in flight already names sends it nothing new;
 a retry timer that finds that session's earlier read past its ack delay passes it over, and with no one else the wake goes `missed` and pops up the human until the session resumes or takes again;
+a retry that goes on to a session that never read the wake, its offers unread, pops up the human once its backoff reaches the cap;
 an offer in flight keeps that read's deadline, so the ack timer its delivery arms can fire at once and hand the wake to the next session too.
 A known limit, late by at most one ack delay: a take made while the PR's last read holds no record of the wake's key (green, or the key's first read still settling) only makes the taker the owner, which an earlier take of that key (`taker`) or a later push that answers an older wake overrides;
 the wake goes first to that session, a live one, and to the later taker at that session's ack timer.
@@ -1134,6 +1135,7 @@ which offers it with a new `id` to the first candidate not backed off,
 fewest misses of that wake first,
 so a candidate whose offer went unread comes after one that missed it fewer times once its backoff is up;
 a retry timer orders them the same way, and goes once the first candidate it could take is out of its backoff and not passed over by then (below), at once when one is, else once each is out of its backoff, when the wake goes `missed`.
+A wake no session has read pops you up once per wake key, with each subscriber's resume line, when an offer of it that goes unread backs its candidate off to the cap (an hour); its offers go on.
 A failover (an ack timer, a session's end) gives it to an active candidate even backed off.
 No offer the PR makes by itself goes to a session the wake reached whose ack delay ran out (it is `no ack`) or that left by a clean end, nor an ack or retry timer's to a session tried before that left: its resume makes it a candidate again, and `cos watch --take` takes the wake back.
 One whose delivery failed is offered the wake again once its backoff is up or it is back.
