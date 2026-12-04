@@ -716,16 +716,20 @@ def put(memory, name, data, mode):
         target.unlink(missing_ok=True)
         return
     target.parent.mkdir(parents=True, exist_ok=True)
+    old = None
+    with contextlib.suppress(FileNotFoundError):
+        if stat.S_ISREG(found := os.lstat(target).st_mode):
+            old = stat.S_IMODE(found)
     while True:  # a name already there is another's, never ours to remove
         fresh = target.parent / f".cos-{uuid.uuid4().hex[:12]}"  # short: a note's own name may take all 255 bytes
         with contextlib.suppress(FileExistsError):
-            fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+            # Made with the old note's mode, so it is never more open than the note, even for a moment.
+            fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode if old is None else old)
             break
     try:
         with open(fd, "wb") as f:
-            with contextlib.suppress(FileNotFoundError):
-                if stat.S_ISREG(old := os.lstat(target).st_mode):
-                    os.fchmod(f.fileno(), stat.S_IMODE(old))
+            if old is not None:
+                os.fchmod(f.fileno(), old)  # the umask may have taken bits the old note had
             f.write(data)
         os.replace(fresh, target)
     except OSError:
@@ -799,8 +803,13 @@ def scratch(name, memory):
                         print(f"cos teammate: {legacy} not removed: {e}", file=sys.stderr, flush=True)
             for i in range(RUNS):
                 if runs / str(i) != own:
-                    with contextlib.suppress(BlockingIOError), locked(runs / f"{i}.lock", fcntl.LOCK_NB):
-                        clear(runs / str(i))
+                    try:
+                        with locked(runs / f"{i}.lock", fcntl.LOCK_NB):
+                            clear(runs / str(i))
+                    except BlockingIOError:  # a live run's
+                        pass
+                    except OSError as e:  # never keeps this run from starting
+                        print(f"cos teammate: {runs / str(i)} not cleared: {e}", file=sys.stderr, flush=True)
             clear(own)
             (own / "memory").mkdir()
             base, _, _ = regular_files(memory)

@@ -10,6 +10,7 @@ and report."""
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import os
 import re
@@ -993,6 +994,14 @@ class ParallelTest(StateTest):
         self.assertEqual(left(self.runs), [self.runs / "1/snapshots"])
         self.assertEqual((self.runs / "1/snapshots/live/FACT.txt").read_text(), "x\n")
 
+    def test_a_slot_whose_lock_cannot_be_opened_is_one_stderr_line_and_the_run_goes_on(self):
+        (self.runs / "2/snapshots").mkdir(parents=True)
+        (self.runs / "2.lock").touch(mode=0o000)
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.at_once(lambda memory: (memory / "jobs.md").write_text("nightly: 02:00\n"))
+        self.assertIn(f"{self.runs / '2'} not cleared", err.getvalue())
+        self.assertEqual((self.memory / "jobs.md").read_text(), "nightly: 02:00\n")
+
     def test_a_harness_whose_cos_was_killed_keeps_its_slot_and_dir_until_it_ends(self):
         # An flock is the open file's: the harness shares its cos's, so the slot stays taken while the harness runs.
         bin_dir, pid = self.tmp / "bin", self.tmp / "harness.pid"
@@ -1186,7 +1195,15 @@ class ParallelTest(StateTest):
             (memory / "keys.md").chmod(0o600)
             (memory / "jobs.md").write_text("nightly: 02:00\n")
             (memory / "jobs.md").chmod(0o664)
-        self.at_once(edits)
+        made, real_open = {}, os.open
+
+        def opens(path, flags, mode=0o777, **kw):  # the mode each save's temp file is made with
+            if Path(path).name.startswith(".cos-"):
+                made.setdefault(Path(path).parent, []).append(mode)
+            return real_open(path, flags, mode, **kw)
+        with mock.patch.object(teammate.os, "open", side_effect=opens):
+            self.at_once(edits)
+        self.assertEqual(sorted(made[self.memory])[0], 0o600)  # tables.md's: never more open than the note
         tables, keys, jobs = (self.memory / f"{name}.md" for name in ("tables", "keys", "jobs"))
         self.assertEqual((modes, tables.read_text(), *(note.stat().st_mode & 0o777 for note in (tables, keys, jobs))),
                          ([0o700], "orders: db2\n", 0o600, 0o600, 0o644))
