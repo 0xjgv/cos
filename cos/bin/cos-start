@@ -185,7 +185,7 @@ if (( ! recover )); then
   max=${COS_QUEUE_MAX:-5}
   [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
   if waiting=$(python3 "$pkg/bin/review_queue.py" queue --json 2>/dev/null |
-    jq -er 'arrays | map(select(.kind == "ready" or .kind == "stalled") | .pr) | join(" ")' 2>/dev/null); then
+    jq -er 'arrays | map(select((.kind == "ready" or .kind == "stalled") and (.merging | not)) | .pr) | join(" ")' 2>/dev/null); then
     read -ra waiting <<<"$waiting"
     (( ${#waiting[@]} < max )) || die "${#waiting[@]} PRs wait on the human (COS_QUEUE_MAX=$max): ${waiting[*]}
 cos-start: hold $lead as a promise that fires when one merges or closes, and rerun its line then: ledger request --promise --when 'queue<$max' -- $(sq "held: $(q "${invoked_as[@]}" "${argv[@]}")")"

@@ -10,6 +10,9 @@ a done task's merge in the last 24h,
 the oldest PR read on its first line,
 then each open task whose PR was never read (an earlier build's lifecycle-only read counts as none, unless it found the PR merged or closed) or not in two polls (`<task> never read`, `<task> not read <age>`),
 no mark from a session's `Owner` holding a wake on the same PR,
+a PR with a live standing approval,
+its repo on the merge list (`machine.json`'s `merge_repos`),
+under quiet with `next: merging when verified: waits on <why>` from its `standing-waits:` note at its head,
 one `SELECT`,
 no `gh` call and no write;
 `--all` (a section per ledger from one query, `no open tasks`, `no ledgers under`);

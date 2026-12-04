@@ -31,11 +31,17 @@ LEDGER_DIR="" refuses "no ledger" "cos-start: LEDGER_DIR is not set" a "${ok_arg
 
 seed_ledgers
 
-jq -n '{tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review",
-  fields: {pr: "https://github.com/o/r/pull/\($n)"}}]}' >"$tmp/board"
-# Two stalled PRs, as their PR objects last read them.
-jq -n '{rows: [range(1; 3) as $n | {service_name: "PR", service_key: "https://github.com/o/r/pull/\($n)", key: "last",
-  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: "https://github.com/o/r/pull/\($n)",
+# Two stalled PRs, as their PR objects last read them, and a third the human approved to merge when verified, its
+# repo o/g on the merge list: it waits on cos merge-verified, not on the human.
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {tasks: [range(1; 4) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}]}' \
+  >"$tmp/board"
+jq -n '{id: "w3", history: [{seq: 9, kind: "decision", verdict: "approve", item: "cos-chief:ready:w3",
+  sha: ("3" * 40), standing: true, pr: "https://github.com/o/g/pull/3", base: "main"}]}' >"$tmp/history.w3.json"
+echo '{"merge_repos": "o/g"}' >"$tmp/state/machine.json"
+jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
+  {rows: [range(1; 4) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
+  value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
   checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
   >"$tmp/query.json"
@@ -54,8 +60,7 @@ eval "set -- ${got##*then: }"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-rm "$tmp/query.json"
-rm "$tmp/board"
+rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.json"
 
 # A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
 # the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.
