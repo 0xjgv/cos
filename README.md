@@ -1594,7 +1594,8 @@ The lead carries each UNASKED rule into the evidence's `rules` by its id,
 `{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
 its decision `asked <item>` (a product rule it asked its chief),
 `assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
-`cos evidence` fails when that file is missing at the head, names another head, lacks one of the three headers or holds a Rules line of another shape, and when the evidence's `rules` lack an UNASKED rule's id; it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
+`cos evidence` fails when that file is missing at the head, names another head, lacks one of the three headers or holds a Rules line of another shape, and when the evidence's `rules` lack an UNASKED rule's id or mark it `removed` while the head's brief check still names it;
+it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
 It reads the Writers and Deleting paths sections' headers alone, not what they say.
 It checks a `rules` list's shape whenever the evidence has one.
 It holds a lead to the file only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`.

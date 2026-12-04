@@ -130,7 +130,9 @@ else
       elif [[ $line =~ $is_unasked ]]; then
         rid=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]} unasked=$((unasked + 1))
         decision=$(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null)
-        if [[ -n $decision ]]; then
+        if [[ $decision == removed ]]; then
+          problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it UNASKED: $rule"
+        elif [[ -n $decision ]]; then
           rules+="unasked: $rid ($decision): $rule"$'\n'
         else
           problem "rules: the evidence's rules lack UNASKED $rid: $rule"

@@ -326,9 +326,12 @@ unproven: not run on Linux" ]] || fail "an UNASKED rule the evidence carries: go
 briefcheck "- R2: a 404 from the API drops the row | UNASKED" "- R3: an empty page ends the sync | UNASKED"
 evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "asked #12"},
   {id: "R3", rule: "an empty page ends the sync", decision: "removed"}]'
-rules "the brief check rewords R2, the evidence keeps its id" "rules: 0 asked, 2 unasked
-unasked: R2 (asked #12): a 404 from the API drops the row
-unasked: R3 (removed): an empty page ends the sync"
+# A rule removed from the diff is gone from the next brief check: one it still names is no removal.
+refuses "a removed rule the brief check still names" "cos-evidence: a: rules: R3 is removed in the evidence, yet the brief \
+check at 1111111 still names it UNASKED: an empty page ends the sync"
+briefcheck "- R2: a 404 from the API drops the row | UNASKED"
+rules "the brief check rewords R2, the evidence keeps its id" "rules: 0 asked, 1 unasked
+unasked: R2 (asked #12): a 404 from the API drops the row"
 briefcheck "(none)"
 evidence
 rules "no rule" "rules: 0 asked, 0 unasked"

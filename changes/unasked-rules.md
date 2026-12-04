@@ -1,6 +1,10 @@
 A behaviour rule a lead invents no longer reaches the human's merge looking like the spec.
 The lead's brief check writes `.cos/brief-check/<head>.md`: each rule the diff adds or changes with the brief or ticket line that asks for it, or `UNASKED`, then every writer of a changed field or state transition, and the inputs to each path that deletes or overwrites data.
-`cos evidence` fails while that file is missing at the PR head, names another head, lacks a section header or holds a malformed Rules line, and while an UNASKED rule's id is missing from the evidence's new `rules` list (`{id, rule, decision}`, the decision `asked <item>`, `assumption` or `removed`);
+`cos evidence` fails while that file is missing at the PR head,
+names another head,
+lacks a section header or holds a malformed Rules line,
+and while an UNASKED rule's id is missing from the evidence's new `rules` list (`{id, rule, decision}`, the decision `asked <item>`, `assumption` or `removed`),
+or marked `removed` while the head's brief check still names it;
 on a pass it prints `rules: <n> asked, <m> unasked` and each unasked rule.
 `cos evidence --strict`, as `cos merge-verified` runs it, holds a gated lead to the same file, so a standing approval lapses at a head without one.
 The chief's merge question for a ready PR adds `Adds N rules the ticket did not ask for: ...`, from the rules its evidence lists that are not `removed`.

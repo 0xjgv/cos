@@ -35,7 +35,7 @@ It judges an answer at an earlier head against the base it is given, not GitHub'
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 No task, two tasks, `--strict` with no head, PR, base or task, a head or base that is not 40 hex digits, or another flag before the task prints the usage line, `cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>`.
 The rules list: a task whose terms file (`<brief>.terms.md`, its brief's name with `.md` replaced) holds `.cos/brief-check/` is gated on the brief check's file at the PR head, `.cos/brief-check/<head>.md`.
-It refuses an UNASKED rule there that the evidence's `rules` lack, and one whose text the evidence carries under another id;
+It refuses an UNASKED rule there that the evidence's `rules` lack, one whose text the evidence carries under another id, and one the evidence marks `removed` that the head's brief check still names;
 no file;
 a file whose `# sha:` line names another head;
 a file without its `## Rules`, `## Writers` or `## Deleting paths` line;
