@@ -462,7 +462,8 @@ class OfferTests(unittest.TestCase):
     def test_a_session_back_live_a_second_time_after_its_resume_printed_the_wake_can_take_it_again(self):
         # A's first resume prints the missed wake, so its read and back hold one time; it times out, B's offer goes
         # unread, and A resumes again while B's retry waits.
-        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}), subscribers=[entry(A, "offline", "no ack")])
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}),
+                     subscribers=[entry(A, "offline", "no ack")])
         got = steps(state, resumed(A, 1000), ["subscribe", {"sub": {"conv": B, "via": "watch"}}, 1100],
                     ["timeout", {"key": K, "to": A, "gen": "inv_0"}, 1600], reported(B, "inv_2", "unread", 1610),
                     resumed(A, 1700), ["timeout", {"key": K, "to": B, "gen": "inv_2"}, 1760])
@@ -565,8 +566,8 @@ class PopupTests(unittest.TestCase):
                                               ("a wake A read", True, retry, {A: 50})):
             with self.subTest(why):
                 offer = {"tried": [A], "failover": True} if failover else {"tried": []}
-                state = dict(due(packet="P", phase="offered", to=B, gen="g1", at=iso(990), **offer, sent={A: 50, B: 100},
-                                 read=read_by, backoff={B: {"n": 6, "until": 0}}),
+                state = dict(due(packet="P", phase="offered", to=B, gen="g1", at=iso(990), **offer,
+                                 sent={A: 50, B: 100}, read=read_by, backoff={B: {"n": 6, "until": 0}}),
                              subscribers=[entry(A, "declined"), entry(B)])
                 got = steps(state, reported(B, "g1", "unread", 1000), again, reported(B, "inv_1", "unread", 4610))
                 self.assertEqual([(bool(popups(s)), [to for to, _ in offers(s)]) for s in got],
