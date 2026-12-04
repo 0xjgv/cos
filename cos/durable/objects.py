@@ -632,8 +632,9 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         else:
             await end(ctx, s, cycle)
         return
+    # A reopen clears what the PR kept from before it closed, an earlier build's settle too: each key settles anew.
     if any([await ctx.get(name, type_hint=dict) for name in ("ended", "told", "telling")]):
-        for name in ("ended", "told", "telling", "wakes", *LEGACY):
+        for name in ("ended", "told", "telling", "settle", "wakes", *LEGACY):
             ctx.clear(name)
     await ready(ctx, s)
     await duty(ctx, s, cycle)

@@ -205,6 +205,13 @@ class MigrationTests(unittest.TestCase):
                 self.assertEqual(sorted(k for k in LEGACY if k in got["state"]), [])
                 self.assertEqual(got["state"]["wakes"], {K: record(packet="WAKE")})
 
+    def test_an_earlier_builds_pr_closed_with_its_key_due_settles_that_key_anew_on_reopen(self):
+        state = {"subscribers": [entry(A)], "last": last(dict(read(), state="CLOSED")), "ended": {"at": iso(0)},
+                 "settle": {"key": K, "first_seen": 0, "due": True}}
+        got = steps(state, ["observe", {"s": read(pending=True), "cycle": "c1"}, 1000],
+                    ["observe", {"s": read(), "cycle": "c2"}, 1060])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [A]])
+
     def test_a_closed_read_of_an_ended_pr_and_an_end_notices_report_leave_no_earlier_builds_field(self):
         legacy = {"subscribers": [entry(A)], "last": last(), "ended": {"at": iso(0)}, "delivered": {K: A}}
         for name, arg in (("observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}),
