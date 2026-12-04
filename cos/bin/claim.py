@@ -19,11 +19,11 @@ from urllib.parse import quote
 
 try:
     import ingress
-    from identities import HARNESSES, conversation
+    from identities import HARNESSES, conversation, owner_hash
     from prstate import now_iso
 except ImportError:
     from . import ingress
-    from .identities import HARNESSES, conversation
+    from .identities import HARNESSES, conversation, owner_hash
     from .prstate import now_iso
 
 FRESH_S = 600
