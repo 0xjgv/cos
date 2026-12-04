@@ -212,6 +212,16 @@ class MigrationTests(unittest.TestCase):
                     ["observe", {"s": read(), "cycle": "c2"}, 1060])
         self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [A]])
 
+    def test_a_pr_reopened_after_its_one_end_notice_went_unknown_offers_its_key_again(self):
+        # An earlier build closed the PR; its one end notice reports unknown after the upgrade, which leaves no told,
+        # telling or ended, and turns the earlier build's delivered key into an answered record.
+        state = {"subscribers": [entry(A)], "last": last(dict(read(), state="CLOSED")), "telling": {A: iso(0)},
+                 "delivered": {K: A}}
+        got = steps(state, ["report", {"owner": A, "end": iso(0), "ok": False}, 900],
+                    ["observe", {"s": read(pending=True), "cycle": "c1"}, 1000],
+                    ["observe", {"s": read(), "cycle": "c2"}, 1060])
+        self.assertEqual([[to for to, _ in offers(s)] for s in got], [[], [], [A]])
+
     def test_a_closed_read_of_an_ended_pr_and_an_end_notices_report_leave_no_earlier_builds_field(self):
         legacy = {"subscribers": [entry(A)], "last": last(), "ended": {"at": iso(0)}, "delivered": {K: A}}
         for name, arg in (("observe", {"s": dict(read(), state="CLOSED"), "cycle": "c1"}),

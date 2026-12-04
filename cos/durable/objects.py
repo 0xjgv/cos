@@ -615,8 +615,13 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
-    now = await ctx.time()
-    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
+    now, prev = await ctx.time(), await ctx.get("last", type_hint=dict) or {}
+    # A read that finds the PR reopened clears what the PR kept from before it closed, however its end notices went,
+    # an earlier build's fields and settle too: each key settles anew.
+    if s["state"] == "OPEN" and prev.get("state") in ("MERGED", "CLOSED"):
+        for name in ("ended", "told", "telling", "settle", "wakes", *LEGACY):
+            ctx.clear(name)
+    since = flags_since(s, prev, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     # A key that went is due again only once a read of it settles anew, whatever key came between.
     settle = await ctx.get("settle", type_hint=dict) or {}
@@ -632,10 +637,6 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         else:
             await end(ctx, s, cycle)
         return
-    # A reopen clears what the PR kept from before it closed, an earlier build's settle too: each key settles anew.
-    if any([await ctx.get(name, type_hint=dict) for name in ("ended", "told", "telling")]):
-        for name in ("ended", "told", "telling", "settle", "wakes", *LEGACY):
-            ctx.clear(name)
     await ready(ctx, s)
     await duty(ctx, s, cycle)
     wakes = await load(ctx)

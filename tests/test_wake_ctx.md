@@ -3,7 +3,7 @@ a step may name a tick, the time each `ctx.time()` adds as the handler runs.
 `objects.load` rebuilding an earlier build's fields: at every point it awaits, a shared read of the state (`PR.get`, as `Owner.offer` makes) projects the same records, and the old fields are gone at the end;
 an earlier build's `pending` of a key the last read had moved past offered again once a read comes back to that key and settles;
 `PR.decide`, a ledger subscribe of a listed session and `PR.prune` building `wakes` from the old fields too, and a closed read of an ended PR and an end notice's `PR.report` leaving none of them;
-an earlier build's PR closed with its key's settle due settling that key anew once it reopens.
+an earlier build's PR closed with its key's settle due settling that key anew once it reopens, and one whose one end notice reported unknown after the upgrade, which leaves no `told`, `telling` or `ended`, offering the key the earlier build delivered again once it reopens.
 `PR.report`'s first `delivered` at a fractional time arms the ack timer for the whole ack delay (`COS_ACK_S` 0.5), not less, and a `delivered` that reports after the deadline of a session offered its wake again inside its ack delay keeps that deadline, its timer due at once;
 so does a read that picks a reader inside its ack delay while the clock runs past it before the offer;
 a `--take` of a missed wake its session read letting that session ack while the new delivery is out, and the delivery starting a new ack delay.
