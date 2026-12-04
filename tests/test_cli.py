@@ -663,18 +663,20 @@ class DoctorTests(unittest.TestCase):
         self.assertIn(chiefs, self.problems(self.doctor()))
 
     def test_a_stuck_pr_whose_lead_waits_on_a_teammate_under_an_hour_is_not_filed(self):
-        """Its lead sits in a `cos teammate ask` of the reviewer, queued behind the other leads' asks."""
+        """login's lead, ana, sits in a `cos teammate ask` of the reviewer; the task ana, led by bea, does not."""
         self.real_ledger()
-        self.task("cos-b", "t212", lead="t212", pr=PR212, owner="claude-code:lead212")
+        login, ana = PR212, "https://github.com/0xjgv/cos/pull/213"
+        self.task("cos-b", "login", lead="ana", pr=login, owner="claude-code:ana")
+        self.task("cos-b", "ana", lead="bea", pr=ana, owner="claude-code:bea")
         stub(self.bin, "rex-agents", """echo '{"workers": []}'""")
-        self.prs({PR212: {"last": pr_read(PR212, 60, flags=["conflict"], flags_since=iso(40 * 60))}})
-        for started_s, filed in ((50 * 60, []), (61 * 60, [cli._stuck_key(PR212, "c" * 40)])):
+        self.prs({url: {"last": pr_read(url, 60, flags=["conflict"], flags_since=iso(40 * 60))} for url in (login, ana)})
+        for started_s, filed in ((50 * 60, [ana]), (61 * 60, [ana, login])):
             with self.subTest(started_s=started_s), contextlib.ExitStack() as ask:
                 with mock.patch("time.time", return_value=time.time() - started_s):
-                    ask.enter_context(waiting.hold(self.state, "reviewer", "t212", self.state / "cos-b"))
+                    ask.enter_context(waiting.hold(self.state / "cos-b", "reviewer", "ana"))
                 got = self.doctor("--alert")
                 self.assertEqual(got.stderr, "")
-                self.assertEqual([i["key"] for i in self.inbox("cos-b")], filed)
+                self.assertEqual([i["key"] for i in self.inbox("cos-b")], [cli._stuck_key(u, "c" * 40) for u in filed])
 
     def test_a_failed_admin_read_keeps_the_poller_and_stuck_keys_so_an_answered_item_is_not_filed_again(self):
         """The chief answered the lag's item; Restate's admin is down for one run, then the lag still stands."""

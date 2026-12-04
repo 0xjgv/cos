@@ -141,14 +141,15 @@ class Watchdog(unittest.TestCase):
         self.log.parent.mkdir(parents=True)
         self.log.write_text("{}\n")
 
-    def ledger(self, *tasks, asks=()):
+    def ledger(self, *tasks, asks=(), leads=None):
+        """The ledger's tasks, each led by its namesake unless leads names another."""
         events = []
 
         def ev(kind, actor="driver", **f):
             events.append({"seq": len(events) + 1, "v": 3, "at": "2026-12-01T10:00:00Z", "actor": actor,
                            "kind": kind, **f})
         for task, fields in tasks:
-            ev("new", task=task, title=f"Task {task}", lead=task)
+            ev("new", task=task, title=f"Task {task}", lead=(leads or {}).get(task, task))
             ev("set", task=task, fields=dict({"state": "active", "owner": CHIEF, "lead_conversation": LEAD}, **fields))
         for a in asks:
             ev("ask", options=[], **a)
@@ -197,12 +198,12 @@ class Watchdog(unittest.TestCase):
         f = self.tmp / "state/.sessions/watchdog.json"
         return json.loads(f.read_text()) if f.exists() else {}
 
-    def teammate_ask(self, since, task="a"):
-        """task's lead's `cos teammate ask` of reviewer, in flight since since in a process of its own: killing that
-        process is the ask dying."""
+    def teammate_ask(self, since, lead="a"):
+        """lead's `cos teammate ask` of reviewer, in flight since since in a process of its own: killing that process
+        is the ask dying."""
         code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import waiting\n"
                 f"time.time = lambda: {since!r}\n"
-                f"with waiting.hold({str(self.tmp / 'state')!r}, 'reviewer', {task!r}, {str(self.dir)!r}):\n"
+                f"with waiting.hold({str(self.dir)!r}, 'reviewer', {lead!r}):\n"
                 "    print('held', flush=True); time.sleep(600)")
         ask = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
         self.addCleanup(ask.stdout.close)
@@ -435,14 +436,27 @@ class Watchdog(unittest.TestCase):
         self.tick(1)
         self.assertEqual(self.to(), [CHIEF_AT], "an hour on, the wait silences nothing")
 
-    def test_a_lead_whose_teammate_ask_died_or_is_another_tasks_is_watched(self):
+    def test_a_lead_whose_teammate_ask_died_or_is_another_leads_is_watched(self):
         self.claude("busy", 40 * MIN)
         ask = self.teammate_ask(self.t - 10 * MIN)
-        self.teammate_ask(self.t - 10 * MIN, task="b")
+        self.teammate_ask(self.t - 10 * MIN, lead="b")
         self.tick()
         self.assertEqual(self.sent(), [])
         ask.send_signal(signal.SIGKILL)
         ask.wait()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
+    def test_a_wait_silences_the_task_its_lead_runs_not_the_task_named_like_its_lead(self):
+        # login is led by a, whose pane this is; the task a is led by bea, which runs no pane here.
+        self.ledger(("login", {}), ("a", {}), leads={"login": "a", "a": "bea"})
+        self.claude("busy", 40 * MIN)
+        by_lead = self.teammate_ask(self.t - 10 * MIN)
+        self.teammate_ask(self.t - 10 * MIN, lead="login")  # login's id, which names no lead
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        by_lead.send_signal(signal.SIGKILL)
+        by_lead.wait()
         self.tick(MIN)
         self.assertEqual(self.to(), [CHIEF_AT])
 

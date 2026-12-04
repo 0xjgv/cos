@@ -33,7 +33,6 @@ from pathlib import Path
 
 import effects
 import ingress
-import profiles
 import prstate
 import restart
 import review_queue
@@ -196,11 +195,11 @@ def subscribe(t, url, conv, live):
     ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
 
 
-def follow(ledger, tasks, live, recs, save, items, in_flight, auto):
+def follow(ledger, tasks, live, recs, save, items, auto):
     """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
     subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung, unless its lead
-    waits on a teammate's answer (in_flight, waiting.live). items are the ledger's open inbox items: an orphan item on
-    the task's history but not among them was answered."""
+    waits on a teammate's answer (waiting.live, read when that wake is found). items are the ledger's open inbox items:
+    an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     for t in tasks:
         url = prstate.pr_key((t.get("fields") or {}).get("pr"))
@@ -228,7 +227,7 @@ def follow(ledger, tasks, live, recs, save, items, in_flight, auto):
             wake = missed or (s.get("wake_key") if gone else None)
             if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
                 continue
-            if waiting.current(in_flight, ledger, t["id"], now()):
+            if waiting.current(waiting.live(Path(ledger).parent), ledger, t.get("lead") or t["id"], now()):
                 continue
             item = "orphan:" + hashlib.sha256(f"{url}\n{wake}".encode()).hexdigest()[:16]
             if (recs.get(key) or {}).get("told") == item:
@@ -275,14 +274,14 @@ def watch(ledger, live, recs, save, auto):
         print(f"{label}: ledger read failed")
         return
     items = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open"]
-    t0, kept, in_flight = now(), set(), waiting.live(profiles.state_root())
+    t0, kept, in_flight = now(), set(), waiting.live(Path(ledger).parent)
     for t in board["tasks"]:
         if t.get("state") in ("done", "dropped"):
             continue
         key = f"{label}/{t.get('id')}"
         kept.add(key)
         try:
-            asking = waiting.current(in_flight, ledger, t.get("id"), t0)
+            asking = waiting.current(in_flight, ledger, t.get("lead") or t.get("id"), t0)
             conv, pane = scope(t, live, items, asking)
             r = recs.get(key)
             if r and conv and r.get("gen") != conv:  # a new conversation starts fresh
@@ -318,7 +317,7 @@ def watch(ledger, live, recs, save, auto):
             print(f"{key}: check failed: {type(exc).__name__}: {exc}")
     for key in [k for k in recs if k.partition("/")[0] == label and k not in kept]:
         del recs[key]
-    follow(ledger, board["tasks"], live, recs, save, items, in_flight, auto)
+    follow(ledger, board["tasks"], live, recs, save, items, auto)
 
 
 def peek():

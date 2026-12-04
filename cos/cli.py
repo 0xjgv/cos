@@ -1831,7 +1831,7 @@ def _stuck(reads, objects, now):
     the teammate's queue takes."""
     import board
     import effects
-    found, workers, in_flight = {}, False, waiting.live(profile_config.state_root())
+    found, workers = {}, False
     for ledger, t, s in reads:
         since = prstate.epoch((s or {}).get("flags_since") or "")
         if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
@@ -1841,7 +1841,7 @@ def _stuck(reads, objects, now):
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
         check = _check_seconds(f.get("worktree"))
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
-        if age <= bound or waiting.current(in_flight, ledger, t["id"], now):
+        if age <= bound or waiting.current(waiting.live(Path(ledger).parent), ledger, t.get("lead") or t["id"], now):
             continue
         workers = effects.live_workers() if workers is False else workers
         _, mine = effects.lead_panes(t, workers or [])

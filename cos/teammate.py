@@ -667,8 +667,7 @@ def ask(name, question, thread_id=None):
     with contextlib.ExitStack() as wait:
         try:
             path = locate(name)
-            wait.enter_context(waiting.hold(profiles.state_root(), name, os.environ.get("LEDGER_AS"),
-                                            os.environ.get("LEDGER_DIR")))
+            wait.enter_context(waiting.hold(os.environ.get("LEDGER_DIR"), name, os.environ.get("LEDGER_AS")))
             machine = home_machine(path)
             if machine:
                 me, machines = team()

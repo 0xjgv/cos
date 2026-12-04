@@ -23,7 +23,8 @@ so does an open item on its task or to it (its question the chief passed on, a d
 a task with a `pr`, a `wait_for`, or not `active` is out;
 so is a lead that exited cleanly or has no pane;
 a lead quiet 40 minutes in a `cos teammate ask` held by a process of its own is left alone, and `cos watchdog` prints `waiting on reviewer since <HH:MM>Z (queue 0)` for it, until the ask is an hour old, when its chief is told;
-the ask killed, or another task's, leaves the lead watched;
+the ask killed, or another lead's, leaves the lead watched;
+a wait is matched by the lead's name, not the task's (task `login` led by `a`: `a`'s ask silences it, an ask by a lead named `login` does not);
 out of scope clears the incident, a task that ended drops its record, and a ledger that is gone drops its records;
 an unreadable pane keeps its incident and decides nothing, and so does another session in the lead's pane (a `/clear`, a fresh `claude`);
 a lead whose registry cannot be parsed is skipped with one line naming it, its record as it was, and the next lead in its ledger is still nudged.

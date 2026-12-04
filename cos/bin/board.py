@@ -25,7 +25,6 @@ from pathlib import Path
 
 import effects
 import ingress
-import profiles
 import prstate
 import waiting as teammate_waits  # board's waiting() is the human's
 
@@ -155,9 +154,9 @@ def show_tasks(board, env, objects, live, one_line):
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)
-    in_flight = teammate_waits.live(profiles.state_root())
+    in_flight = teammate_waits.live(Path(env["LEDGER_DIR"]).parent)
     for t, *_ in rows:
-        w = teammate_waits.current(in_flight, env["LEDGER_DIR"], t["id"], time.time())
+        w = teammate_waits.current(in_flight, env["LEDGER_DIR"], t.get("lead") or t["id"], time.time())
         if w:
             # A lead in a teammate ask sits in one tool call, which Rex reads as hung: it waits, and is not stuck.
             shown, prompt, state = activity.get(t["id"], (None, "", "unknown"))

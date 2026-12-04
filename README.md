@@ -725,8 +725,9 @@ The asker decides whether a question continues an earlier answer's thread; any o
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
   `PROFILE.md` is read for each question.
   An answer takes minutes, 30 at most: an agent runs it in the background.
-  An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait on the asking machine while it runs, wherever the teammate answers: `${COS_STATE:-~/.local/state/cos}/.teammate-waits/<name>/<id>.json`, holding the task, the ledger and when it started, and nothing in the teammate's own state.
-  The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait, and the next ask on that teammate removes the file.
+  An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
+  An ask with either unset records nothing.
+  The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait; the next ask on that teammate from that ledger removes such a file, and a staging file (`<id>.tmp`) no one holds that is over a minute old.
   For an hour from its start, the wait keeps `cos watchdog` and `cos doctor --alert` off the lead, and `cos board` shows it (see Lead watchdog).
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was logged less than a day ago; if the resumed run fails, the question is answered fresh once.
@@ -925,7 +926,8 @@ It groups each open task under needs the human (ready to merge, held by `after=`
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, read failed, or a PR that ended, `next: close`),
 then since last look: PRs that merged or closed in the last 24 hours.
-A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, `<n>` the asks in flight on that teammate on this machine that started before it, and its hung pane reads `working`, so it is not under leads stuck.
+A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
+`<n>` counts the earlier recorded lead asks of that teammate still in flight in this machine's ledgers; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
 
 **Every ledger.** `cos board --all` prints one section per ledger,
