@@ -126,16 +126,15 @@ else
     done
     # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
     is_asked='^- (R[0-9]+): .+ [|] asked by: ".*[^[:space:]].*"$' is_unasked='^- (R[0-9]+): (.+) [|] UNASKED$'
-    section= asked=0 unasked=0 filled= seen=" "
+    section= asked=0 unasked=0 held=0 seen=" "
     while IFS= read -r line; do
       line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
       if [[ $line == "## "* ]]; then
         section=$line
-        [[ $line != "## Rules" ]] || filled=${filled:-no}
         continue
       fi
       [[ $section == "## Rules" && -n $line ]] || continue
-      filled=yes
+      held=$((held + 1))
       if [[ $line == "(none)" ]]; then
         continue
       elif [[ $line =~ $is_unasked ]]; then
@@ -158,7 +157,9 @@ else
       [[ $seen != *" $rid "* ]] || problem "rules: $bc names $rid on more than one Rules line"
       seen+="$rid "
     done < <(tail -n +2 "$bc")
-    [[ $filled != no ]] || problem "rules: $bc's Rules hold neither (none) nor a rule line"
+    if (( held == 0 )) && grep -qxF "## Rules" "$bc"; then
+      problem "rules: $bc's Rules hold neither (none) nor a rule line"
+    fi
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
 fi
