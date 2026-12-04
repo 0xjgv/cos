@@ -734,7 +734,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
 - Run at once: up to 4 runs of one teammate (`RUNS` in `cos/teammate.py`) run at once on a machine, and another waits for one of them to end.
   Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link, nothing under a `.git` in any case) that its harness reads and alone writes.
   Every slot's dir exists before any run starts, so a codex fence, which denies what exists as codex starts, denies each other run's, one that starts later included.
-  A claude run's settings deny an `Edit` and a `Read` of `memory/` itself, so an `Edit` grant in the teammate's own `.claude/settings.json` cannot write there while another run merges, and the run reads only its copy.
+  A claude run's settings deny an `Edit` and a `Read` of `memory/` itself, so an `Edit` grant in the teammate's own `.claude/settings.json` cannot write there while another run merges, and the run reads only its copy;
+  a path of either with a glob character in it refuses the run, since a rule's path is a glob.
   When the run ends, answered or not, what it changed in that copy merges into `memory/` under `run.lock`.
   A note it added or changed is taken whole while `memory/` still holds the version the run was given, else merged with `memory/`'s by `git merge-file --union`, each side's lines kept.
   A note it removed goes only while `memory/` still holds that version, never one the merge could not read in the copy, and a dir that leaves empty goes with it.

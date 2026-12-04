@@ -408,6 +408,10 @@ def claude_argv(home, run_dir, terms, harness, prompt, resume, repos):
     # nobody trusted, as a global teammate's is.
     own = json.loads((home / ".claude/settings.json").read_text()) if (home / ".claude/settings.json").is_file() else {}
     grants, memory = own.get("permissions", {}), run_dir / "memory"
+    # A rule's path is a glob: one with a glob character in it would allow or deny another path.
+    if odd := [m for m in (memory, home.absolute() / "memory") if re.search(r"[*?[\]\\]", str(m))]:
+        raise profiles.Error(f"a claude teammate's rules cannot name {str(odd[0])!r}, since a glob character in it "
+                             f"would match another path; rename it")
     settings = {**own, "autoMemoryDirectory": str(memory),
                 "permissions": {**grants, "allow": [f"Edit(/{memory}/**)", *grants.get("allow", [])],
                                 "deny": [*denied(home), f"Edit(/{home.absolute() / 'memory'}/**)",

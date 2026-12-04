@@ -641,6 +641,13 @@ class OtherHarnessTest(RepoTest):
             with self.assertRaisesRegex(profiles.Error, re.escape(f"cannot be kept from {str(self.home / 'memory')!r}")):
                 self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail("codex ran"))
 
+    def test_a_claude_teammate_whose_memory_path_holds_a_glob_char_is_refused(self):
+        config = self.tmp / "cfg[1]"
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=str(config)):
+            self.home = write_profile(config / "cos/teammates/rv/PROFILE.md", "description: d\n").parent
+            with self.assertRaisesRegex(profiles.Error, re.escape(f"cannot name {str(self.home / 'memory')!r}")):
+                self.run_answer("claude:sonnet:high", OK_RUN, during=lambda args: self.fail("claude ran"))
+
     def test_a_global_codex_teammate_reads_its_own_folder_and_no_other_config(self):
         home = self.tmp / "home"
         for other in (".config/gh", ".config/cos/teammates/qa"):
