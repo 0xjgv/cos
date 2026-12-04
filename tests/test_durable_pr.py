@@ -1448,7 +1448,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.live(215, 1)
         self.observe(215)
         [got] = self.sends(215)
-        self.assertTrue(got.startswith("send a215/s1 WAKE old\n"), got)
+        self.assertTrue(got.startswith("send a215/s1 WAKE ci-failed · PR #215 @ "), "built from the read: " + got)
         st = self.state(215)
         self.assertEqual([(x["owner"], x["conv"], x["via"]) for x in st["subscribers"]],
                          [(conv(215, 1), conv(215, 1), "push")], "read as its conversation's, the binding dropped")
