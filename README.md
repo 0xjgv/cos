@@ -891,6 +891,7 @@ Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
+A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
 `PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
