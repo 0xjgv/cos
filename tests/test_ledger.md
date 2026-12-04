@@ -39,15 +39,31 @@ An explicit close stands with no owner, then an open ask waits on whom it asks, 
 `--when` stores a request's terms,
 its spaces collapsed,
 on a promise or a human's request,
-a `<ledger>/<task>` term on a ledger beside this one (a sibling directory holding `events.jsonl`) included,
+a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not) included,
+a PR URL pasted with a trailing `/`,
+`/files` or `#issuecomment-1` kept as the PR's own,
 and refuses with `bad_when`,
 writing nothing,
 a term that is no term,
 an unknown local task,
 a request ID,
 no term,
-a bad time and a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without `events.jsonl`);
-`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term or unknown ledger, and on a request that fired (an item keyed `fired:<req>`), which may still clear it.
+a bad time,
+a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without `events.jsonl`) and one on a task not in that ledger;
+`set <req> when=` arms, changes and clears it, and refuses it on a task, with a bad term or unknown ledger.
 A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
 fired, it waits on the driver, then is the chief's once answered, its `when` kept;
 a done child closes it and a cleared `when` hands it to the chief.
+`fire` (what `cos promises --auto` writes) opens one item for the driver from its actor,
+keyed `fired:<task>`,
+and refuses with `not_due`,
+writing nothing,
+while a local task term has not ended,
+while `leads<N` does not hold,
+for a `when` other than the request's now,
+once it fired (its item open or answered),
+on a task term reopened since and on a request a child finished (`done`);
+a `when` set again after it fired holds the request again and fires once more;
+on a blocked task (named `123`) it fires its `wait_for` once its dependency ends, refuses another value, and once it fired, and fires again once its `wait_for` is cleared and set again and the dependency ends again;
+a `wait_for` on a task that is not blocked fires only once the task is blocked;
+an unknown task is `unknown_task`.

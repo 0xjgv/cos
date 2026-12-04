@@ -3,7 +3,7 @@ one inbox item for the driver and a ring to the ledger's live chief; a blocked t
 ledger is the real one on temp ledgers; Reason, the chief's session registry and Restate's ingress are faked, and the
 clock, the load average and the queue are patched."""
 import calendar
-import hashlib
+import fcntl
 import io
 import json
 import os
@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -108,8 +109,8 @@ class Promises(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         return got.stdout
 
-    def promise(self, text, terms):
-        return json.loads(self.l("request", "--promise", "--when", terms, "--json", "--", text))["task"]
+    def promise(self, text, terms, ledger=None):
+        return json.loads(self.l("request", "--promise", "--when", terms, "--json", "--", text, ledger=ledger))["task"]
 
     def chief(self, conv="conv-chief", address="me/cos-x-2@m"):
         """A live chief on cos-x: this test's own process, whose session registry names conv, at address."""
@@ -140,6 +141,13 @@ class Promises(unittest.TestCase):
     def sends(self):
         sent = self.tmp / "sent"
         return sent.read_text().splitlines() if sent.exists() else []
+
+    def board(self):
+        return effects.read_board(dict(os.environ, LEDGER_DIR=str(self.x)))
+
+    def stale(self, board):
+        """The pass reads board, as one that read it before the changes since."""
+        return mock.patch.object(effects, "read_board", lambda env=None: board)
 
     def status(self, rid):
         r = next(r for r in json.loads(self.l("board", "--all", "--json"))["requests"] if r["id"] == rid)
@@ -289,18 +297,20 @@ class Promises(unittest.TestCase):
 
     def test_a_task_in_another_ledger_fires_once_it_ends_there(self):
         self.chief()
-        y = self.ledger("cos-y")
+        # A second harness's chief has a dotted ledger name.
+        y = self.ledger("cos-y.codex")
         self.l("new", "qa", "QA teammate", ledger=y)
-        rid = self.promise("Check the tested revision", "cos-y/qa")
-        # Filing needs the ledger here; one removed since reads unread.
-        self.ledger("cos-z")
+        rid = self.promise("Check the tested revision", "cos-y.codex/qa")
+        # Filing needs the ledger and its task here; a ledger removed since reads unread.
+        z = self.ledger("cos-z")
+        self.l("new", "qa", "QA teammate", ledger=z)
         gone = self.promise("Never here", "cos-z/qa")
-        shutil.rmtree(self.state / "cos-z")
+        shutil.rmtree(z)
         out = self.sweep("--auto")
         self.assertEqual(out, f"cos-x/{gone}: cos-z/qa unread (no ledger cos-z here); waits\n")
         self.l("set", "qa", "state=active", ledger=y)
         self.l("set", "qa", "state=done", ledger=y)
-        self.assertIn(f"cos-x/{rid}: cos-y/qa holds (done); fired: ", self.sweep("--auto"))
+        self.assertIn(f"cos-x/{rid}: cos-y.codex/qa holds (done); fired: ", self.sweep("--auto"))
         self.assertEqual((len(self.fired(rid)), self.fired(gone)), (1, []))
 
     def test_a_blocked_tasks_wait_for_fires_once_its_task_ends(self):
@@ -317,8 +327,7 @@ class Promises(unittest.TestCase):
         first = self.sweep("--auto")
         self.sweep("--auto")
         [(n, to, actor, key, text)] = self.fired("next")
-        digest = hashlib.sha256(b"dep").hexdigest()[:12]
-        self.assertEqual((to, actor, key, text), ("driver", "cos", f"fired:next:{digest}",
+        self.assertEqual((to, actor, key, text), ("driver", "cos", "fired:next",
                                                   "FIRED next: dep is done; set next active, clear wait_for and tell "
                                                   "its lead."))
         self.assertEqual(first, f"cos-x/next: wait_for=dep holds (done); fired: filed #{n} in cos-x; rang its chief\n")
@@ -352,9 +361,135 @@ class Promises(unittest.TestCase):
         self.l("set", dep, "state=dropped")
         self.assertIn("; fired: filed #", self.sweep("--auto"))
         [(_, _, _, key, _)] = self.fired(task)
-        self.assertEqual(key, f"fired:{task}:{hashlib.sha256(dep.encode()).hexdigest()[:12]}")
+        self.assertEqual(key, f"fired:{task}")
         self.assertEqual(self.sweep("--auto"), "")
         self.assertEqual(len(self.fired(task)), 1)
+
+    def test_a_dropped_wait_for_asks_the_chief_whether_the_task_still_applies(self):
+        self.chief()
+        self.l("new", "dep", "Dep")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=dep")
+        self.l("set", "dep", "state=dropped")
+        self.assertIn("cos-x/next: wait_for=dep holds (dropped); fired: ", self.sweep("--auto"))
+        [(*_, text)] = self.fired("next")
+        self.assertEqual(text, "FIRED next: dep was dropped; decide whether next still applies, and tell its lead.")
+
+    def test_a_task_named_by_digits_fires(self):
+        self.chief()
+        self.l("new", "dep", "Dep")
+        self.l("new", "123", "Next", "--lead", "bo")
+        self.l("set", "123", "state=active")
+        self.l("set", "123", "state=blocked", "wait_for=dep")
+        self.l("set", "dep", "state=dropped")
+        self.assertIn("cos-x/123: wait_for=dep holds (dropped); fired: ", self.sweep("--auto"))
+        self.assertEqual(self.sweep("--auto"), "")
+        inbox = json.loads(self.l("inbox", "--json"))
+        self.assertEqual([(i["task"], i["key"]) for i in inbox], [("123", "fired:123")])
+
+    def test_a_when_set_again_just_before_the_write_does_not_fire_the_one_the_pass_read(self):
+        self.chief()
+        self.t = AT_1500
+        rid = self.promise("Check back on the release", "2026-12-03T15:00Z")
+        run = effects.run
+
+        def later_first(*command, **kw):
+            # The chief sets a new when as the pass writes: after its every read, before its write lands.
+            if command[:1] == ("ledger",) and command[1] not in ("board", "show") and not self.fired(rid):
+                self.l("set", rid, "when=2099-01-01T00:00Z")
+            return run(*command, **kw)
+        with mock.patch.object(effects, "run", later_first):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired(rid), self.sends(), self.status(rid)), ([], [], ("held", ["cos"])))
+        self.t = calendar.timegm((2099, 1, 1, 0, 0, 0))
+        self.assertIn("2099-01-01T00:00Z holds (passed); fired: ", self.sweep("--auto"))
+        [(*_, text)] = self.fired(rid)
+        self.assertEqual(text, f"FIRED {rid}: Check back on the release (when 2099-01-01T00:00Z)")
+
+    def test_a_request_a_child_finished_since_the_pass_read_it_does_not_fire(self):
+        self.chief()
+        rid = self.promise("Write the docs", "load<4")
+        before = self.board()
+        self.l("new", "docs", "Docs", "--lead", "ana")
+        self.l("set", "docs", f"request={rid}", "state=active")
+        self.l("set", "docs", "state=done")
+        with self.stale(before):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired(rid), self.sends(), self.status(rid)), ([], [], ("done", [])))
+
+    def test_a_task_term_reopened_since_the_pass_read_it_does_not_fire(self):
+        self.chief()
+        self.l("new", "build", "Build it")
+        self.l("set", "build", "state=dropped")
+        rid = self.promise("Ship it", "build 2026-12-03T15:00Z")
+        before = self.board()
+        self.l("set", "build", "state=todo")
+        self.t = AT_1500
+        with self.stale(before):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired(rid), self.sends()), ([], []))
+
+    def test_a_task_blocked_again_on_the_same_wait_for_fires_again(self):
+        self.chief()
+        self.l("new", "dep", "Dep", "--lead", "ana")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "dep", "state=active")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=dep")
+        self.l("set", "dep", "state=done")
+        self.assertIn("fired: ", self.sweep("--auto"))
+        [(n, *_)] = self.fired("next")
+        self.l("answer", str(n), "unblocked")
+        self.l("set", "next", "--if", "wait_for=dep", "--if", "state=blocked", "state=active", "wait_for=")
+        self.l("set", "dep", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=dep")
+        self.assertEqual((self.sweep(), self.sweep("--auto")), ("cos-x/next: wait_for=dep waits (active); waits\n", ""))
+        self.l("set", "dep", "state=done")
+        self.assertIn("cos-x/next: wait_for=dep holds (done); fired: ", self.sweep("--auto"))
+        self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual([key for _, _, _, key, _ in self.fired("next")], ["fired:next", "fired:next"])
+        self.assertEqual(len(self.sends()), 2)
+
+    def test_a_request_given_a_new_when_after_it_fired_fires_again_once(self):
+        self.chief()
+        self.l("new", "build", "Build it")
+        self.l("set", "build", "state=dropped")
+        rid = self.promise("Write the docs", "build")
+        self.assertIn("fired: ", self.sweep("--auto"))
+        [(n, *_)] = self.fired(rid)
+        self.l("answer", str(n), "not yet: after the load drops")
+        self.l("set", rid, "when=load<4")
+        self.assertEqual(self.status(rid), ("held", ["cos"]))
+        self.assertIn(f"cos-x/{rid}: load<4 holds (load 1.0); fired: ", self.sweep("--auto"))
+        self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual([text for *_, text in self.fired(rid)],
+                         [f"FIRED {rid}: Write the docs (when build)", f"FIRED {rid}: Write the docs (when load<4)"])
+
+    def test_a_ledger_whose_lock_another_process_holds_does_not_hold_up_the_others(self):
+        self.chief()
+        a = self.ledger("cos-a")
+        for where in (a, self.x):
+            self.l("new", "build", "Build it", ledger=where)
+            self.l("set", "build", "state=dropped", ledger=where)
+        stuck = self.promise("Write the docs", "build", ledger=a)
+        rid = self.promise("Write the docs", "build")
+        held = open(a / "lock", "a")
+        self.addCleanup(held.close)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        # Let go in any case, so a pass that waits on the lock ends and fails the test rather than hang it.
+        release = threading.Timer(15, fcntl.flock, (held, fcntl.LOCK_UN))
+        release.start()
+        self.addCleanup(release.cancel)
+        began = time.monotonic()
+        with mock.patch.object(promises, "LEDGER_S", 1):
+            out = self.sweep("--auto")
+        self.assertLess(time.monotonic() - began, 10, out)
+        self.assertIn(f"cos-a/{stuck}: build holds (dropped); ledger fire failed, tried again next pass: ", out)
+        self.assertIn(f"cos-x/{rid}: build holds (dropped); fired: ", out)
+        self.assertEqual((self.fired(stuck, ledger=a), len(self.fired(rid))), ([], 1))
+        fcntl.flock(held, fcntl.LOCK_UN)
+        self.assertIn(f"cos-a/{stuck}: build holds (dropped); fired: ", self.sweep("--auto"))
 
     def test_the_read_only_pass_prints_what_it_would_fire_and_writes_and_sends_nothing(self):
         self.chief()
@@ -416,11 +551,31 @@ class Grammar(unittest.TestCase):
                           ("2026-12-03T15:00+01:00", "2026-12-03T15:00+01:00"),
                           ("https://github.com/o/r/issues/7", "issues/7"), ("http://github.com/o/r/pull/7", "http:"),
                           ("queue<0", "queue<0"), ("leads<1.5", "leads<1.5"), ("queue<x", "queue<x"),
-                          ("load<0", "load<0"), ("load>4", "load>4"), ("cos-y/", "cos-y/"), ("a/b/c", "a/b/c")):
+                          ("load<0", "load<0"), ("load>4", "load>4"), ("cos-y/", "cos-y/"), ("a/b/c", "a/b/c"),
+                          ("../qa", "../qa"), (".cos-y/qa", ".cos-y/qa")):
             with self.subTest(text):
                 with self.assertRaises(ValueError) as caught:
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
+
+    def test_a_ledger_name_may_hold_a_dot(self):
+        import when
+        self.assertEqual(when.parse("cos-app.codex/qa")[0].value, ("cos-app.codex", "qa"))
+
+    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own(self):
+        import when
+        pr = "https://github.com/O/r.js/pull/12"
+        for text in (pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
+            with self.subTest(text):
+                [t] = when.parse(text)
+                self.assertEqual((t.kind, t.text, t.value), ("pr", pr, pr))
+
+    def test_counts_parse_whole_and_exact(self):
+        import when
+        huge = "9" * 309
+        got = when.parse(f"queue<9007199254740993 leads<{huge}")
+        self.assertEqual([(t.text, t.value) for t in got],
+                         [("queue<9007199254740993", 9007199254740993), (f"leads<{huge}", int(huge))])
 
 
 if __name__ == "__main__":

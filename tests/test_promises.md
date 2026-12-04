@@ -12,16 +12,24 @@ A PR term fires once its PR object reads it merged or closed (an owner and repo 
 A PR with no PR object, or one never read, is printed as unread under `--auto`, its reason `no PR object: run cos watch <url> so cos reads it`, and does not hold.
 `queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, `load<N` the 1-minute load average, and each fires on its condition; `cos queue` unreadable (Restate's admin API down) does not hold.
 Every term must hold.
-A term on another ledger's task fires once that task ends, and one on a ledger removed since it was filed is printed as unread.
-A blocked task's `wait_for` fires once its task ends,
-keyed `fired:<task>:` and the first 12 hex digits of its `wait_for`'s SHA-256,
-holding `FIRED <task>: <wait_for> is <state>; set <task> active, clear wait_for and tell its lead.`,
-with one ring,
-after which the read-only pass prints it `fired already`.
+A term on another ledger's task fires once that task ends, the ledger's name dotted (`cos-y.codex`), and one on a ledger removed since it was filed is printed as unread.
+A blocked task's `wait_for` fires once its task ends, keyed `fired:<task>`, holding `FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`, with one ring, after which the read-only pass prints it `fired already`;
+a dropped one holds `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
 A `wait_for` left on a task no longer blocked never fires, nor does a pass that read the board while it was blocked.
-A `wait_for` between two 63-character task names fires once, under a key the ledger takes.
+A `wait_for` between two 63-character task names fires once, under a key the ledger takes, and a task named `123` fires (its inbox item keyed `fired:123`).
+Each fire is the ledger's one write (`ledger fire`), so a change made after the pass read the board files and rings nothing: a `when` set again just before the write (the old trigger passed, the new one in 2099) fires nothing then and fires the new one once at its time;
+a request a child finished since reads `done` and fires nothing;
+a task term reopened since fires nothing.
+A task unblocked with its `wait_for` cleared, its dependency reopened and blocked on it again fires again once the dependency ends again, and a request given a new `when` after it fired fires again once.
+A ledger whose lock another process holds gives up at the pass's `ledger` time limit (patched to 1 second), prints `ledger fire failed, tried again next pass` and lets the next ledger fire in that pass, then fires once the lock is free.
 The read-only pass prints `would fire` and writes and sends nothing; an unreadable ledger is one line and the others still fire; bad usage is refused with exit 2.
-The grammar parses each kind of term to its value (a task, a task in another ledger, a PR URL, a time with or without seconds, `queue<N`, `leads<N`, `load<N`) and refuses by name no term,
+The grammar parses each kind of term to its value (a task, a task in another ledger, a PR URL, a time with or without seconds, `queue<N`, `leads<N`, `load<N`),
+a dotted ledger name,
+a PR URL pasted with a trailing `/`,
+a sub-path,
+a `#fragment` or a query as the PR's own URL,
+and counts as exact whole numbers (`queue<9007199254740993`, a 309-digit `leads<N`),
+and refuses by name no term,
 a request ID,
 a bad date,
 a non-UTC time,
@@ -30,4 +38,5 @@ plain HTTP,
 a cap below 1,
 a fractional count,
 `load<0`,
-`load>4` and a malformed task path.
+`load>4`,
+a malformed task path and a ledger name that starts with a dot (`../qa`, `.cos-y/qa`).

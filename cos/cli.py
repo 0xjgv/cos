@@ -916,9 +916,9 @@ HELP = (
             "merged or closed (PR.get on the ingress), a UTC time passed, queue<N (cos queue's ready and stalled "
             "items), leads<N (open tasks with a lead in the ledger), load<N (this machine's 1-minute load average); "
             "one it cannot read does not hold this pass",
-            "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>:<wait_for>), "
-            "under the ledger's deliver.lock and only while no item ever had that key, then rings the ledger's live "
-            "chief as `cos tell` does; with none it waits in the inbox",
+            "`--auto` files one `FIRED` inbox item for the driver, keyed fired:<req> (fired:<task>), with `ledger "
+            "fire`, which writes it only while the trigger is still due and unfired since it was set, then rings the "
+            "ledger's live chief as `cos tell` does; with none it waits in the inbox",
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "
             "off` or COS_AUTO_PROMISES=0 in its environment")),
     )),

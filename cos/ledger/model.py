@@ -15,6 +15,8 @@ ENDED = ("done", "dropped")
 REQUEST_FLOW = {"todo": {"active", "done", "dropped"}, "active": {"done", "dropped"}, "done": {"active"},
                 "dropped": {"todo", "active"}}
 RECALL_TAGS = ("decision", "lesson", "assumption")
+# The fields a task waits on, which cos promises fires (ledger fire): a request's when, a blocked task's wait_for.
+WAITS = ("when", "wait_for")
 TAG = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,18}):\s*")
 
 
@@ -29,6 +31,8 @@ class State:
         self.items = {}
         self.history = {}
         self.moves = {}
+        # (task, field of WAITS) set since the task's last item keyed fired:<task>: each set of the field arms it once.
+        self.unfired = set()
         self.head = 0
 
     def inbox(self, name=None):
@@ -70,6 +74,7 @@ def _apply(s, e):
 def _new(s, e, lead):
     s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
                           "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
+    s.unfired.update((e["task"], f) for f in WAITS if (e.get("fields") or {}).get(f))
 
 
 def is_request(t):
@@ -83,26 +88,20 @@ def request_views(s):
         kids.setdefault(c["fields"].get("request"), []).append(c)
     for i in s.items.values():
         items.setdefault(i["task"], []).append(i)
-    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []))
+    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []), (t["id"], "when") in s.unfired)
             for t in s.tasks.values() if is_request(t)}
 
 
-def fired(tid, items):
-    """Of items, the one that fired request tid's when (keyed fired:<tid> by cos promises), open or not; else None."""
-    return next((i for i in items if i["key"] == f"fired:{tid}"), None)
-
-
-def request_view(t, kids, items):
+def request_view(t, kids, items, held):
     """Request t's status and owners, derived from its children: kids, the tasks whose request field names it, and
     items, the inbox items asked on it. An explicit close stands; then an open ask waits on whom it asks; then live
     children work; then a reopened request, or one with no done child task, is the chief's (an answered ask hands it
-    back to the chief: a decision alone is not the work done), but held by cos while its when has not fired (no item
-    keyed fired:<id>); else it is done. A closed request has no owner."""
+    back to the chief: a decision alone is not the work done), but cos's while held (its when set and not fired
+    since); else it is done. A closed request has no owner."""
     children = [c["id"] for c in kids] + [f"#{i['n']}" for i in items]
     asks = {i["to"] for i in items if i["status"] == "open"}
     live = {c["lead"] or c["id"] for c in kids if c["state"] not in ENDED}
     finished = any(c["state"] == "done" for c in kids)
-    held = t["fields"].get("when") and not fired(t["id"], items)
     if t["state"] in ENDED:
         status, owner = t["state"], []
     elif asks:
@@ -122,6 +121,11 @@ def _set(s, e, fields):
             or ("owner" in fields and (fields["owner"] or None) != t["fields"].get("owner"))):
         t["fields"].pop("lead_conversation", None)
         t["fields"].pop("lead_profile", None)
+    for f in WAITS:
+        if fields.get(f):
+            s.unfired.add((t["id"], f))
+        elif f in fields:
+            s.unfired.discard((t["id"], f))
     for key, value in fields.items():
         if key in ("state", "lead", "title"):
             t[key] = value or None
@@ -139,6 +143,8 @@ def _ask(s, e, to, text, options):
     s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
                          "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
                          "seen": False, "key": e.get("key")}
+    if e.get("key") == f"fired:{e.get('task')}":
+        s.unfired.difference_update((e["task"], f) for f in WAITS)
 
 
 def _answer(s, e, n, text):

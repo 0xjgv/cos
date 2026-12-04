@@ -1,7 +1,8 @@
 """The grammar of a ledger request's `when`: space-separated terms, all of which must hold for the request to fire.
 
-  <task>, <ledger>/<task>   that task is done or dropped (a ledger here, by its directory name)
-  <PR url>                  https://github.com/<owner>/<repo>/pull/<n> is merged or closed
+  <task>, <ledger>/<task>   that task is done or dropped (a ledger here, by its directory name: cos-app.codex too)
+  <PR url>                  https://github.com/<owner>/<repo>/pull/<n> is merged or closed; a trailing /, sub-path
+                            (/files), ?query or #fragment pasted with it is dropped
   <UTC time>                2026-12-03T15:00Z or 2026-12-03T15:00:30Z has passed
   queue<N                   fewer than N PRs wait on the human in cos queue
   leads<N                   fewer than N open tasks with a lead in this ledger
@@ -14,16 +15,16 @@ from datetime import datetime, timezone
 from typing import List, NamedTuple
 
 NAME = r"[a-z0-9][a-z0-9_-]{0,62}"
-TASK = re.compile(rf"(?:([A-Za-z0-9][A-Za-z0-9_-]{{0,63}})/)?({NAME})")
+TASK = re.compile(rf"(?:([A-Za-z0-9][A-Za-z0-9._-]{{0,63}})/)?({NAME})")
 REQUEST = re.compile(r"req-[0-9]+")
-PR = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]{1,20}", re.ASCII)
+PR = re.compile(r"(https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]{1,20})(?:/[^?#]*)?(?:[?#].*)?", re.ASCII)
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z")
 CAP = re.compile(r"(queue|leads|load)<([0-9]+(?:\.[0-9]+)?)")
 
 
 class Term(NamedTuple):
     kind: str  # task, pr, time, queue, leads or load
-    text: str  # as written
+    text: str  # as the ledger keeps it: as written, a PR URL cut to the PR's own
     value: object  # task: (ledger or None, task); pr: its URL; time: epoch seconds; queue, leads: int; load: float
 
 
@@ -32,8 +33,8 @@ def term(text):
         if REQUEST.fullmatch(m[2]):
             raise ValueError(f"{text}: {m[2]} is a request; a term names a task")
         return Term("task", text, (m[1], m[2]))
-    if PR.fullmatch(text):
-        return Term("pr", text, text)
+    if m := PR.fullmatch(text):
+        return Term("pr", m[1], m[1])
     if TIME.fullmatch(text):
         try:
             at = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ" if text.count(":") == 2 else "%Y-%m-%dT%H:%MZ")
@@ -41,10 +42,10 @@ def term(text):
             raise ValueError(f"{text}: not a time: {exc}") from None
         return Term("time", text, at.replace(tzinfo=timezone.utc).timestamp())
     if m := CAP.fullmatch(text):
-        kind, n = m[1], float(m[2])
-        if kind == "load" and n > 0:
-            return Term(kind, text, n)
-        if kind != "load" and n >= 1 and "." not in m[2]:
+        kind, n = m[1], m[2]
+        if kind == "load" and float(n) > 0:
+            return Term(kind, text, float(n))
+        if kind != "load" and "." not in n and int(n) >= 1:
             return Term(kind, text, int(n))
         raise ValueError(f"{text}: {kind}<N takes "
                          + ("a number above 0" if kind == "load" else "a whole number from 1"))
