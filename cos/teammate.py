@@ -294,7 +294,22 @@ def new(name, description, harness, globally=False):
 
 
 def entries(log):
-    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+    """The log's records, each line that holds a JSON object in UTF-8, and how many other non-blank lines it skipped: a
+    line cut short by a killed ask, or any other. cos evidence skips a torn line too, so one lost record never hides
+    the rest from a thread, tidy or the report."""
+    found, skipped = [], 0
+    for line in log.read_bytes().split(b"\n") if log.exists() else []:
+        if not line.strip():
+            continue
+        try:
+            e = json.loads(line.decode())
+        except (ValueError, RecursionError):
+            e = None
+        if isinstance(e, dict):
+            found.append(e)
+        else:
+            skipped += 1
+    return found, skipped
 
 
 def record(log, entry):
@@ -313,7 +328,7 @@ def thread(log, thread_id):
     uuid only ask printed, so holding it is what lets an asker continue."""
     since = (datetime.now(timezone.utc) - timedelta(days=THREAD_DAYS)).strftime(STAMP)
     return thread_id if thread_id and any(e.get("session") == thread_id and e.get("outcome") == "answered"
-                                          and e.get("time", "") > since for e in entries(log)) else None
+                                          and e.get("time", "") > since for e in entries(log)[0]) else None
 
 
 def profile_of(name):
@@ -849,7 +864,7 @@ def tidy(name):
             fcntl.flock(lock, fcntl.LOCK_EX)
             path = profile_of(name)
             done = json.loads(cursor.read_text())["lessons"] if cursor.exists() else 0
-            lessons = [e for e in entries(log) if e.get("outcome") == "lesson"]
+            lessons = [e for e in entries(log)[0] if e.get("outcome") == "lesson"]
             index = path.parent / "memory" / "MEMORY.md"
             long = index.is_file() and len(index.read_text().splitlines()) > INDEX_LINES
             if len(lessons) <= done and not long:
@@ -925,13 +940,14 @@ def listing(everyone=False):
 
 
 def report(since=""):
-    """Per teammate that has answered here, its requests.jsonl entries at or after since, counted; rc 1 when a record
-    is unreadable. A lesson takes the role of its thread's latest answer before it, which may predate the window."""
+    """Per teammate that has answered here, its requests.jsonl entries at or after since, counted; rc 1 when its
+    profile or a file is unreadable. A lesson takes the role of its thread's latest answer before it, which may predate
+    the window."""
     found, rc = [], 0
     for name in answered_here():
         try:
             profile = profile_of(name)
-            log = entries(state(name) / "requests.jsonl")
+            log, skipped = entries(state(name) / "requests.jsonl")
             memory = profile.parent / "memory"
             notes = {p.name: len(p.read_text().splitlines()) for p in memory.glob("*.md")}
         except (OSError, ValueError, KeyError, TypeError) as e:
@@ -963,5 +979,5 @@ def report(since=""):
             "cost_per_answer": round(cost / len(answered), 4) if answered else None,
             "median_s": statistics.median(turnarounds) if turnarounds else None,
             "memory_lines": sum(notes.values()), "index_lines": notes.get("MEMORY.md", 0),
-            "versions": list(versions.values()), "lessons": lessons})
+            "versions": list(versions.values()), "lessons": lessons, "skipped": skipped})
     return found, rc
