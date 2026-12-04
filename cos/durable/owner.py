@@ -8,7 +8,7 @@ from ..bin import prstate
 from ..bin.identities import conversation
 from ..bin.ingress import ack_s, current, held, subscribers, wakes_of
 from ..bin.prstate import pr_key
-from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, iso, keep,
+from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, iso, keep, location,
                       my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
@@ -115,10 +115,12 @@ async def session_read(ctx, arg):
 
 @owner.handler()
 async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner asks the
-    cos-actions session of the session's machine (person) to deliver the packet (with its CI round from 2, and the
-    footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
-    or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as unread.
+    """PR's offer of a wake, {pr, key, gen, packet, next, s, delivered, person, pane, cwd}. The Owner reads the PR
+    (PR.get) and asks the cos-actions session of the session's machine (person) to deliver the packet (with its CI
+    round from 2, and the footer naming next) to the session in pane, resuming it in cwd when it is gone: the packet,
+    the read (s), person, pane and cwd as that read holds them, not as the offer was queued. It reports the reply:
+    delivered or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as
+    unread.
     Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and
     nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued, offered again,
     its key no longer the current one, or its session declined) is dropped."""
@@ -144,9 +146,12 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     if current(state) != key or (rec.get("phase"), rec.get("gen"), rec.get("to")) != ("offered", gen, me) \
             or not entry or entry["status"] == "declined":
         return
+    # A read or a resume since the offer was queued may have rebuilt its packet or moved its session: what goes is
+    # the packet, the read and the place this read of the PR holds.
+    packet, s = rec["packet"], state["last"]
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
-    ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
-    person, reply = await to_session(ctx, arg, wake_text(url, with_round(packet, ci), nxt), resume=True,
+    ci = effects.ci_round(e.get("ci"), url, me, s)
+    person, reply = await to_session(ctx, location(entry), wake_text(url, with_round(packet, ci), nxt), resume=True,
                                      wake={"pr": url, "key": key, "ack_s": ack_s()})
     result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")
     if result == "delivered":

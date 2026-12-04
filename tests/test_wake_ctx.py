@@ -57,7 +57,7 @@ def iso(t):
 
 
 class Sent(Exception):
-    """Owner.offer passed its checks and asked a machine to deliver the packet."""
+    """Owner.offer passed its checks and asked a machine (its person) to deliver the request."""
 
 
 class Ctx:
@@ -99,13 +99,15 @@ class Ctx:
         self.runs.append(name)
         if fn.__name__ == "build_packet":
             return f"WAKE {args[0]['wake_key']} {args[0].get('note', '')}".strip()
+        if fn.__name__ == "ask":
+            raise Sent(*args)
         return True
 
     async def object_call(self, handler, key, arg):
         return copy.deepcopy(self.pr)
 
     def awakeable(self, serde=None):
-        raise Sent()
+        return "awakeable", None
 
 
 def drive(spec):
@@ -131,14 +133,16 @@ def shared_reads(spec):
 
 
 def owner_offer(spec):
-    """Owner.offer of arg with PR.get returning pr: whether it asked a machine to deliver."""
+    """Owner.offer of arg, the Owner's state state, with PR.get returning pr: the person it asked to deliver and the
+    request's pane, cwd and packet, or None when it asked nothing."""
     from cos.durable import owner
-    ctx = Ctx({}, key=spec["me"], pr=spec["pr"])
+    ctx = Ctx(spec.get("state") or {}, key=spec["me"], pr=spec["pr"])
     try:
         asyncio.run(owner.offer.__wrapped__(ctx, spec["arg"]))
-    except Sent:
-        return True
-    return False
+    except Sent as sent:
+        person, request = sent.args
+        return {"person": person, **{k: request[k] for k in ("pane", "cwd", "packet")}}
+    return None
 
 
 def run(case, spec, **env):
@@ -443,7 +447,19 @@ class OwnerOfferTests(unittest.TestCase):
         for why, pr, sent in (("live", self.PR, True), ("a read with no flags", flagless, False),
                               ("its session declined", declined, False), ("offered to another", other, False)):
             with self.subTest(why):
-                self.assertEqual(run("owner_offer", {"me": A, "pr": pr, "arg": self.ARG}), sent)
+                self.assertEqual(run("owner_offer", {"me": A, "pr": pr, "arg": self.ARG}) is not None, sent)
+
+    def test_an_offer_sends_the_packet_read_and_place_the_pr_holds_as_it_goes(self):
+        # Queued with the lint packet for pane c1; since, a read of its key found unit failing and rebuilt the packet,
+        # and the session resumed on another machine, in another pane.
+        pr = copy.deepcopy(self.PR)
+        pr["last"], pr["wakes"][K]["packet"] = last(read(failed=("unit",))), "WAKE unit"
+        pr["subscribers"][0].update(person="mini", pane="block:n1", cwd="/n")
+        arg = dict(self.ARG, packet="WAKE lint", s=last(read(failed=("lint",))))
+        ci = {"pr": URL, "owner": A, "sha": "0000000", "failed": ["unit"], "round": 1}
+        got = run("owner_offer", {"me": A, "pr": pr, "arg": arg, "state": {"prs": {URL: {"ci": ci}}}})
+        self.assertEqual((got["person"], got["pane"], got["cwd"]), ("mini", "block:n1", "/n"))
+        self.assertEqual(got["packet"].split("\n")[:2], ["WAKE unit", prstate.round_line(2)])
 
 
 if __name__ == "__main__":
