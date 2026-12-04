@@ -180,10 +180,12 @@ def forgive(wakes, who):
 
 
 def began(rec, who, now):
-    """When who's ack delay for the wake rec began: at its read while that was still inside the ack delay when the
-    live offer went (its at), so a wake that reaches it again keeps the deadline it had, else now."""
+    """When who's ack delay for the wake rec began: now when who took it (taker), else at its read while that was
+    still inside the ack delay when the live offer went (its at), so a wake that reaches it again keeps the deadline it
+    had, else now."""
     read = rec["read"].get(who)
-    return read if read is not None and read + ack_s() > (epoch(rec.get("at")) or now) else now
+    return read if read is not None and who != rec.get("taker") and read + ack_s() > (epoch(rec.get("at")) or now) \
+        else now
 
 
 def left(subs, convs):
@@ -373,13 +375,15 @@ async def offer(ctx, wakes, key, tried=(), failover=False, first=None, now=None)
 
 
 async def offer_again(ctx, wakes, key):
-    """Offers the unanswered wake key once more, first to the last session it reached still inside its ack delay, not
-    backed off from it and not gone (left), as of the one time it reads."""
+    """Offers the unanswered wake key once more, first to the session that took it (taker) unless it declined since,
+    else to the last session it reached still inside its ack delay, not backed off from it and not gone (left), as of
+    the one time it reads."""
     rec, now, subs = wakes[key], await ctx.time(), await entries_of(ctx)
     gone = left(subs, rec["read"])
     inside = sorted((at, c) for c, at in rec["read"].items()
                     if c not in gone and at + ack_s() > now and not backed_off(rec, c, now))
-    await offer(ctx, wakes, key, first=inside[-1][1] if inside else None, now=now)
+    taker = next((s["owner"] for s in subs if s["owner"] == rec.get("taker") and s["status"] != "declined"), None)
+    await offer(ctx, wakes, key, first=taker or (inside[-1][1] if inside else None), now=now)
 
 
 async def hold(ctx, wakes, key, rec, delay):
@@ -520,12 +524,16 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if owns or answered and not (rec["phase"] in LIVE and rec["to"] != me) \
             and any(s["owner"] == me and s["status"] != "declined" for s in merged or subs):
         ctx.set("owner", me)
-    # The current wake comes to the subscriber first when it was missed, and on a take when it is not answered, not
-    # already offered to it, and settled: its packet built (a key back waits for the read that settles it).
-    if rec["phase"] == "missed" or take and rec["phase"] != "answered" and rec["packet"] \
-            and not (rec["phase"] in LIVE and rec["to"] == me):
-        # Asked for, the wake starts a new ack delay at its delivery.
-        wakes[key] = dict(rec, read={c: at for c, at in rec["read"].items() if c != me})
+    # The current wake comes to the subscriber first when it was missed, and on a take when it is not answered and not
+    # already offered to it. The record keeps the taker: the wake goes to it now when its key settled, else at the read
+    # that settles it (offer_again), with a packet built from that read. Asked for, the wake starts a new ack delay at
+    # its delivery (began), and the taker's reads of it before still let it ack.
+    asked = rec["phase"] == "missed" or take and rec["phase"] != "answered" \
+        and not (rec["phase"] in LIVE and rec["to"] == me)
+    if asked:
+        wakes[key] = dict(rec, taker=me)
+    settle = await ctx.get("settle", type_hint=dict) or {}
+    if asked and rec["packet"] and settle.get("due") and settle["key"] == key:
         offered = await offer(ctx, wakes, key, first=me)
     else:
         offered = False
@@ -700,13 +708,15 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     subs = await entries_of(ctx)
     entry = next((s for s in subs if s["owner"] == who), None)
-    tried, failover = [*rec["tried"], who], rec.get("failover", False)
+    tried, failover, read = [*rec["tried"], who], rec.get("failover", False), began(rec, who, now)
+    if rec.get("taker") == who:
+        wakes[key] = rec = {k: v for k, v in rec.items() if k != "taker"}  # its take is served
     if entry is None or entry["status"] == "declined":
         await offer(ctx, wakes, key, tried, failover)
     elif result == "delivered":
         ctx.set("subscribers", mark(subs, who, status="active", offline=None, address=address or entry["address"]))
         forgive(wakes, who)
-        rec, read = wakes[key], began(wakes[key], who, now)
+        rec = wakes[key]
         started = {"started": True} if arg.get("started") is True else {}
         await hold(ctx, wakes, key, dict(rec, phase="held", read={**rec["read"], who: read}, **started),
                    timedelta(seconds=max(0, read + ack_s() - now)))

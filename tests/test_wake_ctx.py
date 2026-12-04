@@ -236,6 +236,13 @@ class DeliveryTests(unittest.TestCase):
         self.assertEqual([to for to, _ in offers(got[0])], [A])
         self.assertEqual(timers(got[1]), [None], "due at once")
 
+    def test_a_take_of_a_wake_its_session_read_keeps_its_ack_and_its_delivery_starts_a_new_ack_delay(self):
+        state = dict(due(packet="P", phase="missed", sent={A: 0}, read={A: 0}), subscribers=[entry(A, "offline", "no ack")])
+        acked = steps(state, took(A, 1000), ["ack", {"conv": A, "reason": "done", "ask": False}, 1005])
+        self.assertEqual(acked[-1]["returned"]["acked"], True)
+        delivered = steps(state, took(A, 1000), reported(A, "inv_0", at=1010))
+        self.assertEqual(timers(delivered[-1]), [600.0])
+
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class SettleTests(unittest.TestCase):
@@ -257,7 +264,22 @@ class SettleTests(unittest.TestCase):
                     ["observe", {"s": read(pending=True, note="unit e2e"), "cycle": "c2"}, 160],
                     ["subscribe", {"sub": {"conv": B, "via": "watch"}, "take": True}, 170],
                     ["observe", {"s": read(note="unit e2e"), "cycle": "c3"}, 230])
+        self.assertEqual([offers(s) for s in got], [[], [], [], [(B, f"WAKE {K} unit e2e")]])
+
+    def test_a_sole_subscriber_whose_read_ran_out_takes_a_key_back_settling_and_gets_it(self):
+        state = dict(due(packet="WAKE lint", phase="held", to=A, gen="g0", at=iso(0), tried=[], sent={A: 0},
+                         read={A: 0}), subscribers=[entry(A)], owner=A)
+        got = steps(state, ["observe", {"s": read(flags=()), "cycle": "c1"}, 1000],
+                    ["observe", {"s": read(pending=True, note="unit e2e"), "cycle": "c2"}, 1060], took(A, 1070),
+                    ["observe", {"s": read(note="unit e2e"), "cycle": "c3"}, 1130])
         self.assertEqual([offers(s) for s in got], [[], [], [], [(A, f"WAKE {K} unit e2e")]])
+
+    def test_a_take_of_an_earlier_builds_wake_waits_for_its_key_to_settle(self):
+        state = {"subscribers": [entry(A), entry(B)], "last": last(read(sha="ccccccc3")),
+                 "pending": MigrationTests.PENDING, "wake": {"key": K, "packet": "WAKE old"}}
+        got = steps(state, ["observe", {"s": read(pending=True, note="new"), "cycle": "c1"}, 1000], took(B, 1010),
+                    ["observe", {"s": read(note="new"), "cycle": "c2"}, 1060])
+        self.assertEqual([offers(s) for s in got], [[], [], [(B, f"WAKE {K} new")]])
 
     def test_a_key_settling_when_an_answered_key_came_between_settles_anew(self):
         state = {"subscribers": [entry(A)], "last": last(read(sha="ccccccc3")),
