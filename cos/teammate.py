@@ -770,7 +770,8 @@ def merge(memory, base, mine, unread, modes):
     only while memory holds base's, and each dir that leaves empty goes with it; then a note it added or changed is
     taken whole while memory holds base's (or none), else merged with memory's (union). Removals go first, so a note
     takes the place of a dir, or of a note whose name differs only in case on a disk that ignores case. A note that
-    fails, or whose path in memory could not be read, is named on stderr and the others still go."""
+    fails, whose path in memory could not be read, or whose name or path is a credential's (secret), is named on
+    stderr and the others still go."""
     current, closed, _ = regular_files(memory)
     under = lambda paths, name: paths & {name, *map(str, PurePosixPath(name).parents)}
     removed = sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
@@ -780,6 +781,8 @@ def merge(memory, base, mine, unread, modes):
         try:
             if under(closed, name):
                 raise OSError("it, or a dir above it, could not be read there")
+            if new is not None and secret(name):  # another run's harness reads memory/, past its own secret check
+                raise OSError("its name or path is a credential's")
             put(memory, name, new if now in (None, old) else union(now, old or b"", new), modes.get(name))
         except (OSError, RuntimeError) as e:
             print(f"cos teammate: {memory / name} not saved: {e}", file=sys.stderr, flush=True)

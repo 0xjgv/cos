@@ -1180,6 +1180,18 @@ class ParallelTest(StateTest):
         self.assertEqual(sorted(p.relative_to(self.memory).as_posix() for p in self.memory.rglob("*") if p.is_file()),
                          [".git/HEAD", "MEMORY.md", "docs/.Git/id_rsa", "sub/.git/id_rsa", "tables.md"])
 
+    def test_a_note_a_run_saves_under_a_credentials_name_is_one_stderr_line_and_unsaved(self):
+        def saves(memory):
+            (memory / ".NETRC").write_text("machine x login y password z\n")
+            (memory / "keys").mkdir()
+            (memory / "keys/id.pem").write_text("-----BEGIN-----\n")
+            (memory / "jobs.md").write_text("nightly: 02:00\n")
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.at_once(saves)
+        self.assertEqual((self.memory / "jobs.md").read_text(), "nightly: 02:00\n")
+        self.assertFalse((self.memory / ".NETRC").exists() or (self.memory / "keys/id.pem").exists())
+        self.assertEqual(err.getvalue().count("is a credential's"), 2)
+
     def test_a_file_whose_name_a_save_draws_for_its_temp_stays(self):
         taken = uuid.UUID(int=1)
         other = self.memory / f".cos-{taken.hex[:12]}"

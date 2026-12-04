@@ -740,6 +740,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   A note it removed goes only while `memory/` still holds that version, never one the merge could not read in the copy, and a dir that leaves empty goes with it.
   Removals go first, so a note can take the place of a dir of notes, or of one whose name differs only in case on a disk that ignores case.
   A note whose path in `memory/` the merge cannot read is left as it is, with one stderr line.
+  A note under a credential's name or path (`.netrc`, `*.pem`, in any case) is never saved, with one stderr line, since another run's harness reads `memory/`.
   The merge writes nothing through a link in `memory/`, keeps a note's permissions, gives a new note its copy's less the umask's bits, and then empties the run's dir.
   A resumed thread's prompt names its run's copy, since its earlier turns may name another run's: without that, a resumed agy run tried a write its settings refuse and failed (measured on agy 1.5.24).
   The harness holds its slot's lock too, so when its `cos teammate ask` is killed, the slot and its dir stay the harness's until it ends.
