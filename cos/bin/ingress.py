@@ -207,7 +207,7 @@ def answers(key, rec, conv, push):
         and conv in rec["sent"] and rec["sent"][conv] <= push["at"]
 
 
-def answered(rec, by, how, at, sha):
+def answered_by(rec, by, how, at, sha):
     """rec answered by the session by: its live offer ends with it."""
     return {**{k: v for k, v in rec.items() if k not in OFFER}, "phase": "answered",
             "answered": {"by": by, "how": how, "at": at, "sha": sha}}
@@ -256,7 +256,7 @@ def wakes_of(state, now=None):
     for key, rec in out.items():
         by = next((s for s in subs if answers(key, rec, s["owner"], s["push"])), None)
         if by:
-            out[key] = answered(rec, by["owner"], "push", by["push"]["at"], by["push"]["sha"])
+            out[key] = answered_by(rec, by["owner"], "push", by["push"]["at"], by["push"]["sha"])
     return out
 
 

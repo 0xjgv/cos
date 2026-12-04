@@ -38,13 +38,16 @@ another subscriber's push and a push older than the offer not,
 a `via: ledger` subscribe (`cos watchdog`'s) changing nothing for a conversation the PR lists and adding one it does not,
 a failed `who` during failover holding the wake at the candidate tried in phase `retry` and its retry timer delivering it,
 a malformed `wake_key` failing terminally,
-a declined owner staying declined when its timeout fires,
+a declined owner's wake handed to the next at once,
+the owner staying declined when its timeout fires,
 nobody left making the wake `missed` with one pop-up per head listing the resume lines,
 a session its machine can neither reach nor resume marked `deliver failed`,
 the first subscriber back getting the missed packet,
 a subscriber seen live staying `offline` while the owner takes the wake,
 and revived when a walk reaches it,
 a late report for an older offer (another gen, owner or key, or one already delivered) changing nothing and a failed one with no reason refused,
+a delivered report of an offer another session took since letting its session ack the wake while the taker keeps it,
+a decline handing the wake its session holds to the next at once,
 a session `Owner` holding two PRs keeping each PR's wake,
 CI round and re-requests apart and each `prune` retiring only its own entry (`Owner.retire`),
 the last leaving it no state,
@@ -85,7 +88,7 @@ and bad input (a bad `conv`, a blank or non-string reason, a non-bool `ask`, a m
 unanswered wake owed once with the two-line reason naming the PR and its flags (a push older than the offer not answering it, no line matching `actions.WAKE`, the packet not repeated),
 nothing on a second stop (and `cos claim-hook --harness claude-code` run twice at once on one Stop, as a Claude chief whose own settings carry the hook does, refusing it once with one `stops.jsonl` row; the same pair on a resume printing the missed wake once),
 owed again for a new key;
-nothing owed after an answering push, a healthy read, a `cos ack` (the next wake owed again), `cos unwatch`, or a push made while the wake was offered, which answers it;
+nothing owed after an answering push, a healthy read, a `cos ack` (the next wake owed again), `cos unwatch` (the wake handed on, here to nobody), or a push made while the wake was offered, which answers it;
 a read moved past a wake owing only the unanswered key it came back to;
 another session's take owed by that session alone;
 a wake still `offered` not owed and an earlier build's `pending` with no `phase` owed;
@@ -154,6 +157,7 @@ a failover reaching an unread target still backed off;
 with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-up on time, and a retry timer skipping the unread target it backed off for the next subscriber.
 With a 1 s ack timer, each wake key's record in `wakes`: an unread wake whose session pushed another head after the offer not offered again;
 a push answering a missed wake making the pusher the owner;
+a push answering an older wake leaving the PR to the session holding the current one, whose stop gate and resume still find it;
 a push from before the offer answering nothing;
 an offer queued before its wake was answered not delivered by `Owner.offer`;
 a `--take` from a session already active getting the missed wake;

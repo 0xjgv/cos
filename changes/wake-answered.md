@@ -1,8 +1,11 @@
 The `PR` object keeps one record per wake key in `wakes` (the last 20 read and the current one) in place of `pending`, `missed`, `delivered`, `wake` and `backoff`, and decides each event from its key's record alone, so no answered WAKE comes back and no unanswered one is lost.
-A push of another head by a session a wake was sent to, made at or after the send, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined; a push from before the send answers nothing.
+A push of another head by a session a wake was sent to, made at or after the send, answers that wake whether or not the session read it, a push `Branch.promote` carries included, and makes the pusher the owner unless it declined or the current wake is offered to another session;
+a push from before the send answers nothing.
 An answered wake never comes again, and an unanswered one comes again when its key does, its ack delay counted from its first read, so a key that flips back and forth still fails over.
 A late report or timer of a key the PR has moved past changes nothing, and `Owner.offer` drops an offer the PR answered or replaced while it was queued.
-`cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder.
+`cos ack` takes an ack from any session the current wake reached while it is unanswered, not only from its holder, a session whose delivery reported after another took the wake included.
+`cos unwatch` hands a wake its session holds to the next candidate at once, as a clean session end does.
+A session back live is offered afresh a wake it read before a read moved past it, once its key comes back, and a wake that reaches a session again after its ack delay ran out gets a new one.
 A missed wake the PR has moved past no longer files a `cos watchdog` orphan item, and `cos watch --take` from a session already active on the PR gets the missed wake.
 A `git push --dry-run`, `-n` or a short-option group holding `n` (`-vn`) no longer subscribes the session as a push, and a grouped `-o` (`-qo <option>`) takes its value.
 Each key keeps its own backoff, so a key that comes back is offered again only once its backoff for that session is up, where before it started over.

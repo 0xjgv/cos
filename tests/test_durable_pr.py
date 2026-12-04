@@ -341,7 +341,7 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.call(134, "decline", {"conv": conv(134, 2)})
         self.observe(134, "c2", sha="bbbbbbb2")
         self.assertEqual(self.statuses(134), [("1", "active", None), ("2", "declined", None)])
-        self.assertEqual([e.split()[1] for e in self.sends(134)], ["a134/s2", "a134/s1"])
+        self.assertEqual([e.split()[1] for e in self.woken(134)], ["a134/s2", "a134/s1"])
         self.assertEqual(self.state(134)["owner"], conv(134, 1))
 
     def test_an_ended_pr_tells_each_non_declined_subscriber_once(self):
@@ -692,10 +692,11 @@ class AckTests(Wakes, unittest.TestCase):
         self.observe(120)
         self.h.wait_completed(self.h.send("PR", URL.format(120), "decline", {"conv": conv(120, 1)}))
         self.wait_undelayed(120)
-        self.settled(120, 1)
-        wait_until(lambda: self.state(120).get("owner") == conv(120, 2))
-        self.assertEqual(len(self.sends(120)), 2)
-        self.assertEqual(self.statuses(120), [("1", "declined", None), ("2", "active", None)])
+        self.assertEqual((self.state(120)["owner"], self.wake(120)["to"]), (conv(120, 2), conv(120, 2)),
+                         "the decline hands the wake on at once")
+        self.settled(120, 2)
+        self.assertEqual([e.split()[1] for e in self.woken(120)], ["a120/s1", "a120/s2"])
+        self.assertEqual(self.statuses(120), [("1", "declined", None), ("2", "offline", "no ack")])
 
     def test_nobody_left_sets_missed_and_pops_up_once_per_head(self):
         self.subscribe(109, 1, push={"sha": "aaaaaaa1", "at": 5})
@@ -908,6 +909,18 @@ class AnsweredTests(Wakes, unittest.TestCase):
         self.observe(602, "c2", sha="bbbbbbb2")
         self.assertEqual(self.deliveries(602)[-1]["request"]["conv"], conv(602, 1), "the next wake goes to its owner")
 
+    def test_a_push_answering_an_older_wake_leaves_the_pr_to_the_session_holding_the_current_one(self):
+        self.subscribe(604, 1, 2)
+        self.observe(604)
+        self.observe(604, "c2", flags=())
+        self.call(604, "subscribe", {"sub": sub(604, 2), "take": True})
+        s = self.observe(604, "c3", sha="bbbbbbb2")
+        self.push(604, 1, "ccccccc3")
+        st = self.state(604)
+        self.assertEqual(self.wake(604, pr_state(604)["wake_key"])["phase"], "answered")
+        self.assertEqual((st["owner"], self.wake(604, s["wake_key"])["phase"]), (conv(604, 2), "held"))
+        self.assertTrue(ingress.held(st, conv(604, 2)), "its stop gate and resume still find the wake")
+
     def test_a_push_from_before_a_wake_was_offered_does_not_answer_it(self):
         self.missed(603, 1)
         self.push(603, 1, "bbbbbbb2", at=int(time.time()) - 600)
@@ -1061,7 +1074,7 @@ class PRAckTests(Wakes, unittest.TestCase):
         self.observe(151)
         self.call(151, "decline", {"conv": conv(151, 1)})
         before = self.state(151)
-        self.assertEqual(self.wake(151)["to"], conv(151, 1), "decline leaves the wake held")
+        self.assertEqual(self.wake(151)["phase"], "missed", "decline hands the wake on, here to nobody")
         self.assertEqual(self.ack(151, 1), {"acked": False})
         self.assertEqual(self.state(151), before)
 
@@ -1173,6 +1186,15 @@ class SessionTests(Wakes, unittest.TestCase):
         self.observe(240, "c3")
         self.assertEqual([(r["request"]["conv"], r["reply"]["result"]) for r in self.deliveries(240)],
                          [(conv(240, 1), "delivered"), (conv(240, 1), "resumed")])
+
+    def test_a_decline_hands_the_wake_its_session_holds_to_the_next_at_once(self):
+        self.subscribe(218, 1, 2)
+        s = self.observe(218)
+        self.assertEqual(self.call(218, "decline", {"conv": conv(218, 1)}), {"changed": True})
+        w = self.wake(218, s["wake_key"])
+        self.assertEqual((self.state(218).get("owner"), w["to"], w["phase"], w.get("tried")),
+                         (conv(218, 2), conv(218, 2), "held", [conv(218, 1)]))
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(218)], [conv(218, 1), conv(218, 2)])
 
     def test_an_ended_session_seen_live_at_the_next_wake_is_revived(self):
         self.subscribe(209, 1)
@@ -1663,7 +1685,7 @@ class StopGateTests(Stops, unittest.TestCase):
         self.subscribe(504, 1)
         self.observe(504)
         self.call(504, "decline", {"conv": conv(504, 1)})
-        self.assertEqual(self.wake(504)["to"], conv(504, 1), "decline leaves the wake held")
+        self.assertEqual(self.wake(504)["phase"], "missed", "decline hands the wake on, here to nobody")
         self.assertEqual(self.stop(504, 1), NOTHING)
 
     def test_a_wake_another_session_took_is_owed_by_that_session_alone(self):

@@ -10,8 +10,8 @@ import restate
 from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
-from ..bin.ingress import (LEGACY, LIVE, OFFER, Subscriber, ack_s, current, deliver_s, held, subscribers, wakes_of,
-                           walk, watched)
+from ..bin.ingress import (LEGACY, LIVE, OFFER, Subscriber, ack_s, answered_by, answers, current, deliver_s,
+                           held, subscribers, wakes_of, walk, watched)
 from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
@@ -160,7 +160,7 @@ def phased(rec, phase, **fields):
 
 
 def answer(wakes, key, by, how, at, sha):
-    wakes[key] = phased(wakes[key], "answered", answered={"by": by, "how": how, "at": int(at), "sha": sha})
+    wakes[key] = answered_by(wakes[key], by, how, int(at), sha)
 
 
 def back_off(rec, who, now):
@@ -476,20 +476,21 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     merged = merge(subs, new, take)
     owns = take and await ctx.get("owner", type_hint=str) != me
     # A push of another head, made after a wake went to its session, answers that wake whether or not the session read
-    # it: every wake key holds its head, so the push left its state behind. Branch.promote carries a push too.
+    # it (ingress.answers). Branch.promote carries a push too.
     push = new["push"]
-    answered = [k for k, r in wakes.items() if push and r["phase"] != "answered" and k.split("/", 1)[0] != push["sha"]
-                and me in r["sent"] and r["sent"][me] <= push["at"]]
+    answered = [k for k, r in wakes.items() if answers(k, r, me, push)]
     for k in answered:
         answer(wakes, k, me, "push", push["at"], push["sha"])
     if merged is not None:
         ctx.set("subscribers", merged)
-    if owns or answered and any(s["owner"] == me and s["status"] != "declined" for s in merged or subs):
+    key = current({"last": await ctx.get("last", type_hint=dict), "wakes": wakes})
+    rec = wakes[key] if key else {"phase": "answered"}
+    # The pusher owns the PR, unless it declined or the current wake is offered to another session.
+    if owns or answered and not (rec["phase"] in LIVE and rec["to"] != me) \
+            and any(s["owner"] == me and s["status"] != "declined" for s in merged or subs):
         ctx.set("owner", me)
     # The current wake comes to the subscriber first when it was missed, and on a take when it is not answered and
     # not already offered to it.
-    key = current({"last": await ctx.get("last", type_hint=dict), "wakes": wakes})
-    rec = wakes[key] if key else {"phase": "answered"}
     if rec["phase"] == "missed" \
             or take and rec["phase"] != "answered" and not (rec["phase"] in LIVE and rec["to"] == me):
         offered = await offer(ctx, wakes, key, first=me)
@@ -518,6 +519,11 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
     owner = await ctx.get("owner", type_hint=str)
     if owner and any(s["owner"] == owner and s["status"] == "declined" for s in declined):
         ctx.clear("owner")
+    # The current wake's live offer to a session that declined goes to the next at once, as at its session's end.
+    key = current({"last": await ctx.get("last", type_hint=dict), "wakes": wakes})
+    rec = wakes[key] if key else {"phase": "answered"}
+    if rec["phase"] in LIVE and any(s["owner"] == rec["to"] and s["status"] == "declined" for s in declined):
+        await offer(ctx, wakes, key, [*rec["tried"], rec["to"]], failover=True)
     return {"changed": True}
 
 

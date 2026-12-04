@@ -887,7 +887,7 @@ A green read, another failing check or a new owner starts the count over; pendin
    keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`.
    Each push is subscribed once: the first hook to see a reflog entry marks it in `<state root>/.sessions/pushes`, so a later no-op or failed push of the same commit by another session sends nothing.
    The poller hands the branch's subscribers to the PR once it opens; each later push goes to that PR at once, so a session's push answers the wakes sent to it before.
-   `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`.
+   `cos watch <url>` subscribes a session directly, and `cos unwatch <url>` declines it for good: its later pushes and watches stay declined until `cos watch <url> --take`, and a wake it holds goes to the next candidate at once.
    The packet ends with two lines,
    `Nothing to push? Answer with cos ack <url> "<why>"; add --ask to put a question to your human.` and `cos unwatch <url> stops these.` A lead is a subscriber like any session: its push subscribes it,
    and a wake it does not answer with a push or `cos ack` within `COS_ACK_MIN` passes on as a session's does.
@@ -901,7 +901,7 @@ An answered wake never comes again, even when its state comes back; a new state 
 An ack from a session that no longer held the wake is `late`; a pop-up already sent stays.
 A push answers the wake too when it is of another head than the wake's and comes from a session the wake was sent to, at or after the send, whether or not the session read it.
 That holds for a push `cos claim-hook` sends through the branch and for one `Branch.promote` carries: every wake key holds its head, so the push left that state behind.
-The pusher becomes the owner, unless it declined the PR.
+The pusher becomes the owner, unless it declined the PR or the current wake is offered to another session, which keeps it.
 A push of the wake's own head, or one from before the wake was sent, answers nothing.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
