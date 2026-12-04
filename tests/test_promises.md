@@ -20,10 +20,13 @@ A `wait_for` between two 63-character task names fires once, under a key the led
 Each fire is the ledger's one write (`ledger fire`), so a change made after the pass read the board files and rings nothing: a `when` set again just before the write (the old trigger passed, the new one in 2099) fires nothing then and fires the new one once at its time;
 a `when` cleared and set again to the same terms just before the write, which have not held since, fires nothing until they hold;
 a request a child finished since reads `done` and fires nothing;
-a task term reopened since fires nothing, one named by the ledger's own name (`cos-x/build`) too.
+a task term reopened since fires nothing, one named by the ledger's own name (`cos-x/build`) too, and by `cos-X/build` where the volume folds case.
+Where it does, the read-only pass judges `cos-X/build` on its own board and reads no second one; a case-sensitive volume skips that case.
+Each fire judges its terms on fresh reads just before it: two `queue<2` promises the pass judged due on one PR waiting fire one, the second's fresh read finding three.
 The item's text and its ring are the ledger's as it writes: a request's text edited, and a `wait_for` task done, then reopened and dropped, just before the write file `Deploy B` and `was dropped`.
 One ledger's reads never stand for the next's: `queue<2` in `cos-x` waits on the three PRs its own read finds, not the one `cos-a` read before it.
-A task given a new `wait_for` before the chief answered its last item gets a new one that closes the old (`superseded by #<n>`), so the inbox and a keyed `ledger ask` find the new one.
+A task given a new `wait_for` before the chief answered its last item has that item closed by the set (`superseded: wait_for set again`), fires nothing until the new task ends, then files one, which the inbox and a keyed `ledger ask` find.
+An open item on another task holding the key a promise fires under stays open, the pass prints `not fired: Key fired:<req> is on open item ...` for that promise and still fires the ledger's next wait.
 A task unblocked with its `wait_for` cleared, its dependency reopened and blocked on it again fires again once the dependency ends again, and a request given a new `when` after it fired fires again once.
 A ledger whose lock another process holds gives up at the pass's `ledger` time limit (patched to 1 second) once, not once per due item, prints `ledger fire failed, so <ledger>'s other fires wait for the next pass` and lets the next ledger fire in that pass, then fires both once the lock is free.
 The read-only pass prints `would fire` and writes and sends nothing; an unreadable ledger is one line and the others still fire; bad usage is refused with exit 2.
@@ -46,4 +49,4 @@ a fractional count,
 `load>4`,
 a malformed task path,
 a ledger name that starts with a dot (`../qa`, `.cos-y/qa`) or holds 256 characters,
-and a PR URL with a `.` or `..` segment (`/pull/12/../13`, `%2E%2e` too).
+and a PR URL with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `%2E%2e` too, `/o/../pull/12`, `/./r/pull/12`; `%2e%2e` as its repo is no term).

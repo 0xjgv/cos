@@ -474,25 +474,62 @@ class Promises(unittest.TestCase):
             self.assertEqual(self.sweep("--auto"), "")
         self.assertEqual((self.fired(rid), self.sends()), ([], []))
 
-    def test_a_fired_item_still_open_when_its_task_fires_again_is_superseded(self):
+    def test_a_wait_for_set_again_closes_its_open_fired_item(self):
         self.chief()
         for dep in ("build", "qa"):
             self.l("new", dep, dep)
             self.l("set", dep, "state=active")
-            self.l("set", dep, "state=done")
+        self.l("set", "build", "state=done")
         self.l("new", "next", "Next", "--lead", "bo")
         self.l("set", "next", "state=active")
         self.l("set", "next", "state=blocked", "wait_for=build")
         self.assertIn("fired: ", self.sweep("--auto"))
-        # Waiting on qa now, the build item unanswered: the qa item supersedes it, so one fired:next item is open.
+        # Waiting on qa now, the build item unanswered: the set closes it, so following it never erases the qa wait.
         self.l("set", "next", "wait_for=qa")
-        self.assertIn("fired: ", self.sweep("--auto"))
-        [(old, *_), (new, *_)] = self.fired("next")
-        self.assertEqual([(i["n"], i["key"]) for i in json.loads(self.l("inbox", "--json"))], [(new, "fired:next")])
+        [(old, *_)] = self.fired("next")
         item = json.loads(self.l("show", f"#{old}", "--json"))
-        self.assertEqual((item["status"], item["answer"]), ("closed", f"superseded by #{new}"))
+        self.assertEqual((item["status"], item["answer"], json.loads(self.l("inbox", "--json"))),
+                         ("closed", "superseded: wait_for set again", []))
+        self.assertEqual(self.sweep("--auto"), "")
+        self.l("set", "qa", "state=done")
+        self.assertIn("fired: ", self.sweep("--auto"))
+        [_, (new, *_)] = self.fired("next")
+        self.assertEqual([(i["n"], i["key"]) for i in json.loads(self.l("inbox", "--json"))], [(new, "fired:next")])
         # A keyed retry finds the open one.
         self.assertEqual(json.loads(self.l("ask", "next", "x", "--key", "fired:next", "--json"))["seq"], new)
+
+    def test_an_item_another_task_holds_the_key_on_stays_open_and_the_ledgers_others_fire(self):
+        self.chief()
+        self.l("new", "build", "Build it")
+        self.l("set", "build", "state=active")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=build")
+        self.l("set", "build", "state=done")
+        rid = self.promise("Deploy it", "build")
+        # An item on next holds the key the promise fires under; the pass reaches the promise first.
+        approval = json.loads(self.l("ask", "next", "Deploy now?", "--to", "human", "--key", f"fired:{rid}", "--json"))
+        out = self.sweep("--auto")
+        self.assertIn(f"cos-x/{rid}: build holds (done); not fired: Key fired:{rid} is on open item "
+                      f"#{approval['seq']} for task next to human.\n", out)
+        self.assertIn("cos-x/next: wait_for=build holds (done); fired: ", out)
+        self.assertEqual((json.loads(self.l("show", f"#{approval['seq']}", "--json"))["status"], self.fired(rid),
+                          len(self.fired("next"))), ("open", [], 1))
+
+    def test_each_fire_reads_its_terms_afresh(self):
+        self.chief()
+        first = self.promise("Start the guard lead", "queue<2")
+        second = self.promise("Start the docs lead", "queue<2 2026-12-03T15:00Z")
+        self.t = AT_1500
+        reads = [[{"kind": "ready"}]] * 2 + [[{"kind": "ready"}] * 3]
+
+        def rising(*args, **kw):
+            # The pass judges both on one PR waiting on the human, which holds; by the second's fire three wait.
+            return (reads.pop(0) if len(reads) > 1 else reads[0]), [], [], {}
+        with mock.patch.object(review_queue, "queue", rising):
+            out = self.sweep("--auto")
+        self.assertEqual((len(self.fired(first)), self.fired(second), len(self.sends())), (1, [], 1), out)
+        self.assertNotIn(second, out)
 
     def test_a_request_a_child_finished_since_the_pass_read_it_does_not_fire(self):
         self.chief()
@@ -510,14 +547,30 @@ class Promises(unittest.TestCase):
         self.l("new", "build", "Build it")
         self.l("set", "build", "state=dropped")
         rid = self.promise("Ship it", "build 2026-12-03T15:00Z")
-        # A term naming the task by this ledger's own name is a task here too.
-        own = self.promise("Ship it too", "cos-x/build 2026-12-03T15:00Z")
+        # A term naming the task by this ledger's own name is a task here too, and by that name in another case on a
+        # volume that finds its directory by it.
+        own = [self.promise("Ship it too", f"{name}/build 2026-12-03T15:00Z")
+               for name in ("cos-x", "cos-X") if (self.state / name).exists()]
         before = self.board()
         self.l("set", "build", "state=todo")
         self.t = AT_1500
         with self.stale(before):
             self.assertEqual(self.sweep("--auto"), "")
-        self.assertEqual((self.fired(rid), self.fired(own), self.sends()), ([], [], []))
+        self.assertEqual((self.fired(rid), [self.fired(r) for r in own], self.sends()), ([], [[]] * len(own), []))
+
+    def test_a_term_naming_this_ledger_in_another_case_reads_no_second_board(self):
+        if not (self.state / "cos-X").exists():
+            self.skipTest("a case-sensitive volume finds no cos-X")
+        self.l("new", "build", "Build it")
+        rid = self.promise("Ship it", "cos-X/build")
+        boards, read = [], effects.read_board
+
+        def counted(env=None):
+            boards.append(env["LEDGER_DIR"])
+            return read(env)
+        with mock.patch.object(effects, "read_board", counted):
+            self.assertEqual(self.sweep(), f"cos-x/{rid}: cos-X/build waits (todo); waits\n")
+        self.assertEqual(boards, [str(self.x)])
 
     def test_a_task_blocked_again_on_the_same_wait_for_fires_again(self):
         self.chief()
@@ -657,7 +710,11 @@ class Grammar(unittest.TestCase):
                           # A dot segment would make the URL another PR's (/pull/12/../13 is #13): no guess.
                           ("https://github.com/o/r/pull/12/../13", "pull/12/../13"),
                           ("https://github.com/o/r/pull/12/./files", "pull/12/./files"),
-                          ("https://github.com/o/r/pull/12/%2E%2e/13", "pull/12/%2E%2e/13")):
+                          ("https://github.com/o/r/pull/12/%2E%2e/13", "pull/12/%2E%2e/13"),
+                          # Its owner or repo too (/o/../pull/12 is /pull/12), and percent-encoded, no term at all.
+                          ("https://github.com/o/../pull/12", "o/../pull"), ("https://github.com/../r/pull/12", "../r"),
+                          ("https://github.com/./r/pull/12", "./r"), ("https://github.com/o/./pull/12", "o/./pull"),
+                          ("https://github.com/o/%2e%2e/pull/12", "%2e%2e")):
             with self.subTest(text):
                 with self.assertRaises(ValueError) as caught:
                     when.parse(text)

@@ -8,13 +8,15 @@
 A held promise is a request whose when (when.py) has not fired since it was set: `cos board` reads it held, owned by
 cos. Its terms read the ledger's board (a task, a task in another ledger here, leads<N), the PR's object through the
 ingress (PR.get on COS_RESTATE_INGRESS, as cos watchdog reads it), cos queue (its ready and stalled items, as cos start
-counts them against COS_QUEUE_MAX), the clock and this machine's load average, each at most once per ledger a pass. A
-term that cannot be read does not hold this pass, and its line says why; one ledger's failure never stops the others.
+counts them against COS_QUEUE_MAX), the clock and this machine's load average, each at most once per ledger a pass to
+find what is due, then afresh for each due one just before it fires. A term that cannot be read does not hold this
+pass, and its line says why; one ledger's failure never stops the others.
 
 Firing runs `ledger fire` on the set the pass judged (the board's armed: the seq of the event that set the when),
 which files one inbox item on the request for the driver, from cos and keyed fired:<req>, in one ledger write and
 only while that set still arms the when, the request is still held, and each term the ledger judges itself (a task
-here, leads<N) still holds, so it fires once each time its when is set, whatever runs. The ledger composes the item's
+here, by any name that finds this ledger's directory, and leads<N) still holds, so it fires once each time its when is
+set, whatever runs. The ledger composes the item's
 text from what it holds as it writes; this rings the ledger's live chief with it at its address now (flag.ring, as
 cos tell does). With no live chief the item waits in the inbox, which the chief reads at its next start. A blocked
 task whose wait_for task is done or dropped fires the same way, keyed fired:<task>. A ledger whose `ledger fire`
@@ -104,9 +106,10 @@ def reader():
     return read
 
 
-def judge(term, label, here, read):
-    """(whether term holds now, what was read); (None, why) when it cannot be read. here is its ledger's board, and
-    label that ledger's name, so <label>/<task> is a task here."""
+def judge(term, ledger, here, read):
+    """(whether term holds now, what was read); (None, why) when it cannot be read. here is the board of ledger, its
+    directory, so <ledger>/<task> naming that directory (by its name, or another a case-insensitive volume finds it by)
+    is a task here."""
     kind, value = term.kind, term.value
     if kind == "time":
         left = value - now()
@@ -122,29 +125,34 @@ def judge(term, label, here, read):
     if kind == "pr":
         state, why = read(pr_state, value)
         return (None, why) if why else (state in ("MERGED", "CLOSED"), state.lower())
-    ledger, tid = value
-    found, why = (here, None) if ledger in (None, label) else read(other_board, ledger)
+    name, tid = value
+    found, why = (here, None) if name is None or when.own(ledger, name) else read(other_board, name)
     if why:
         return None, why
     t = next((t for t in found["tasks"] if t.get("id") == tid), None)
     if t is None:
-        return None, f"no task {tid}" + (f" in {ledger}" if ledger else "")
+        return None, f"no task {tid}" + (f" in {name}" if name else "")
     return t.get("state") in ENDED, t.get("state")
 
 
 def fire(ledger, tid, field, armed):
     """File tid's FIRED item for the driver with `ledger fire`, which composes its text and files it in one write only
     while the set event armed still arms tid's field, tid still waits on it, and each term the ledger judges holds
-    (else it refuses with not_due); then ring its chief with that text. The line to print, or None when it is no longer
-    due; Stuck when ledger fire failed."""
+    (else it refuses with not_due), and no item on another task holds its key (else key_conflict, which that item's
+    answer ends); then ring its chief with that text. The line to print, or None when it is no longer due; Stuck when
+    ledger fire failed otherwise."""
     ok, out, err = effects.run("ledger", "fire", tid, "--field", field, "--armed", str(armed), "--as", "cos", "--json",
                                env=dict(os.environ, LEDGER_DIR=ledger), timeout=LEDGER_S)
     if not ok:
         try:
-            if json.loads(err)["error"] == "not_due":
-                return None
+            refused = json.loads(err)
+            code, why = refused["error"], refused["message"]
         except (ValueError, KeyError, TypeError):
-            pass
+            code = why = None
+        if code == "not_due":
+            return None
+        if code == "key_conflict":  # this task's alone: the ledger's other fires run
+            return f"not fired: {why}"
         raise Stuck(f"ledger fire failed, so {Path(ledger).name}'s other fires wait for the next pass: {err.strip()}")
     e = json.loads(out)
     return "fired: " + flag.ring(ledger, e["seq"], f"{e['text']} (inbox #{e['seq']})")
@@ -170,7 +178,11 @@ def sweep(ledger, auto):
             continue
         try:
             terms = when.parse(value) if field == "when" else [when.Term("task", f"wait_for={value}", (None, value))]
-            checks = [(t, *judge(t, label, here, read)) for t in terms]
+            checks = [(t, *judge(t, ledger, here, read)) for t in terms]
+            if auto and armed is not None and all(holds for _, holds, _ in checks):
+                # Due on the pass's reads, which an earlier fire's wait may have aged: judge it on fresh ones.
+                fresh = reader()
+                checks = [(t, *judge(t, ledger, here, fresh)) for t in terms]
             head = f"{label}/{tid}: " + ", ".join(
                 f"{t.text} {'unread' if holds is None else 'holds' if holds else 'waits'} ({what})"
                 for t, holds, what in checks)

@@ -97,16 +97,16 @@ def value_of(t, key):
 
 
 def checked_when(store, s, text):
-    """text's terms written as the ledger keeps them, once each parses, each local task term names a task here and
-    each <ledger>/<task> term a task in a ledger beside store's (a sibling directory holding events.jsonl, as cos
-    promises reads it)."""
+    """text's terms written as the ledger keeps them, once each parses, each local task term (one naming store's own
+    directory too) names a task here and each <ledger>/<task> term a task in a ledger beside store's (a sibling
+    directory holding events.jsonl, as cos promises reads it)."""
     try:
         terms = when.parse(text)
     except ValueError as exc:
         raise Refuse("bad_when", str(exc)) from None
     for t in terms:
         ledger, tid = t.value if t.kind == "task" else (None, None)
-        if ledger:
+        if ledger and not when.own(store.root, ledger):
             other = store.root.resolve().parent / ledger
             need((other / "events.jsonl").is_file(), "bad_when",
                  f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
@@ -210,6 +210,15 @@ def cmd_say(store, a):
     return e, f"#{e['seq']} on {a.task}"
 
 
+def keyed(s, key, task, to):
+    """The open item keyed key, on task to to, if one is; key_conflict when one is on another task or to another."""
+    open_ = [i for i in s.items.values() if key and i["key"] == key and i["status"] == "open"]
+    for i in open_:
+        need((i["task"], i["to"]) == (task, to), "key_conflict",
+             f"Key {key} is on open item #{i['n']} for task {i['task'] or '-'} to {i['to']}.")
+    return open_[0] if open_ else None
+
+
 def cmd_ask(store, a):
     need(NAME.match(a.to), "bad_name", f"Bad recipient: {a.to}")
     need(a.key is None or KEY.fullmatch(a.key), "bad_key",
@@ -220,10 +229,7 @@ def cmd_ask(store, a):
         if task:
             t = task_of(s, task)
             need(t["state"] not in model.ENDED, "task_ended", f"Task {task} is {t['state']}.")
-        if open_ := [i for i in s.items.values() if a.key and i["key"] == a.key and i["status"] == "open"]:
-            i = open_[0]
-            need((i["task"], i["to"]) == (task, a.to), "key_conflict",
-                 f"Key {a.key} is on open item #{i['n']} for task {i['task'] or '-'} to {i['to']}.")
+        if i := keyed(s, a.key, task, a.to):
             found.append(i["n"])
             return None
         return {"kind": "ask", "task": task, "to": a.to, "text": a.text, "options": a.option,
@@ -236,12 +242,12 @@ def cmd_ask(store, a):
     return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
-def unmet(s, here, field, value):
-    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s; None when each the ledger
-    judges holds: a task here ended (<task>, or <here>/<task> by this ledger's own directory name), leads<N. cos
+def unmet(store, s, field, value):
+    """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s, store's; None when each
+    the ledger judges holds: a task here ended (<task>, or <ledger>/<task> naming store's own directory), leads<N. cos
     promises judges the rest (a PR, a time, the queue, the load, another ledger's task) before it runs ledger fire."""
     for t in when.parse(value) if field == "when" else [when.Term("task", value, (None, value))]:
-        if t.kind == "task" and t.value[0] in (None, here):
+        if t.kind == "task" and (t.value[0] is None or when.own(store.root, t.value[0])):
             state = s.tasks.get(t.value[1], {}).get("state")
             if state not in model.ENDED:
                 return f"{t.text} is {state}"
@@ -266,16 +272,18 @@ def fired_text(s, t, field):
 def cmd_fire(store, a):
     """Open the FIRED item on the task for the driver, keyed fired:<task>, in one write while the event a.armed still
     arms field (a request's when, a blocked task's wait_for: no later set of it, nor item with that key), the task still
-    waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due. cos
-    promises --auto runs it."""
+    waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due, or
+    key_conflict while an item on another task or to another holds the key, as ask refuses. cos promises --auto runs
+    it."""
     def build(s):
         t = task_of(s, a.task)
         need(s.armed.get((a.task, a.field)) == a.armed, "not_due",
              f"{a.task}: #{a.armed} arms its {a.field} no more: set again, cleared or fired since.")
         waits = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
         need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
-        why = unmet(s, store.root.resolve().name, a.field, t["fields"][a.field])
+        why = unmet(store, s, a.field, t["fields"][a.field])
         need(not why, "not_due", f"{a.task}: {why}.")
+        keyed(s, f"fired:{a.task}", a.task, "driver")
         return {"kind": "ask", "task": a.task, "to": "driver", "text": fired_text(s, t, a.field), "options": [],
                 "key": f"fired:{a.task}"}
     e = write(store, a.actor, build)

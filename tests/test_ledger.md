@@ -63,6 +63,8 @@ and refuses with `not_due`,
 writing nothing,
 while a local task term has not ended,
 one named by its ledger's own directory (`ledger/build`) too,
+or by another path to it (a symlink, and `cos-app` for `cos-App` where the volume folds case),
+which filing judges here as well (a request named so is refused),
 while `leads<N` does not hold,
 counted as the board counts it,
 for a setting other than the request's now (its `when` cleared and set again to the same terms),
@@ -75,5 +77,6 @@ reopened and dropped since the caller read it,
 refuses once it fired,
 and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
 a `wait_for` on a task that is not blocked fires only once the task is blocked;
-a new `fired:<task>` item closes the one still open before it (`superseded by #<n>`, by its actor) and no other item on the task;
+a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it closes nothing;
+while an open item on another task holds `fired:<task>`, fire refuses with `key_conflict`, writing nothing and leaving that item and its request as they were, and fires once it is answered;
 an unknown task is `unknown_task`.

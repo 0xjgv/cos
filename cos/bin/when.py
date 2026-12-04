@@ -10,6 +10,7 @@
 
 `ledger` (cos/ledger/cli.py, which loads this file by its path) refuses a bad term at filing; `cos promises`
 (promises.py) judges each. Imports no sibling. Runs under the system python3 (3.9); stdlib only."""
+import os
 import re
 from datetime import datetime, timezone
 from typing import List, NamedTuple
@@ -36,8 +37,9 @@ def term(text):
             raise ValueError(f"{text}: {m[2]} is a request; a term names a task")
         return Term("task", text, (m[1], m[2]))
     if m := PR.fullmatch(text):
-        # A browser resolves a . or .. segment (%2e too), so /pull/12/../13 is #13: refuse it rather than guess.
-        if any(unquote(seg) in (".", "..") for seg in (m[2] or "").split("/")):
+        # A browser resolves a . or .. segment (%2e too), so /pull/12/../13 is #13 and /o/../pull/12 no PR: refuse it
+        # anywhere in the path rather than guess.
+        if any(unquote(seg) in (".", "..") for seg in (m[1] + (m[2] or "")).split("/")[3:]):
             raise ValueError(f"{text}: a PR URL holds no . or .. segment")
         return Term("pr", m[1], m[1])
     if TIME.fullmatch(text):
@@ -56,6 +58,13 @@ def term(text):
                          + ("a number above 0" if kind == "load" else "a whole number from 1"))
     raise ValueError(f"{text}: not a term: a task, <ledger>/<task>, a PR URL, a UTC time (2026-12-03T15:00Z), "
                      f"queue<N, leads<N or load<N")
+
+
+def own(ledger, name):
+    """Whether a <name>/<task> term names ledger, a ledger's directory, itself: by its name, or by another a
+    case-insensitive volume or a symlink finds it by (cos-App's cos-app/build)."""
+    other = os.path.join(os.path.dirname(os.path.realpath(ledger)), name)
+    return os.path.isdir(other) and os.path.samefile(other, ledger)
 
 
 def parse(text) -> List[Term]:

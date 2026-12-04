@@ -130,6 +130,8 @@ def _set(s, e, fields):
     for f in WAITS:
         if fields.get(f):
             s.armed[t["id"], f] = e["seq"]
+            # An open FIRED item speaks for the setting before, and following it ("clear wait_for") would undo this one.
+            _close_fired(s, e, t["id"], f"superseded: {f} set again")
         elif f in fields:
             s.armed.pop((t["id"], f), None)
     for key, value in fields.items():
@@ -146,16 +148,19 @@ def _set(s, e, fields):
 
 
 def _ask(s, e, to, text, options):
-    if e.get("key") == f"fired:{e.get('task')}":
-        # One FIRED item per task is open: the new one stands for the task's trigger now.
-        for i in s.items.values():
-            if i["key"] == e["key"] and i["status"] == "open":
-                i.update(status="closed", answer=f"superseded by #{e['seq']}", by=e.get("actor"), answered=e["at"])
+    if e.get("key") == f"fired:{e.get('task')}":  # the FIRED item consumes its task's arming
         for f in WAITS:
             s.armed.pop((e["task"], f), None)
     s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
                          "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
                          "seen": False, "key": e.get("key")}
+
+
+def _close_fired(s, e, task, answer):
+    """Close task's open FIRED item: keyed fired:<task> and on task, so an item another task holds that key on stays."""
+    for i in s.items.values():
+        if (i["key"], i["task"], i["status"]) == (f"fired:{task}", task, "open"):
+            i.update(status="closed", answer=answer, by=e.get("actor"), answered=e["at"])
 
 
 def _answer(s, e, n, text):
