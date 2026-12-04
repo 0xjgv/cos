@@ -41,7 +41,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 
-from .bin import profiles
+from .bin import profiles, waiting
 from .bin.identities import SESSION_ENV
 
 CONTRACT = Path(__file__).resolve().parent / "agents" / "teammate.md"
@@ -662,18 +662,22 @@ def ask(name, question, thread_id=None):
     """Answer one question as the teammate now: print the answer, then `thread: <id>` to continue it; a teammate
     that lives on another machine answers there, over Reason Network. rc 1 when there is no such teammate, its
     machine cannot be asked, or the run fails. A teammate with a machine never runs anywhere else: when Reason
-    cannot say which machine this is, the question is refused."""
-    try:
-        path = locate(name)
-        machine = home_machine(path)
-        if machine:
-            me, machines = team()
-            if machine != me:
-                return ask_remote(name, machine, machines, question, thread_id)
-    except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
-        print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
-        return 1
-    return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
+    cannot say which machine this is, the question is refused. Once the teammate is found, a lead's ask holds its wait
+    on it (waiting.hold) until the answer or the refusal."""
+    with contextlib.ExitStack() as wait:
+        try:
+            path = locate(name)
+            wait.enter_context(waiting.hold(profiles.state_root(), name, os.environ.get("LEDGER_AS"),
+                                            os.environ.get("LEDGER_DIR")))
+            machine = home_machine(path)
+            if machine:
+                me, machines = team()
+                if machine != me:
+                    return ask_remote(name, machine, machines, question, thread_id)
+        except (profiles.Error, OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.TimeoutExpired) as e:
+            print(f"cos teammate: {' '.join(str(e).split())[:300]}", file=sys.stderr)
+            return 1
+        return answer_here(name, path, question, thread_id, os.environ.get("LEDGER_AS") or str(Path.cwd()), worktree())
 
 
 def ask_remote(name, machine, machines, question, thread_id):

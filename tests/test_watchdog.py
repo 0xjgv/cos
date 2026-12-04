@@ -6,6 +6,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -195,6 +196,20 @@ class Watchdog(unittest.TestCase):
     def record(self):
         f = self.tmp / "state/.sessions/watchdog.json"
         return json.loads(f.read_text()) if f.exists() else {}
+
+    def teammate_ask(self, since, task="a"):
+        """task's lead's `cos teammate ask` of reviewer, in flight since since in a process of its own: killing that
+        process is the ask dying."""
+        code = (f"import sys, time; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import waiting\n"
+                f"time.time = lambda: {since!r}\n"
+                f"with waiting.hold({str(self.tmp / 'state')!r}, 'reviewer', {task!r}, {str(self.dir)!r}):\n"
+                "    print('held', flush=True); time.sleep(600)")
+        ask = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(ask.stdout.close)
+        self.addCleanup(ask.wait)
+        self.addCleanup(ask.kill)
+        self.assertEqual(ask.stdout.readline(), "held\n")
+        return ask
 
     # Each class at its threshold, and nothing below it.
 
@@ -409,6 +424,28 @@ class Watchdog(unittest.TestCase):
                 self.tick(MIN)
                 self.assertEqual(self.sent(), [])
 
+    def test_a_lead_waiting_on_a_teammate_is_left_alone_for_an_hour(self):
+        self.claude("busy", 40 * MIN)  # a `cos teammate ask` in the foreground: no write while it waits
+        self.teammate_ask(self.t - 40 * MIN)
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        self.assertIn("cos-x/a: waiting on reviewer since 13:06Z (queue 0)\n", self.tick(argv=()))
+        self.tick(20 * MIN - 1)
+        self.assertEqual(self.sent(), [])
+        self.tick(1)
+        self.assertEqual(self.to(), [CHIEF_AT], "an hour on, the wait silences nothing")
+
+    def test_a_lead_whose_teammate_ask_died_or_is_another_tasks_is_watched(self):
+        self.claude("busy", 40 * MIN)
+        ask = self.teammate_ask(self.t - 10 * MIN)
+        self.teammate_ask(self.t - 10 * MIN, task="b")
+        self.tick()
+        self.assertEqual(self.sent(), [])
+        ask.send_signal(signal.SIGKILL)
+        ask.wait()
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT])
+
     def test_a_lead_that_exited_cleanly_or_has_no_single_pane_is_out_of_scope(self):
         self.claude("idle", 30 * MIN)
         end = self.tmp / "state/.sessions/ended" / LEAD
@@ -591,6 +628,20 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(self.items()[-1], ("driver", self.orphan(again), "open"))
         self.assertEqual(self.to(), [CHIEF_AT, CHIEF_AT])
         self.assertEqual(self.restate.sent, [])
+
+    def test_a_missed_wake_is_not_filed_while_its_lead_waits_on_a_teammate(self):
+        missed = "b" * 40 + "/conflict/"
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[gone],
+                     missed={"key": missed, "packet": "WAKE conflict"})
+        ask = self.teammate_ask(self.t - 10 * MIN)
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+        ask.send_signal(signal.SIGKILL)
+        ask.wait()
+        self.tick(MIN)
+        self.assertEqual(self.items(), [("driver", self.orphan(missed), "open")])
+        self.assertEqual(self.to(), [CHIEF_AT])
 
     def test_a_flagged_pr_whose_lead_has_no_live_pane_goes_to_the_chief(self):
         last = self.read(flags=("review-threads",))

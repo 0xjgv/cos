@@ -21,7 +21,7 @@ from pathlib import Path
 from . import __commit__, __version__, canary
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import ingress, prstate
+from .bin import ingress, prstate, waiting
 from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
@@ -98,7 +98,7 @@ HELP = (
             "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
             "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
             "have stood with no push for 2 × COS_POLL_S plus its task's newest `cos check` wall time is stuck, named "
-            "with its lead's pane and what to do",
+            "with its lead's pane and what to do, unless its lead has waited under an hour on a `cos teammate ask`",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
@@ -1766,8 +1766,9 @@ def _canary_problems():
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
     here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos
-    ledger's chief) and each PR whose flags stand with no push past its bound (stuck:<hash of the PR and head>, for its
-    task's chief). None when Restate does not answer, which _restate_problems names: this run read no PR."""
+    ledger's chief) and each PR whose flags stand with no push past its bound, its lead not waiting on a teammate's
+    answer (stuck:<hash of the PR and head>, for its task's chief). None when Restate does not answer, which
+    _restate_problems names: this run read no PR."""
     sys.path.insert(0, str(PKG / "bin"))
     import board
     import effects
@@ -1825,10 +1826,12 @@ def _stuck(reads, objects, now):
     """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
     the Poller's reads plus the task's measured `cos check` time, as a problem for its ledger's chief naming the lead's
     pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
-    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags."""
+    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags. Nor is
+    a PR whose lead has a `cos teammate ask` in flight under waiting.WAIT_S: it sits in that ask, as many minutes as
+    the teammate's queue takes."""
     import board
     import effects
-    found, workers = {}, False
+    found, workers, in_flight = {}, False, waiting.live(profile_config.state_root())
     for ledger, t, s in reads:
         since = prstate.epoch((s or {}).get("flags_since") or "")
         if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
@@ -1838,7 +1841,7 @@ def _stuck(reads, objects, now):
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
         check = _check_seconds(f.get("worktree"))
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
-        if age <= bound:
+        if age <= bound or waiting.current(in_flight, ledger, t["id"], now):
             continue
         workers = effects.live_workers() if workers is False else workers
         _, mine = effects.lead_panes(t, workers or [])

@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import os
@@ -12,11 +13,13 @@ import unittest
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import board  # noqa: E402
 import prstate  # noqa: E402
+import waiting  # noqa: E402
 
 ME = "claude-code:me"
 H = hashlib.sha256(ME.encode()).hexdigest()[:16]
@@ -195,6 +198,25 @@ class Board(unittest.TestCase):
         self.assertTrue(self.admin.seen[0].startswith("SELECT "))
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
+
+    def test_a_lead_waiting_on_a_teammate_shows_its_wait_and_is_not_stuck(self):
+        # g's pane reads hung: it sits in a `cos teammate ask` of the reviewer, behind cos-y/z's.
+        self.restate()
+        other, since = self.make("cos-y", [("z", {})]), time.time() - 600
+        with contextlib.ExitStack() as asks:
+            for task, ledger, at in (("z", other, since - 300), ("g", self.ledger, since)):
+                with mock.patch("time.time", return_value=at):
+                    asks.enter_context(waiting.hold(self.tmp / "state", "reviewer", task, ledger))
+            wait = f"waiting on reviewer since {time.strftime('%H:%M', time.gmtime(since))}Z (queue 1)"
+            for worker in ("working, " + wait, wait):
+                got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+                self.assertEqual((got.returncode, got.stderr), (0, ""))
+                lines = got.stdout.splitlines()
+                stuck, working, quiet = (lines.index(group) for group in ("leads stuck:", "leads working:", "quiet:"))
+                self.assertEqual(lines[stuck + 1:working], ["  h - active no PR worker=idle next: lead idle",
+                                                            "  k - active no PR worker=error next: lead error"])
+                self.assertIn(f"  g - active no PR worker={worker} next: lead working", lines[working + 1:quiet])
+                (self.tmp / "b-g.status").unlink(missing_ok=True)  # then Rex reads nothing of its pane
 
     def test_a_task_with_no_lead_is_the_chiefs_never_a_gone_worker_to_resume(self):
         # The chief's own tasks (ledger new with no --lead): no pane of their own, so none is gone.
