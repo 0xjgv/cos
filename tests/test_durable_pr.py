@@ -100,6 +100,9 @@ class Wakes:
         self.wait_undelayed(n)
         return got
 
+    def session(self, n, k, live):
+        return self.call(n, "session", {"conv": conv(n, k), "live": live})
+
     def wait_undelayed(self, n):
         self.h.wait_undelayed(f"PR/{URL.format(n)}/")
 
@@ -941,6 +944,18 @@ class FlipTests(Wakes, unittest.TestCase):
         wait_until(lambda: any(e.startswith("send a614/s2 ") for e in self.woken(614)))
         self.assertEqual(self.statuses(614)[0], ("1", "offline", "no ack"))
 
+    def test_a_session_back_while_its_missed_wake_was_not_current_gets_it_when_it_comes_back(self):
+        self.subscribe(616, 1)
+        self.observe(616)
+        self.session(616, 1, False)
+        self.observe(616, "c2", flags=())
+        time.sleep(int(self.ACK_S) + 1)
+        self.session(616, 1, True)
+        self.observe(616, "c3")
+        wait_until(lambda: len(self.deliveries(616)) == 2)
+        self.assertEqual([r["request"]["conv"] for r in self.deliveries(616)], [conv(616, 1)] * 2)
+        self.assertEqual(self.wake(616)["phase"], "held")
+
     def test_the_session_a_wake_reached_acks_it_while_its_failover_waits_on_another(self):
         self.subscribe(615, 1, 2)
         s = self.observe(615)
@@ -1028,9 +1043,6 @@ class PRAckTests(Wakes, unittest.TestCase):
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class SessionTests(Wakes, unittest.TestCase):
     ACK_S = "60"
-
-    def session(self, n, k, live):
-        return self.call(n, "session", {"conv": conv(n, k), "live": live})
 
     def test_an_ending_owner_hands_its_pending_wake_to_the_next_subscriber_at_once(self):
         self.subscribe(201, 1, 2)

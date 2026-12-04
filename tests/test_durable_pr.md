@@ -150,6 +150,7 @@ With a 3 s ack timer: a read moved past a held wake leaving its timer nothing to
 a missed conflict still waking after a read that could not tell mergeable;
 a wake read again after a read moved past it failing over once its first ack delay is up;
 a wake whose key keeps coming back still failing over at its ack delay;
+a session back live while its missed wake was not current getting it when its key comes back;
 and the session a wake reached acking it while its failover waits on another.
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 The rest is skipped without `restate-server` on PATH.

@@ -580,9 +580,11 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     rec = wakes.pop(wake_key, None)
     if rec:
         wakes[wake_key] = rec  # the current key is the newest kept
-    # A stale wake is offered again, and so is a missed one no session read (each offer failed), as each one's
-    # backoff allows.
-    if not wake_key or rec and rec["phase"] != "stale" and (rec["phase"] != "missed" or rec["read"]):
+    # A stale wake is offered again, and so is a missed one no session read (each offer failed) or one a session that
+    # read it is live on again, as each one's backoff allows.
+    active = {s["owner"] for s in await entries_of(ctx) if s["status"] == "active"}
+    if not wake_key or rec and rec["phase"] != "stale" \
+            and (rec["phase"] != "missed" or rec["read"] and not active & set(rec["read"])):
         await save(ctx, wakes)
         return
     if not rec:
@@ -721,6 +723,11 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
     if status not in ("active", "offline"):
         return {"changed": False, "packet": None}
     forgive(wakes, me)
+    # A session back live gets a new ack delay for each wake it read that a read has since moved past, so a wake
+    # whose key comes back reaches it again rather than counting it gone.
+    for k, r in wakes.items():
+        if k != key and r["phase"] in ("stale", "missed") and me in r["read"]:
+            wakes[k] = dict(r, read={**r["read"], me: int(now)})
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:
