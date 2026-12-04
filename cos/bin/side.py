@@ -168,22 +168,22 @@ def status_word(s, fields, after, wait_for, wait_status, rejected=False):
         return "checks running"
     if wait_status == "waiting":
         return f"waiting on {wait_for}"
-    if after != "-":
+    if after:
         return f"after {after}"
     return "ready" if s.get("ready") else "in review"
 
 
-def merge_order(found, objects, verdicts=lambda task, sha: set()):
+def merge_order(found, objects, verdicts=lambda task, sha, pr: set()):
     """The ledger's open PRs in the order to merge them, each {task, number, title, url, status}: those ready to merge
     now first (a held one is not), then the rest, each after the open tasks it waits on (after=, a blocked task's
     wait_for), through tasks with no PR too, ties by PR number. From the board (found), the Restate read (objects)
-    the pane has already and verdicts(task, sha), the human's verdicts at a head: no gh call. A task with bad data is
-    left out, as cos queue leaves it out."""
+    the pane has already and verdicts(task, sha, pr), the human's verdicts on that PR at a head: no gh call. A task
+    with bad data is left out, as cos queue leaves it out."""
     if not found:
         return []
     prs, waits, rows = board.reads(objects or {}, found["tasks"]), {}, []
     for t, after, wait_for, wait_status in effects.open_rows(found):
-        waits[t.get("id")] = {after, wait_for if wait_status == "waiting" else "-"} - {"-"}
+        waits[t.get("id")] = {after, wait_for if wait_status == "waiting" else None} - {None}
         try:
             f = t.get("fields") or {}
             url = prstate.pr_key(f.get("pr"))  # the PR's URL alone: the link's target reaches the terminal
@@ -195,7 +195,7 @@ def merge_order(found, objects, verdicts=lambda task, sha: set()):
             rows.append({"task": t["id"], "number": int(url.rsplit("/", 1)[1]), "url": url,
                          "title": prstate.one_line(s.get("title") or t.get("title")),
                          "status": status_word(s, f, after, wait_for, wait_status,
-                                               bool(s) and "reject" in verdicts(t["id"], s["sha"]))})
+                                               bool(s) and "reject" in verdicts(t["id"], s["sha"], f["pr"]))})
         except (KeyError, TypeError, AttributeError):
             continue
 
@@ -513,7 +513,7 @@ def refresh(ledger, passed, read, reads):
     others = Counter(i["ledger"] for i in items if i["ledger"] != name)
     mine = [i for i in items if i["ledger"] == name and review_queue.instance(i) not in passed]
     # The human's verdicts from each open PR's task history, read with the board: on a ledger event or the minute read.
-    prs = merge_order(found, objects, lambda task, sha: review_queue.verdicts(task, sha, env))
+    prs = merge_order(found, objects, lambda task, sha, pr: review_queue.verdicts(task, sha, pr, env))
     return mine, others, found, problems, (live, objects), prs, decisions(items)
 
 

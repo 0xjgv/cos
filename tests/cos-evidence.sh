@@ -184,14 +184,15 @@ waive driver "doc-only: a README line"
 got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "waived by the chief: exited $?"
 [[ $got == "review waived by driver: doc-only: a README line" ]] || fail "waived by the chief: got '$got'"
 # --strict, as cos merge-verified runs it, takes no waiver: only a reviewer's answer passes.
+tip=$(cat "$tmp/base")
 status=0
-"$root/bin/cos-evidence" --strict "$sha" "$pr" a >"$tmp/out" 2>"$tmp/err" || status=$?
+"$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
 [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: independent review: none at 1111111, and \
 --strict takes no waiver (review waived by driver: doc-only: a README line)" ]] ||
   fail "--strict, the chief's waiver alone: exited $status, stderr '$(cat "$tmp/err")'"
 evidence "$cites"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
-got=$("$root/bin/cos-evidence" --strict "$sha" "$pr" a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
+got=$("$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
 [[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111" ]] || fail "--strict, a reviewer's answer: got '$got'"
 # --strict judges only the head and PR it names: GitHub's head or the task's PR another fails before anything else.
 other=2222222222222222222222222222222222222222
@@ -199,7 +200,7 @@ for args in "$other $pr|head: GitHub reads $sha, not $other" \
   "$sha https://github.com/o/r/pull/2|pr: the task's is $pr, not https://github.com/o/r/pull/2"; do
   status=0
   # shellcheck disable=SC2086
-  "$root/bin/cos-evidence" --strict ${args%%|*} a >"$tmp/out" 2>"$tmp/err" || status=$?
+  "$root/bin/cos-evidence" --strict ${args%%|*} "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
   [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${args#*|}" ]] ||
     fail "--strict ${args%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
 done
@@ -318,11 +319,11 @@ task "" "" done
 refuses "done task" "cos-evidence: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-evidence: a: no open task"
-for args in "" "--strict" "--strict a b" "--strict $sha $pr" "--strict 1111111 $pr a" "--strict $sha $pr a b" \
-  "--x a"; do
+for args in "" "--strict" "--strict a b" "--strict $sha $pr a" "--strict $sha $pr $tip" "--strict 1111111 $pr $tip a" \
+  "--strict $sha $pr 3333333 a" "--strict $sha $pr $tip a b" "--x a"; do
   # shellcheck disable=SC2086
   [[ $("$root/bin/cos-evidence" $args 2>&1 || true) == \
-    "cos-evidence: usage: cos evidence [--strict <40-hex head> <PR URL>] <task>" ]] ||
+    "cos-evidence: usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>" ]] ||
     fail "usage: '$args'"
 done
 
@@ -466,4 +467,14 @@ at "$merged" "$base"
 refuses "an answer at a commit the head dropped" "$(none claude "${merged:0:7}")"
 reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
 refuses "an answer at a commit the worktree lacks" "$(none claude "${merged:0:7}")"
+# --strict judges the answer against the base commit it is given (the tip cos merge-verified fetched), never GitHub's
+# baseRefOid: against main's commit that edits the changed line, the merge of main from before it is no merge of the base.
+reviewed "{model: \"gpt-6.2-astra\", head: \"$change\"}"
+at "$merged" "$base"
+got=$("$root/bin/cos-evidence" --strict "$merged" "$pr" "$base" a | sed -n 3p) || fail "--strict, its base GitHub's: exited $?"
+[[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at ${change:0:7}" ]] || fail "--strict, its base GitHub's: got '$got'"
+status=0
+"$root/bin/cos-evidence" --strict "$merged" "$pr" "$clash" a >"$tmp/out" 2>"$tmp/err" || status=$?
+[[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "$(none claude "${merged:0:7}")" ]] ||
+  fail "--strict, another base than GitHub's: exited $status, stderr '$(cat "$tmp/err")'"
 echo "cos-evidence: ok"

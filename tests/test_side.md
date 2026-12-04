@@ -44,7 +44,7 @@ The merge order (`side.merge_order`, from a fixture board and Restate read): rea
 then the rest by PR number,
 each after the listed task it waits on (`after=`, `wait_for`),
 a held PR `held`,
-one the human rejected at its head `sent back` and ranked with those not ready,
+one the human rejected at its head and PR `sent back` and ranked with those not ready,
 an unread one `not read`,
 a merged one dropped,
 and with no Restate read the same order by dependencies;

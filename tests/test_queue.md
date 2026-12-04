@@ -51,7 +51,12 @@ a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
 `cos decide --standing` on several ids, each `<id>@<head>`, recording a standing approval at each one's head, PR and base with no merge, telling a reachable lead that a commit of its own ends it, refused on an ask and inside an agent;
-refused with nothing written for an id that names no head, `--sha` beside two ids, or a head of 6 characters, another head or not hex (`head is <sha7> now, not <shown> as shown`), and `--sha <sha7>` with one id recording the whole head;
+refused with nothing written for an id that names no head,
+`--sha` beside two ids,
+a head of 7 or 39 characters or not hex (`--standing names the whole head you saw, 40 hex digits`),
+or another whole head (`head is <sha7> now, not <shown> as shown`),
+and `--sha <40-hex head>` with one id recording that head;
+the after= refusal's hint naming the whole head (`cos decide --standing <id>@<40-hex head>`);
 with `tests/fixtures/bin/ps` first on `PATH` (every case's), `codex` among its parents with the markers empty refused by `cos decide` and `claude` with them unset refused by `--next`, with nothing written, and the human's decision recorded with `via: terminal`;
 `tests/test_human.py` runs every marker, parent and missing terminal through the check itself.
 `cos queue --next` showing one item in full with the recommended option,

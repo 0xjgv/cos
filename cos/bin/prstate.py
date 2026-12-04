@@ -460,7 +460,7 @@ def board(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
                 group = "leads working" if nxt in ("lead fixing", "CI running") else "needs the human"
                 if nxt == "lead fixing":
                     nxt += " " + "+".join(s["flags"])
-                elif nxt == "human merges" and after != "-":
+                elif nxt == "human merges" and after:
                     nxt += f" after {after}"
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")

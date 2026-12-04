@@ -511,9 +511,19 @@ class Ledger(unittest.TestCase):
         seq = self.json(*ready, "--sha", "b" * 40, "--base", "main", "--standing")["seq"]
         self.run_l("say", "x", f"standing-lapsed:{seq}: its lead committed 9999999")
         self.json(*stalled, "--sha", "a" * 40)
-        # Another PR's decisions are its own.
+        # Another PR's decisions are its own; its owner and repo in capitals name the same PR, as GitHub matches them.
         other = "https://github.com/o/r/pull/2"
         self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr", other, "--sha", "a" * 40)
+        r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr",
+                       "https://github.com/O/R/pull/2", "--sha", "a" * 40, "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "decided")
+        # A lapse of another PR's approval reopens none of this one's heads.
+        seq = self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr",
+                        "https://github.com/o/r/pull/3", "--sha", "c" * 40, "--base", "main", "--standing")["seq"]
+        self.run_l("say", "x", f"standing-lapsed:{seq}: its lead committed 9999999")
+        r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--pr", other, "--sha",
+                       "a" * 40, "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "decided")
 
     def test_a_pr_url_is_exactly_githubs_or_refused(self):
         self.human()

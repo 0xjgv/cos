@@ -5,7 +5,14 @@ a real ledger,
 a stub admin `/query` holding each PR's `last`,
 a `machine.json` beside the ledgers whose `merge_repos` lists o/r,
 each task's claude lead's consult of a gpt reviewer answered at its head in the teammate log under `COS_STATE` (its independent review),
-stub `gh` (its GraphQL read of a PR, the merge's recheck and its read after the merge, from `live/<n>`, its base branch's tip origin's main when read, `MERGED` once `merged-<n>` exists, failing on a marker file, after running the shell in `on-graphql` once;
+stub `gh` (its GraphQL read of a PR,
+the merge's recheck and its read after the merge,
+from `live/<n>`,
+a repo that allows squash merges unless a test says otherwise,
+its base branch's tip origin's main when read,
+`MERGED` once `merged-<n>` exists,
+failing on a marker file,
+after running the shell in `on-graphql` once;
 a page of review threads after cursor `c` from `pages/<c>`, failing when there is none;
 `cos evidence`'s read of the PR's head, from `heads/<n>`, and base, from `bases/<n>` if it exists, else origin's main;
 its merge failing while `merge-fails` exists, printing it, else making `merged-<n>`, unless `merge-queues` exists, as a merge queue takes it, and failing every GraphQL read after it while `merge-unreads` exists),
@@ -13,7 +20,8 @@ a stub `ledger` that fails `ask`,
 the history read `show <task> --json`,
 or `cos evidence`'s `show --json <task>`,
 on a marker file,
-and runs the shell in `on-show` once on `cos evidence`'s,
+runs the shell in `on-show` once on `cos evidence`'s,
+and the shell in `after-board` once after a `board` read,
 `rex-agents` and `reason-network`,
 and `tests/fixtures/bin/ps` first on `PATH`.
 A standing approval at head H merging at a later head H' that only merges main (`--match-head-commit H'`, the say `standing-merged:<seq>:`, the lead's and the human's notices naming both heads and the method, nothing more on the next run);
@@ -34,7 +42,7 @@ a lapse noting `standing-lapsed:<seq>:` on the task, then asking the human under
 the human's reject of another of the task's items leaving the approval live, a later reject of the approved item ending it, a standing approval after it live;
 evidence not yet at H' waiting and failing there lapsing, a review waiver the lead set itself too;
 `cos evidence` unable to read the open task ("no open task") waiting, with one stderr line, nothing lapsed, its wait noted without `cos evidence`'s own words (`cos evidence could not read the PR, the task or the repo`);
-a gpt reviewer's answer to the claude lead at the approved head keeping the approval through a clean merge of main, and, once GitHub's base commit is one the merger's repo lacks, `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
+a gpt reviewer's answer to the claude lead at its first head keeping an approval at a clean merge of main, and, once git fails walking from that head (a `git` first on `PATH` failing that `rev-list`), `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
 a check log not yet written at H' waiting, a failed one lapsing, a passing one merging;
 a task with no check field lapsing, and a check log holding bytes that are not UTF-8 read to its footer, the next task judged too;
 open review threads, changes requested, a closed PR and the chief's held= at H' lapsing;
@@ -119,14 +127,27 @@ landing red where git's merge of H with the base is blue: `--covers` voids it (`
 and so does the merger against GitHub's main.
 The merger fetching the PR's head and main from GitHub into `<state root>/.verify/o/r.git` (no `hooks`), merging though the lead's origin is gone, its `reference-transaction` hook never run and its refs as they were.
 A PR URL with a query, a fragment holding a second PR's URL, or a trailing slash never judged, listed or merged.
-The ledger read last, right before the merge, after GitHub's: a reject or a changed evidence field written during GitHub's read waits (`its standing approval changed since it was judged`, `its task changed since it was judged`), unmerged.
+The ledger read last, right before the merge, after GitHub's: a reject, or an evidence field changed to another passing file, written during GitHub's read waits (`its standing approval changed since it was judged`, `its task changed since it was judged`), unmerged.
+The task's fields and history read in one `ledger show` after its board: a held= written between that board read and it waits (`its task changed since it was judged`), unmerged, and the next run lapses on it.
+`cos evidence --strict` run in that last read: the lead's model changed to its reviewer's family, or its evidence file come to fail a criterion, during GitHub's read lapses (`cos evidence fails at <sha7>: cos-evidence: a: ...`), unmerged.
+`cos evidence --strict` given the base tip the merger fetched: a review at H, kept against GitHub's older base commit B1 (`bases/1`) but not against main's tip B2, which turns the change back, lapses (`independent review: none at <H'>`).
 `cos evidence --strict` judging the head judged: GitHub's head moved with evidence,
 check log and review there while it reads waits (`cos evidence read another head or PR than the one judged: cos-evidence: a: head: GitHub reads <J>, not <H>`),
 and a check log at H rewritten for another head during GitHub's read lapses (`its check log at <H> is for another head (<J>)`).
 A lapse whose ask fails: its note written, stdout saying the human is not told yet, the thread resolving merging nothing, the next run asking (`told the human: ...`) and noting `standing-told:<seq>:`, and the run after writing nothing.
 A base whose branch merges through GitHub's merge queue (`mergeQueue`) lapsing unsubmitted, `--dry-run` saying the same.
-A repo whose merge method reads `REBASE` lapsing unsubmitted (`the repo merges by rebase, which replays commits; merge it yourself`), `--dry-run` saying the same.
+A repo that allows no squash merge (`squashMergeAllowed` false),
+its default `MERGE` or `REBASE`,
+lapsing unsubmitted (`the repo allows no squash merge, and cos merges by squash alone, never by a merge commit; merge it yourself`, `never by rebase`),
+`--dry-run` saying the same,
+and one that allows it merging with `--squash` though its default is `MERGE`.
 `--dry-run` reading the review thread page the merge reads, an open thread there lapsing, noting nothing.
 Review thread pages whose cursor does not advance waiting (`GitHub's review thread pages do not advance`), the page asked once, and the next PR merged in the same sweep.
+Ten more pages of resolved review threads, each advancing, and an eleventh after them lapsing unsubmitted (`more review threads than cos reads; check them yourself`).
 An after= that names no task waiting (`after ghost, which names no task`), `cos queue` showing it as merging; then, with a task by that name open, `whose PR has not merged`; and once it is done, merging.
+An after= naming no task holding a ready PR from a merge now: `cos queue` gives it after `ghost`, and `cos decide <id> approve` refuses (`waits for ghost's PR to merge (after=)`); after=- waits as a name no task has (`after -, which names no task`).
 A reject of the PR's stalled row ending its approval; and a lapsed PR with no PR read in Restate listed by `cos queue` as a stalled row, with its URL and why.
+A lapse whose ask failed asked again with no PR read in Restate, and with Restate down (`cos merge-verified` exiting 1, `restate unreachable, nothing merged`), when `cos queue` lists the lapsed PR as stalled too.
+A PR's decisions keyed by its URL as GitHub matches it: a stalled reject naming `O/R` ending the approval of `o/r`'s PR; a reject of PR 2 hiding its ready row, and the task's PR 3 at that same head listed.
+`--covers` against a committed `merge` attribute: none, or one on a path the merge leaves alone, keeps; `f merge=union` in the fork or added by the PR, or `* binary`, voids (`f: a committed merge attribute changes git's merge; merge it yourself`), and the merger lapses on it.
+`--covers` on a landing tree whose files are each as git merges them but which holds an empty subtree more voids (`its tree is not as git merges <H> with m, though every file is`), while git's own tree keeps.

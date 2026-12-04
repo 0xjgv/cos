@@ -3,13 +3,15 @@ set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
 # --strict, as cos merge-verified runs it: the independent review passes on a reviewer's answer alone, never a waiver,
-# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first.
-usage="usage: cos evidence [--strict <40-hex head> <PR URL>] <task>"
-strict= want= want_pr=
+# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first. A review
+# at an earlier head is judged against the base commit it names (want_base, the tip the merger fetched), not
+# GitHub's baseRefOid.
+usage="usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>"
+strict= want= want_pr= want_base=
 if [[ ${1-} == --strict ]]; then
-  [[ $# -eq 4 && $2 =~ ^[0-9a-f]{40}$ ]] || die "$usage"
-  strict=1 want=$2 want_pr=$3
-  shift 3
+  [[ $# -eq 5 && $2 =~ ^[0-9a-f]{40}$ && $4 =~ ^[0-9a-f]{40}$ ]] || die "$usage"
+  strict=1 want=$2 want_pr=$3 want_base=$4
+  shift 4
 fi
 [[ $# -eq 1 && $1 != -* ]] || die "$usage"
 id=$1
@@ -37,6 +39,7 @@ gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOi
   die "$id: gh pr view $pr failed"
 read -r head url base <<<"$gh"
 [[ -z $strict || $head == "$want" ]] || die "$id: head: GitHub reads $head, not $want"
+[[ -z $strict ]] || base=$want_base
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }

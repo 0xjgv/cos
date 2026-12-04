@@ -207,7 +207,7 @@ class Render(unittest.TestCase):
 
     def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
         found, objects = merge_fixture()
-        verdicts = lambda task, sha: {"reject"} if (task, sha) == ("c", "a" * 40) else {"approve"}
+        verdicts = lambda task, sha, pr: {"reject"} if (task, sha, pr) == ("c", "a" * 40, pr_url(11)) else {"approve"}
         got = [(r["number"], r["status"]) for r in side.merge_order(found, objects, verdicts)]
         # Approved at its head, #10 still waits on b; rejected at its head, #11 ranks with the PRs not ready.
         self.assertEqual(got, [(11, "sent back"), (12, "failing"), (9, "waiting on b"), (10, "after b"), (13, "held"),

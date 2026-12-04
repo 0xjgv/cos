@@ -280,18 +280,21 @@ def cmd_decide(store, a):
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
         if a.verdict != "note" and a.sha:
-            # A PR's decisions are the task's on that PR, from its ready item or its stalled one (a decision that
-            # names no PR is of the task's). A standing approval decides no head, and its lapse reopens each head
-            # decided before that lapse: the human's to decide again (cos queue lists it).
+            # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
+            # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse
+            # (standing-lapsed:<its seq>:) reopens each head of its PR decided before that lapse: the human's to
+            # decide again (cos queue lists it).
             pr = a.kind in ("ready", "stalled")
 
             def same(e):
                 if not pr:
                     return e.get("item") == a.id
                 return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
-                    and (not e.get("pr") or not a.pr or e["pr"] == a.pr)
+                    and (not e.get("pr") or not a.pr or human.pr_id(e["pr"]) == human.pr_id(a.pr))
+            approvals = {str(e.get("seq")): e for e in events if e.get("kind") == "decision" and e.get("standing")}
             since = max((e.get("seq", 0) for e in events if pr and e.get("kind") == "say" and e.get("task") == task
-                         and str(e.get("text")).startswith(LAPSED)), default=0)
+                         and str(e.get("text")).startswith(LAPSED)
+                         and same(approvals.get(e["text"][len(LAPSED):].split(":", 1)[0]) or {})), default=0)
             need(not any(e.get("kind") == "decision" and e.get("seq", 0) > since and same(e) and not e.get("standing")
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")

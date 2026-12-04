@@ -617,11 +617,11 @@ class Queue(unittest.TestCase):
         item = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h")
         self.assertEqual((item["after"], item["ask"]), ("r", "merge #4 PR 4 (review APPROVED, checks SUCCESS) after r"))
         got = self.cos("queue", "--next", input="sssssa")  # p, #13, #15, g and r skipped, then h
-        self.assertIn("after r: #4 merges only when verified: cos decide --standing cos-x:ready:h@4444444; nothing "
+        self.assertIn(f"after r: #4 merges only when verified: cos decide --standing cos-x:ready:h@{'4' * 40}; nothing "
                       "recorded", got.stdout)
         self.assertNotIn("[y/N]", got.stdout)
-        # Each id names the head the human saw, whole or 7 characters or more; h's lead is not reached.
-        out = self.decide("--standing", "cos-x:ready:h@4444444", f"cos-x:ready:r@{'1' * 40}", code=1)
+        # Each id names the whole head the human saw; h's lead is not reached.
+        out = self.decide("--standing", f"cos-x:ready:h@{'4' * 40}", f"cos-x:ready:r@{'1' * 40}", code=1)
         self.assertIn("cos merge-verified merges https://github.com/o/r/pull/4 once verified, at 4444444 or a later "
                       "head", out)
         self.assertIn("h was not reached", out)
@@ -780,18 +780,20 @@ class Queue(unittest.TestCase):
         self.assertIn("only the human decides, and CLAUDECODE is set", out)
         self.assertEqual(len(self.log()), before)
 
-    def test_decide_standing_approves_only_the_head_the_human_names(self):
+    def test_decide_standing_approves_only_the_whole_head_the_human_names(self):
         before = len(self.log())
+        whole = "cos decide: --standing names the whole head you saw, 40 hex digits: cos-x:ready:g@<sha>"
         for args, code, want in ((("cos-x:ready:g",), 2, "--standing names the head you saw"),
                                  (("cos-x:ready:g", "cos-x:ready:r@1111111", "--sha", "2222222"), 2,
                                   "--standing names the head you saw"),
-                                 (("cos-x:ready:g@222222",), 1, "head is 2222222 now, not 222222 as shown"),
-                                 (("cos-x:ready:g@1111111",), 1, "head is 2222222 now, not 1111111 as shown"),
-                                 (("cos-x:ready:g@zzzzzzz",), 1, "head is 2222222 now, not zzzzzzz as shown")):
+                                 (("cos-x:ready:g@2222222",), 2, whole),
+                                 (("--sha", "2" * 39, "cos-x:ready:g"), 2, whole),
+                                 (("cos-x:ready:g@" + "Z" * 40,), 2, whole),
+                                 (("cos-x:ready:g@" + "1" * 40,), 1, "head is 2222222 now, not 1111111 as shown")):
             with self.subTest(args=args):
                 self.assertIn(want, self.decide("--standing", *args, code=code))
         self.assertEqual(len(self.log()), before)
-        self.decide("--standing", "--sha", "2222222", "cos-x:ready:g", code=1)  # g's lead is not reached
+        self.decide("--standing", "--sha", "2" * 40, "cos-x:ready:g", code=1)  # g's lead is not reached
         e = next(e for e in reversed(self.log()) if e["kind"] == "decision")
         self.assertEqual((e["item"], e["sha"], e["standing"], e["pr"], e["base"]),
                          ("cos-x:ready:g", "2" * 40, True, "https://github.com/o/r/pull/2", "main"))
@@ -1282,7 +1284,7 @@ class Queue(unittest.TestCase):
         g = next(q for q in qs if q["question"].endswith("[cos cos-x:ready:g]"))
         self.assertEqual([o["label"] for o in g["options"]], ["Merge #2 @2222222", "Hold"])
         before = len(self.log())
-        out = self.decide("--standing", "cos-x:ready:g@2222222", code=1)
+        out = self.decide("--standing", f"cos-x:ready:g@{'2' * 40}", code=1)
         self.assertIn("o/r is not on this machine's merge list", out)
         self.assertEqual((len(self.log()), self.merges()), (before, []))
         # A standing approval recorded while o/r was listed makes nothing merging once it is not.

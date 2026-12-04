@@ -31,7 +31,11 @@ recorded as `standing: true` with its `pr` and `base` and shown as `decision app
 and holding no head: a plain approve at its head records,
 and a second standing one there is `decided`;
 a head decided before a standing approval refused still, and before that approval's lapse (`standing-lapsed:<seq>:`) taking one decision more, then `decided`;
-a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there), a lapse reopening the stalled row's head, another PR's decisions its own;
+a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there),
+a lapse reopening the stalled row's head,
+another PR's decisions its own,
+its owner and repo in capitals naming the same PR (`decided`),
+and a lapse of another PR's approval reopening none of its heads;
 a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --standing` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set;
 refused with `not_listed` and nothing written for a PR whose repo the `machine.json` beside the ledger does not list (none written, another repo) and for a Corgea repo listed in any case, and recorded once it lists the repo in another case),
 and `ledger update` pointing at cos.
