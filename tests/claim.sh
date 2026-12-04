@@ -138,7 +138,9 @@ none "failed push of a pushed commit" 3
 
 for bad in 'not json' '{"session_id": "s-7", "cwd": "/nonexistent", "tool_input": {"command": "git push"}}' \
            '{"session_id": "bad id", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "git push origin HEAD"}}' \
-           '{"session_id": "s-7", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "git push \"unbalanced"}}'; do
+           '{"session_id": "s-7", "cwd": "'"$tmp/wt"'", "tool_input": {"command": "git push \"unbalanced"}}' \
+           '{"hook_event_name": "PreToolUse", "session_id": "s-7", "tool_name": "Edit", "tool_input": {"file_path": "x"}}' \
+           '{"hook_event_name": "PostToolUse", "session_id": "s-7", "cwd": "'"$tmp/wt"'", "tool_name": "Edit", "tool_input": {"file_path": "x"}}'; do
   out=$(printf '%s' "$bad" | python3 "$root/bin/claim.py" 2>&1) || fail "bad payload: exited $?: $bad"
   [[ -z $out ]] || fail "bad payload printed '$out': $bad"
 done

@@ -781,7 +781,7 @@ def main(kind=None):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event, **out}}))
         return
     if event == "PreToolUse":
-        command = hook["tool_input"]["command"]
+        command = (hook.get("tool_input") or {}).get("command")
         why = gated(command) or (DECIDES_REASON if asker(kind, conv) and isinstance(command, str)
                                  and DECIDES.search(command) else None)
         if kind == "antigravity":
@@ -823,7 +823,7 @@ def main(kind=None):
         return
     if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
         return
-    command, cwd = hook["tool_input"]["command"], hook["cwd"]
+    command, cwd = (hook.get("tool_input") or {}).get("command"), hook.get("cwd")
     if not (isinstance(command, str) and "push" in command and isinstance(cwd, str)):
         return
     if not conversation(conv):

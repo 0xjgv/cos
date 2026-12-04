@@ -18,6 +18,7 @@ malformed JSON,
 a bad session id,
 an unreadable cwd,
 unbalanced quotes,
+a `PreToolUse` or `PostToolUse` for a tool with no command (Codex's hooks match every tool),
 a push to a non-GitHub remote (an ssh-alias `github.com-work` one sends),
 `main` with no `origin/HEAD` and the branch `origin/HEAD` names send nothing,
 while `main` sends once `origin/HEAD` names another;
