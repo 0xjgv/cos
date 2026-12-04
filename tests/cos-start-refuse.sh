@@ -71,6 +71,28 @@ COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole numb
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
 rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.json"
 
+# A start holds while the 1-minute load is at or over COS_LOAD_MAX (3 by default) a core, 12 on the stub's 4 cores,
+# with the promise whose load<N trigger fires below it; a dry run previews it whatever the load.
+loaded() { local s; s=$(printf '%q ' "$root/bin/cos-start" a "${ok_args[@]}")
+  printf '%s\n%s' "cos-start: load $1 on 4 cores is at or over COS_LOAD_MAX=$2 a core ($3)" \
+    "cos-start: hold a as a promise that fires when the load drops below $3, and rerun its line then: ledger request --promise --when 'load<$3' -- 'held: ${s% }'"; }
+echo 12 >"$tmp/load"
+refuses "load at the cap" "$(loaded 12.00 3 12)" a "${ok_args[@]}"
+echo 60.56 >"$tmp/load"
+COS_LOAD_MAX=2.5 refuses "load over a set cap" "$(loaded 60.56 2.5 10)" a "${ok_args[@]}"
+got=$("$root/bin/cos-start" a "${ok_args[@]}" 2>&1) && fail "load over the cap: started"
+eval "set -- ${got##*then: }"
+[[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when load<12 --" ]] ||
+  fail "load over the cap: the promise reads $# words: $*"
+python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import when; when.parse(sys.argv[2])' \
+  "$root/bin" "load<12" || fail "load over the cap: when.py refuses load<12"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "load over the cap: changed state"
+"$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "load over the cap, dry run: $(cat "$tmp/err")"
+COS_LOAD_MAX=0 refuses "bad load cap" "cos-start: COS_LOAD_MAX must be a number above 0, the 1-minute load per core: '0'" a "${ok_args[@]}"
+COS_LOAD_MAX=x refuses "bad load cap, x" "cos-start: COS_LOAD_MAX must be a number above 0, the 1-minute load per core: 'x'" a "${ok_args[@]}"
+# Just under the cap, a start gets past the hold to the branch check below.
+echo 11.99 >"$tmp/load"
+
 # A branch is one lead's: an open task in any ledger of this repo (another chief's included) that holds it refuses
 # the start, by name; an ended task, another repo's, and this task itself (a rerun) do not.
 holds() { jq -n --arg id "$1" --arg s "$2" --arg r "$3" --arg b "$4" '{tasks: [{id: $id, lead: $id, state: $s, fields: {repo: $r, branch: $b}}]}'; }

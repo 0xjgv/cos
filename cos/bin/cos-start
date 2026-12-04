@@ -195,6 +195,23 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
   else
     echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
   fi
+  # A lead runs on this machine (its Rex session), so this machine's 1-minute load per core gates it, the average the
+  # promise's load<N trigger reads too.
+  load_max=${COS_LOAD_MAX:-3}
+  [[ $load_max =~ ^([0-9]+(\.[0-9]*)?|\.[0-9]+)$ && $load_max =~ [1-9] ]] ||
+    die "COS_LOAD_MAX must be a number above 0, the 1-minute load per core: '$load_max'"
+  # A dry run launches nothing, so it previews the start whatever the load.
+  if (( ! dry )); then
+    if read -r load cores below over < <(python3 -c 'import os, sys
+load, cores = os.getloadavg()[0], os.cpu_count() or 1
+below = float(sys.argv[1]) * cores
+print(f"{load:.2f}", cores, f"{below:.2f}".rstrip("0").rstrip("."), int(load >= below))' "$load_max" 2>/dev/null); then
+      (( ! over )) || die "load $load on $cores cores is at or over COS_LOAD_MAX=$load_max a core ($below)
+cos-start: hold $lead as a promise that fires when the load drops below $below, and rerun its line then: ledger request --promise --when 'load<$below' -- $(sq "held: $(q "${invoked_as[@]}" "${argv[@]}")")"
+    else
+      echo "cos-start: this machine's load cannot be read, so COS_LOAD_MAX is not checked" >&2
+    fi
+  fi
   free_branch "$branch"
 fi
 

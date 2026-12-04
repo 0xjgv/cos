@@ -1,0 +1,3 @@
+`cos start` holds a new lead while this machine's 1-minute load is at or over `COS_LOAD_MAX` (3 by default) a core, as it holds one while `COS_QUEUE_MAX` PRs wait on the human.
+Its refusal names the load and the cap and ends with the promise to file, `ledger request --promise --when 'load<N' -- 'held: <the rerun line>'`, N the cap times the cores, which `cos promises` fires once the load drops below it.
+`--recover` and `--dry-run` are not held.
