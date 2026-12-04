@@ -227,6 +227,7 @@ class PrState(unittest.TestCase):
         blocked = prstate.derive(node(**rollup(scan)))
         self.assertEqual((blocked["flags"], blocked["checks"]["rollup"], blocked["checks"]["failed"], blocked["ready"]),
                          ([], "BLOCKED", [], False), "no ci-failed, so no WAKE")
+        self.assertEqual(blocked["next"], "CI blocked: billing", "in its grace")
         graced = dict(blocked)
         prstate.no_checks(graced, {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}, time.time())
         self.assertTrue(graced["ready"], "ready as a PR with no checks is, once its grace passes")
@@ -246,6 +247,9 @@ class PrState(unittest.TestCase):
         unread = rollup(scan)
         unread["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 101
         self.assertEqual(prstate.derive(node(**unread))["flags"], ["ci-failed"], "a failure may hide past 100 checks")
+        odd = prstate.derive(node(**rollup(dict(unit, conclusion="SUCCESS", annotations={"nodes": [None]}),
+                                           dict(scan, annotations={"nodes": [None]}))))
+        self.assertEqual(odd["flags"], ["ci-failed"], "a null annotation reads as no billing note")
         running = prstate.derive(node(**rollup(scan, {"name": "lint", "status": "IN_PROGRESS"})))
         self.assertEqual((running["checks"]["rollup"], running["ready"]), ("PENDING", False))
         self.assertIn("annotations(first:2){nodes{message}}", prstate.FRAGMENT, "the poller's one read carries it")

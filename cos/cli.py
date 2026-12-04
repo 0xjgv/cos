@@ -1793,14 +1793,15 @@ def _ci_blocked(reads):
     owners = {}
     for _, t, s in reads:
         if (s or {}).get("state") == "OPEN" and prstate.blocked(s):
-            url = prstate.pr_key(t["fields"]["pr"])
+            url = prstate.pr_key(s.get("url")) or prstate.pr_key(t["fields"]["pr"])
             urls = owners.setdefault(prstate.URL.search(url)[1], [])
             urls += [] if url in urls else [url]
     return {f"ci-blocked:{owner}": (
         f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
         f"your spending limit needs to be increased\"); {len(urls)} open PR{'s' if len(urls) > 1 else ''} read it, "
-        f"first {urls[0]}; cos wakes no lead for it and gates those PRs on `cos check` and `cos evidence`; fix "
-        f"{owner}'s billing on GitHub (Billing & plans) to run CI again") for owner, urls in sorted(owners.items())}
+        f"first {urls[0]}; cos wakes no lead for it, and `cos merge-verified` merges them on `cos check` and "
+        f"`cos evidence`; fix {owner}'s billing on GitHub (Billing & plans) to run CI again")
+        for owner, urls in sorted(owners.items())}
 
 
 def _poller_lag(reads, now):

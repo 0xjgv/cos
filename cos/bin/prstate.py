@@ -79,8 +79,8 @@ def derive(pr):
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
         name = c.get("name") or c.get("context") or "?"
         result = c.get("conclusion") or c.get("state")
-        notes = [a.get("message") or "" for a in (c.get("annotations") or {}).get("nodes") or []]
-        if result == "FAILURE" and len(notes) == 1 and notes[0].startswith(BILLING):
+        notes = (c.get("annotations") or {}).get("nodes") or [] if result == "FAILURE" else []
+        if len(notes) == 1 and str((notes[0] or {}).get("message") or "").startswith(BILLING):
             blocked.append({"name": name, "url": c.get("detailsUrl") or "", "why": "billing"})
         elif result in FAILED:
             failed.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or ""})
@@ -191,6 +191,8 @@ def settle(s, green):
         s["next"] = "CI running"
     elif ci == "NONE" and not green:
         s["next"] = "no checks yet"
+    elif ci == "BLOCKED" and not green:
+        s["next"] = blocked(s)
     elif s["ready"]:
         s["next"] = "human merges"
     else:
