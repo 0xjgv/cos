@@ -758,23 +758,37 @@ def choices(item):
 
 
 def unasked(item):
-    """What ready item's merge question says of the rules its lead's evidence lists as unasked (its rules, all but
-    those removed): the first 3, each cut to 80 characters, and how many more its PR body holds; "" with none, or
-    with no evidence file cos can read. A lead writes them, so they go before the PR the question shows, as its title
-    does: dialog takes the last PR, base and head in the text."""
-    f = (item.get("t") or {}).get("fields") or {}
-    if not (f.get("worktree") and f.get("evidence")):
+    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
+    <worktree>/.cos/brief-check/<head>.md as cos evidence reads it: an UNASKED line is `- R<n>: <rule> | UNASKED` under
+    `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
+    characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the worktree
+    keeps brief checks but none names this head, it says so; a lead whose terms predate them keeps none, and gets "".
+    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
+    and head in the text."""
+    worktree = ((item.get("t") or {}).get("fields") or {}).get("worktree")
+    if not worktree:
         return ""
+    folder = Path(worktree) / ".cos/brief-check"
     try:
-        doc = json.loads((Path(f["worktree"]) / f["evidence"]).read_text())
-        rules = [prstate.one_line(r["rule"])[:80] for r in doc["rules"] if r["decision"] != "removed"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return ""
+        lines = (folder / f"{item['sha']}.md").read_bytes().decode().split("\n")  # split as bash's read does
+    except (OSError, ValueError):
+        lines = []
+    if lines[:1] != [f"# sha: {item['sha']}"]:
+        return " No brief check names this head's rules." if folder.is_dir() else ""
+    rules, section = {}, ""
+    for line in lines[1:]:
+        line = line.rstrip()
+        if line.startswith("## "):
+            section = line
+        elif section == "## Rules" and (m := re.fullmatch(r"- (R[0-9]+): (.+) \| UNASKED", line)):
+            rule = prstate.one_line(m[2])
+            rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
     if not rules:
         return ""
+    shown = list(rules.values())[:3]
     more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
     return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
-            f"{'; '.join(rules[:3])}{more}.")
+            f"{'; '.join(shown)}{more}.")
 
 
 def questions(items):

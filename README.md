@@ -262,7 +262,14 @@ when a decision is overdue and nothing waits on the chief, it types `cos: a deci
 It rings at most once in `COS_BELL_MIN` minutes (30) unless another decision comes into the first 4 the turn would offer, tries a ring that met a draft or a busy chief again at the next minute's read, and logs to `<ledger>/doorbell.log` with no word of what the prompt held.
 An ask shows its whole text and its options as filed, the asker's pick first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>`, `Merge when verified @<sha7>` (its repo on the merge list, below) and `Hold`, and its text says that typing something sends it back with your words.
-When its lead's evidence lists rules the ticket did not ask for (its `rules`, those `removed` aside: Rules list, under [Leads](#leads)), the text names them before the PR, `Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`, each cut to 80 characters.
+When the brief check at the PR's head marks rules UNASKED,
+which no line of the ticket asks for (Rules list, under [Leads](#leads)),
+the text names them before the PR,
+`Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`,
+each id once,
+each cut to 80 characters with `…` marking a cut.
+It reads `<worktree>/.cos/brief-check/<head>.md`, not the lead's evidence, so it shows the head's own rules in the check's words.
+When the worktree keeps brief checks but none names this head, the text says `No brief check names this head's rules.`; a lead started before the rules list keeps none, and its question says nothing of rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so the asker gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
@@ -1604,7 +1611,7 @@ lack an UNASKED rule's id or mark it `removed` while the head's brief check stil
 it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
 It reads the Writers and Deleting paths sections' headers alone, not what they say.
 It holds a lead to the file and the evidence's `rules` only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`, whatever its evidence's `rules` hold.
-The chief's merge question lists the unasked rules ([Decisions in the chief](#decisions-in-the-chief)).
+The chief's merge question lists the UNASKED rules of the head's brief check ([Decisions in the chief](#decisions-in-the-chief)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.
