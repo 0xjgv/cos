@@ -727,10 +727,12 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
     elif failover:
         wakes[key] = rec = dict(back_off(rec, who, now), phase="retry")
         await save(ctx, wakes)
-        # The retry goes once the first candidate it could take is out of its backoff: at once when one is, never at
-        # once to one backed off, such as who alone.
-        due = min((max(now, (rec["backoff"].get(s["owner"]) or {}).get("until", 0))
-                   for s in walk(subs, None, left(subs, rec["tried"]))), default=now)
+        # The retry goes once the first candidate it could take is out of its backoff and not late by then: at once
+        # when one is, never at once to one backed off, such as who alone.
+        skip = left(subs, tried)
+        free = {s["owner"]: max(now, (rec["backoff"].get(s["owner"]) or {}).get("until", 0))
+                for s in walk(subs, None, skip)}
+        due = min((t for c, t in free.items() if c not in late(rec, subs, skip, None, t)), default=now)
         ctx.object_send(timeout, key=ctx.key(), arg={"key": key, "to": who, "gen": gen},
                         send_delay=timedelta(seconds=due - now) or None,
                         idempotency_key=f"timeout:{ctx.key()}:{key}:{who}:retry:{gen}")

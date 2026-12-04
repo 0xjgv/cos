@@ -414,6 +414,18 @@ class OfferTests(unittest.TestCase):
                 self.assertEqual([d or 0 for d in timers(got)], [until - 1000 if why == "alone" else 0])
                 self.assertGreater(until, 1000)
 
+    def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
+        # A read the wake, then its delivery failed: its backoff is up first, but its ack delay has run out by then.
+        for why, a_read, a_until, c_misses in (("its ack delay ran out", 100, 500, 0),
+                                               ("its ack delay runs out before its backoff", 950, 2000, 5)):
+            with self.subTest(why):
+                state = dict(due(packet="P", phase="offered", to=C, gen="g1", at=iso(990), tried=[B, A], failover=True,
+                                 sent={A: a_read, B: 200, C: 990}, read={A: a_read, B: 200},
+                                 backoff={A: {"n": 1, "until": a_until}, C: {"n": c_misses, "until": 0}}),
+                             subscribers=[entry(A, "offline", "deliver failed"), entry(B, "offline", "no ack"), entry(C)])
+                [got] = steps(state, reported(C, "g1", "unread", 1000))
+                self.assertEqual(timers(got), [got["state"]["wakes"][K]["backoff"][C]["until"] - 1000])
+
 
 @unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
 class OwnerOfferTests(unittest.TestCase):
