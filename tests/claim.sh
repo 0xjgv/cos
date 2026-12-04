@@ -19,6 +19,13 @@ class Ingress(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         if os.path.exists(sys.argv[1] + ".hang") and self.path.startswith(open(sys.argv[1] + ".hang").read()):
             time.sleep(30)
+        if os.path.exists(sys.argv[1] + ".trickle") and self.path.startswith(open(sys.argv[1] + ".trickle").read()):
+            # The reply a part at a time, each 4 s after the last: no one socket read waits the hook's 5 s.
+            for part in (b"HTTP/1.1 200 OK\r\n", b"content-type: application/json\r\n", b"content-length: 2\r\n\r\n", b"{}"):
+                time.sleep(4)
+                self.wfile.write(part)
+                self.wfile.flush()
+            return
         with open(sys.argv[1], "a") as log:
             log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"),
                                   "body": json.loads(body or b"null")}) + "\n")
@@ -330,15 +337,21 @@ session "Stop, restate-server hangs" "$(payload s-1)" ""
 [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
   fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 10 s"
 rm "$log.hang"
+printf %s /restate/call/ >"$log.trickle"
+session "Stop, restate-server trickles" "$(payload s-1)" ""
+# 16 s of parts, each inside a socket read's 5 s: the budget bounds the whole call.
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
+  fail "Stop, restate-server trickles: took $(cat "$tmp/took") s, over 10 s"
+rm "$log.trickle"
 touch "$log.down"
 session "Stop, restate-server refuses" "$(payload s-1)" ""
 rm "$log.down"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 session "Stop, restate-server down" "$(payload s-1)" ""
-[[ $(grep -c . "$hooklog") == 3 && $(grep -c . "$stops") == 3 ]] &&
-  sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" &&
-  sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
-  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
+[[ $(grep -c . "$hooklog") == 4 && $(grep -c . "$stops") == 3 ]] &&
+  sed -n 1,2p "$hooklog" | grep -cE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" | grep -qx 2 &&
+  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
+  sed -n 4p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
   fail "Stop with restate-server slow, refusing or down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
 
 # Antigravity (agy) payloads: camelCase, the conversation in conversationId, the shell command in toolCall.args.

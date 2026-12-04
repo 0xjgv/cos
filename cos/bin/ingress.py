@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,18 +35,34 @@ def endpoint(port=PORT):
 
 
 def request(url, body=None, headers=None, method="POST", timeout=5):
+    """timeout bounds the whole request: urlopen's bounds each socket read alone, so a server that answers a part at a
+    time inside it holds the caller for as long as it likes. The request runs on a daemon thread the caller leaves at
+    the deadline."""
     data = None if body is None else json.dumps(body).encode()
     headers = dict(headers or {})
     if data is not None:
         headers["content-type"] = "application/json"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
-                                    timeout=timeout) as done:
-            text = done.read().decode()
-    except urllib.error.HTTPError as e:
-        raise Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}", e.code)
-    except (OSError, ValueError, http.client.HTTPException) as e:
-        raise Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}")
+    got = []
+
+    def run():
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
+                                        timeout=timeout) as done:
+                got.append(done.read().decode())
+        except urllib.error.HTTPError as e:
+            got.append(Error(f"{method} {url}: HTTP {e.code}: {e.read().decode(errors='replace')[:300].strip()}",
+                             e.code))
+        except (OSError, ValueError, http.client.HTTPException) as e:
+            got.append(Error(f"{method} {url}: {getattr(e, 'reason', None) or e!r}"))
+
+    worker = threading.Thread(target=run, daemon=True)
+    worker.start()
+    worker.join(timeout)
+    if not got:
+        raise Error(f"{method} {url}: timed out after {timeout:.2f} s")
+    if isinstance(got[0], Error):
+        raise got[0]
+    text = got[0]
     try:
         return json.loads(text) if text.strip() else None
     except ValueError:
