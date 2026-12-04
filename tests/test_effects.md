@@ -10,6 +10,12 @@ an unanswered comment and a conflict not ready) `wake_key` (the base's head,
 else `baseRefOid`,
 in a conflict's key alone) and `states` (a branch read asking for its PRs' heads alone,
 the PR fragment sent only with a PR and asking for the base branch's head);
+a check GitHub never started for billing (its annotation, as read on a real PR) `BLOCKED`,
+no flag,
+ready,
+listed under `blocked` and shown as `CI blocked: billing` by `prstate.show` and `prstate.board`,
+a real failure beside it `ci-failed` with only itself in the packet,
+and one beside a running check `PENDING`;
 `prstate.flags_since` (kept while one head stays flagged, more flags included; now at a new head, at flags new on a head, or for an earlier build's read with none; none with no flags) and `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,

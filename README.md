@@ -1010,7 +1010,13 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING),
-`ci-failed`,
+`ci-failed` (a check failed;
+not one GitHub Actions never started for the account's billing,
+its one annotation "The job was not started because recent account payments have failed or your spending limit needs to be increased": that one reads `BLOCKED`,
+wakes no lead,
+gates the PR as one with no checks and shows as `CI blocked: billing` in `cos board` and `cos pr`,
+and `cos doctor --alert` pops the human up once per GitHub owner,
+until a job runs again),
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
 a bot's conversation comment, such as a coverage report, never counts, a bot's review body does).

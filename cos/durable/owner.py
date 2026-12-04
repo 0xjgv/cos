@@ -104,7 +104,7 @@ async def session_read(ctx, arg):
     if s.get("ready") is True and watched and s["sha"] not in popped:
         checks = (s.get("checks") or {}).get("rollup") or ""
         text = (f"cos {pr_label(url)}: {s.get('title') or ''} {url} is ready to merge (review {s.get('review') or ''}, "
-                f"{'no checks' if checks == 'NONE' else 'checks green'}); cos queue lists it")
+                f"{'no checks' if checks == 'NONE' else prstate.blocked(s) or 'checks green'}); cos queue lists it")
         if await ctx.run_typed(f"ready:{s['sha']}", popup, RUN, text):
             e["ready"] = keep(popped, s["sha"], iso(await ctx.time()))
     if e != (prs.get(url) or {}):

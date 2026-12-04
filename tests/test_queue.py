@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import reaper
+from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
@@ -47,6 +48,10 @@ def pr(n, ready, updated_s, committed_s):
             "next": "human merges" if ready else "waiting on review",
             "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []},
             "updated_at": iso(updated_s), "committed_at": iso(committed_s)}
+
+
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased. Please check the 'Billing & plans' section in your settings")
 
 
 class Restate(BaseHTTPRequestHandler):
@@ -208,6 +213,21 @@ class Queue(unittest.TestCase):
                          ("Which port? 8080 is taken", "Which port?\n8080 is taken", []))
         self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_a_pr_whose_only_red_check_github_never_started_is_listed_ready(self):
+        """GitHub's billing block: the check reads FAILURE, its one annotation says the job never started."""
+        url = "https://github.com/o/r/pull/3"
+        scan = {"name": "scan", "status": "COMPLETED", "conclusion": "FAILURE",
+                "annotations": {"nodes": [{"message": BILLING}]}}
+        node = {"state": "OPEN", "number": 3, "title": "PR 3", "url": url, "headRefOid": "3" * 40,
+                "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
+                "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
+                    "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
+        self.prs["s"] = dict(prstate.derive(node), task_url=url)
+        self.sync()
+        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+        self.assertIn("cos-x:ready:s", ready)
+        self.assertEqual(ready["cos-x:ready:s"]["status"], {"status": "ok", "detail": "checks BLOCKED · review APPROVED"})
 
     def test_a_ready_pr_is_held_while_its_task_holds_its_head(self):
         # The chief sent r's PR back at its head: held until the lead pushes again.

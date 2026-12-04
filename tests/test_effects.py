@@ -200,6 +200,10 @@ class LeadRules(unittest.TestCase):
         self.assertIsNone(effects.ci_round(first, "pr", "o", red("s2", flags=("conflict",))), "a conflict wake")
 
 
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased. Please check the 'Billing & plans' section in your settings")
+
+
 def node(**more):
     """A GraphQL PR node: open, mergeable, approved and green at head s1 on base b1, pushed at 01:00."""
     pr = {"state": "OPEN", "number": 1, "headRefOid": "s1", "baseRefOid": "b1", "mergeable": "MERGEABLE",
@@ -210,6 +214,33 @@ def node(**more):
 
 
 class PrState(unittest.TestCase):
+    def test_a_check_github_never_started_for_billing_is_blocked_not_failed(self):
+        """Thumper's CLI scan since 2026-12-01: FAILURE in 2 s, no steps, one billing annotation (a real read)."""
+        def rollup(*checks):
+            state = "FAILURE" if any(c.get("conclusion") == "FAILURE" for c in checks) else "PENDING"
+            return {"commits": {"nodes": [{"commit": {"committedDate": "2026-01-01T01:00:00Z", "statusCheckRollup": {
+                "state": state, "contexts": {"nodes": list(checks)}}}}]}}
+        scan = {"name": "scan", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://x/job/1",
+                "annotations": {"nodes": [{"message": BILLING}]}}
+        unit = {"name": "unit", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://x/job/2",
+                "annotations": {"nodes": [{"message": "Process completed with exit code 1."}]}}
+        blocked = prstate.derive(node(**rollup(scan)))
+        self.assertEqual((blocked["flags"], blocked["checks"]["rollup"], blocked["checks"]["failed"], blocked["ready"]),
+                         ([], "BLOCKED", [], True), "gated as a PR with no checks: no ci-failed, so no WAKE")
+        self.assertEqual(blocked["checks"]["blocked"], [{"name": "scan", "url": "https://x/job/1", "why": "billing"}])
+        self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
+        task = {"id": "t1", "state": "review", "lead": "t1", "fields": {"pr": "https://x/pull/1", "branch": "b"}}
+        board = prstate.board({"t1": dict(blocked, url="https://x/pull/1")}, "t1", [(task, None, None, None)])
+        self.assertIn(" ci=BLOCKED (CI blocked: billing) review=APPROVED ", board)
+        both = prstate.derive(node(**rollup(scan, unit)))
+        self.assertEqual((both["flags"], both["checks"]["rollup"], [c["name"] for c in both["checks"]["failed"]]),
+                         (["ci-failed"], "FAILURE", ["unit"]), "a real failure beside it still wakes, for itself alone")
+        self.assertIn("failed: unit https://x/job/2", prstate.packet(dict(both, url="")))
+        self.assertNotIn("scan", prstate.packet(dict(both, url="")))
+        running = prstate.derive(node(**rollup(scan, {"name": "lint", "status": "IN_PROGRESS"})))
+        self.assertEqual((running["checks"]["rollup"], running["ready"]), ("PENDING", False))
+        self.assertIn("annotations(first:1){nodes{message}}", prstate.FRAGMENT, "the poller's one read carries it")
+
     def test_a_ready_pr_has_no_flag_and_an_approvals_body_is_none(self):
         self.assertEqual((prstate.derive(node())["flags"], prstate.derive(node())["ready"]), ([], True))
         approved = prstate.derive(node(reviews={"nodes": [{"id": "r1", "author": {"login": "human"}, "state": "APPROVED",
