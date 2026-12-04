@@ -558,6 +558,22 @@ class Promises(unittest.TestCase):
             self.assertEqual(self.sweep("--auto"), "")
         self.assertEqual((self.fired(rid), [self.fired(r) for r in own], self.sends()), ([], [[]] * len(own), []))
 
+    def test_a_term_on_the_ledger_beside_a_symlinked_one_waits_on_that_ledger(self):
+        # cos-app.codex is a symlink to another disk's cos-app, whose build was dropped; cos-app/build names the
+        # cos-app beside the symlink, whose build is active.
+        app, codex = self.ledger("cos-app"), self.state / "cos-app.codex"
+        codex.symlink_to(self.ledger("../disk/cos-app").resolve())
+        self.l("new", "build", "Build it", ledger=app)
+        self.l("set", "build", "state=active", ledger=app)
+        self.l("new", "build", "Old build", ledger=codex)
+        self.l("set", "build", "state=dropped", ledger=codex)
+        rid = self.promise("Deploy", "cos-app/build", ledger=codex)
+        self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual(self.fired(rid, ledger=codex), [])
+        self.l("set", "build", "state=done", ledger=app)
+        self.assertIn(f"cos-app.codex/{rid}: cos-app/build holds (done); fired: ", self.sweep("--auto"))
+        self.assertEqual(len(self.fired(rid, ledger=codex)), 1)
+
     def test_a_term_naming_this_ledger_in_another_case_reads_no_second_board(self):
         if not (self.state / "cos-X").exists():
             self.skipTest("a case-sensitive volume finds no cos-X")

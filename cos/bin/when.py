@@ -60,10 +60,16 @@ def term(text):
                      f"queue<N, leads<N or load<N")
 
 
+def beside(ledger, name):
+    """The ledger directory a <name>/<task> term in ledger names: name beside ledger's path as given, not where a
+    symlink leads, as cos promises reads it under the state root."""
+    return os.path.join(os.path.dirname(os.path.abspath(ledger)), name)
+
+
 def own(ledger, name):
     """Whether a <name>/<task> term names ledger, a ledger's directory, itself: by its name, or by another a
-    case-insensitive volume or a symlink finds it by (cos-App's cos-app/build)."""
-    other = os.path.join(os.path.dirname(os.path.realpath(ledger)), name)
+    case-insensitive volume or a symlink beside it finds it by (cos-App's cos-app/build)."""
+    other = beside(ledger, name)
     return os.path.isdir(other) and os.path.samefile(other, ledger)
 
 

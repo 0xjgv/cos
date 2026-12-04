@@ -914,6 +914,69 @@ class Ledger(unittest.TestCase):
             r = self.run_l("request", "--promise", "--when", f"{alias}/{rid}", "--json", "--", "x", ok=False)
             self.assertEqual(json.loads(r.stderr)["error"], "bad_when", alias)
 
+    def test_a_ledger_term_names_the_ledger_beside_this_ones_path_not_its_symlinks_target(self):
+        # cos-app.codex is a symlink to another disk's cos-app; cos-app/<task> names the cos-app beside the symlink,
+        # where cos promises reads it, so the ledger leaves it to cos promises to judge.
+        state, disk = self.repo / "state", self.repo / "disk"
+        for where, task in ((state / "cos-app", "qa"), (disk / "cos-app", "build"), (disk / "cos-app", "qa")):
+            where.parent.mkdir(exist_ok=True)
+            self.run_l("new", task, task, env=dict(self.env, LEDGER_DIR=str(where)))
+        (state / "cos-app.codex").symlink_to(disk / "cos-app")
+        self.env["LEDGER_DIR"] = str(state / "cos-app.codex")
+        r = self.run_l("request", "--promise", "--when", "cos-app/build", "--json", "--", "x", ok=False)
+        self.assertEqual(json.loads(r.stderr)["message"], "Unknown task: build in cos-app.")
+        rid = self.request("Ship it", "--promise", "--when", "cos-app/qa")["task"]
+        self.assertEqual(self.fire(rid, "when", self.armed(rid))["key"], f"fired:{rid}", "its own qa is todo")
+
+    def item(self, n):
+        return tuple(self.json("show", f"#{n}")[k] for k in ("status", "answer", "by"))
+
+    def test_an_item_keyed_fired_is_fired_only_from_cos_to_the_driver(self):
+        # A human's approval keyed fired:<req>, filed before its when is set: the set leaves it open, and it fires
+        # once the approval is answered.
+        rid = self.request("Deploy", "--promise")["task"]
+        approval = self.json("ask", rid, "Deploy now?", "--to", "human", "--key", f"fired:{rid}")
+        self.run_l("set", rid, "when=load<9")
+        armed = self.armed(rid)
+        self.assertEqual((self.item(approval["seq"]), self.fire(rid, "when", armed)), (("open", None, None), "not_due"))
+        self.run_l("answer", str(approval["seq"]), "yes", who="human")
+        self.assertEqual(self.fire(rid, "when", armed)["key"], f"fired:{rid}")
+        # Filed after: it consumes no arming.
+        rid = self.request("Deploy B", "--promise", "--when", "load<9")["task"]
+        armed = self.armed(rid)
+        approval = self.json("ask", rid, "Deploy B now?", "--to", "human", "--key", f"fired:{rid}")
+        self.assertEqual(self.armed(rid), armed)
+        self.run_l("answer", str(approval["seq"]), "yes", who="human")
+        self.assertEqual(self.fire(rid, "when", armed)["key"], f"fired:{rid}")
+        # The chief's ask to the driver with a blocked task's key: a set leaves it, and fire refuses while it is open.
+        self.run_l("new", "dep", "Dep")
+        self.run_l("new", "next", "Next", "--lead", "bo")
+        self.run_l("set", "next", "state=active")
+        self.run_l("set", "next", "state=blocked", "wait_for=dep")
+        self.run_l("set", "dep", "state=active")
+        self.run_l("set", "dep", "state=done")
+        mine =self.json("ask", "next", "Unblock next?", "--key", "fired:next", who="chief")
+        self.run_l("set", "next", "wait_for=dep")
+        armed = self.armed("next")
+        self.assertEqual((self.item(mine["seq"]), self.fire("next", "wait_for", armed)),
+                         (("open", None, None), "key_conflict"))
+        self.run_l("answer", str(mine["seq"]), "not yet")
+        # ledger fire files as cos alone, so each item it files is a FIRED item.
+        r = self.run_l("fire", "next", "--field", "wait_for", "--armed", str(armed), "--json", who="chief", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "not_cos")
+        self.assertEqual(self.fire("next", "wait_for", armed)["key"], "fired:next")
+
+    def test_only_the_field_that_fires_for_a_tasks_kind_supersedes_its_fired_item(self):
+        # A request fires on its when: a wait_for set on it leaves its open FIRED item, as a task's when would.
+        self.run_l("new", "qa", "QA")
+        rid = self.request("Deploy", "--promise", "--when", "load<9")["task"]
+        fired = self.fire(rid, "when", self.armed(rid))
+        self.run_l("set", rid, "wait_for=qa")
+        self.assertEqual((self.item(fired["seq"]), self.armed(rid)), (("open", None, None), None))
+        s = model.fold([{"seq": 1, "at": "t", "kind": "new", "task": "a", "title": "A"},
+                        {"seq": 2, "at": "t", "kind": "set", "task": "a", "fields": {"wait_for": "qa", "when": "b"}}])
+        self.assertEqual(s.armed, {("a", "wait_for"): 2})
+
     def test_update_points_at_cos(self):
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
         for argv in (("update",), ("update", "v0.6.0")):

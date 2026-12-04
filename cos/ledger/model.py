@@ -31,8 +31,8 @@ class State:
         self.items = {}
         self.history = {}
         self.moves = {}
-        # (task, field of WAITS): the seq of the event that set the field since the task's last item keyed
-        # fired:<task>. Each set arms it anew, to the same value too, so ledger fire names the setting it judged.
+        # (task, its trigger): the seq of the event that set the field since the task's last FIRED item (fired).
+        # Each set arms it anew, to the same value too, so ledger fire names the setting it judged.
         self.armed = {}
         self.head = 0
 
@@ -73,13 +73,25 @@ def _apply(s, e):
 
 
 def _new(s, e, lead):
-    s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
-                          "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
-    s.armed.update(((e["task"], f), e["seq"]) for f in WAITS if (e.get("fields") or {}).get(f))
+    t = s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
+                              "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
+    if t["fields"].get(trigger(t)):
+        s.armed[t["id"], trigger(t)] = e["seq"]
 
 
 def is_request(t):
     return t["fields"].get("kind") == "request"
+
+
+def trigger(t):
+    """The field of WAITS that fires for t: a request's when, any other task's wait_for."""
+    return "when" if is_request(t) else "wait_for"
+
+
+def fired(i):
+    """Whether item i is its task's FIRED item, which ledger fire files: keyed fired:<task>, from cos to the driver. An
+    ask anyone else files with that key is not."""
+    return (i["key"], i["from"], i["to"]) == (f"fired:{i['task']}", "cos", "driver")
 
 
 def leads(s):
@@ -127,13 +139,13 @@ def _set(s, e, fields):
             or ("owner" in fields and (fields["owner"] or None) != t["fields"].get("owner"))):
         t["fields"].pop("lead_conversation", None)
         t["fields"].pop("lead_profile", None)
-    for f in WAITS:
-        if fields.get(f):
-            s.armed[t["id"], f] = e["seq"]
-            # An open FIRED item speaks for the setting before, and following it ("clear wait_for") would undo this one.
-            _close_fired(s, e, t["id"], f"superseded: {f} set again")
-        elif f in fields:
-            s.armed.pop((t["id"], f), None)
+    f = trigger(t)
+    if fields.get(f):
+        s.armed[t["id"], f] = e["seq"]
+        # An open FIRED item speaks for the setting before, and following it ("clear wait_for") would undo this one.
+        _close_fired(s, e, t["id"], f"superseded: {f} set again")
+    elif f in fields:
+        s.armed.pop((t["id"], f), None)
     for key, value in fields.items():
         if key in ("state", "lead", "title"):
             t[key] = value or None
@@ -148,18 +160,18 @@ def _set(s, e, fields):
 
 
 def _ask(s, e, to, text, options):
-    if e.get("key") == f"fired:{e.get('task')}":  # the FIRED item consumes its task's arming
+    i = s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
+                             "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
+                             "seen": False, "key": e.get("key")}
+    if fired(i):  # the FIRED item consumes its task's arming
         for f in WAITS:
-            s.armed.pop((e["task"], f), None)
-    s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
-                         "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
-                         "seen": False, "key": e.get("key")}
+            s.armed.pop((i["task"], f), None)
 
 
 def _close_fired(s, e, task, answer):
-    """Close task's open FIRED item: keyed fired:<task> and on task, so an item another task holds that key on stays."""
+    """Close task's open FIRED item, and no other item: one another task, or anyone but cos, holds its key on stays."""
     for i in s.items.values():
-        if (i["key"], i["task"], i["status"]) == (f"fired:{task}", task, "open"):
+        if fired(i) and (i["task"], i["status"]) == (task, "open"):
             i.update(status="closed", answer=answer, by=e.get("actor"), answered=e["at"])
 
 

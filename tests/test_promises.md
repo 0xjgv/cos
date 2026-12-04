@@ -13,6 +13,7 @@ A PR with no PR object, or one never read, is printed as unread under `--auto`, 
 `queue<N` counts only ready and stalled items, `leads<N` only open tasks with a lead, a request with one left out by the pass and the ledger alike, `load<N` the 1-minute load average, and each fires on its condition; `cos queue` unreadable (Restate's admin API down) does not hold.
 Every term must hold.
 A term on another ledger's task fires once that task ends, the ledger's name dotted (`cos-y.codex`), and one on a ledger removed since it was filed is printed as unread.
+In `cos-app.codex`, a symlink to another disk's `cos-app` whose `build` was dropped, `cos-app/build` waits on the `cos-app` beside the symlink, whose `build` is active, and fires once that one is done.
 A blocked task's `wait_for` fires once its task ends, keyed `fired:<task>`, holding `FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`, with one ring, after which the read-only pass prints it `fired already`;
 a dropped one holds `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
 A `wait_for` left on a task no longer blocked never fires, nor does a pass that read the board while it was blocked.

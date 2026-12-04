@@ -55,7 +55,7 @@ A request with an unfired `when` is `held` by `cos`, its `when` on the board and
 fired, it waits on the driver, then is the chief's once answered, its `when` kept;
 a done child closes it and a cleared `when` hands it to the chief.
 `ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for` (`null` once it fired), and `leads`, the open tasks with a lead, a request with one left out.
-`fire --armed <seq>` (what `cos promises --auto` writes) opens one item for the driver from its actor,
+`fire --armed <seq>` (what `cos promises --auto` writes) opens one item for the driver from `cos` (run as another, it is `not_cos`),
 keyed `fired:<task>`,
 its text composed as it writes: `FIRED <req>: <text> (when <terms>)` with the request's text as edited since,
 cut at 2000 characters with a pointer to `ledger show`,
@@ -78,5 +78,11 @@ refuses once it fired,
 and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
 a `wait_for` on a task that is not blocked fires only once the task is blocked;
 a `wait_for` or `when` set again closes the task's open FIRED item (`superseded: <field> set again`, by its actor) and no other item, and clearing it closes nothing;
+a `wait_for` set on a request leaves its FIRED item open and its `when` unarmed, and a task given `when` and `wait_for` in one event (folded straight) arms its `wait_for` alone;
+a human's approval keyed `fired:<req>` is no FIRED item: a `when` set after it leaves it open, fire refuses `not_due` while it waits, one filed after the `when` keeps the arming, and both fire once answered;
+a chief's ask to the driver keyed `fired:<task>` stays open through a `wait_for` set again and fire refuses `key_conflict` until it is answered;
 while an open item on another task holds `fired:<task>`, fire refuses with `key_conflict`, writing nothing and leaving that item and its request as they were, and fires once it is answered;
 an unknown task is `unknown_task`.
+A `<ledger>/<task>` term in a ledger reached through a symlink (`cos-app.codex` to another disk's `cos-app`) names the `cos-app` beside the symlink: filing refuses a task only the target holds (`Unknown task: build in cos-app.`),
+and fire leaves that term to `cos promises`,
+filing a `cos-app/qa` promise though the target's own `qa` is todo.

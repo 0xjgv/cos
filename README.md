@@ -1300,7 +1300,7 @@ a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
 `leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads`;
 and `load<N`, this machine's 1-minute load average below N.
-`cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, on a ledger not beside it, or on a task not in that ledger.
+`cos/bin/when.py` holds the grammar, and `ledger` loads it by its path; it refuses a term on a task not in the ledger, on a ledger not beside it (beside its path as given, not where a symlink leads, where `cos promises` reads it), or on a task not in that ledger.
 A PR term reads the PR's object, which exists only once a session subscribed to the PR and is pruned days after the PR ends, so a PR no lead pushed needs `cos watch <url>`: until then the term is unread, and the pass says so.
 A request whose `when` has not fired since it was set reads `held`, owned by `cos`, on `cos board`, with `when <terms>` after its title, where it would read `pending` for the chief; an open ask or a live child task still comes first, and a done child still closes it.
 `cos promises --auto` reads each held promise in every ledger here.
@@ -1309,7 +1309,8 @@ Then it rings the ledger's live chief with that text at its address now, as `cos
 The request then reads `waiting` on the driver until the chief answers the item, and `pending` for the chief after.
 `ledger fire` checks and writes in one ledger write,
 under the ledger's own lock: it files the item only while the set the pass judged still arms the request's `when`,
-with no set of its `when` and no item keyed `fired:<req>` since (`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for`, `null` once it fired, and the pass passes it as `--armed`),
+with no set of its `when` and no FIRED item since (the one `ledger fire` files, keyed `fired:<req>` from `cos` to the driver;
+`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for`, `null` once it fired, and the pass passes it as `--armed`),
 the request still reads `held`,
 and each term the ledger judges itself (a task here, by its name or as `<this ledger>/<task>` by any name that finds its directory, `cos-app/build` for `cos-App` on a case-insensitive volume, and `leads<N`) still holds;
 else it refuses with `not_due`, and the pass files and rings nothing.
@@ -1330,8 +1331,11 @@ gets one item keyed `fired:<task>`,
 `FIRED <task>: <wait_for> is done; set <task> active, clear wait_for and tell its lead.`,
 and the ring;
 one whose `wait_for` task was dropped gets `FIRED <task>: <wait_for> was dropped; decide whether <task> still applies, and tell its lead.` instead.
-A `when` or `wait_for` set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait; clearing it, as the item asks, leaves the item to the chief's answer.
-An open item keyed `fired:<task>` on another task stays open: while one is, or one on the task to another than the driver, `ledger fire` refuses with `key_conflict`, as `ledger ask` does, and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others.
+A request's `when`, or a task's `wait_for`, set again closes the task's FIRED item still open (`superseded: <field> set again`), whose `clear wait_for` would erase the new wait;
+clearing it, as the item asks, leaves the item to the chief's answer, and a `wait_for` set on a request, which fires on its `when` alone, leaves it and its arming too.
+An open item keyed `fired:<task>` that `ledger fire` did not file (on another task, or anyone's ask on the task) is no FIRED item: a set leaves it open and it consumes no arming,
+and while it is open `ledger fire` refuses with `key_conflict`,
+and the pass prints `not fired: <why>` each pass until that item is answered and fires the ledger's others.
 cos only tells the chief: starting the work stays the chief's.
 `cos promises` alone prints each held promise and blocked task's `wait_for`, each term and whether it holds now, and what `--auto` would fire or that it fired already (`ledger board --json` gives a task whose `wait_for` fired since it was set `armed: null`); it writes and sends nothing.
 `cos serve` runs `--auto` each minute on every machine, over its own ledgers, unless `cos machine --write --auto-promises off` (read each minute, so with no restart) or `COS_AUTO_PROMISES=0` in its environment switches it off.

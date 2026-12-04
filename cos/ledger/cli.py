@@ -107,7 +107,7 @@ def checked_when(store, s, text):
     for t in terms:
         ledger, tid = t.value if t.kind == "task" else (None, None)
         if ledger and not when.own(store.root, ledger):
-            other = store.root.resolve().parent / ledger
+            other = Path(when.beside(store.root, ledger))
             need((other / "events.jsonl").is_file(), "bad_when",
                  f"Unknown ledger: {ledger}. A <ledger>/<task> term names a ledger beside this one.")
             need(tid in load(Store(other))[0].tasks, "bad_when", f"Unknown task: {tid} in {ledger}.")
@@ -270,11 +270,12 @@ def fired_text(s, t, field):
 
 
 def cmd_fire(store, a):
-    """Open the FIRED item on the task for the driver, keyed fired:<task>, in one write while the event a.armed still
-    arms field (a request's when, a blocked task's wait_for: no later set of it, nor item with that key), the task still
-    waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due, or
-    key_conflict while an item on another task or to another holds the key, as ask refuses. cos promises --auto runs
-    it."""
+    """Open the FIRED item on the task for the driver from cos, keyed fired:<task>, in one write while the event a.armed
+    still arms field (a request's when, a blocked task's wait_for: no later set of it, nor FIRED item since), the task
+    still waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due,
+    or key_conflict while another open item holds the key. cos promises --auto runs it, as cos alone (else not_cos)."""
+    need(a.actor == "cos", "not_cos", "ledger fire files as cos: cos promises --auto runs it.")
+
     def build(s):
         t = task_of(s, a.task)
         need(s.armed.get((a.task, a.field)) == a.armed, "not_due",
@@ -283,7 +284,8 @@ def cmd_fire(store, a):
         need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
         why = unmet(store, s, a.field, t["fields"][a.field])
         need(not why, "not_due", f"{a.task}: {why}.")
-        keyed(s, f"fired:{a.task}", a.task, "driver")
+        if i := keyed(s, f"fired:{a.task}", a.task, "driver"):  # another's ask: an open FIRED item disarms
+            raise Refuse("key_conflict", f"Key fired:{a.task} is on open item #{i['n']} from {i['from'] or '-'}.")
         return {"kind": "ask", "task": a.task, "to": "driver", "text": fired_text(s, t, a.field), "options": [],
                 "key": f"fired:{a.task}"}
     e = write(store, a.actor, build)
