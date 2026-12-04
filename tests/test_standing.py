@@ -252,6 +252,14 @@ class MergeVerified(unittest.TestCase):
             git("update-index", "--add", "--cacheinfo", mode, git("hash-object", "-w", "--stdin", data=data), path)
         return git("commit-tree", git("write-tree"), *(x for p in parents for x in ("-p", p)), "-m", "plumbed")
 
+    def emptied(self, commit, parents):
+        """A commit in main's repo of parents whose tree is commit's with an empty directory more, empty/, which an
+        index (plumb's) never holds."""
+        rows = self.git(self.main, "ls-tree", f"{commit}^{{tree}}") + f"\n040000 tree {EMPTY_TREE}\tempty\n"
+        tree = subprocess.run(["git", "-C", str(self.main), "mktree"], input=rows, capture_output=True, text=True,
+                              env=self.env, check=True).stdout.strip()
+        return self.git(self.main, "commit-tree", tree, *(x for p in parents for x in ("-p", p)), "-m", "empty/")
+
     def evidence(self, name, n, sha, passing=True, pr=None):
         """Task name's evidence at sha for PR n (pr, else o/r's), passing or not, listing its consult of the
         reviewer (reviewed), and its check log there, passing."""
@@ -1579,20 +1587,13 @@ class MergeVerified(unittest.TestCase):
         # its line 3, which git calls a conflict. git's merge keeps empty/, so the resolution that keeps it keeps the
         # approval and the one that drops it voids.
         lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
-
-        def emptied(commit, parents):
-            """A commit of parents whose tree is commit's with empty/ more."""
-            rows = self.git(self.main, "ls-tree", f"{commit}^{{tree}}") + f"\n040000 tree {EMPTY_TREE}\tempty\n"
-            tree = subprocess.run(["git", "-C", str(self.main), "mktree"], input=rows, capture_output=True, text=True,
-                                  env=self.env, check=True).stdout.strip()
-            return self.git(self.main, "commit-tree", tree, *(x for p in parents for x in ("-p", p)), "-m", "empty/")
         root = self.git(self.main, "rev-parse", "HEAD")
-        x = emptied(self.plumb([root], {"f": "1\n2\n3\n4\n"}), [root])
-        h, m = (emptied(self.plumb([x], {"f": text}), [x]) for text in ("1\nP\n3\n4\n", "1\n2\nM\n4\n"))
+        x = self.emptied(self.plumb([root], {"f": "1\n2\n3\n4\n"}), [root])
+        h, m = (self.emptied(self.plumb([x], {"f": text}), [x]) for text in ("1\nP\n3\n4\n", "1\n2\nM\n4\n"))
         self.git(self.main, "update-ref", "refs/heads/m", m)
         # plumb's index holds no empty directory.
         dropped = self.plumb([h, m], {"f": "1\nP\nM\n4\n"})
-        kept = emptied(dropped, [h, m])
+        kept = self.emptied(dropped, [h, m])
         for c, want in ((kept, (0, f"keep: {kept[:7]} keeps the approval at {h[:7]}\n", "")),
                         (dropped, (1, f"void: landing {dropped[:7]} on m: its tree is not as git merges {h[:7]} with "
                                       "m, though every file is\n", ""))):
@@ -1761,6 +1762,83 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr),
                          (0, f"cos-x a {other}: told the human: {url}: your merge-when-verified approval at {h} "
                              f"lapsed: {why}; it is back in cos queue\n", ""))
+        self.assertEqual(self.merges(), [])
+
+    def test_a_pr_the_last_github_read_reads_closed_or_merged_lapses_though_it_reopens_unseen_by_restate(self):
+        # Restate reads the PR open and ready; GitHub, read right before the merge at the same head and base, reads it
+        # closed, or merged by someone else. Reopened before Restate reads the closure, it merges nothing.
+        url, h = "https://github.com/o/r/pull/1", self.head[:7]
+        for state in ("CLOSED", "MERGED"):
+            with self.subTest(state):
+                self.live(1, self.head, state=state)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr),
+                                 (0, f"cos-x a {url}: lapsed {url} at {h}: its PR was {state.lower()}\n", ""))
+                self.live(1, self.head)
+                r = self.cos("merge-verified")
+                self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+                self.assertEqual(self.verdicts(), {}, "no live approval is left")
+                self.standing("a", self.head, 1)
+        self.assertEqual(self.merges(), [])
+
+    def test_a_conflict_nested_deeper_than_pythons_recursion_limit_is_judged(self):
+        # f sits 200 directories down, past a recursion limit of 150 (sitecustomize, so the run stays short; the
+        # system python3's default is 1000); H edits its line 2 and the base M its line 3, which git calls a conflict,
+        # so each tree over f is written again up to the root.
+        (self.tmp / "site").mkdir()
+        (self.tmp / "site/sitecustomize.py").write_text("import sys\nsys.setrecursionlimit(150)\n")
+        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp),
+                    PYTHONPATH=str(self.tmp / "site"))
+        f = "d/" * 200 + "f"
+        x = self.plumb([self.git(self.main, "rev-parse", "HEAD")], {f: "1\n2\n3\n4\n"})
+        h, m = self.plumb([x], {f: "1\nP\n3\n4\n"}), self.plumb([x], {f: "1\n2\nM\n4\n"})
+        self.git(self.main, "update-ref", "refs/heads/m", m)
+        c = self.plumb([h, m], {f: "1\nP\nM\n4\n"})
+        r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"keep: {c[:7]} keeps the approval at {h[:7]}\n", ""))
+
+    def test_an_error_judging_one_task_waits_it_alone_and_the_sweep_goes_on(self):
+        # git answers PR 1's fetched head and base with one line, not two: judging task a raises, and task b, judged
+        # next, merges.
+        url, url2, second = "https://github.com/o/r/pull/1", "https://github.com/o/r/pull/2", self.task("b", 2)
+        bin_ = self.tmp / "sys"
+        bin_.mkdir()
+        stub(bin_, "git", '[ "$*" = "rev-parse refs/cos/verify/1/head refs/cos/verify/1/base" ] && '
+                          f'{{ echo one; exit 0; }}; PATH=${{PATH#{bin_}:}}; export PATH; exec git "$@"')
+        self.env = dict(self.env, PATH=f"{bin_}:{self.env['PATH']}")
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (1, f"cos-x b {url2}: merged {url2} at {second[:7]} (squash)\n",
+                          f"cos merge-verified: cos-x a {url}: wait: ValueError: not enough values to unpack "
+                          "(expected 2, got 1)\n"))
+        self.assertEqual(self.waits(), [f"standing-waits:3@{self.head[:7]}: an error in cos merge-verified "
+                                        "(ValueError)"])
+        self.assertEqual(self.merges(), [f"pr merge {url2} --squash --match-head-commit {second}"])
+
+    def test_evidence_at_a_short_sha_of_any_length_lapses_so_the_whole_sha_after_it_merges_nothing(self):
+        url, h, short = "https://github.com/o/r/pull/1", self.head[:7], self.head[:6]
+        self.evidence("a", 1, short)
+        r = self.cos("merge-verified")
+        self.assertEqual((r.returncode, r.stdout, r.stderr),
+                         (0, f"cos-x a {url}: lapsed {url} at {h}: cos evidence fails at {h}: cos-evidence: a: sha: "
+                             f"evidence at {short}, not at the whole PR head {self.head}, which --strict takes alone\n",
+                          ""))
+        self.evidence("a", 1, self.head)
+        self.assertEqual(self.cos("merge-verified").stdout, "")
+        self.assertEqual(self.merges(), [])
+
+    def test_an_empty_directory_in_what_lands_lapses_to_the_human(self):
+        # H adds c and an empty directory, empty/: git's squash of H drops empty/, and whether GitHub's keeps it is
+        # unverified.
+        root = self.git(self.main, "rev-parse", "HEAD")
+        h = self.emptied(self.plumb([root], {"c": "c\n"}), [root])
+        self.git(self.main, "push", "-qf", "origin", f"{h}:refs/pull/1/head")
+        self.standing("a", h, 1)
+        self.reviewed("a", h)
+        self.evidence("a", 1, h)
+        self.read(1, h)
+        self.assertEqual(self.verdicts(), {"a": "lapse: an empty directory may not survive the squash; merge it "
+                                                "yourself"})
         self.assertEqual(self.merges(), [])
 
 

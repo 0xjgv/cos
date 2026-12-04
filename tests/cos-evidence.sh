@@ -212,13 +212,17 @@ evidence "$cites | .sha = \"$other\""
 mv "$ev" "$tmp/other.json"
 evidence "$cites | .criteria[1] += {exit_code: 1, pass: false}"
 printf 'cp %q %q\n' "$tmp/other.json" "$ev" >"$tmp/on-view"
+# Each case's evidence is set by the case before it: the next at a SHA one digit shorter, 7 then 6.
+digits=7
 for case in "replaced while GitHub is read|fails: syntax (exit 1): bash -n bin/x" \
-  "at a short SHA|sha: evidence at ${sha:0:7}, not at the whole PR head $sha, which --strict takes alone"; do
+  "at a short SHA|sha: evidence at ${sha:0:7}, not at the whole PR head $sha, which --strict takes alone" \
+  "at a 6-digit SHA|sha: evidence at ${sha:0:6}, not at the whole PR head $sha, which --strict takes alone"; do
   status=0
   "$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
   [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${case#*|}" && ! -e $tmp/on-view ]] ||
     fail "--strict, evidence ${case%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
-  evidence "$cites | .sha = \"${sha:0:7}\""
+  evidence "$cites | .sha = \"${sha:0:digits}\""
+  digits=$((digits - 1))
 done
 evidence
 waive a "mine"

@@ -164,3 +164,8 @@ so the next run,
 the criterion fixed and GitHub ready,
 merges nothing.
 A lapsed approval of PR 1 whose ask failed, then a reject of PR 2 on the task: PR 1 stays in `cos queue` with why, though decided at that head before; and once the task names PR 2, the next run asks the human about PR 1's approval, naming PR 1.
+Restate reading the PR open and ready and GitHub, right before the merge, reading it closed, or merged, at the same head and base: a lapse (`its PR was closed`, `its PR was merged`), so the next run, the PR reopened, merges nothing.
+`--covers` on a conflicted file 200 directories down, under a recursion limit of 150 (a `sitecustomize.py` on `PYTHONPATH`), keeps: each tree over it is written again in a loop, not by recursion.
+An error judging one task (a `git` first on `PATH` answering its fetched head and base with one line) waits that task alone, on one stderr line naming the error, noted as `an error in cos merge-verified (ValueError)`; the next task merges in the same sweep, and the run exits 1.
+Evidence at a 6-character SHA of the head lapses (`cos evidence fails at <sha7>: cos-evidence: a: sha: evidence at <sha6>, ...`), so evidence at the whole head after it merges nothing.
+A PR whose head adds an empty directory lapses (`an empty directory may not survive the squash; merge it yourself`), unmerged.

@@ -19,17 +19,20 @@ while it is live. For each ledger and each open task with a live one, at the hea
 (https://github.com/<owner>/<repo>.git, never the lead's origin) into the verifier's own bare repo
 (<state root>/.verify/<owner>/<repo>.git, as refs/cos/verify/<n>/head and base), B the base branch's tip it fetched:
   lapse  the task's pr not the PR approved (by human.pr_id: owner and repo in any case), its base not the one approved,
-         H' not keeping the approval at H (survives), no check field, the check log at H' failed, of another command
-         than that field (its # command: header) or of another head (its # sha: header), cos evidence --strict H'
-         <url> B failing, which passes only on a reviewer's answer (its independent review) at exactly that head and
-         PR, or at an earlier head H' keeps against B, never the chief's review_waived, held= at H', open review
-         threads or changes requested, the PR closed
+         H' not keeping the approval at H (survives), what H' lands on B holding an empty directory anywhere (git's
+         squash drops one, and whether GitHub's keeps it is unverified), no check field, the check log at H' failed,
+         of another command than that field (its # command: header) or of another head (its # sha: header), cos
+         evidence --strict H' <url> B failing, which passes only on evidence at the whole of H' (a SHA short of it,
+         of any length, fails) and a reviewer's answer (its independent review) at exactly that head and PR, or at
+         an earlier head H' keeps against B, never the chief's review_waived, held= at H', open review threads or
+         changes requested, the PR closed
   wait   the PR read stale or behind the fetched head, git's merge of H' with B conflicting (nothing lands until the
          lead merges B), after= on an open task whose PR has not merged or that names no task (- among them; one
          resolution, effects.open_rows', for the merger, cos queue and the chief), GitHub CONFLICTING or UNKNOWN,
          checks pending or failed, the review not done, the check log or the evidence not written at H' yet, cos
          evidence reading another head or PR, a git, gh or ledger call that failed (one stderr line; cos evidence's
-         included)
+         included), a fault of its own judging the task (an error it did not expect: one stderr line naming it, and
+         the run exits 1), which waits that task alone, so the sweep goes on to the next
   merge  none of these, the PR ready, and, read again right before it in this order, GitHub (the PR open, ready and at
          H', in the repo approved, its base the one approved with its tip at B, a PR with no checks ready from
          Restate's no_checks_since at H' as the poller reads it, no merge queue on its base and neither GitHub's
@@ -43,7 +46,8 @@ while it is live. For each ledger and each open task with a live one, at the hea
          evidence, check, model, harness, review_waived, mode and lead_conversation fields and its live approval,
          its repo still listed, as judged): nothing is read between that and cos decide's merge at H' by squash
          (--squash --match-head-commit H'). A change waits,
-         but for another repo (a moved one), another base, an open review thread or changes requested, more review
+         but for another repo (a moved one), the PR closed or merged (one that reopens before Restate reads it
+         closed lapses all the same), another base, an open review thread or changes requested, more review
          thread pages than it reads, a merge queue or auto-merge, a repo that allows no squash merge (a merge commit
          lands H''s merges of B as history, and a rebase replays its commits, so either can land other than git's
          merge of H' with B, which a squash lands alone), or a check log at H' now failed or of another head or
@@ -241,7 +245,8 @@ def commits(ledger, url, s, head):
     """(lapse, wait or None, why, the base branch's tip it judged against) for whether the PR's head s["sha"], fetched
     with its base branch s["base"] from GitHub into the verifier's own repo beside the ledger
     (<state root>/.verify/<owner>/<repo>.git, refs/cos/verify/<n>/head and base), keeps the approval at head
-    (survives) against that branch's tip as fetched: what GitHub's merge lands on. Wait when git fails."""
+    (survives) against that branch's tip as fetched: what GitHub's merge lands on; a lapse too when what it lands
+    there holds an empty directory, which a squash may drop. Wait when git fails."""
     ref, sha, base = human.pr_ref(url), s["sha"], s["base"]
     to = f"refs/cos/verify/{ref[2]}"
     with verifier(store(ledger, url)) as v:
@@ -250,6 +255,11 @@ def commits(ledger, url, s, head):
         if fetched != sha:
             return "wait", f"its PR's head is {fetched[:7]} now, past {sha[:7]}, its last read", tip
         why = survives(v, tip, head, sha, base)
+        # What lands is git's merge (survives), but git's squash of it drops an empty directory, and whether GitHub's
+        # keeps one is unverified: the empty tree's id anywhere under it.
+        if not why and EMPTY_TREE in git(v, "ls-tree", "-r", "-t", "-z", "--object-only",
+                                         landing(v, sha, tip, base))[1].split("\0"):
+            why = "an empty directory may not survive the squash; merge it yourself"
     return ("lapse", why, tip) if why else (None, "", tip)
 
 
@@ -275,14 +285,18 @@ def survives(v, base, h, sha, name):
         return f"its lead committed {own[-1][:7]}" + (f" and {len(own) - 1} more" if len(own) > 1 else "")
     if to != h:
         return f"{h[:7]} is not on {sha[:7]}'s first-parent line"
-    # What lands: sha's own tree once it holds base, else git's merge of the two.
-    tree = sha
-    if git(v, "merge-base", "--is-ancestor", base, sha, codes=(0, 1))[0]:
-        code, out = git(v, "merge-tree", "--write-tree", "--no-messages", sha, base, codes=(0, 1))
-        if code:
-            raise Wait(f"git's merge of {sha[:7]} with {name} conflicts: nothing lands until it merges {name}")
-        tree = out.split()[0]
-    return lands(v, tree, h, base, sha, name)
+    return lands(v, landing(v, sha, base, name), h, base, sha, name)
+
+
+def landing(v, sha, base, name):
+    """What head sha lands on the base commit base (name, its name), in the verifier's repo v: sha itself once it
+    holds base, else the tree of git's merge of the two. Wait when that merge conflicts: nothing lands."""
+    if not git(v, "merge-base", "--is-ancestor", base, sha, codes=(0, 1))[0]:
+        return sha
+    code, out = git(v, "merge-tree", "--write-tree", "--no-messages", sha, base, codes=(0, 1))
+    if code:
+        raise Wait(f"git's merge of {sha[:7]} with {name} conflicts: nothing lands until it merges {name}")
+    return out.split()[0]
 
 
 def lands(v, tree, h, base, sha, name):
@@ -387,27 +401,31 @@ def conflicts(v, h, base, name, conflicted, got, say):
 def grafted(v, merged, conflicted, got):
     """The root tree id of merged, git merge-tree's tree, with each path in conflicted as got (entries of what lands)
     holds it, written in the verifier's repo v: each tree from such a path up to the root written again (git mktree),
-    every other entry as merged holds it, an empty directory too, which an index would drop. merged itself when
-    nothing conflicted."""
-    def graft(tree, files):
-        # files: {a path under tree: (mode, blob id)}; a name here, or one under a directory here.
-        under = {}
-        for path, entry in files.items():
-            top, _, rest = path.partition(b"/")
-            if rest:
-                under.setdefault(top, {})[rest] = entry
+    deepest first, in a loop, so a path at any depth is judged; every other entry as merged holds it, an empty
+    directory too, which an index would drop. merged itself when nothing conflicted."""
+    if not conflicted:
+        return merged.decode()
+    # Each directory a conflicted path is under, b"" the root: {name: [mode, type, id]} of its entries.
+    dirs, written, conflicted = {}, {}, set(conflicted)
+    for path in conflicted:
+        while path:
+            path = path.rpartition(b"/")[0]
+            dirs[path] = {}
+    # -r -t -z: each entry under merged, each tree too, <mode> <type> <id>\t<path>.
+    for row in filter(None, git(v, "ls-tree", "-r", "-t", "-z", merged, raw=True)[1].split(b"\0")):
+        meta, path = row.split(b"\t", 1)
+        parent, _, name = path.rpartition(b"/")
+        if parent in dirs:
+            dirs[parent][name] = meta.split()
+    # A directory's path is longer than its parent's: longest first writes each tree after the trees under it.
+    for path in sorted(dirs, key=len, reverse=True):
         rows = []
-        # -z: each entry of tree alone, <mode> <type> <id>\t<name>.
-        for row in filter(None, git(v, "ls-tree", "-z", tree, raw=True)[1].split(b"\0")):
-            meta, name = row.split(b"\t", 1)
-            mode, kind, oid = meta.split()
-            if name in files:
-                mode, oid = files[name]
-            elif name in under:
-                oid = graft(oid.decode(), under[name]).encode()
+        for name, (mode, kind, oid) in dirs[path].items():
+            full = path + b"/" + name if path else name
+            mode, oid = got[full] if full in conflicted else (mode, written.get(full, oid))
             rows.append(b"%s %s %s\t%s\0" % (mode, kind, oid, name))
-        return git(v, "mktree", "-z", input=b"".join(rows))[1].strip()
-    return graft(merged.decode(), {path: got[path] for path in conflicted}) if conflicted else merged.decode()
+        written[path] = git(v, "mktree", "-z", input=b"".join(rows), raw=True)[1].strip()
+    return written[b""].decode()
 
 
 def entries(v, tree):
@@ -490,8 +508,8 @@ def checked(wt, sha, cmd):
 
 def verified(t, sha):
     """None when the task's check log for its check field (checked) passes at sha and its evidence file is written at
-    sha; else (lapse or wait, why). cos evidence judges the evidence itself in the read right before the merge
-    (evidenced)."""
+    sha or a SHA short of it; else (lapse or wait, why). cos evidence judges the evidence itself in the read right
+    before the merge (evidenced), and fails one short of sha."""
     f = t["fields"]
     wt = f.get("worktree") or ""
     if not f.get("check"):
@@ -506,7 +524,8 @@ def verified(t, sha):
         at = json.loads((Path(wt) / ev).read_text()).get("sha") if ev else ""
     except (OSError, ValueError, AttributeError):
         at = ""
-    if not (isinstance(at, str) and len(at) >= 7 and sha.startswith(at)):
+    # A SHA short of sha, of any length, is no stale file to wait on: cos evidence --strict lapses it.
+    if not (isinstance(at, str) and at and sha.startswith(at)):
         return "wait", f"no evidence at {sha[:7]} yet"
     return None
 
@@ -640,9 +659,9 @@ def recheck(ledger, env, t, after, d, s, objects, tip):
     tip, then the ledger last, the task's fields and history from one read (t's after as the board resolves it, its
     open state, its held, pr, after, worktree, evidence, check, model, harness, review_waived, mode and
     lead_conversation fields, and the live approval d that covers it). (lapse, why) when GitHub names the PR in another
-    repo, reads an objection to d (objection), holds it to merge later (queued), merges its base through a merge queue
-    or allows no squash merge, a later page holds an open review thread or more pages than it reads (threads), or the
-    check log or cos evidence now lapses it; else Wait."""
+    repo, reads it closed or merged, reads an objection to d (objection), holds it to merge later (queued), merges its
+    base through a merge queue or allows no squash merge, a later page holds an open review thread or more pages than
+    it reads (threads), or the check log or cos evidence now lapses it; else Wait."""
     f, url = t["fields"], t["fields"]["pr"]
     # Read whole, unlike the poller's read, which keeps the rest of an answer with a GraphQL error (on its review
     # threads, say).
@@ -661,6 +680,10 @@ def recheck(ledger, env, t, after, d, s, objects, tip):
     if review_queue.repo_of(live["url"]) != review_queue.repo_of(url):
         return "lapse", f"GitHub reads its PR as {live['url'] or 'no URL'}, in another repo than " \
                         f"{review_queue.repo_of(url)}, the one approved"
+    # judge's closed-PR rule, here too: closed now lapses though the PR reopens before Restate reads it closed, and a
+    # PR merged now was merged by another than this run.
+    if live["state"] in ("CLOSED", "MERGED"):
+        return "lapse", f"its PR was {live['state'].lower()}"
     objected = objection(d, live)
     if objected:
         return "lapse", objected
@@ -901,6 +924,11 @@ def main(argv):
             except Wait as exc:
                 print(f"cos merge-verified: {where}: wait: {exc}", file=sys.stderr)
                 why = exc.why
+            except Exception as exc:
+                # A fault of its own judging one task (an answer of git's it cannot read, say) waits that task alone:
+                # nothing merges on it, and the sweep goes on to the next.
+                print(f"cos merge-verified: {where}: wait: {type(exc).__name__}: {exc}", file=sys.stderr)
+                why, code = f"an error in cos merge-verified ({type(exc).__name__})", 1
             failed = None if a.dry_run else note(env, t, d, s["sha"], why, events)
             if failed:
                 print(f"cos merge-verified: {where}: {failed}", file=sys.stderr)

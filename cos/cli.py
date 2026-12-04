@@ -957,11 +957,14 @@ HELP = (
             "down; the PR returns to `cos queue`, ready or not, read or not, with `approval lapsed: <why>` under its "
             "row until you decide that PR after the lapse; it lapses when the task names another PR, GitHub another "
             "repo, the PR another base, on a commit of the lead's own, a merge of anything but the base or anything "
-            "landing but git's merge of H with B, a committed merge attribute on a path the merge touches, no check "
-            "field or a check log of another command or head, the check or `cos evidence` failing at H', evidence on "
-            "a waiver alone, held= at H', open review threads or changes requested, more review threads than it "
-            "reads, a merge queue or auto-merge, a repo with no squash merge, or a closed PR; anything else waits, a "
-            "git or gh failure with one stderr line",
+            "landing but git's merge of H with B, a committed merge attribute on a path the merge touches, an empty "
+            "directory anywhere in what lands (a squash may drop it), no check field or a check log of another "
+            "command or head, the check or `cos evidence` failing at H' (evidence at a SHA short of H' among it), "
+            "evidence on a waiver alone, held= at H', open review threads or changes requested, more review threads "
+            "than it reads, a merge queue or auto-merge, a repo with no squash merge, or a PR closed, or merged by "
+            "another, as Restate or GitHub reads it right before the merge; anything else waits, a git or gh failure "
+            "with one stderr line, and a fault of its own judging one PR waits that PR alone, with one stderr line, "
+            "the sweep going on to the next and the run exiting 1",
             "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
             "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
             "it; `--dry-run` notes nothing",

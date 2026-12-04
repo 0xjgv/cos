@@ -393,6 +393,7 @@ and the PR stays in `cos queue`.
 No run waits on that or submits the merge again, and a PR GitHub reads in its merge queue or with auto-merge on, on the read right before the merge, lapses the same way, unmerged.
 Open risk: GitHub's merge takes no base condition, so a base branch moved or retargeted between that last read and the merge lands H' on a base cos did not judge.
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git, gh or ledger call fails, `cos evidence`'s included.
+A fault of its own judging one PR, an error it did not expect, waits that PR alone, naming the error on one stderr line, and the sweep goes on to the next PR; the run exits 1.
 Each wait notes on the task what it waits on, `standing-waits:<seq>@<sha7>: <why>`, when that changed since its latest such note: a failed call's note names what failed without the call's own words, which change from run to run and go to stderr alone.
 The approval lapses when the task names another PR,
 GitHub names it in another repo,
@@ -401,6 +402,8 @@ on a commit of the lead's own,
 a merge of anything but the base,
 or anything landing but git's merge of H with the base,
 a committed merge attribute on a path the merge touches,
+an empty directory anywhere in what lands,
+`an empty directory may not survive the squash; merge it yourself` (git's squash drops one, and whether GitHub's keeps it is unverified),
 a task with no check field (nothing verifies it) or a check log of another command or head,
 failing evidence or check at H',
 evidence that passes on a waiver alone,
@@ -410,7 +413,8 @@ more review threads than it reads,
 a merge queue on its base,
 a repo that allows no squash merge,
 or GitHub's merge queue or auto-merge holding the PR,
-or a closed PR.
+or a closed PR,
+as Restate reads it or as GitHub reads it right before the merge (`its PR was closed`, though it reopens before Restate reads it closed, or `its PR was merged`, by another).
 `cos merge-verified` first notes `standing-lapsed:<seq>: <why>` on the task, which ends the approval whatever fails next, then asks you why, naming the approved PR (key `standing-lapsed:<seq>`), then notes `standing-told:<seq>` once asked.
 The PR is back in `cos queue`,
 ready or not,
@@ -1532,7 +1536,7 @@ The chief waives the review for a small change, a doc-only one say, with `ledger
 `cos evidence --strict <head> <PR URL> <base> <task>`, which `cos merge-verified` runs, takes no waiver: it passes only on a reviewer's answer, so the human, not cos, merges a PR whose review was waived.
 It judges an answer at an earlier head against `<base>`, the 40-hex base tip the merger fetched, not GitHub's `baseRefOid`.
 It judges only that whole head and PR: a task naming another PR, or GitHub reading another head, fails first with `pr: the task's is <url>, not <PR URL>` or `head: GitHub reads <sha>, not <head>`.
-Evidence whose `sha` is short of that whole head fails too, `sha: evidence at <sha>, not at the whole PR head <head>, which --strict takes alone`, so `cos merge-verified` lapses on it.
+Evidence whose `sha` is short of that whole head, of any length, fails too, `sha: evidence at <sha>, not at the whole PR head <head>, which --strict takes alone`, so `cos merge-verified` lapses on it.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;

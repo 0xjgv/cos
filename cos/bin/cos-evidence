@@ -47,11 +47,12 @@ read -r head url base <<<"$gh"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
 bad=0
-if [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
-  problem "stale: evidence at $sha, PR head $head"
-elif [[ -n $strict && $sha != "$head" ]]; then
-  # The lead's terms name the full SHA; a short one is no stale file to wait on, so cos merge-verified lapses on it.
+if [[ -n $strict && -n $sha && $sha != "$head" && $head == "$sha"* ]]; then
+  # The lead's terms name the full SHA; a short one, of any length, is no stale file to wait on, so cos
+  # merge-verified lapses on it.
   problem "sha: evidence at $sha, not at the whole PR head $head, which --strict takes alone"
+elif [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
+  problem "stale: evidence at $sha, PR head $head"
 fi
 while IFS= read -r line; do
   problem "fails: $line"
