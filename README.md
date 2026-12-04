@@ -1756,7 +1756,7 @@ Its class is agreed, other (another option), free text (a reason no option names
 A decision is unclear when its ask has no options (its question offers plain Approve and Reject and recommends neither), when it approves with no reason or with an option id two options share (`cos queue --next` sends the id alone), or when its ask is not found.
 Beside the class, `reversed` marks a later decision on the same key with another answer (class or option), and `later_lesson` a `lesson:` said on the task after it.
 `saved` counts the agreed asks, the interrupts a predictor at that agreement would have saved; a merge is protected: reported, never treated as permission.
-A Hold in the chief's question records nothing, so the merge figures cover recorded merges and send-backs only.
+A Hold in the asker's question records nothing, so the merge figures cover recorded merges and send-backs only.
 Protection and a false approve's consequence follow the item kind, so an ask whose option itself merges counts as an ask.
 `saved` counts decisions, not whole dialogs you could have skipped.
 It also scores two predictors on one chronological split (the oldest 80% of rows train, the rest test) into `decisions/holdout.json`: the baseline always takes the recommendation,
