@@ -150,4 +150,4 @@ A second `## Rules` line warns; one id on two Rules lines names the rule once an
 A file whose first heading is not `## Rules` gets ` No brief check names this head's rules.` Headings are read stripped too: a `## Writers ` header counts, and `## Rules ` (or with a CR) beside another `## Rules` warns; a byte that is no UTF-8 under Writers marks the count incomplete.
 It reads the file with `briefcheck.py`, as `cos evidence` does: a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL) warns, and so does rule text that is only a no-break space or a zero-width space, or a citation that is a NUL alone;
 an empty `worktree` warns too, never reading the chief's own directory, as does a terminal escape in a Rules line;
-a `worktree` or `brief` that is no string leaves the other items' questions be.
+a `worktree` or `brief` that is no string warns for its own item and leaves the other items' questions be.

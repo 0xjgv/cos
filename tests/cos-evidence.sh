@@ -365,23 +365,23 @@ done
 printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404 drops the row | asked by: \"$(printf '\001')\"" "## Writers" "(none)" \
   "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
 refuses "a citation of a NUL alone" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: \
-<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404 drops the row | asked by: \"\\0\""
+<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404 drops the row | asked by: \"\\x00\""
 printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404$(printf '\001') drops the row | UNASKED" "## Writers" "(none)" \
   "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
 refuses "a NUL inside rule text" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: \
-<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404\\0 drops the row | UNASKED"
+<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404\\x00 drops the row | UNASKED"
 esc=$(printf '\033[0m')
 for row in "- R2: a 404 drops the row | asked by: \"$esc\"" "- R2: $esc | UNASKED"; do  # a terminal escape is no text
   briefcheck "$row"
   refuses "a terminal escape in a Rules line: $row" "cos-evidence: a: rules: $bcf has a Rules line that is neither \
-(none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $row"
+(none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: ${row//$'\033'/\\x1b}"
 done
 briefcheck "- R2: $(printf '\342\200\213') | UNASKED"
 refuses "rule text of a zero-width space" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
 - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: $(printf '\342\200\213') | UNASKED"
 printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers$(printf '\001')" "- R2: a 404 drops the row | UNASKED" \
   "## Writers" "(none)" "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
-refuses "a NUL after a ## Writers that ends Rules" "cos-evidence: a: rules: $bcf's heading after Rules is ## Writers\\0, \
+refuses "a NUL after a ## Writers that ends Rules" "cos-evidence: a: rules: $bcf's heading after Rules is ## Writers\\x00, \
 not ## Writers"
 printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
   "## Deleting paths$nbsp" "(none)" >"$bcf"

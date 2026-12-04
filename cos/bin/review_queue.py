@@ -768,13 +768,15 @@ def unasked(item):
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
     brief, worktree = fields.get("brief") or "", fields.get("worktree")
+    missing = " No brief check names this head's rules."
+    if not isinstance(brief, str):  # a stored brief that is no string may be gated; say so, never stop the others
+        return missing
     try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
-        gated = isinstance(brief, str) and bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
     except (OSError, ValueError):
         gated = False
     if not gated:
         return ""
-    missing = " No brief check names this head's rules."
     # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
     # no string must not stop the other items' questions.
     if not isinstance(worktree, str) or not worktree:

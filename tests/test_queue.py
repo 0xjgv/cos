@@ -1684,7 +1684,7 @@ class Questions(unittest.TestCase):
         for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7}):
             qs = review_queue.questions([dict(ready, t={"id": "r", "fields": fields}),
                                          dict(ready, id="cos-x:ready:s", task="s", t={"id": "s", "fields": {}})])
-            self.assertEqual(len(qs), 2, fields)
+            self.assertEqual([q["question"] for q in qs], [warned, want.replace("ready:r", "ready:s")], fields)
         # Headers missing after a valid row, or (none) beside a rule: incomplete too.
         brief = {"worktree": str(tmp), "brief": str(tmp / "brief.md")}
         for text in (f'# sha: {"1" * 40}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',

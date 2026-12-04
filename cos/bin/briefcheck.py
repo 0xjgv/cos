@@ -24,6 +24,7 @@ import sys
 
 HEADERS = ("## Rules", "## Writers", "## Deleting paths")
 BLANKS = " \t\r\n\v\f"
+CONTROL = "[\x00-\x08\x0a-\x1f\x7f-\x9f]"  # a control character but tab
 ROW = re.compile(r"- (R[0-9]+): (.*) \| (?:UNASKED|asked by: \"(.*)\")")
 SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED'
 
@@ -67,7 +68,7 @@ def parse(data, head):
         if line == "(none)":
             none = True
             continue
-        bad = re.search("[\x00-\x08\x0a-\x1f\x7f-\x9f\udc80-\udcff]", line)  # a control character but tab, or no UTF-8
+        bad = re.search(CONTROL, line) or re.search("[\udc80-\udcff]", line)  # a control character but tab, or no UTF-8
         if bad or not m or not visible(m[2]) or m[3] is not None and not visible(m[3]):
             events.append(("problem", f" has a Rules line that is neither {SHAPE}: {line}"))
             continue
@@ -95,8 +96,9 @@ def main(argv):
         return 2
     events = parse(data, argv[1])
     events.append(("end", str(len(events))))
-    for event in events:  # UTF-8 bytes whatever the locale; a byte that is none shows escaped
-        line = "\x1f".join(f.replace("\x1f", " ").replace("\0", "\\0") for f in event)  # bash holds no NUL
+    for event in events:  # UTF-8 bytes whatever the locale; a control character or a byte that is no UTF-8 shows
+        # escaped, so no NUL reaches bash and no terminal escape reaches the human through a reason it is shown
+        line = "\x1f".join(re.sub(CONTROL, lambda m: f"\\x{ord(m[0]):02x}", f) for f in event)
         sys.stdout.buffer.write((line + "\n").encode("utf-8", "backslashreplace"))
     return 0
 
