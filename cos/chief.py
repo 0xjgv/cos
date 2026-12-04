@@ -541,7 +541,7 @@ def launch(args):
         if args[:1] and args[0] in NO_SESSION:
             conv = None
         else:
-            if BACKGROUND & set(args):
+            if BACKGROUND & set(args[:args.index("--")] if "--" in args else args):
                 print("cos chief: a chief runs in the foreground: --bg and --background are refused", file=sys.stderr)
                 return 1
             # Held from the check to the exec, which closes it: a second `cos chief` reads this one's record.

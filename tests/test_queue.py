@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import http.client
 import json
@@ -990,6 +991,93 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.decisions(), [("cos-x:ask:#13", "approve", "use 9090")])
         self.assertEqual(json.loads((self.ledger / "asker.json").read_text())["conv"], "asker-s")
 
+    def test_a_question_outside_the_recorded_asker_is_denied_and_moves_no_record(self):
+        # Its answer could not record: another asker's record, a claude nested in the asker (its own session, not the
+        # asker's), or a process table ps cannot read. The record keeps its conversation.
+        q, nested, broken = self.question("cos-x:ask:#13"), self.tmp / "nested", self.tmp / "broken"
+        for folder, table in ((nested, 'echo "$PPID 4194307 ?? /usr/bin/python3"\n'
+                                       'echo "4194307 $FAKE_PS_AGENT_PID ?? /usr/local/bin/claude"\n'
+                                       'echo "$FAKE_PS_AGENT_PID 1 ?? /usr/local/bin/claude"'), (broken, "exit 1")):
+            folder.mkdir()
+            stub(folder, "ps", f'[ "$*" = "-A -o pid=,ppid=,tty=,comm=" ] || exec /bin/ps "$@"\n{table}')
+        mine = {"procs": [{"pid": os.getpid(), "start": ""}], "conv": "asker-old"}
+        for n, (rec, ps) in enumerate(((dict(mine, procs=[{"pid": 4194306, "start": ""}]), None), (mine, nested),
+                                       (mine, broken))):
+            (self.ledger / "asker.json").write_text(json.dumps(rec))
+            env = self.asker_env() if ps is None else dict(self.asker_env(), PATH=f"{ps}:{self.env['PATH']}")
+            said = self.ask("PreToolUse", [q], f"t{n}", env=env)["hookSpecificOutput"]
+            self.assertEqual(said["permissionDecision"], "deny", ps)
+            self.assertIn("not the ledger's recorded asker", said["permissionDecisionReason"])
+            self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), rec)
+            self.assertIsNone(self.ask("PostToolUse", [q], f"t{n}", {q["question"]: "use 9090"}, env=env))
+        self.assertEqual(self.decisions(), [])
+
+    def test_a_hook_waits_for_a_new_askers_record_and_leaves_it(self):
+        # cos asker writes asker.json under asker.json.lock: a hook that reads it meanwhile waits for the new asker's
+        # record, so it never writes the old asker back over it.
+        q = self.question("cos-x:ask:#13")
+        body = json.dumps({"hook_event_name": "PreToolUse", "session_id": "asker-s", "cwd": str(self.tmp),
+                           "tool_name": "AskUserQuestion", "tool_input": {"questions": [q]}, "tool_use_id": "t1"})
+        code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main(['claim-hook']))"
+        env, new = self.asker_env(), {"procs": [{"pid": 4194306, "start": "x"}], "conv": "asker-new"}
+        with open(self.ledger / "asker.json.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            hook = subprocess.Popen([sys.executable, "-c", code], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, env=env)
+            self.addCleanup(lambda: hook.poll() is None and hook.kill())
+            with self.assertRaises(subprocess.TimeoutExpired):
+                hook.communicate(body, timeout=2)
+            (self.ledger / "asker.json").write_text(json.dumps(new))
+        out, err = hook.communicate(timeout=60)
+        self.assertEqual((hook.returncode, err), (0, ""))
+        said = json.loads(out)["hookSpecificOutput"]
+        self.assertEqual(said["permissionDecision"], "deny")
+        self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), new)
+
+    def test_the_next_question_ends_what_a_killed_answer_hook_left_answering(self):
+        # A PostToolUse killed mid-record leaves its call answering. The model runs no tool during one, so at the next
+        # PreToolUse none runs: that call alone is cleared, and none answering.
+        first, second = self.question("cos-x:ask:#13"), self.question("cos-x:ask:#15")
+        self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
+        state = self.ledger / "asks/asker-s.json"
+        state.write_text(json.dumps(dict(json.loads(state.read_text()), answering=["t1"])))  # killed mid-record
+        self.assertIsNone(self.ask("PreToolUse", [second], "t2"))
+        got = json.loads(state.read_text())
+        self.assertEqual((got["cleared"], got["answering"]), (["t2"], []))
+
+    def test_a_ledger_whose_name_has_a_space_records_the_humans_answer(self):
+        # LEDGER_DIR may name any folder, and the tag's id starts with the ledger's name.
+        self.ledger = self.ledger.rename(self.ledger.with_name("team x"))
+        q = self.waited()
+        self.assertTrue(q["question"].endswith(" [cos team x:ask:#13]"), q["question"])
+        self.assertIsNone(self.ask("PreToolUse", [q], "t1"))
+        self.ask("PostToolUse", [q], "t1", {q["question"]: "use 9090"})
+        self.assertEqual([(e["item"], e["verdict"], e["via"]) for e in self.log() if e["kind"] == "decision"],
+                         [("team x:ask:#13", "approve", "dialog")])
+
+    def test_past_100_asked_each_waiting_question_is_handed_before_any_again(self):
+        # asked keeps each question that still waits, however many, and drops one that no longer does; a pass with
+        # Restate down, which reads no ready PR, drops none.
+        for n in range(100):
+            self.append(kind="ask", task=None, to="human", text=f"Question {n}?", options=[])
+        live = self.live()
+        ask15, last = self.question("cos-x:ask:#15"), live[101]
+        self.assertEqual((len(live), last["question"]), (104, "Question 99? [cos cos-x:ask:#119]"))
+        gone = dict(ask15, question="Decided meanwhile? [cos cos-x:ask:#1]")
+        state = self.ledger / "asks/asker-s.json"
+        state.parent.mkdir()
+        state.write_text(json.dumps({"cleared": [], "answering": [], "ids": {},
+                                     "asked": [gone] + [q for q in live if q not in (ask15, last)]}))
+        self.assertIsNone(self.ask("PreToolUse", [ask15], "t1"))
+        self.assertNotIn(gone, json.loads(state.read_text())["asked"])
+        self.assertEqual(self.waited(), last)
+        down = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
+        self.assertIsNone(self.ask("PreToolUse", [last], "t2", env=down))
+        code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
+
     def test_an_answer_whose_record_raises_is_said_and_asked_again(self):
         q = self.waited()
         qid = q["question"].rsplit(" [cos ", 1)[1].rstrip("]")
@@ -1003,7 +1091,7 @@ class Queue(unittest.TestCase):
             state.chmod(0o755)
         note = said["additionalContext"]
         self.assertTrue(note.startswith(f"cos: {qid}: PermissionError: ")
-                        and note.endswith("; nothing recorded, asked again"), note)
+                        and note.endswith("; asked again while it still waits"), note)
         self.assertEqual(self.decisions(), [])
         self.assertEqual(self.waited(), q)
 

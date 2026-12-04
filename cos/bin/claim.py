@@ -93,11 +93,12 @@ FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:%s)\b" % "|".join(sorted(FINDERS)))
 QUOTING = re.compile(r"[\"'\\]")
 HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
 # A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag.
-TAG = re.compile(r"\[cos ([^\s\]]+)\]\s*$")
+TAG = re.compile(r"\[cos ([^\]]+)\]\s*$")  # spaces too: LEDGER_DIR may name any folder
 ELSEWHERE = ("the ledger's asker (cos asker) puts cos's decisions to the human; do not ask them: "
              "ledger ask --to human files a new one")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos asker --wait gave it: ask it again with those questions"
+UNOWNED = "this session is not the ledger's recorded asker (<ledger>/asker.json); nothing recorded"
 
 
 def state_root():
@@ -471,10 +472,10 @@ def record_chief(kind, native):
 
 
 def chiefs_own(pids):
-    """Whether this hook runs in the chief's own session, under one of pids: a session the chief starts from its shell
-    (`claude -p`, `claude --resume`) runs its hooks under the chief's process too, but under its own agent process
-    first. A chief process not named as an agent (an npm install's node) may wrap its harness's own process, so for it
-    any agent between counts as its own."""
+    """Whether this hook runs in the session of the chief or asker that runs as one of pids: a session it starts from
+    its shell (`claude -p`, `claude --resume`) runs its hooks under its process too, but under its own agent process
+    first. A process of pids not named as an agent (an npm install's node) may wrap its harness's own process, so for
+    it any agent between counts as its own."""
     import human
     try:
         rows = human.table()
@@ -560,12 +561,13 @@ def asks_path(ledger, conv):
 @contextmanager
 def asks(ledger, conv):
     """The asker conversation's question state, <ledger>/asks/<session id>.json, written whole after the caller
-    changes it: asked, the questions put to the human this session (the last 100), each from the moment its PreToolUse
-    let it through, answered or not, since a dismissed dialog may end with no PostToolUse, until an answer to it fails
-    to record: cos asker --wait skips them; cleared, the tool_use_id of each tagged AskUserQuestion its PreToolUse let
-    through and its PostToolUse has not finished recording; answering, each cleared call whose PostToolUse records it
-    now, while the model can run no tool; ids, the queue ids each cleared call asks (ledger decide --dialog reads all
-    three, and records only a call both cleared and answering)."""
+    changes it: asked, the questions put to the human this session that still wait, each from the moment its
+    PreToolUse let it through, answered or not, since a dismissed dialog may end with no PostToolUse, until an answer
+    to it fails to record: cos asker --wait skips them; cleared, the tool_use_id of each tagged AskUserQuestion its
+    PreToolUse let through and its PostToolUse has not finished recording; answering, each cleared call whose
+    PostToolUse records it now, while the model can run no tool, so until the next PreToolUse at most; ids, the queue
+    ids each cleared call asks (ledger decide --dialog reads all three, and records only a call both cleared and
+    answering)."""
     path = asks_path(ledger, conv)
     path.parent.mkdir(exist_ok=True)
     # Locked: where the user's own Claude Code settings run cos's hook too, the two runs of one event overlap.
@@ -593,9 +595,9 @@ def tags(given):
 
 
 def cleared(kind, conv, hook):
-    """An AskUserQuestion that carries a tagged question goes to the human only from the asker, with no answer the
-    model filled in, and each of its questions exactly one of the decisions waiting now: the reason it is denied,
-    else None, its tool_use_id cleared for PostToolUse to record."""
+    """An AskUserQuestion that carries a tagged question goes to the human only from the asker asker.json records,
+    with no answer the model filled in, and each of its questions exactly one of the decisions waiting now: the reason
+    it is denied, else None, its tool_use_id cleared for PostToolUse to record."""
     given = hook.get("tool_input")
     if not tags(given):
         return None
@@ -606,32 +608,44 @@ def cleared(kind, conv, hook):
         return FILLED
     import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
     # Whole: a swapped description or a multiSelect would show the human another question than cos's.
-    live = [q for i in review_queue.waiting(ledger, review_queue.restate()) for q in review_queue.questions([i])]
+    objects = review_queue.restate()
+    live = [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
+    if not own(ledger, conv):
+        return UNOWNED
     tid = hook.get("tool_use_id")
-    own(ledger, conv)
     with asks(ledger, conv) as state:
         # One dialog at a time: a dismissed one may end with no PostToolUse, and stays cleared only until the next.
-        state["cleared"], state["ids"] = [tid], {tid: [qid for _, qid in tags(given)]}
-        state["asked"] = (state["asked"] + [q for q in given["questions"] if q not in state["asked"]])[-100:]
+        # No PostToolUse runs now (the model runs no tool during one): one still answering was killed.
+        state["cleared"], state["ids"], state["answering"] = [tid], {tid: [qid for _, qid in tags(given)]}, []
+        # Each asked question that still waits, so the asker hands every one before any again; with Restate down,
+        # which hides the ready PRs, every one.
+        state["asked"] = [q for q in state["asked"] if objects is None or q in live] \
+            + [q for q in given["questions"] if q not in state["asked"]]
     return None
 
 
 def own(ledger, conv):
-    """Points <ledger>/asker.json at conv when this hook runs under the process it records: /clear starts a new
-    conversation in the same asker, and ledger decide --dialog reads only the recorded one's state."""
+    """Whether this hook runs in the asker <ledger>/asker.json records (chiefs_own), pointing the record at conv when
+    it does: /clear starts a new conversation in the same asker, and ledger decide --dialog reads only the recorded
+    one's state. Under cos asker's lock, so a late hook never writes an old asker's record over a new one's."""
     record = Path(ledger) / "asker.json"
-    try:
-        rec = json.loads(record.read_text())
-        pids = {p.get("pid") for p in rec["procs"]}
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return
-    sid = conv.split(":", 1)[1]
-    if rec.get("conv") != sid and pids & ancestors():
-        tmp = record.with_name("asker.json.tmp")
-        tmp.write_text(json.dumps(dict(rec, conv=sid)))
-        tmp.replace(record)
+    with open(record.with_name("asker.json.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            rec = json.loads(record.read_text())
+            pids = {p.get("pid") for p in rec["procs"]}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+        if not chiefs_own(pids):
+            return False
+        sid = conv.split(":", 1)[1]
+        if rec.get("conv") != sid:
+            tmp = record.with_name("asker.json.tmp")
+            tmp.write_text(json.dumps(dict(rec, conv=sid)))
+            tmp.replace(record)
+        return True
 
 
 def answered(kind, conv, hook):
@@ -660,8 +674,8 @@ def answered(kind, conv, hook):
                 continue
             try:
                 code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid)
-            except Exception as exc:  # a ledger read failing, say: asked again, as a refused record is
-                code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; nothing recorded, asked again"
+            except Exception as exc:  # a ledger read or, past the record, a delivery failing
+                code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; asked again while it still waits"
             lines.append(said)
             if code:
                 failed.add(question)

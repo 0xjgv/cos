@@ -276,7 +276,7 @@ The dialog's "Type something" is yours too: on an ask it approves with your text
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 a merge merges only at the head the question showed (`--match-head-commit`), and is refused when the head moved or the chief held the PR meanwhile;
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
-the asker asks each question once per conversation (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either), so it comes back only as another question, a ready PR at its next head, or in a new asker.
+the asker asks each question once per conversation, however many wait (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either), so it comes back only as another question, a ready PR at its next head, or in a new asker.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue.
 The side pane decides these too, whether or not the asker runs ([The side pane](#the-side-pane)).
 
@@ -286,6 +286,8 @@ which a `PreToolUse` hook sees and a human's answer never shows in (measured on 
 and one that is not exactly the question of a decision waiting now (text, header, options and their descriptions, `multiSelect`);
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you; a chief started by this build cannot call `AskUserQuestion` at all.
+The asker's hook also denies a tagged question unless it runs in the process `<ledger>/asker.json` records (not in a Claude Code session started inside it) and `ps` can read the process table: an answer from anywhere else could not record.
+A `/clear` in the asker starts a new conversation in that process: its next question moves `asker.json` to it, so its answers record.
 The state is one file per asker conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the asker, so it records only an item that call asked, while its `PostToolUse` records it ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.

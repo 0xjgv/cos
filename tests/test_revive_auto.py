@@ -766,6 +766,12 @@ class Asker(World):
             self.tick(1)
         self.assertEqual((len(self.rex("split")), self.popups), (1, []))
 
+    def test_the_chief_revive_switch_off_leaves_the_askers_reopen_on(self):
+        (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
+        self.tick()
+        self.tick(1)
+        self.assertEqual(len(self.rex("split")), 1)
+
     def test_a_chief_on_any_harness_with_no_side_pane_gets_its_asker_on_its_right(self):
         self.chief({"harness": "codex", "config": None})
         self.tab({})

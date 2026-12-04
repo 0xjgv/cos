@@ -43,7 +43,7 @@ under `COS_CHIEF_REVIVE=1`, `cos revive --auto`'s reopen, a `--resume` that woul
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
-`--bg` and `--background` are refused;
+`--bg` and `--background` are refused, while a `--background` after `--` launches as the prompt;
 `--help` or `-v` first neither checks nor records;
 `--continue` after an exited chief starts unnamed, keeping the old conversation as previous;
 a failed launch restores the record;

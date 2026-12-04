@@ -62,7 +62,12 @@ a merge label merging at the head it names (7 characters), refused with nothing 
 a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded, and its question handed again by `cos asker --wait`;
 a second `PostToolUse` run on a call the first is recording (cos's hook installed twice) recording nothing and leaving the call cleared and answering, so the first's record still lands;
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
-an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; nothing recorded, asked again`, recording nothing, and handed again by `cos asker --wait`;
+a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker, `asker.json` unchanged and nothing recorded;
+a hook that reaches `asker.json` while the test holds `asker.json.lock` waiting until it is released, then reading the new asker's record written meanwhile, denied and leaving it;
+a call a killed `PostToolUse` left answering no longer answering once the next question is cleared;
+a ledger whose folder name has a space (`team x`) handing `[cos team x:ask:#13]` and recording the answer `via: dialog`;
+past 100 asked (a seeded state of 102 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with Restate down keeping the asked ready PRs, so none is handed again;
+an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
 and a merge of a PR the chief held after the question was asked refused with nothing merged.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,

@@ -905,3 +905,6 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
             result = self.cli("chief", "--report", flag)
             self.assertEqual(result.returncode, 1)
             self.assertIn("foreground", result.stderr)
+        # After `--` it is the prompt's text.
+        args = self.launched(self.cli("chief", "--report", "--", "--background"))
+        self.assertEqual(args[args.index("--"):], ["--", "--background"])
