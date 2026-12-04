@@ -52,6 +52,7 @@ if cmd == "reason-network":
         live = conv in world.get("live", [])
         out({"sessions": [{"is_me": True, "status": "active", "address": f"lp/s-{conv}", "since": world.get("since", 1)}] if live else []})
     if args[0] == "send":
+        print(world.get("send_out", ""), end="")
         sys.exit(world.get("send_rc", 0))
 if cmd == "rex":
     if world.get("rex_down"):
@@ -209,9 +210,6 @@ class Deliver(unittest.TestCase):
             _, calls, _ = self.deliver(id="d-new", wake=wake)
             self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], "a session back since is a new one")
             self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
-            for other in (dict(wake, key="b" * 40 + "/ci-failed/"), dict(wake, pr=PR + "0")):
-                _, calls, _ = self.deliver(id=f"d-{other['key'][0]}{other['pr'][-1]}", wake=other)
-                self.assertEqual([c["argv"] for c in self.acts(calls)], [typed], other)
             seen = json.loads((self.state / "deliveries.json").read_text())
             for mark in seen.values():
                 mark["at"] -= 600
@@ -233,9 +231,66 @@ class Deliver(unittest.TestCase):
                     (self.state / "deliveries.json").write_text(json.dumps(seen))
                     _, calls, _ = self.deliver(id=f"d-{i}-again", wake=dict(wake, ack_s=ack_s))
                     self.assertEqual([c["argv"] for c in self.acts(calls)], [typed] if again else [])
-        reply, calls, _ = self.deliver(id="d-bad", wake=dict(wake, ack_s="soon"))
-        self.assertEqual((reply["result"], self.acts(calls)), ("failed", []))
-        self.assertIn("wake must be {pr, key, ack_s}", reply["why"])
+        for bad in ("soon", -1, True):
+            reply, calls, _ = self.deliver(id=f"d-bad-{bad}", wake=dict(wake, ack_s=bad))
+            self.assertEqual((reply["result"], self.acts(calls)), ("failed", []), bad)
+            self.assertIn("wake must be {pr, key, ack_s}", reply["why"])
+
+    def test_an_ack_delay_of_zero_types_each_repeat(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": 0.0}
+        typed = ["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]
+        with mock.patch.dict(os.environ, {"COS_ACK_S": "600"}):
+            for i in range(2):
+                reply, calls, _ = self.deliver(id=f"d-{i}", wake=wake)
+                self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [typed]), i)
+
+    def test_an_ack_delay_past_a_week_types_each_repeat(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        typed = [["send", f"lp/s-{NATIVE}", "WAKE ci-failed · PR #7"]]
+        for days, again in ((7, []), (9, typed)):  # deliveries.json keeps a mark a week
+            with self.subTest(days=days):
+                (self.state / "deliveries.json").unlink(missing_ok=True)
+                wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": days * 86400}
+                self.deliver(id=f"d-{days}", wake=wake)
+                _, calls, _ = self.deliver(id=f"d-{days}-again", wake=wake)
+                self.assertEqual([c["argv"] for c in self.acts(calls)], again)
+
+    def test_a_wake_whose_packet_changed_is_typed_again_within_the_ack_delay(self):
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": 600}
+        lint, more = "WAKE ci-failed · PR #7\nlint failed", "WAKE ci-failed · PR #7\nunit and e2e failed"
+        for i, (packet, sent) in enumerate(((lint, True), (lint, False), (more, True), (more, False))):
+            reply, calls, _ = self.deliver(id=f"d-{i}", wake=wake, packet=packet)
+            self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]),
+                             ("delivered", [["send", f"lp/s-{NATIVE}", packet]] if sent else []), i)
+
+    def test_a_wake_is_typed_again_to_another_address_or_a_reason_session_with_no_since(self):
+        wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": 600}
+        for i, (address, since, sent) in enumerate((("lp/first", None, True), ("lp/second", None, True),
+                                                    ("lp/second", None, True), ("lp/first", 5, True),
+                                                    ("lp/second", 5, True), ("lp/second", 5, False))):
+            row = {"is_me": True, "status": "active", "address": address, **({"since": since} if since else {})}
+            self.world({"panes": {PANE: AGENT}, "who": {"sessions": [row]}})
+            reply, calls, _ = self.deliver(id=f"d-{i}", wake=wake)
+            self.assertEqual([c["argv"] for c in self.acts(calls)],
+                             [["send", address, "WAKE ci-failed · PR #7"]] if sent else [], i)
+            self.assertIn(f" to {address}", reply["why"], i)
+
+    def test_a_send_reason_only_queued_is_failed_and_keeps_no_mark(self):
+        address = f"lp/s-{NATIVE}"
+        wake = {"pr": PR, "key": "a" * 40 + "/ci-failed/", "ack_s": 600}
+        typed = ["send", address, "WAKE ci-failed · PR #7"]
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE],
+                    "send_out": f"→ {address}: queued: last seen 5s ago; unread mail is dropped after about 23h\n"})
+        reply, calls, _ = self.deliver(wake=wake)
+        self.assertEqual((reply, [c["argv"] for c in self.acts(calls)]), (
+            {"id": "d-1", "result": "failed",
+             "why": f"Reason only queued the packet for {address}: the session went offline since reason-network who"},
+            [typed]))
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        reply, calls, _ = self.deliver(id="d-2", wake=wake)
+        self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [typed]))
 
     def off_reason(self, calls):
         """(the ledger asks, the human's pop-ups) in calls."""

@@ -17,9 +17,11 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
 A WAKE typed into a live session is not typed into that Reason session again within the ack delay (the request's
-ack_s, else this machine's COS_ACK_S, else COS_ACK_MIN, 15 minutes): a repeat of its conversation, Reason session, PR
-and wake key replies delivered and sends nothing. A session that ended and came back, or was resumed with the wake,
-is a new Reason session, so it gets it.
+ack_s, else this machine's COS_ACK_S, else COS_ACK_MIN, 15 minutes): a repeat of its conversation, Reason session
+(its since), address and packet text replies delivered and sends nothing, while changed text is typed. A session that
+ended and came back, or was resumed with the wake, is a new Reason session, so it gets it. Nothing dedups for a
+session Reason gives no since, at an ack delay of 0, or past KEEP_S, how long deliveries.json keeps a mark. A send
+Reason only queued (its `queued:` receipt: the session went offline since `who`) fails and marks nothing.
 A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
@@ -80,7 +82,7 @@ def parse(r):
                   ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),
                    "a Rex block id or null"),
                   ("wake", isinstance(wake, dict) and isinstance(wake.get("pr"), str)
-                   and isinstance(wake.get("key"), str) and type(ack) in (int, float) and ack > 0, "{pr, key, ack_s}"),
+                   and isinstance(wake.get("key"), str) and type(ack) in (int, float) and ack >= 0, "{pr, key, ack_s}"),
                   ("cwd", isinstance(r.get("cwd"), str) and os.path.isabs(r["cwd"]), "an absolute path"),
                   ("packet", isinstance(r.get("packet"), str) and r["packet"].strip(), "text"),
                   ("resume", isinstance(r.get("resume"), bool), "true or false"), reply)
@@ -348,18 +350,26 @@ def act(r):
         return "unknown", "Rex or Reason could not be read here"
     if at == "elsewhere":
         return "failed", f"{conv} has a live Reason session, but not in pane {pane or '(none given)'} here"
-    # The mark names the live Reason session it was typed into: a session that ended and came back is a new one,
-    # which has not seen it.
-    mark = f"typed {conv} {since} {r['wake']['pr']} {r['wake']['key']}" if "wake" in r else None
     if at == "live":
         if not address:
             return "failed", off_reason(r)
+        # The mark names the live Reason session and address the packet was typed into, and its text: a session that
+        # ended and came back is a new one, which has not seen it, and changed text is a new packet. A packet that is
+        # no wake has no ack delay, so no mark.
+        # shortcut: deliveries.json keeps a mark KEEP_S, so an ack delay past it dedups nothing; give each mark its
+        # own expiry if ack delays ever pass a week.
+        ack = r["wake"].get("ack_s", ingress.ack_s()) if "wake" in r else 0
+        mark = (f"typed {conv} {since} {address} {hashlib.sha256(r['packet'].encode()).hexdigest()}"
+                if since and 0 < ack <= KEEP_S else None)
         typed = (replies().get(mark) or {}).get("at") if mark else None
-        if typed is not None and time.time() - typed < (r["wake"].get("ack_s") or ingress.ack_s()):
+        if typed is not None and time.time() - typed < ack:
             return "delivered", f"typed to {address} {int(time.time() - typed)} s ago, within the ack delay"
-        ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
+        ok, out, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
         if not ok:
             return "failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}"
+        if effects.queued(out):
+            return "failed", (f"Reason only queued the packet for {address}: the session went offline since "
+                              "reason-network who")
         if mark:
             keep(replies(), mark, None, time.time())
         return "delivered", f"sent to {address}"

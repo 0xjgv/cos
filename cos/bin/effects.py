@@ -484,7 +484,13 @@ def send(conv, text):
     if not isinstance(address, str) or not address:
         return "unreachable"
     ok, out, _ = run(REASON, "send", address, text, timeout=60)
-    return "unknown" if not ok else "unreachable" if "queued:" in out else "delivered"
+    return "unknown" if not ok else "unreachable" if queued(out) else "delivered"
+
+
+def queued(out):
+    """Whether out, a successful `reason-network send`'s stdout, is its `queued:` receipt: Reason holds the text for
+    a session that went offline since `who`, so the session did not get it."""
+    return "queued:" in out
 
 
 def packet(s, ci=None):
