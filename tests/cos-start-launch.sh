@@ -139,6 +139,18 @@ grep -qF '`me/second`' "$tmp/brief s3.md" && ! grep -qF '`me/cos-chief-home`' "$
   fail "old rex rerun parent: the brief's terms keep the old parent: $(grep -F 'Reason address' "$tmp/brief s3.md")"
 [[ $(grep -cF -- "${marker:-Your parent, the session}" "$tmp/brief s3.md") == 1 ]] ||
   fail "old rex rerun parent: the terms are in the brief more than once"
+# A brief an older cos start wrote ends in its profile's block, under `## Profile: <name>` where the poteto lead's
+# heading is now: a rerun replaces that block, keeping the task's text, as a fresh start writes the brief.
+touch "$STUB/old-rex" "$tmp/launch-down"
+printf 'Do s4.\n' >"$tmp/brief s4.md"
+start s4 --code-mode >/dev/null 2>&1 && fail "old profile block: the launch did not fail"
+cp "$tmp/brief s4.md" "$tmp/s4.fresh"
+sed -i.bak "s/^$lead_heading\$/## Profile: lead/" "$tmp/brief s4.md" && rm "$tmp/brief s4.md.bak"
+grep -qxF '## Profile: lead' "$tmp/brief s4.md" || fail "old profile block: no old heading to replace"
+rm "$tmp/launch-down"
+start s4 --code-mode >/dev/null 2>&1 || fail "old profile block: rerun exited $?"
+rm "$STUB/old-rex"
+cmp -s "$tmp/brief s4.md" "$tmp/s4.fresh" || fail "old profile block: brief $(cat "$tmp/brief s4.md")"
 # Leads open in the playground, cos-chief-leads, never the parent's tab: --with a lead in the first of its tabs
 # with room, else a new tab of it. tests/test_leadpane.py has the rule itself: sizes, unsized tabs, other panes, resizes.
 placed() { # lead, then the placement its launch must get
@@ -277,5 +289,9 @@ rm -f "$tmp/log"
 start o >/dev/null || fail "a task with no lead: exited $?"
 grep -q '^ledger set o repo=.* parent=me/cos-chief-home lead=o mode=$' "$tmp/log" ||
   fail "a task with no lead: its lead not set: $(cat "$tmp/log")"
+# The stub ledger keeps o naming no lead: a rerun that finds its worker live sets the lead too.
+rm -f "$tmp/log"
+[[ $(start o) == "cos-start: o already has a live worker" ]] || fail "a task with no lead, live worker: wrong output"
+[[ $(cat "$tmp/log") == "ledger set o lead=o" ]] || fail "a task with no lead, live worker: ran $(cat "$tmp/log")"
 
 echo "cos-start-launch: ok"

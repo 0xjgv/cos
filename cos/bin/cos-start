@@ -90,14 +90,17 @@ codemode_marker=$(head -n 1 "$codemode_terms" 2>/dev/null)
 use_account() {
   if [[ $account == default ]]; then unset COS_LEAD_CONFIG CLAUDE_CONFIG_DIR; else export COS_LEAD_CONFIG=$account; fi
 }
-# unled: lead=<lead> for a task made with no lead (the chief's own): cos watchdog, board and revive follow a task's
-# lead only when its task names it.
+# unled: lead=<lead> for a task made with no lead (the chief's own), set wherever the start leaves its worker running:
+# cos watchdog, board and revive follow a task's lead only when its task names it.
 unled=""
 if shown=$(ledger show --json "$lead" 2>&1); then
   state=$(jq -er .state <<<"$shown") || die "ledger show $lead printed no state"
   [[ $(jq -r '.fields.kind // ""' <<<"$shown") != request ]] ||
     die "$lead is a request: start a task for it, then ledger set <task> request=$lead"
-  [[ $(jq -r '.lead // ""' <<<"$shown") == "$lead" ]] || unled="lead=$lead"
+  task_lead=$(jq -r '.lead // ""' <<<"$shown")
+  [[ -z $task_lead || $task_lead == "$lead" ]] ||
+    die "task $lead names lead $task_lead: cos start never replaces a task's lead; clear it first (ledger set $lead lead=) to start $lead on it"
+  [[ -n $task_lead ]] || unled="lead=$lead"
 elif [[ $(jq -r .error <<<"$shown" 2>/dev/null) == unknown_task ]]; then
   (( ! recover )) || die "no task $lead in $LEDGER_DIR"
   state=""
@@ -156,6 +159,9 @@ remember_launch() {
   task=$(ledger show --json "$lead") || return 1
   python3 "$pkg/bin/identities.py" "$1" <<<"$task"
 }
+# A worker found running (live, or reopened by a resume) on a task that names no lead becomes its lead, before
+# remember_launch: the ledger drops a task's lead_conversation when its lead changes.
+name_lead() { [[ -z $unled ]] || (( dry )) || ledger set "$lead" "$unled" >/dev/null || die "ledger set $lead $unled failed"; }
 workers=$(rex-agents status --all 2>/dev/null | jq -ec --arg n "$lead" '[.workers[] | select(.name == $n) | .owner]' 2>/dev/null) ||
   die "rex-agents status --all failed"
 if [[ $workers != "[]" ]]; then
@@ -164,6 +170,7 @@ if [[ $workers != "[]" ]]; then
   task_owner=${task_owner:-$owner}
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
+    name_lead
     (( dry )) || remember_launch "$task_owner" || exit 1
     exit 0
   fi
@@ -269,6 +276,10 @@ terms_steps() {
     old=$(grep -m 1 -F -- "$marker" "$dest") old=${old#*"$marker"} old=${old%%\`*}
     step parent "OLD=$(q "\`$old\`") NEW=$(q "\`${parent:-none}\`") perl -pi -e $(q 's/\Q$ENV{OLD}\E/$ENV{NEW}/g') $(q "$dest")"
   fi
+  # A brief an older cos start wrote ends in a profile's block, from its `## Profile: <name>` heading after the lead
+  # terms: it is cut, and the poteto lead's block goes in its place.
+  (( ! had )) || ! grep -qxE -- '## Profile: [a-z0-9-]+' "$dest" ||
+    step old-profile "M=$(q "$marker") perl -0pi -e $(q 's/\Q$ENV{M}\E.*?\n\K## Profile: [a-z0-9-]+\n.*//s') $(q "$dest")"
   if ! { (( had )) && grep -qxF -- "$profile_marker" "$dest"; }; then
     # The harness's overlay, then LEAD.md beside it; && fails the step on either.
     local fill=(-e "s#CHIEF#${parent:-none}#g" -e "s#PLUGIN#$plugin_dir#g")
@@ -402,6 +413,7 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
     q "${resume[@]}"; echo
     if (( ! dry )); then
       if "${resume[@]}" >/dev/null 2>"$errf"; then
+        name_lead
         remember_launch "$prev" || exit 1
         echo "cos-start: rex-agents resume reopened $lead: nothing to recover"
         exit 0

@@ -5,4 +5,4 @@ A task the chief owns itself (`ledger new` with no `--lead`) no longer reads as 
 not a lead named after the task,
 and `cos watches` and the `cos queue --serve` board show it as the chief's,
 never gone.
-`cos start` and `cos start --recover` on a task that names no lead now set `lead=<lead>`, so the lead they launch is supervised.
+`cos start` and `cos start --recover` on a task that names no lead now set `lead=<lead>`, so the lead they launch, resume or find live is supervised; on a task that names another lead they refuse.

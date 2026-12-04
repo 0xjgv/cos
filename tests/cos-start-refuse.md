@@ -11,6 +11,8 @@ a missing `--done` (with the usage, which `--help`, `-h` and no arguments print)
 no `LEDGER_DIR`,
 and `--profile`,
 with a name or none and under `--recover` too (naming the change: every lead is the poteto lead, and lean work goes to the harness's native subagents),
+and a task that names another lead,
+under `--recover` too (naming `ledger set <task> lead=` to clear it),
 each refuse.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
 read from a stub admin `/query`,
