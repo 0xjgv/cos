@@ -60,8 +60,8 @@ SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.
 SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
 # A project's codex hooks, the one part of a repo's tracked .codex/ not refused by its path: a file under hooks/ is
 # still refused by its name or its path there. The teammate's own folder gets no such exception, since a checkout
-# there would put its .git/config, which a snapshot never holds, in reach. The rest stays refused, since config.toml can hold a bearer token and history.jsonl what
-# the human pasted.
+# there would put its .git/config, which a snapshot never holds, in reach. The rest stays refused, since config.toml
+# can hold a bearer token and history.jsonl what the human pasted.
 CODEX_HOOKS = ".codex/hooks.json", ".codex/hooks/"
 # Tracked templates of an env file, which hold names and no values: an agy teammate may read them.
 TEMPLATES = {".env.example", ".env.sample", ".env.template"}
@@ -563,18 +563,18 @@ def plain(top, name):
 
 def secret(path, hooks=False):
     """Whether a file at path (relative, with /) has a path a SECRETS pattern matches, or a name or path one does but
-    for TEMPLATES, in any case, as a case-insensitive disk opens it. With hooks, a repo's tracked file under CODEX_HOOKS
-    is checked from each dir down instead."""
-    path = path.casefold()
-    if hooks and path == CODEX_HOOKS[0]:
+    for TEMPLATES by their exact name, in any case, as a case-insensitive disk opens it. With hooks, a repo's tracked
+    file under CODEX_HOOKS is checked from each dir down instead."""
+    folded = path.casefold()
+    if hooks and folded == CODEX_HOOKS[0]:
         return False
-    if hooks and path.startswith(CODEX_HOOKS[1]):
-        parts = path[len(CODEX_HOOKS[1]):].split("/")
+    if hooks and folded.startswith(CODEX_HOOKS[1]):
+        parts = path.split("/")[2:]
         return any(secret("/".join(parts[i:])) for i in range(len(parts)))
-    name = PurePosixPath(path).name
-    return (any(fnmatch.fnmatchcase(path, p) for p in SECRET_PATTERNS if "/" in p)
-            or name not in TEMPLATES and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(path, p)
-                                             for p in SECRET_PATTERNS if "/" not in p))
+    name = PurePosixPath(folded).name
+    return (any(fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS if "/" in p)
+            or PurePosixPath(path).name not in TEMPLATES
+            and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(folded, p) for p in SECRET_PATTERNS if "/" not in p))
 
 
 def secret_files(top):

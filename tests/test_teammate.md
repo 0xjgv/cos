@@ -36,7 +36,12 @@ Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged 
 It holds no file taken out of the index but kept on disk and no file under a tracked dir replaced by a link to outside the repo.
 It writes nothing through a link: a staged link that replaces a dir, or a dir that replaces a link HEAD has.
 The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's, and it is removed after the run, a failed run or a timeout, and one a killed run left at the next.
-Before codex or agy starts, one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/id_ed25519`, a staged `.aws/credentials`).
+Before codex or agy starts,
+one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/config`, a staged `.aws/credentials`),
+in any case (`SECRETS/Prod.PEM`, `.ſsh/config`, and `.env.EXAMPLE`, which is no template).
+All of a repo's `.codex/` is refused (`config.toml`, `history.jsonl`, `.env.example`) but its codex hooks, `.codex/hooks.json` and `.codex/hooks/`, which a repo may track and both harnesses then read;
+a file under `hooks/` is still refused by its name or by a path from any dir down (`stop/.aws/credentials`, a nested `.codex/hooks/`).
+The teammate's own folder has no hooks exception.
 An untracked `.env` and a tracked `.env.example` do not count.
 A credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
