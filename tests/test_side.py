@@ -205,6 +205,13 @@ class Render(unittest.TestCase):
                                                                              objects)]
         self.assertEqual(got, [(3, pr_url(3), "ready"), (10, pr_url(10), "in review"), (5, pr_url(5), "after b")])
 
+    def test_an_after_on_a_task_whose_pr_merged_ends_though_cos_has_not_closed_that_task_yet(self):
+        task = lambda tid, **f: {"id": tid, "title": tid, "state": "review", "fields": f}
+        found = {"tasks": [task("c", pr=pr_url(10)), task("a", pr=pr_url(5), after="c")], "requests": []}
+        objects = {("PR", pr_url(10)): {"last": pr_last(10, "c", state="MERGED")},
+                   ("PR", pr_url(5)): {"last": pr_last(5, "a", ready=True)}}
+        self.assertEqual([(r["number"], r["status"]) for r in side.merge_order(found, objects)], [(5, "ready")])
+
     def test_a_pr_the_human_rejected_at_its_head_is_sent_back_not_ready(self):
         found, objects = merge_fixture()
         verdicts = lambda task, sha, pr: {"reject"} if (task, sha, pr) == ("c", "a" * 40, pr_url(11)) else {"approve"}

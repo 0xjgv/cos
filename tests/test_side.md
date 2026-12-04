@@ -43,6 +43,7 @@ and below 60 columns the to-do's count line, the next row in two rows at most, t
 The merge order (`side.merge_order`, from a fixture board and Restate read): ready PRs first,
 then the rest by PR number,
 each after the listed task it waits on (`after=`, `wait_for`),
+an `after=` ending once that task's PR reads merged though the task is still open,
 a held PR `held`,
 one the human rejected at its head and PR `sent back` and ranked with those not ready,
 an unread one `not read`,

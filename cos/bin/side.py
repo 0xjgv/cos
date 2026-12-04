@@ -182,7 +182,7 @@ def merge_order(found, objects, verdicts=lambda task, sha, pr: set()):
     if not found:
         return []
     prs, waits, rows = board.reads(objects or {}, found["tasks"]), {}, []
-    for t, after, wait_for, wait_status in effects.open_rows(found):
+    for t, after, wait_for, wait_status in effects.open_rows(found, prs):
         waits[t.get("id")] = {after, wait_for if wait_status == "waiting" else None} - {None}
         try:
             f = t.get("fields") or {}
