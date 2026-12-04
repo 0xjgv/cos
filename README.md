@@ -903,7 +903,7 @@ While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core,
 where its lead would run,
 it prints the same promise with `load<N`,
 N the cap times the cores,
-since `cos check` starts to flake between 4 and 6 a core on a 12-core Mac mini (measured 2026-12-04: 12 of 12 checks passed at 3 to 4 a core, 3 of 5 at 4 to 6).
+since `cos check` starts to flake from about 4 a core.
 `--recover` skips both; `--dry-run` checks the queue and the cap's value but reads no load.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
