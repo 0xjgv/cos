@@ -1672,6 +1672,14 @@ class Questions(unittest.TestCase):
                 f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
             self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), warned, rules)
         self.assertEqual(question({"brief": str(tmp / "brief.md")}), warned)
+        # An empty worktree is none, never the chief's own directory, which may hold another task's file for the head.
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tmp)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question({"worktree": "", "brief": str(tmp / "brief.md")}), warned)
+        os.chdir(cwd)
         # Headers missing after a valid row, or (none) beside a rule: incomplete too.
         brief = {"worktree": str(tmp), "brief": str(tmp / "brief.md")}
         for text in (f'# sha: {"1" * 40}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',
@@ -1700,7 +1708,9 @@ class Questions(unittest.TestCase):
             f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\r\n(none)\n")
         self.assertEqual(question(brief), want)
         # A no-break space is no rule text, and a NUL after the Writers that ends Rules makes it another heading.
-        for rules in ("- R2: \xa0 | UNASKED", "(none)\n## Writers\0\n- R2: a 404 drops the row | UNASKED"):
+        # So is a citation of a NUL alone or rule text of a zero-width space.
+        for rules in ("- R2: \xa0 | UNASKED", "(none)\n## Writers\0\n- R2: a 404 drops the row | UNASKED",
+                      '- R2: a 404 drops the row | asked by: "\0"', "- R2: \u200b | UNASKED"):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
                 f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n", encoding="utf-8")
             self.assertEqual(question(brief), warned, rules)

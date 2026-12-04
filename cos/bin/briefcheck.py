@@ -5,8 +5,8 @@
 
 The file is a `# sha: <head>` line, then `## Rules`, `## Writers` and `## Deleting paths`, in that order. Rules holds
 `(none)` alone, or lines `- R<n>: <rule> | asked by: "<line>"` and `- R<n>: <rule> | UNASKED`; the other two sections
-go unread but for their headings. Each line loses its trailing ASCII blanks and CR; rule text and a citation need a
-character that is no blank in Unicode.
+go unread but for their headings. Each line loses its trailing ASCII blanks and CR; a Rules line holds no NUL, and
+its rule text and citation each need a character one can see (visible()).
 
 It prints, in the file's order, one event a line, its fields split by \\x1f:
   head <that it names another head, worded to follow the file's path>; the only event then
@@ -24,6 +24,11 @@ HEADERS = ("## Rules", "## Writers", "## Deleting paths")
 BLANKS = " \t\r\n\v\f"
 ROW = re.compile(r"- (R[0-9]+): (.*) \| (?:UNASKED|asked by: \"(.*)\")")
 SHAPE = '(none), - R<n>: <rule> | asked by: "<line>" nor - R<n>: <rule> | UNASKED'
+
+
+def visible(s):
+    """Whether s holds a character one can see: no blank, and no format or control character such as U+200B."""
+    return any(c.isprintable() and not c.isspace() for c in s)
 
 
 def parse(data, head):
@@ -60,7 +65,8 @@ def parse(data, head):
         if line == "(none)":
             none = True
             continue
-        if not m or not m[2].strip() or m[3] is not None and not m[3].strip() or re.search("[\udc80-\udcff]", line):
+        bad = "\0" in line or re.search("[\udc80-\udcff]", line)
+        if bad or not m or not visible(m[2]) or m[3] is not None and not visible(m[3]):
             events.append(("problem", f" has a Rules line that is neither {SHAPE}: {line}"))
             continue
         rows += 1

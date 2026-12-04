@@ -775,9 +775,11 @@ def unasked(item):
     if not gated:
         return ""
     missing = " No brief check names this head's rules."
+    if not worktree:  # Path("") is the chief's own directory, which may hold another task's file for this head
+        return missing
     try:
         events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
-    except (OSError, TypeError, ValueError):  # TypeError: no worktree
+    except (OSError, ValueError):
         return missing
     rules = {}
     for kind, *ev in events:

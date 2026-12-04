@@ -58,4 +58,7 @@ Headings are read with trailing blanks and a CR stripped: a `## Rules ` beside a
 so neither depends on the locale: blanks are ASCII alone,
 a heading after Rules that is not exactly `## Writers` (a no-break space or a NUL after it) fails,
 as does a header with a no-break space under `LANG=en_US.UTF-8`,
-and rule text or a citation that is only a no-break space is a malformed line.
+and rule text or a citation that is only a no-break space,
+a zero-width space or a NUL,
+or a NUL anywhere in a Rules line,
+is a malformed line.
