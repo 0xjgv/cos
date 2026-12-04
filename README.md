@@ -520,7 +520,7 @@ in place of the file's rules for it,
 `cos start --recover` included.
 So approving `limit_override=claude-fable-*:xhigh` lets that task run Fable at `xhigh` but not `max`; with two approvals for one model the higher holds.
 A `limit_override` field on the task allows nothing, and `ledger decide` refuses in an agent's session.
-Nor does an approved ask with options (`--option`) allow anything, since `cos queue` records picking any option as an approve, nor an approve with a reason, since the chief's question records your own typed answer as one: approve it plainly.
+Nor does an approved ask with options (`--option`) allow anything, since `cos queue` records picking any option as an approve, nor an approve with a reason, since the asker's question records your own typed answer as one: approve it plainly.
 `cos profile` has no task, so you raise its caps by editing the file.
 
 `claude-2*`, `claude-instant-*` and `claude-3-*` are retired (`RETIRED` in `cos/bin/profiles.py`), refused at any effort.
