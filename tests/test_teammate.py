@@ -981,6 +981,18 @@ class ParallelTest(StateTest):
         self.assertEqual(left(self.runs), [])
         self.assertEqual((self.memory / "MEMORY.md").read_text(), index)
 
+    def test_a_run_empties_each_other_slots_dir_no_run_holds_and_leaves_a_held_ones_alone(self):
+        # Slots go lowest free first, so a killed run's dir in a higher slot is seldom taken again.
+        for path in ("1/snapshots/live/FACT.txt", "2/snapshots/left/FACT.txt", "3/memory/MEMORY.md"):
+            (self.runs / path).parent.mkdir(parents=True)
+            (self.runs / path).write_text("x\n")
+        held = (self.runs / "1.lock").open("a")  # a live run's
+        self.addCleanup(held.close)
+        teammate.fcntl.flock(held, teammate.fcntl.LOCK_EX)
+        self.at_once(lambda memory: None)
+        self.assertEqual(left(self.runs), [self.runs / "1/snapshots"])
+        self.assertEqual((self.runs / "1/snapshots/live/FACT.txt").read_text(), "x\n")
+
     def test_a_harness_whose_cos_was_killed_keeps_its_slot_and_dir_until_it_ends(self):
         # An flock is the open file's: the harness shares its cos's, so the slot stays taken while the harness runs.
         bin_dir, pid = self.tmp / "bin", self.tmp / "harness.pid"
@@ -1121,16 +1133,20 @@ class ParallelTest(StateTest):
         (self.memory / ".git/HEAD").write_text("ref: refs/heads/main\n")
         (self.memory / "sub/.git").mkdir(parents=True)
         (self.memory / "sub/.git/id_rsa").write_text("PRIVATE KEY\n")
+        (self.memory / "docs/.Git").mkdir(parents=True)  # a disk that ignores case takes it for .git
+        (self.memory / "docs/.Git/id_rsa").write_text("PRIVATE KEY\n")
         copied = []
 
         def writes(memory):
             copied.append(sorted(p.relative_to(memory).as_posix() for p in memory.rglob("*")))
             (memory / ".git").mkdir()
             (memory / ".git/config").write_text("[core]\n")
+            (memory / "sub/.Git").mkdir(parents=True)
+            (memory / "sub/.Git/config").write_text("[core]\n")
         self.at_once(writes)
         self.assertEqual(copied, [["MEMORY.md", "tables.md"]])
         self.assertEqual(sorted(p.relative_to(self.memory).as_posix() for p in self.memory.rglob("*") if p.is_file()),
-                         [".git/HEAD", "MEMORY.md", "sub/.git/id_rsa", "tables.md"])
+                         [".git/HEAD", "MEMORY.md", "docs/.Git/id_rsa", "sub/.git/id_rsa", "tables.md"])
 
     def test_a_file_whose_name_a_save_draws_for_its_temp_stays(self):
         taken = uuid.UUID(int=1)
@@ -1158,7 +1174,7 @@ class ParallelTest(StateTest):
         self.assertEqual({p.name: p.read_text() for p in self.memory.iterdir()},
                          {"MEMORY.md": "- [tables](tables.md): where the tables live\n", "Tables.md": "orders: db1\n"})
 
-    def test_a_saved_note_keeps_its_permissions_a_new_one_its_copys_and_a_runs_dir_is_its_owners_alone(self):
+    def test_a_saved_note_keeps_its_permissions_a_new_one_its_copys_less_the_umask_and_a_runs_dir_is_its_owners_alone(self):
         self.addCleanup(os.umask, os.umask(0o022))
         (self.memory / "tables.md").chmod(0o600)
         modes = []
@@ -1168,10 +1184,12 @@ class ParallelTest(StateTest):
             (memory / "tables.md").write_text("orders: db2\n")
             (memory / "keys.md").write_text("vault: kv/ds\n")
             (memory / "keys.md").chmod(0o600)
+            (memory / "jobs.md").write_text("nightly: 02:00\n")
+            (memory / "jobs.md").chmod(0o664)
         self.at_once(edits)
-        tables, keys = self.memory / "tables.md", self.memory / "keys.md"
-        self.assertEqual((modes, tables.read_text(), tables.stat().st_mode & 0o777, keys.stat().st_mode & 0o777),
-                         ([0o700], "orders: db2\n", 0o600, 0o600))
+        tables, keys, jobs = (self.memory / f"{name}.md" for name in ("tables", "keys", "jobs"))
+        self.assertEqual((modes, tables.read_text(), *(note.stat().st_mode & 0o777 for note in (tables, keys, jobs))),
+                         ([0o700], "orders: db2\n", 0o600, 0o600, 0o644))
 
     def test_a_note_whose_name_takes_255_bytes_is_saved(self):
         name = "n" * 252 + ".md"

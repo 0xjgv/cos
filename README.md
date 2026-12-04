@@ -571,7 +571,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An answer takes minutes, 30 at most: an agent runs it in the background.
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Run at once: up to 4 runs of one teammate (`RUNS` in `cos/teammate.py`) run at once on a machine, and another waits for one of them to end.
-  Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link, nothing under a `.git`) that its harness reads and alone writes.
+  Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link, nothing under a `.git` in any case) that its harness reads and alone writes.
   Every slot's dir exists before any run starts, so a codex fence, which denies what exists as codex starts, denies each other run's, one that starts later included.
   A claude run's settings deny an `Edit` of `memory/` itself, so an `Edit` grant in the teammate's own `.claude/settings.json` cannot write there while another run merges.
   When the run ends, answered or not, what it changed in that copy merges into `memory/` under `run.lock`.
@@ -579,10 +579,10 @@ The asker decides whether a question continues an earlier answer's thread; any o
   A note it removed goes only while `memory/` still holds that version, never one the merge could not read in the copy, and a dir that leaves empty goes with it.
   Removals go first, so a note can take the place of a dir of notes, or of one whose name differs only in case on a disk that ignores case.
   A note whose path in `memory/` the merge cannot read is left as it is, with one stderr line.
-  The merge writes nothing through a link in `memory/`, keeps a note's permissions, gives a new note its copy's, and then empties the run's dir.
+  The merge writes nothing through a link in `memory/`, keeps a note's permissions, gives a new note its copy's less the umask's bits, and then empties the run's dir.
   A resumed thread's prompt names its run's copy, since its earlier turns may name another run's: without that, a resumed agy run tried a write its settings refuse and failed (measured on agy 1.5.24).
   The harness holds its slot's lock too, so when its `cos teammate ask` is killed, the slot and its dir stay the harness's until it ends.
-  The next run to take that slot then empties its dir, the killed run's notes unsaved.
+  Each run's start empties every other slot's dir no run holds, so the next run after the harness ends empties the killed run's, its notes unsaved.
   A run's start also removes an older cos's scratch, `tmp/`, `snapshots/` and `agy/` in the state folder, a read-only dir in it included, and names on stderr what it cannot.
 - Continue: `ask --thread <id>` resumes that session when an answer on it was logged less than a day ago; if the resumed run fails, the question is answered fresh once.
   An unknown or older id answers fresh, with one note on stderr.

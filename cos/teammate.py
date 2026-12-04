@@ -666,15 +666,15 @@ def clear(folder):
 def regular_files(top):
     """({path under top: its bytes}, {path under top it could not read}, {path under top: its permission bits}): each
     regular file in top and the dirs under it, each opened without following a link, so a link, FIFO or device a run
-    left in its copy reads as nothing, and nothing under a `.git`, which the secret scan skips (secret_files); and
-    each file or dir whose open or read failed (`.` for top), so a note there is not taken for one the run removed.
-    ({}, set(), {}) when top is missing."""
+    left in its copy reads as nothing, and nothing under a `.git` in any case (a disk may ignore case), which the
+    secret scan skips (secret_files); and each file or dir whose open or read failed (`.` for top), so a note there is
+    not taken for one the run removed. ({}, set(), {}) when top is missing."""
     found, unread, modes = {}, set(), {}
 
     def walk(folder, prefix):
         with os.scandir(folder) as listed:
             entries = [(e.name, e.is_dir(follow_symlinks=False)) for e in listed
-                       if not e.is_symlink() and e.name != ".git"]
+                       if not e.is_symlink() and e.name.lower() != ".git"]
         for name, is_dir in entries:
             try:
                 fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | (os.O_DIRECTORY if is_dir else 0),
@@ -708,7 +708,7 @@ def regular_files(top):
 def put(memory, name, data, mode):
     """memory/name holds data, or is gone when data is None. Refused when memory or a dir on the way is a link, so
     nothing is written through one; a new file replaces the old, so a link there is replaced, never followed, and
-    keeps an old note's permissions, else takes mode."""
+    keeps an old note's permissions, else takes mode as a plain create does, less the umask's bits."""
     target = memory / name
     if memory.is_symlink() or target.parent.resolve() != memory.resolve() / PurePosixPath(name).parent:
         raise OSError(f"a link lies on the way to {target}")
@@ -719,14 +719,13 @@ def put(memory, name, data, mode):
     while True:  # a name already there is another's, never ours to remove
         fresh = target.parent / f".cos-{uuid.uuid4().hex[:12]}"  # short: a note's own name may take all 255 bytes
         with contextlib.suppress(FileExistsError):
-            fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            fd = os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
             break
     try:
         with open(fd, "wb") as f:
             with contextlib.suppress(FileNotFoundError):
                 if stat.S_ISREG(old := os.lstat(target).st_mode):
-                    mode = stat.S_IMODE(old)
-            os.fchmod(f.fileno(), mode)
+                    os.fchmod(f.fileno(), stat.S_IMODE(old))
             f.write(data)
         os.replace(fresh, target)
     except OSError:
@@ -779,11 +778,11 @@ def scratch(name, memory):
     fd of that slot's lock, which the harness holds too (run): the dir's memory/ a copy of the regular files in memory
     (the teammate's memory/), each harness's one write. When the run ends, answered or not (a note saved before a
     failure still holds), what it changed there merges into memory (merge) and the dir is emptied. A killed run's
-    dir is emptied, its notes unsaved, by the next run to take its slot, once its harness ended too. Every slot's dir
-    is made before any run takes one, so a codex fence, which denies what exists as codex starts (beside), denies each
-    other run's. The run holds run.lock while it copies and while it merges, so a copy never reads half a merge, nor
-    memory while an older cos writes it: that holds run.lock for its whole run, with its scratch in tmp/, snapshots/
-    and agy/ of the state folder, which go under it."""
+    dir is emptied, its notes unsaved, by the next run to start once its harness ended too, as each run empties every
+    slot's dir no run holds. Every slot's dir is made before any run takes one, so a codex fence, which denies what
+    exists as codex starts (beside), denies each other run's. The run holds run.lock while it copies and while it
+    merges, so a copy never reads half a merge, nor memory while an older cos writes it: that holds run.lock for its
+    whole run, with its scratch in tmp/, snapshots/ and agy/ of the state folder, which go under it."""
     folder = state(name)
     runs = folder / "runs"
     for i in range(RUNS):
@@ -798,6 +797,10 @@ def scratch(name, memory):
                         legacy.rmdir()
                     except OSError as e:
                         print(f"cos teammate: {legacy} not removed: {e}", file=sys.stderr, flush=True)
+            for i in range(RUNS):
+                if runs / str(i) != own:
+                    with contextlib.suppress(BlockingIOError), locked(runs / f"{i}.lock", fcntl.LOCK_NB):
+                        clear(runs / str(i))
             clear(own)
             (own / "memory").mkdir()
             base, _, _ = regular_files(memory)

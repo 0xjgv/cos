@@ -42,24 +42,24 @@ Its git log is HEAD's commit alone, with no older blob, stash, tag, remote or re
 Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged change and remote alone.
 It holds no file taken out of the index but kept on disk and no file under a tracked dir replaced by a link to outside the repo.
 It writes nothing through a link: a staged link that replaces a dir, or a dir that replaces a link HEAD has.
-The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's (and its memory copy's to `memory/`), and it is removed after the run, a failed run or a timeout, and one a killed run left goes with that run's dir at the next run in its slot.
+The prompt names it as a copy of the repo, the answer's paths are rewritten to the repo's (and its memory copy's to `memory/`), and it is removed after the run, a failed run or a timeout, and one a killed run left goes with that run's dir at the next run.
 Before codex or agy starts, one message refuses a credential in HEAD or a tracked change by its name (under `venv` too, or deleted but not committed) or by a path a home-dir deny names (`.netrc` anywhere, `.ssh/id_ed25519`, a staged `.aws/credentials`).
 An untracked `.env` and a tracked `.env.example` do not count.
 A credential in the teammate's folder or in its run's copy of `memory/` (taken out of `memory/` after the copy), a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
 Asks to one teammate run at once, each on its own copy of `memory/` in its slot's `runs/<i>` of its state folder, emptied when it ends.
 Two runs that save notes at once keep both notes and both index lines, merged by `git merge-file --union`.
 A note a run removes goes while `memory/` holds what the run was given, and stays when another run changed it meanwhile.
-A killed run's dir is emptied, its notes and snapshot unsaved, by the next run in its slot, while a live run's stays.
+A killed run's dir is emptied, its notes and snapshot unsaved, by the next run to start, in its slot or another, while a dir whose slot a run holds stays.
 A harness whose `cos` was killed keeps its slot and dir until it ends: the next run takes another slot, and once the harness ends, that one.
 A run past `RUNS` at once waits until one of them ends.
 A link or FIFO a run leaves in its copy saves nothing it points to.
 Nothing is written through a link in `memory/`: a note saved at a link's path replaces the link, and one under a linked dir is one stderr line, unsaved.
 A note or dir of the copy the merge cannot read (mode 000) is kept, not removed, and the closed dir is emptied with the rest.
 A note `memory/` cannot read when the run ends (mode 000) is left as it is, with one stderr line.
-Nothing under a `.git` in `memory/` is copied to a run, and nothing a run writes under one is saved.
+Nothing under a `.git` in `memory/`, `.Git` included, is copied to a run, and nothing a run writes under one is saved.
 A file whose name a save draws for its temp stays.
 A note that replaces a dir of notes is saved, as is one renamed only in case, where the disk ignores case.
-A saved note keeps its permissions (0600), a new note takes its copy's (0600 under umask 022), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
+A saved note keeps its permissions (0600), a new note takes its copy's less the umask's bits (0600 stays 0600 and 0664 saves 0644 under umask 022), a run's dir is its owner's alone (0700), and a note whose name takes 255 bytes saves.
 A run's start removes an older cos's `tmp/`, `snapshots/` and `agy/` in the state folder, a read-only subtree included, and a relative `COS_STATE` reaches the harness as an absolute path.
 What of them it cannot remove is one stderr line, and the run goes on.
 `cos teammate tidy`, from any cwd, prints `nothing to tidy` and runs nothing until a lesson waits or `MEMORY.md` passes 200 lines.
