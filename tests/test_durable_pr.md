@@ -46,6 +46,7 @@ the last leaving it no state,
 a session packet's `round <k>` line from 2 (no chief told at 3) and a green read starting the rounds over,
 an earlier build's state (entries with no `owner`, a `pending` with no `phase`, its `delivered` and `wake`, an ack timer given the whole pending, the PR's `popped` and `rerequested` marks) read as before,
 the old wake fields built into `wakes` and cleared,
+by a `decline` too,
 the marks moved to the duty `Owner` and the entries rewritten by the next write,
 a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` to or never answered retried for that subscriber only, the PR leaving the poller once every one is told and a `prune` scheduled),
 `prune` clearing only an ended PR,
@@ -146,7 +147,7 @@ a push answering a missed wake making the pusher the owner;
 a push from before the offer answering nothing;
 an offer queued before its wake was answered not delivered by `Owner.offer`;
 a `--take` from a session already active getting the missed wake;
-an earlier build's missed wake answered by its session's push or late ack.
+an earlier build's missed wake answered, once a read built its record, by its session's push or late ack.
 With a 3 s ack timer: a read moved past a held wake leaving its timer nothing to hand on;
 a missed conflict still waking after a read that could not tell mergeable;
 a wake read again after a read moved past it failing over once its first ack delay is up;

@@ -132,13 +132,14 @@ def unwatch_key(ctx):
 
 
 async def load(ctx) -> dict:
-    """The PR's wake records (ingress.wakes_of); the fields an earlier build kept them in go once they are built."""
-    state = {name: await ctx.get(name) for name in ("wakes", "subscribers", *LEGACY)}
-    wakes = wakes_of(state)
+    """The PR's wake records (ingress.wakes_of); the fields an earlier build kept them in go once `wakes` holds what
+    they built, so a shared read (PR.get) finds the one or the other."""
+    state = {name: await ctx.get(name) for name in ("wakes", "subscribers", "last", *LEGACY)}
+    wakes = wakes_of(state, await ctx.time())
     if any(state[name] is not None for name in LEGACY):
+        await save(ctx, wakes)
         for name in LEGACY:
             ctx.clear(name)
-        await save(ctx, wakes)
     return wakes
 
 
@@ -493,7 +494,7 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
     conv = arg.get("conv") if isinstance(arg, dict) else None
     if not isinstance(arg, dict) or not (conv is None or conversation(conv)):
         raise restate.TerminalError(f"PR.decline: {arg!r} is not {{\"conv\": <conversation or null>}}")
-    subs = await entries_of(ctx)
+    subs, wakes = await entries_of(ctx), await load(ctx)
     declined = [dict(s, status="declined") if conv in (None, s["owner"]) else s for s in subs]
     if conv and not any(conv in (s["owner"], s["conv"]) for s in subs):
         declined.append(dict(subscriber({"conv": conv, "via": "unwatch"}, iso(await ctx.time())), status="declined"))

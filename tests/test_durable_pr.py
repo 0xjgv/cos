@@ -884,6 +884,8 @@ class AnsweredTests(Wakes, unittest.TestCase):
                 self.seed(n, {"subscribers": [gone], "last": dict(s, read_at="2026-11-01T00:00:00Z"),
                               "missed": packet, "wake": packet, "delivered": {s["wake_key"]: conv(n, 1)},
                               "notified": {s["sha"]: True}})
+                self.observe(n)  # builds its record: its send time unknown, a push from then on answers it
+                time.sleep(1)
                 if answer == "push":
                     self.push(n, 1, "bbbbbbb2")
                 else:
@@ -1326,6 +1328,19 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual((st["owner"], self.wake(214)["phase"], [e.split()[1] for e in self.sends(214)]),
                          (conv(214, 2), "held", ["a214/s2"]))
         self.assertEqual([k for k in ingress.LEGACY if k in st], [], "the old fields went into wakes")
+
+    def test_a_decline_builds_wakes_from_an_earlier_builds_fields_too(self):
+        s = pr_state(217)
+        old = [dict(sub(217, k), owner=conv(217, k), status="active", since="2026-11-01T00:00:00Z", push=None,
+                    offline=None) for k in (1, 2)]
+        self.put(217, lambda st: st.update(
+            subscribers=old, last=dict(s, read_at="2026-11-01T00:00:00Z"), owner=conv(217, 1),
+            pending={"key": s["wake_key"], "to": conv(217, 1), "at": "2026-11-01T00:00:00Z", "gen": "inv_old"},
+            wake={"key": s["wake_key"], "packet": "WAKE ci-failed · PR #217"}))
+        self.assertEqual(self.call(217, "decline", {"conv": conv(217, 2)}), {"changed": True})
+        st = self.state(217)
+        self.assertEqual([k for k in ingress.LEGACY if k in st], [], "the old fields went into wakes")
+        self.assertEqual((self.wake(217)["phase"], self.wake(217)["to"], st["owner"]), ("held", conv(217, 1), conv(217, 1)))
 
     def test_an_old_lead_entry_keeps_delivering_to_its_conversation(self):
         url, s = URL.format(215), pr_state(215)
