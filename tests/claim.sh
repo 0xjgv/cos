@@ -147,6 +147,7 @@ hook "-qn after a hookless push" s-14 "$tmp/wt" "git push -qn origin $branch"
 hook "--dr after a hookless push" s-14 "$tmp/wt" "git push --dr origin $branch"
 hook "--dry-ru after a hookless push" s-14 "$tmp/wt" "git push --dry-ru origin $branch"
 hook "--no-dry-run -n after a hookless push" s-14 "$tmp/wt" "git push --no-dry-run -n origin $branch"
+hook "-n --push-opt --no-dry-run after a hookless push" s-14 "$tmp/wt" "git push -n --push-opt --no-dry-run origin $branch"
 none "a dry run pushes nothing" 3
 git -C "$tmp/wt" commit -q --allow-empty -m negated
 hook "-n --no-dry-run pushes" s-16 "$tmp/wt" "git push -n --no-dry-run origin $branch"

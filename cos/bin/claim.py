@@ -169,8 +169,8 @@ def git_push(words, here):
         i += 1
     if words[i:i + 1] != ["push"]:
         return None
-    # git takes a long option's unambiguous prefix (--dr, --dry-ru, --no-dr), and the last of --dry-run, its
-    # negation and -n wins.
+    # git takes a long option's unambiguous prefix (--dr, --dry-ru, --no-dr, --push-opt <value>), and the last of
+    # --dry-run, its negation and -n wins.
     args, value, dry = [], False, False
     for w in words[i + 1:]:
         if value:
@@ -181,7 +181,7 @@ def git_push(words, here):
             dry = True
         elif w.startswith("--no-dr") and "--no-dry-run".startswith(w):
             dry = False
-        elif w in PUSH_VALUE:
+        elif len(w) > 2 and any(o.startswith(w) for o in PUSH_VALUE):
             value = True
         elif re.fullmatch(r"-[^-].*", w):
             # A short-option group: -o takes the rest of the group, else the next word, as its value.
