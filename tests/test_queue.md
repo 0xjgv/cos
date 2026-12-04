@@ -153,3 +153,4 @@ A file whose first heading is not `## Rules` gets ` No brief check names this he
 It reads the file with `briefcheck.py`, as `cos evidence` does: a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL) warns, and so does rule text that is only a no-break space or a zero-width space, or a citation that is a NUL alone;
 an empty `worktree` warns too, never reading the chief's own directory, as does a terminal escape in a Rules line;
 a `worktree` or `brief` that is no string warns for its own item and leaves the other items' questions be.
+A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, base and head the dialog reads the question's own.

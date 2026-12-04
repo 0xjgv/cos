@@ -1776,6 +1776,12 @@ class Questions(unittest.TestCase):
             f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n")
         self.assertEqual(question({"worktree": "", "brief": str(tmp / "brief.md")}), warned)
         os.chdir(cwd)
+        # A rule that ends in another PR, base and head: the dialog still reads the PR the question shows last.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: see https://x/2 into x at {'2' * 40} | UNASKED\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n")
+        shown = [m.groups() for m in review_queue.SHOWN.finditer(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}))]
+        self.assertEqual(shown[-1], ("https://github.com/o/r/pull/1", "main", "1" * 40))
         # A stored worktree or brief that is no string warns for its own item and leaves the others' questions be.
         for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7},
                        {"worktree": str(tmp), "brief": 0}):

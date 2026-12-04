@@ -150,7 +150,8 @@ REJECTED_HERE = "rejected in the dialog"
 MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
 VERIFIED = "Merge when verified"
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
-SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\. ")
+# Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
+SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
 LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
 WAITS = "standing-waits:"  # its note of what it waits on: standing-waits:<seq>@<sha7>: why
