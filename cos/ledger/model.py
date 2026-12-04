@@ -31,8 +31,9 @@ class State:
         self.items = {}
         self.history = {}
         self.moves = {}
-        # (task, field of WAITS) set since the task's last item keyed fired:<task>: each set of the field arms it once.
-        self.unfired = set()
+        # (task, field of WAITS): the seq of the event that set the field since the task's last item keyed
+        # fired:<task>. Each set arms it anew, to the same value too, so ledger fire names the setting it judged.
+        self.armed = {}
         self.head = 0
 
     def inbox(self, name=None):
@@ -74,11 +75,16 @@ def _apply(s, e):
 def _new(s, e, lead):
     s.tasks[e["task"]] = {"id": e["task"], "title": e["title"], "state": "todo", "lead": lead,
                           "fields": dict(e.get("fields") or {}), "created": e["at"], "updated": e["at"]}
-    s.unfired.update((e["task"], f) for f in WAITS if (e.get("fields") or {}).get(f))
+    s.armed.update(((e["task"], f), e["seq"]) for f in WAITS if (e.get("fields") or {}).get(f))
 
 
 def is_request(t):
     return t["fields"].get("kind") == "request"
+
+
+def leads(s):
+    """How many open tasks have a lead, as leads<N counts them: a request is no lead's task."""
+    return sum(1 for t in s.tasks.values() if t["lead"] and not is_request(t) and t["state"] not in ENDED)
 
 
 def request_views(s):
@@ -88,7 +94,7 @@ def request_views(s):
         kids.setdefault(c["fields"].get("request"), []).append(c)
     for i in s.items.values():
         items.setdefault(i["task"], []).append(i)
-    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []), (t["id"], "when") in s.unfired)
+    return {t["id"]: request_view(t, kids.get(t["id"], []), items.get(t["id"], []), (t["id"], "when") in s.armed)
             for t in s.tasks.values() if is_request(t)}
 
 
@@ -123,9 +129,9 @@ def _set(s, e, fields):
         t["fields"].pop("lead_profile", None)
     for f in WAITS:
         if fields.get(f):
-            s.unfired.add((t["id"], f))
+            s.armed[t["id"], f] = e["seq"]
         elif f in fields:
-            s.unfired.discard((t["id"], f))
+            s.armed.pop((t["id"], f), None)
     for key, value in fields.items():
         if key in ("state", "lead", "title"):
             t[key] = value or None
@@ -140,11 +146,16 @@ def _set(s, e, fields):
 
 
 def _ask(s, e, to, text, options):
+    if e.get("key") == f"fired:{e.get('task')}":
+        # One FIRED item per task is open: the new one stands for the task's trigger now.
+        for i in s.items.values():
+            if i["key"] == e["key"] and i["status"] == "open":
+                i.update(status="closed", answer=f"superseded by #{e['seq']}", by=e.get("actor"), answered=e["at"])
+        for f in WAITS:
+            s.armed.pop((e["task"], f), None)
     s.items[e["seq"]] = {"n": e["seq"], "task": e.get("task"), "from": e.get("actor"), "to": to, "text": text,
                          "options": options, "at": e["at"], "status": "open", "answer": None, "by": None,
                          "seen": False, "key": e.get("key")}
-    if e.get("key") == f"fired:{e.get('task')}":
-        s.unfired.difference_update((e["task"], f) for f in WAITS)
 
 
 def _answer(s, e, n, text):

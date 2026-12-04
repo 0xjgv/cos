@@ -39,7 +39,7 @@ An explicit close stands with no owner, then an open ask waits on whom it asks, 
 `--when` stores a request's terms,
 its spaces collapsed,
 on a promise or a human's request,
-a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not) included,
+a `<ledger>/<task>` term on a task in a ledger beside this one (a sibling directory holding `events.jsonl`, its name dotted or not, or 71 characters long as `cos chief` names a second harness's) included,
 a PR URL pasted with a trailing `/`,
 `/files` or `#issuecomment-1` kept as the PR's own,
 and refuses with `bad_when`,
@@ -54,16 +54,26 @@ a `<ledger>/<task>` term on a ledger not beside it (no directory, or one without
 A request with an unfired `when` is `held` by `cos`, its `when` on the board and after its title in the `requests:` block, where it would be the chief's: an open ask or a live child comes first and it is held again once they end;
 fired, it waits on the driver, then is the chief's once answered, its `when` kept;
 a done child closes it and a cleared `when` hands it to the chief.
-`fire` (what `cos promises --auto` writes) opens one item for the driver from its actor,
+`ledger board --json` gives each request with a `when` and each task `armed`, the seq of the event that set its `when` or `wait_for` (`null` once it fired), and `leads`, the open tasks with a lead, a request with one left out.
+`fire --armed <seq>` (what `cos promises --auto` writes) opens one item for the driver from its actor,
 keyed `fired:<task>`,
+its text composed as it writes: `FIRED <req>: <text> (when <terms>)` with the request's text as edited since,
+cut at 2000 characters with a pointer to `ledger show`,
 and refuses with `not_due`,
 writing nothing,
 while a local task term has not ended,
+one named by its ledger's own directory (`ledger/build`) too,
 while `leads<N` does not hold,
-for a `when` other than the request's now,
+counted as the board counts it,
+for a setting other than the request's now (its `when` cleared and set again to the same terms),
 once it fired (its item open or answered),
 on a task term reopened since and on a request a child finished (`done`);
 a `when` set again after it fired holds the request again and fires once more;
-on a blocked task (named `123`) it fires its `wait_for` once its dependency ends, refuses another value, and once it fired, and fires again once its `wait_for` is cleared and set again and the dependency ends again;
+on a blocked task (named `123`) it fires its `wait_for` once its dependency ends,
+its text saying `was dropped` for a dependency done,
+reopened and dropped since the caller read it,
+refuses once it fired,
+and fires again (`is done`) once its `wait_for` is cleared and set again and the dependency ends again;
 a `wait_for` on a task that is not blocked fires only once the task is blocked;
+a new `fired:<task>` item closes the one still open before it (`superseded by #<n>`, by its actor) and no other item on the task;
 an unknown task is `unknown_task`.

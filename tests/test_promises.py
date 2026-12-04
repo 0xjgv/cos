@@ -261,6 +261,8 @@ class Promises(unittest.TestCase):
         self.chief()
         q = self.promise("Start the guard lead", "queue<3")
         leads = self.promise("Start the reflow lead", "leads<2")
+        # A request with a lead is no lead's task, as the pass and the ledger's write both count.
+        self.l("set", leads, "lead=sam")
         load = self.promise("Rerun the flaky check", "load<4")
         self.l("new", "a", "A", "--lead", "ana")
         self.l("new", "b", "B", "--lead", "bo")
@@ -407,6 +409,91 @@ class Promises(unittest.TestCase):
         [(*_, text)] = self.fired(rid)
         self.assertEqual(text, f"FIRED {rid}: Check back on the release (when 2099-01-01T00:00Z)")
 
+    def test_a_when_set_again_to_the_same_terms_before_the_write_is_judged_anew(self):
+        self.chief()
+        rid = self.promise("Rerun the flaky check", "load<4")
+        run = effects.run
+
+        def rearm_first(*command, **kw):
+            # As the pass writes, after it judged load<4 held at load 1: the load rose to 10, and the chief cleared
+            # the when and set it again to the same terms, which have not held since.
+            if command[:2] == ("ledger", "fire") and self.load < 4:
+                self.load = 10.0
+                self.l("set", rid, "when=")
+                self.l("set", rid, "when=load<4")
+            return run(*command, **kw)
+        with mock.patch.object(effects, "run", rearm_first):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired(rid), self.sends(), self.status(rid)), ([], [], ("held", ["cos"])))
+        self.assertEqual(self.sweep("--auto"), "")
+        self.load = 1.0
+        self.assertIn(f"cos-x/{rid}: load<4 holds (load 1.0); fired: ", self.sweep("--auto"))
+        self.assertEqual(len(self.fired(rid)), 1)
+
+    def test_the_fired_text_is_what_the_ledger_holds_as_it_writes(self):
+        self.chief()
+        self.l("new", "dep", "Dep")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=dep")
+        self.l("set", "dep", "state=active")
+        self.l("set", "dep", "state=done")
+        rid = self.promise("Deploy A", "load<4")
+        run, edited = effects.run, []
+
+        def edit_first(*command, **kw):
+            # As the pass writes, after it read the board: the request's text edited, dep reopened and dropped.
+            if command[:2] == ("ledger", "fire") and not edited:
+                edited.append(command)
+                self.l("set", rid, "text=Deploy B")
+                self.l("set", "dep", "state=active")
+                self.l("set", "dep", "state=dropped")
+            return run(*command, **kw)
+        with mock.patch.object(effects, "run", edit_first):
+            out = self.sweep("--auto")
+        self.assertEqual(out.count("; fired: "), 2, out)
+        fired = self.fired(rid) + self.fired("next")
+        self.assertEqual([text for *_, text in fired],
+                         [f"FIRED {rid}: Deploy B (when load<4)",
+                          "FIRED next: dep was dropped; decide whether next still applies, and tell its lead."])
+        self.assertEqual(self.sends(), [f"me/cos-x-2@m {text} (inbox #{n})" for n, *_, text in fired])
+
+    def test_one_ledgers_reads_never_stand_for_the_next_ledgers(self):
+        self.chief()
+        a = self.ledger("cos-a")
+        self.promise("Start the guard lead", "queue<1", ledger=a)
+        rid = self.promise("Start the docs lead", "queue<2")
+        self.queue = [{"kind": "ready"}]
+
+        def rising(*args, **kw):
+            # cos-a's pass reads one PR waiting on the human; by cos-x's, three wait.
+            got = list(self.queue)
+            self.queue = [{"kind": "ready"}] * 3
+            return got, [], [], {}
+        with mock.patch.object(review_queue, "queue", rising):
+            self.assertEqual(self.sweep("--auto"), "")
+        self.assertEqual((self.fired(rid), self.sends()), ([], []))
+
+    def test_a_fired_item_still_open_when_its_task_fires_again_is_superseded(self):
+        self.chief()
+        for dep in ("build", "qa"):
+            self.l("new", dep, dep)
+            self.l("set", dep, "state=active")
+            self.l("set", dep, "state=done")
+        self.l("new", "next", "Next", "--lead", "bo")
+        self.l("set", "next", "state=active")
+        self.l("set", "next", "state=blocked", "wait_for=build")
+        self.assertIn("fired: ", self.sweep("--auto"))
+        # Waiting on qa now, the build item unanswered: the qa item supersedes it, so one fired:next item is open.
+        self.l("set", "next", "wait_for=qa")
+        self.assertIn("fired: ", self.sweep("--auto"))
+        [(old, *_), (new, *_)] = self.fired("next")
+        self.assertEqual([(i["n"], i["key"]) for i in json.loads(self.l("inbox", "--json"))], [(new, "fired:next")])
+        item = json.loads(self.l("show", f"#{old}", "--json"))
+        self.assertEqual((item["status"], item["answer"]), ("closed", f"superseded by #{new}"))
+        # A keyed retry finds the open one.
+        self.assertEqual(json.loads(self.l("ask", "next", "x", "--key", "fired:next", "--json"))["seq"], new)
+
     def test_a_request_a_child_finished_since_the_pass_read_it_does_not_fire(self):
         self.chief()
         rid = self.promise("Write the docs", "load<4")
@@ -423,12 +510,14 @@ class Promises(unittest.TestCase):
         self.l("new", "build", "Build it")
         self.l("set", "build", "state=dropped")
         rid = self.promise("Ship it", "build 2026-12-03T15:00Z")
+        # A term naming the task by this ledger's own name is a task here too.
+        own = self.promise("Ship it too", "cos-x/build 2026-12-03T15:00Z")
         before = self.board()
         self.l("set", "build", "state=todo")
         self.t = AT_1500
         with self.stale(before):
             self.assertEqual(self.sweep("--auto"), "")
-        self.assertEqual((self.fired(rid), self.sends()), ([], []))
+        self.assertEqual((self.fired(rid), self.fired(own), self.sends()), ([], [], []))
 
     def test_a_task_blocked_again_on_the_same_wait_for_fires_again(self):
         self.chief()
@@ -472,7 +561,7 @@ class Promises(unittest.TestCase):
         for where in (a, self.x):
             self.l("new", "build", "Build it", ledger=where)
             self.l("set", "build", "state=dropped", ledger=where)
-        stuck = self.promise("Write the docs", "build", ledger=a)
+        stuck = [self.promise("Write the docs", "build", ledger=a), self.promise("Ship the docs", "build", ledger=a)]
         rid = self.promise("Write the docs", "build")
         held = open(a / "lock", "a")
         self.addCleanup(held.close)
@@ -481,15 +570,27 @@ class Promises(unittest.TestCase):
         release = threading.Timer(15, fcntl.flock, (held, fcntl.LOCK_UN))
         release.start()
         self.addCleanup(release.cancel)
+        fires, run = [], effects.run
+
+        def counted(*command, **kw):
+            if command[:2] == ("ledger", "fire"):
+                fires.append(Path(kw["env"]["LEDGER_DIR"]).name)
+            return run(*command, **kw)
         began = time.monotonic()
-        with mock.patch.object(promises, "LEDGER_S", 1):
+        with mock.patch.object(promises, "LEDGER_S", 1), mock.patch.object(effects, "run", counted):
             out = self.sweep("--auto")
         self.assertLess(time.monotonic() - began, 10, out)
-        self.assertIn(f"cos-a/{stuck}: build holds (dropped); ledger fire failed, tried again next pass: ", out)
+        # One wait on the stuck ledger, not one per due item: its second waits for the next pass untried.
+        self.assertEqual(fires, ["cos-a", "cos-x"], out)
+        self.assertIn(f"cos-a/{stuck[0]}: build holds (dropped); ledger fire failed, so cos-a's other fires wait for "
+                      "the next pass: ", out)
+        self.assertNotIn(f"cos-a/{stuck[1]}", out)
         self.assertIn(f"cos-x/{rid}: build holds (dropped); fired: ", out)
-        self.assertEqual((self.fired(stuck, ledger=a), len(self.fired(rid))), ([], 1))
+        self.assertEqual(([self.fired(r, ledger=a) for r in stuck], len(self.fired(rid))), ([[], []], 1))
         fcntl.flock(held, fcntl.LOCK_UN)
-        self.assertIn(f"cos-a/{stuck}: build holds (dropped); fired: ", self.sweep("--auto"))
+        out = self.sweep("--auto")
+        for r in stuck:
+            self.assertIn(f"cos-a/{r}: build holds (dropped); fired: ", out)
 
     def test_the_read_only_pass_prints_what_it_would_fire_and_writes_and_sends_nothing(self):
         self.chief()
@@ -552,7 +653,11 @@ class Grammar(unittest.TestCase):
                           ("https://github.com/o/r/issues/7", "issues/7"), ("http://github.com/o/r/pull/7", "http:"),
                           ("queue<0", "queue<0"), ("leads<1.5", "leads<1.5"), ("queue<x", "queue<x"),
                           ("load<0", "load<0"), ("load>4", "load>4"), ("cos-y/", "cos-y/"), ("a/b/c", "a/b/c"),
-                          ("../qa", "../qa"), (".cos-y/qa", ".cos-y/qa")):
+                          ("../qa", "../qa"), (".cos-y/qa", ".cos-y/qa"), ("c" * 256 + "/qa", "c" * 256),
+                          # A dot segment would make the URL another PR's (/pull/12/../13 is #13): no guess.
+                          ("https://github.com/o/r/pull/12/../13", "pull/12/../13"),
+                          ("https://github.com/o/r/pull/12/./files", "pull/12/./files"),
+                          ("https://github.com/o/r/pull/12/%2E%2e/13", "pull/12/%2E%2e/13")):
             with self.subTest(text):
                 with self.assertRaises(ValueError) as caught:
                     when.parse(text)
@@ -561,6 +666,13 @@ class Grammar(unittest.TestCase):
     def test_a_ledger_name_may_hold_a_dot(self):
         import when
         self.assertEqual(when.parse("cos-app.codex/qa")[0].value, ("cos-app.codex", "qa"))
+
+    def test_a_ledger_name_may_be_as_long_as_its_directory_name(self):
+        # cos chief's second harness ledger: a 64-character cos-<repo dir>, then .claude.
+        import when
+        for name in ("cos-" + "r" * 60 + ".claude", "c" * 255):
+            with self.subTest(len(name)):
+                self.assertEqual(when.parse(f"{name}/qa")[0].value, (name, "qa"))
 
     def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own(self):
         import when

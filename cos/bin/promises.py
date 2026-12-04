@@ -8,15 +8,18 @@
 A held promise is a request whose when (when.py) has not fired since it was set: `cos board` reads it held, owned by
 cos. Its terms read the ledger's board (a task, a task in another ledger here, leads<N), the PR's object through the
 ingress (PR.get on COS_RESTATE_INGRESS, as cos watchdog reads it), cos queue (its ready and stalled items, as cos start
-counts them against COS_QUEUE_MAX), the clock and this machine's load average. A term that cannot be read does not
-hold this pass, and its line says why; one ledger's failure never stops the others.
+counts them against COS_QUEUE_MAX), the clock and this machine's load average, each at most once per ledger a pass. A
+term that cannot be read does not hold this pass, and its line says why; one ledger's failure never stops the others.
 
-Firing runs `ledger fire`, which files one inbox item on the request for the driver, from cos and keyed fired:<req>,
-in one ledger write and only while the request is still held on the when this pass judged and each term the ledger
-judges itself (a task here, leads<N) still holds, so it fires once each time its when is set, whatever runs; then it
-rings the ledger's live chief at its address now (flag.ring, as cos tell does). With no live chief the item waits in
-the inbox, which the chief reads at its next start. A blocked task whose wait_for task is done or dropped fires the
-same way, keyed fired:<task>. Nothing of a promise lives outside its ledger, so a chief restart loses none.
+Firing runs `ledger fire` on the set the pass judged (the board's armed: the seq of the event that set the when),
+which files one inbox item on the request for the driver, from cos and keyed fired:<req>, in one ledger write and
+only while that set still arms the when, the request is still held, and each term the ledger judges itself (a task
+here, leads<N) still holds, so it fires once each time its when is set, whatever runs. The ledger composes the item's
+text from what it holds as it writes; this rings the ledger's live chief with it at its address now (flag.ring, as
+cos tell does). With no live chief the item waits in the inbox, which the chief reads at its next start. A blocked
+task whose wait_for task is done or dropped fires the same way, keyed fired:<task>. A ledger whose `ledger fire`
+fails (its lock held past LEDGER_S) fires nothing more that pass. Nothing of a promise lives outside its ledger, so a
+chief restart loses none.
 
 Runs under the system python3 (3.9); stdlib only."""
 import json
@@ -36,14 +39,16 @@ from claim import state_root
 
 USAGE = "usage: cos promises [--auto]"
 ENDED = ("done", "dropped")
-# A pasted log can be a request's text: an item and its ring carry this much of it, then point at `ledger show`.
-TEXT_MAX = 2000
 # A ledger command's limit, so a ledger whose lock another process holds waits for the next pass and the others run.
 LEDGER_S = 20
 
 
 class Unread(Exception):
     pass
+
+
+class Stuck(Exception):
+    """ledger fire failed (its lock held past LEDGER_S, say): the ledger's other fires wait for the next pass."""
 
 
 def now():
@@ -85,7 +90,8 @@ def queue_size(_):
 
 
 def reader():
-    """One pass's read(fn, key): fn(key) at most once a pass, as (its value, None), or (None, why) when unread."""
+    """One ledger's read(fn, key): fn(key) at most once a sweep, as (its value, None), or (None, why) when unread. Each
+    ledger reads afresh, so no ledger fires on what another read before it."""
     done = {}
 
     def read(fn, key):
@@ -98,8 +104,9 @@ def reader():
     return read
 
 
-def judge(term, here, read):
-    """(whether term holds now, what was read); (None, why) when it cannot be read. here is its ledger's board."""
+def judge(term, label, here, read):
+    """(whether term holds now, what was read); (None, why) when it cannot be read. here is its ledger's board, and
+    label that ledger's name, so <label>/<task> is a task here."""
     kind, value = term.kind, term.value
     if kind == "time":
         left = value - now()
@@ -108,8 +115,7 @@ def judge(term, here, read):
         load = os.getloadavg()[0]
         return load < value, f"load {load:.1f}"
     if kind == "leads":
-        n = sum(1 for t in here["tasks"] if t.get("lead") and t.get("state") not in ENDED)
-        return n < value, f"{n} open with a lead"
+        return here["leads"] < value, f"{here['leads']} open with a lead"
     if kind == "queue":
         n, why = read(queue_size, None)
         return (None, why) if why else (n < value, f"{n} wait on the human")
@@ -117,7 +123,7 @@ def judge(term, here, read):
         state, why = read(pr_state, value)
         return (None, why) if why else (state in ("MERGED", "CLOSED"), state.lower())
     ledger, tid = value
-    found, why = (here, None) if ledger is None else read(other_board, ledger)
+    found, why = (here, None) if ledger in (None, label) else read(other_board, ledger)
     if why:
         return None, why
     t = next((t for t in found["tasks"] if t.get("id") == tid), None)
@@ -126,73 +132,60 @@ def judge(term, here, read):
     return t.get("state") in ENDED, t.get("state")
 
 
-def message(env, tid, field, value, here):
-    """The FIRED item's text for tid's field, value: a request's own text, which `ledger show` reads (a req-<n> ID never
-    reads as an item's number), or what the chief does about the wait_for task that ended, as here, the board, reads
-    it."""
-    if field == "wait_for":
-        if next((t.get("state") for t in here["tasks"] if t.get("id") == value), None) == "dropped":
-            return f"FIRED {tid}: {value} was dropped; decide whether {tid} still applies, and tell its lead."
-        return f"FIRED {tid}: {value} is done; set {tid} active, clear wait_for and tell its lead."
-    shown = effects.read_json(lambda d: isinstance(d, dict) and isinstance(d.get("fields"), dict),
-                              "ledger", "show", tid, "--json", env=env, timeout=LEDGER_S)
-    if shown is None:
-        raise Unread(f"ledger show {tid} failed")
-    text = (shown["fields"].get("text") or "").strip()
-    text = text if len(text) <= TEXT_MAX else f"{text[:TEXT_MAX]}… (all of it: ledger show {tid})"
-    return f"FIRED {tid}: {text} (when {value})"
-
-
-def fire(ledger, tid, field, value, text):
-    """File text on tid for the driver with `ledger fire`, which files it in one write only while tid still waits on
-    field, still value and unfired since it was set, and each term the ledger judges holds (else it refuses with
-    not_due); then ring its chief. The line to print, or None when it is no longer due."""
-    ok, out, err = effects.run("ledger", "fire", tid, "--field", field, "--value", value, "--as", "cos", "--json",
-                               "--", text, env=dict(os.environ, LEDGER_DIR=ledger), timeout=LEDGER_S)
+def fire(ledger, tid, field, armed):
+    """File tid's FIRED item for the driver with `ledger fire`, which composes its text and files it in one write only
+    while the set event armed still arms tid's field, tid still waits on it, and each term the ledger judges holds
+    (else it refuses with not_due); then ring its chief with that text. The line to print, or None when it is no longer
+    due; Stuck when ledger fire failed."""
+    ok, out, err = effects.run("ledger", "fire", tid, "--field", field, "--armed", str(armed), "--as", "cos", "--json",
+                               env=dict(os.environ, LEDGER_DIR=ledger), timeout=LEDGER_S)
     if not ok:
         try:
             if json.loads(err)["error"] == "not_due":
                 return None
         except (ValueError, KeyError, TypeError):
             pass
-        return f"ledger fire failed, tried again next pass: {err.strip()}"
+        raise Stuck(f"ledger fire failed, so {Path(ledger).name}'s other fires wait for the next pass: {err.strip()}")
     e = json.loads(out)
     return "fired: " + flag.ring(ledger, e["seq"], f"{e['text']} (inbox #{e['seq']})")
 
 
 def waits(here):
     """Each held promise and each blocked task's wait_for on here, the ledger's board, as (its task, when or wait_for,
-    its value, whether it fired since it was set: a held promise has not)."""
-    return [(r["id"], "when", r["when"], False) for r in here.get("requests") or [] if r.get("status") == "held"] \
-        + [(t["id"], "wait_for", t["fields"]["wait_for"], bool(t.get("fired"))) for t in here["tasks"]
+    its value, the seq of the set that armed it: None once it fired since; a held promise has not)."""
+    return [(r["id"], "when", r["when"], r["armed"]) for r in here.get("requests") or [] if r.get("status") == "held"] \
+        + [(t["id"], "wait_for", t["fields"]["wait_for"], t.get("armed")) for t in here["tasks"]
            if (t.get("fields") or {}).get("wait_for") and t.get("state") == "blocked"]
 
 
-def sweep(ledger, read, auto):
+def sweep(ledger, auto):
     """One pass over the ledger: with auto, fire each wait whose terms all hold; else print each."""
-    label, env = Path(ledger).name, dict(os.environ, LEDGER_DIR=ledger)
+    label, env, read = Path(ledger).name, dict(os.environ, LEDGER_DIR=ledger), reader()
     here = effects.read_board(env)
     if here is None:
         print(f"{label}: ledger read failed")
         return
-    for tid, field, value, fired in waits(here):
-        if fired and auto:
+    for tid, field, value, armed in waits(here):
+        if armed is None and auto:
             continue
         try:
             terms = when.parse(value) if field == "when" else [when.Term("task", f"wait_for={value}", (None, value))]
-            checks = [(t, *judge(t, here, read)) for t in terms]
+            checks = [(t, *judge(t, label, here, read)) for t in terms]
             head = f"{label}/{tid}: " + ", ".join(
                 f"{t.text} {'unread' if holds is None else 'holds' if holds else 'waits'} ({what})"
                 for t, holds, what in checks)
-            if fired:
+            if armed is None:
                 print(f"{head}; fired already")
             elif not all(holds for _, holds, _ in checks):
                 if not auto or any(holds is None for _, holds, _ in checks):
                     print(f"{head}; waits")
             elif not auto:
                 print(f"{head}; would fire")
-            elif got := fire(ledger, tid, field, value, message(env, tid, field, value, here)):
+            elif got := fire(ledger, tid, field, armed):
                 print(f"{head}; {got}")
+        except Stuck as exc:  # one wait on a stuck ledger a pass, not one per due item
+            print(f"{head}; {exc}")
+            return
         except Exception as exc:  # the ledger's other waits run
             print(f"{label}/{tid}: check failed: {type(exc).__name__}: {exc}")
 
@@ -201,10 +194,9 @@ def main(argv):
     if argv not in ([], ["--auto"]):
         print(USAGE, file=sys.stderr)
         return 2
-    read = reader()
     for ledger in effects.ledgers()[1]:
         try:
-            sweep(ledger, read, argv == ["--auto"])
+            sweep(ledger, argv == ["--auto"])
         except Exception as exc:  # the next ledgers run
             print(f"{Path(ledger).name}: cos promises failed: {type(exc).__name__}: {exc}")
     return 0

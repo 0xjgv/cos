@@ -657,10 +657,13 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "build", "Build it")
         # Another ledger is a directory beside this one (<repo>/.git/ledger) holding events.jsonl, its name dotted for
         # a second harness's chief (cos-app.codex).
-        for name in ("cos-y", "cos-app.codex"):
+        # cos chief names a second harness's ledger <64-character cos-<repo dir>>.<harness>.
+        long = "cos-" + "r" * 60 + ".claude"
+        for name in ("cos-y", "cos-app.codex", long):
             self.run_l("new", "qa", "QA", env=dict(self.env, LEDGER_DIR=str(self.repo / ".git" / name)))
         (self.repo / ".git/cos-w").mkdir()
-        terms = "build https://github.com/o/r/pull/7 2026-12-03T15:00Z queue<5 leads<10 load<8 cos-y/qa cos-app.codex/qa"
+        terms = ("build https://github.com/o/r/pull/7 2026-12-03T15:00Z queue<5 leads<10 load<8 cos-y/qa cos-app.codex/qa "
+                 f"{long}/qa")
         rid = self.request("Write the docs", "--promise", "--when", terms.replace(" ", "  "))["task"]
         self.assertEqual(self.json("show", rid)["fields"], {"kind": "request", "from": "chief", "text": "Write the docs",
                                                              "when": terms})
@@ -731,9 +734,15 @@ class Ledger(unittest.TestCase):
         self.run_l("set", cleared, "when=")
         self.assertEqual(view(cleared), ("pending", ["chief"]))
 
-    def fire(self, task, field, value, text="FIRED"):
-        """ledger fire as cos: the item's event, or its refusal's code."""
-        r = self.run_l("fire", task, "--field", field, "--value", value, "--json", "--", text, who="cos", ok=False)
+    def armed(self, task):
+        """The seq of the set that armed task's when (a request's) or wait_for, as `ledger board --json` reads it;
+        None once it fired."""
+        board = self.json("board", "--all")
+        return next(r.get("armed") for r in board["requests"] + board["tasks"] if r["id"] == task)
+
+    def fire(self, task, field, armed):
+        """ledger fire as cos on the setting armed: the item's event, or its refusal's code."""
+        r = self.run_l("fire", task, "--field", field, "--armed", str(armed), "--json", who="cos", ok=False)
         return json.loads(r.stdout) if r.returncode == 0 else json.loads(r.stderr)["error"]
 
     def test_fire_files_a_held_requests_item_once_each_time_its_when_is_set(self):
@@ -742,66 +751,120 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "a", "A", "--lead", "ana")
         self.run_l("new", "b", "B", "--lead", "bo")
         rid = self.request("Write the docs", "--promise", "--when", when)["task"]
+        armed = self.armed(rid)
+        self.assertEqual(armed, self.log()[-1]["seq"], "the event that set its when arms it")
         written = len(self.log())
         # The ledger judges the terms it holds itself, a task here and leads<N, as it writes.
-        self.assertEqual(self.fire(rid, "when", when), "not_due", "build is todo")
+        self.assertEqual(self.fire(rid, "when", armed), "not_due", "build is todo")
         self.run_l("set", "build", "state=dropped")
-        self.assertEqual(self.fire(rid, "when", when), "not_due", "two open tasks with a lead")
+        self.assertEqual(self.fire(rid, "when", armed), "not_due", "two open tasks with a lead")
         self.run_l("set", "b", "state=dropped")
-        # A when set again since the caller read it files nothing for the one it read.
-        self.assertEqual(self.fire(rid, "when", "build"), "not_due")
         self.assertEqual(len(self.log()), written + 2)
-        e = self.fire(rid, "when", when, f"FIRED {rid}: Write the docs")
+        # Its when set again since the caller read it, to the same terms even, files nothing for the setting it read.
+        self.run_l("set", rid, "when=")
+        self.run_l("set", rid, f"when={when}")
+        self.assertEqual(self.fire(rid, "when", armed), "not_due")
+        armed = self.armed(rid)
+        self.assertEqual(armed, self.log()[-1]["seq"])
+        # Its text edited since the caller read it: the item holds the text the ledger holds as it writes.
+        self.run_l("set", rid, "text=Write the API docs")
+        e = self.fire(rid, "when", armed)
         self.assertEqual((e["kind"], e["task"], e["to"], e["actor"], e["key"], e["text"]),
-                         ("ask", rid, "driver", "cos", f"fired:{rid}", f"FIRED {rid}: Write the docs"))
-        self.assertEqual(self.requests()[rid]["status"], "waiting")
-        self.assertEqual(self.fire(rid, "when", when), "not_due", "it fired, its item open")
+                         ("ask", rid, "driver", "cos", f"fired:{rid}", f"FIRED {rid}: Write the API docs (when {when})"))
+        self.assertEqual((self.requests()[rid]["status"], self.armed(rid)), ("waiting", None))
+        self.assertEqual(self.fire(rid, "when", armed), "not_due", "it fired, its item open")
         self.run_l("answer", str(e["seq"]), "started docs")
-        self.assertEqual((self.fire(rid, "when", when), self.requests()[rid]["status"]), ("not_due", "pending"))
+        self.assertEqual((self.fire(rid, "when", armed), self.requests()[rid]["status"]), ("not_due", "pending"))
         # Its when set again arms it again: held, and it fires once more.
         self.run_l("set", rid, "when=build")
+        armed = self.armed(rid)
         self.assertEqual(self.requests()[rid]["status"], "held")
-        self.assertEqual(self.fire(rid, "when", "build")["key"], f"fired:{rid}")
-        self.assertEqual(self.fire(rid, "when", "build"), "not_due")
-        # A task term reopened since the caller judged it ended files nothing.
+        self.assertEqual(self.fire(rid, "when", armed)["key"], f"fired:{rid}")
+        self.assertEqual(self.fire(rid, "when", armed), "not_due")
         self.run_l("answer", str(self.log()[-1]["seq"]), "done")
-        self.run_l("set", rid, "when=build load<9")
-        self.run_l("set", "build", "state=todo")
-        self.assertEqual(self.fire(rid, "when", "build load<9"), "not_due")
+        # A task term reopened since the caller judged it ended files nothing, named by this ledger's own directory
+        # (.git/ledger) too.
+        for terms in ("build load<9", "ledger/build load<9"):
+            self.run_l("set", "build", "state=dropped")
+            self.run_l("set", rid, f"when={terms}")
+            armed = self.armed(rid)
+            self.run_l("set", "build", "state=todo")
+            self.assertEqual(self.fire(rid, "when", armed), "not_due", terms)
         # Nor does a request a child finished since: done, not held.
         done = self.request("Ship it", "--promise", "--when", "load<4")["task"]
+        armed = self.armed(done)
         self.run_l("new", "ship", "Ship", "--lead", "cy")
         self.run_l("set", "ship", f"request={done}", "state=active")
         self.run_l("set", "ship", "state=done")
-        self.assertEqual((self.fire(done, "when", "load<4"), self.requests()[done]["status"]), ("not_due", "done"))
-        self.assertEqual(self.fire("nope", "when", "load<4"), "unknown_task")
+        self.assertEqual((self.fire(done, "when", armed), self.requests()[done]["status"]), ("not_due", "done"))
+        self.assertEqual(self.fire("nope", "when", armed), "unknown_task")
+        # A pasted log as its text: the item carries 2000 characters of it and points at the rest.
+        log = self.request("x" * 2500, "--promise", "--when", "load<4")["task"]
+        self.assertEqual(self.fire(log, "when", self.armed(log))["text"],
+                         f"FIRED {log}: {'x' * 2000}… (all of it: ledger show {log}) (when load<4)")
+
+    def test_fire_counts_leads_as_the_board_does(self):
+        rid = self.request("Start the next lead", "--promise", "--when", "leads<1")["task"]
+        self.run_l("new", "a", "A", "--lead", "ana")
+        self.assertEqual((self.json("board")["leads"], self.fire(rid, "when", self.armed(rid))), (1, "not_due"))
+        # A request with a lead is no lead's task.
+        self.run_l("set", "a", "state=dropped")
+        self.run_l("set", rid, "lead=sam")
+        self.assertEqual(self.json("board")["leads"], 0)
+        self.assertEqual(self.fire(rid, "when", self.armed(rid))["key"], f"fired:{rid}")
 
     def test_fire_files_a_blocked_tasks_wait_for_once_each_time_it_is_set(self):
         self.run_l("new", "dep", "Dep")
         self.run_l("new", "123", "A task named by digits", "--lead", "bo")
         self.run_l("set", "123", "state=active")
         self.run_l("set", "123", "state=blocked", "wait_for=dep")
-        self.assertEqual(self.fire("123", "wait_for", "dep"), "not_due", "dep is todo")
-        self.run_l("set", "dep", "state=active")
-        self.run_l("set", "dep", "state=done")
-        self.assertEqual(self.fire("123", "wait_for", "other"), "not_due")
-        e = self.fire("123", "wait_for", "dep", "FIRED 123: dep is done")
-        self.assertEqual((e["task"], e["to"], e["key"]), ("123", "driver", "fired:123"))
-        self.assertEqual(self.fire("123", "wait_for", "dep"), "not_due")
-        # Unblocked, its dependency reopened and blocked on it again, it fires again once that ends again.
+        armed = self.armed("123")
+        self.assertEqual(armed, self.log()[-1]["seq"], "the event that set its wait_for arms it")
+        self.assertEqual(self.fire("123", "wait_for", armed), "not_due", "dep is todo")
+        # Done, then reopened and dropped since the caller read it: the item says what the ledger holds as it writes.
+        for state in ("active", "done", "active", "dropped"):
+            self.run_l("set", "dep", f"state={state}")
+        e = self.fire("123", "wait_for", armed)
+        self.assertEqual((e["task"], e["to"], e["key"], e["text"]),
+                         ("123", "driver", "fired:123",
+                          "FIRED 123: dep was dropped; decide whether 123 still applies, and tell its lead."))
+        self.assertEqual((self.fire("123", "wait_for", armed), self.armed("123")), ("not_due", None))
+        # Unblocked, its dependency back and blocked on it again, it fires again once that ends again.
         self.run_l("answer", str(e["seq"]), "unblocked")
         self.run_l("set", "123", "--if", "wait_for=dep", "--if", "state=blocked", "state=active", "wait_for=")
+        self.run_l("set", "dep", "state=todo")
         self.run_l("set", "dep", "state=active")
         self.run_l("set", "123", "state=blocked", "wait_for=dep")
-        self.assertEqual(self.fire("123", "wait_for", "dep"), "not_due")
+        armed = self.armed("123")
+        self.assertEqual(self.fire("123", "wait_for", armed), "not_due")
         self.run_l("set", "dep", "state=done")
-        self.assertEqual(self.fire("123", "wait_for", "dep")["key"], "fired:123")
+        self.assertEqual(self.fire("123", "wait_for", armed)["text"],
+                         "FIRED 123: dep is done; set 123 active, clear wait_for and tell its lead.")
         # A wait_for on a task that is not blocked never fires.
         self.run_l("new", "next", "Next", "--lead", "cy")
         self.run_l("set", "next", "state=active", "wait_for=dep")
-        self.assertEqual(self.fire("next", "wait_for", "dep"), "not_due")
+        armed = self.armed("next")
+        self.assertEqual(self.fire("next", "wait_for", armed), "not_due")
         self.run_l("set", "next", "state=blocked")
-        self.assertEqual(self.fire("next", "wait_for", "dep")["key"], "fired:next")
+        self.assertEqual(self.fire("next", "wait_for", armed)["key"], "fired:next")
+
+    def test_a_fired_item_supersedes_the_open_one_before_it(self):
+        for dep in ("build", "qa"):
+            self.run_l("new", dep, dep)
+            self.run_l("set", dep, "state=active")
+            self.run_l("set", dep, "state=done")
+        self.run_l("new", "next", "Next", "--lead", "bo")
+        self.run_l("set", "next", "state=active")
+        self.run_l("set", "next", "state=blocked", "wait_for=build")
+        first = self.fire("next", "wait_for", self.armed("next"))
+        other = self.json("ask", "next", "Which build?", "--to", "human")
+        # Waiting on qa now, the build item unanswered: the qa item closes it, and only it.
+        self.run_l("set", "next", "wait_for=qa")
+        second = self.fire("next", "wait_for", self.armed("next"))
+        self.assertEqual([(i["n"], i["status"], i["answer"], i["by"]) for i in self.json("inbox", "--all")]
+                         + [tuple(self.json("show", f"#{first['seq']}")[k] for k in ("n", "status", "answer", "by"))],
+                         [(other["seq"], "open", None, None), (second["seq"], "open", None, None),
+                          (first["seq"], "closed", f"superseded by #{second['seq']}", "cos")])
 
     def test_update_points_at_cos(self):
         self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")

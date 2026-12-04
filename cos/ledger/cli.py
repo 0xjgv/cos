@@ -32,6 +32,8 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
+# A pasted log can be a request's text: its FIRED item carries this much of it, then points at `ledger show`.
+TEXT_MAX = 2000
 
 
 class Refuse(Exception):
@@ -234,35 +236,48 @@ def cmd_ask(store, a):
     return e, f"#{e['seq']} asked {e['to']}" + (f" (already open, key {a.key})" if found else "")
 
 
-def unmet(s, field, value):
+def unmet(s, here, field, value):
     """Why one of value's terms, as field (when or wait_for) reads it, does not hold now in s; None when each the ledger
-    judges holds: a task here ended, leads<N. cos promises judges the rest (a PR, a time, the queue, the load, another
-    ledger's task) before it runs ledger fire."""
+    judges holds: a task here ended (<task>, or <here>/<task> by this ledger's own directory name), leads<N. cos
+    promises judges the rest (a PR, a time, the queue, the load, another ledger's task) before it runs ledger fire."""
     for t in when.parse(value) if field == "when" else [when.Term("task", value, (None, value))]:
-        if t.kind == "task" and t.value[0] is None:
+        if t.kind == "task" and t.value[0] in (None, here):
             state = s.tasks.get(t.value[1], {}).get("state")
             if state not in model.ENDED:
                 return f"{t.text} is {state}"
-        elif t.kind == "leads":
-            n = sum(1 for x in s.tasks.values() if x["lead"] and x["state"] not in model.ENDED)
-            if n >= t.value:
-                return f"{n} open tasks have a lead"
+        elif t.kind == "leads" and (n := model.leads(s)) >= t.value:
+            return f"{n} open tasks have a lead"
     return None
 
 
+def fired_text(s, t, field):
+    """The FIRED item's text for t's field, from s as the write folds it: a request's own text and when, or what the
+    chief does about the wait_for task, which ended, as it is now."""
+    tid, value = t["id"], t["fields"][field]
+    if field == "wait_for":
+        if s.tasks[value]["state"] == "dropped":
+            return f"FIRED {tid}: {value} was dropped; decide whether {tid} still applies, and tell its lead."
+        return f"FIRED {tid}: {value} is done; set {tid} active, clear wait_for and tell its lead."
+    text = (t["fields"].get("text") or "").strip()
+    text = text if len(text) <= TEXT_MAX else f"{text[:TEXT_MAX]}… (all of it: ledger show {tid})"
+    return f"FIRED {tid}: {text} (when {value})"
+
+
 def cmd_fire(store, a):
-    """Open text as an item on the task for the driver, keyed fired:<task>, in one write while the task still waits
-    on field (a request held, a task blocked), field still reads value, no item had that key since field was set and
-    each term the ledger judges holds; else refuse with not_due. cos promises --auto runs it."""
+    """Open the FIRED item on the task for the driver, keyed fired:<task>, in one write while the event a.armed still
+    arms field (a request's when, a blocked task's wait_for: no later set of it, nor item with that key), the task still
+    waits on it (a request held, a task blocked) and each term the ledger judges holds; else refuse with not_due. cos
+    promises --auto runs it."""
     def build(s):
         t = task_of(s, a.task)
-        need(t["fields"].get(a.field) == a.value, "not_due", f"{a.task}: {a.field} is not {a.value!r}.")
-        need((a.task, a.field) in s.unfired, "not_due", f"{a.task}: {a.field} fired since it was set.")
-        armed = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
-        need(armed, "not_due", f"{a.task} waits on its {a.field} no more.")
-        why = unmet(s, a.field, a.value)
+        need(s.armed.get((a.task, a.field)) == a.armed, "not_due",
+             f"{a.task}: #{a.armed} arms its {a.field} no more: set again, cleared or fired since.")
+        waits = model.request_views(s)[a.task]["status"] == "held" if a.field == "when" else t["state"] == "blocked"
+        need(waits, "not_due", f"{a.task} waits on its {a.field} no more.")
+        why = unmet(s, store.root.resolve().name, a.field, t["fields"][a.field])
         need(not why, "not_due", f"{a.task}: {why}.")
-        return {"kind": "ask", "task": a.task, "to": "driver", "text": a.text, "options": [], "key": f"fired:{a.task}"}
+        return {"kind": "ask", "task": a.task, "to": "driver", "text": fired_text(s, t, a.field), "options": [],
+                "key": f"fired:{a.task}"}
     e = write(store, a.actor, build)
     return e, f"#{e['seq']} fired {a.task} for driver"
 
@@ -361,14 +376,15 @@ def cmd_board(store, a):
     # Requests stay out of tasks, which every reader of the board takes for leads' work.
     tasks = [t for t in s.tasks.values() if not model.is_request(t) and (a.all or t["state"] not in model.ENDED)]
     asks = Counter(i["task"] for i in s.inbox())
-    # fired: its wait_for fired since it was set, so cos promises fires it no more.
-    rows = [{**t, "asks": asks[t["id"]],
-             "fired": bool(t["fields"].get("wait_for")) and (t["id"], "wait_for") not in s.unfired} for t in tasks]
+    # armed: the seq of the set that armed its wait_for (a request's when), which cos promises hands ledger fire;
+    # None once it fired since.
+    rows = [{**t, "asks": asks[t["id"]], "armed": s.armed.get((t["id"], "wait_for"))} for t in tasks]
     counts = Counter(i["to"] for i in s.inbox())
     views = model.request_views(s)
     requests = [{"id": t["id"], "title": t["title"], "from": t["fields"].get("from"), **views[t["id"]],
                  "created": t["created"], "updated": t["updated"],
-                 **({"when": t["fields"]["when"]} if t["fields"].get("when") else {})}
+                 **({"when": t["fields"]["when"], "armed": s.armed.get((t["id"], "when"))}
+                    if t["fields"].get("when") else {})}
                 for t in s.tasks.values() if model.is_request(t)]
     requests = [r for r in requests if a.all or r["status"] not in model.ENDED]
     lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'ASKS':<4} {'UPDATED':<20} TITLE"]
@@ -381,7 +397,7 @@ def cmd_board(store, a):
         lines += [f"    {r['id']:<10} {r['status']:<8} {r['title']}"
                   + (f"  when {r['when']}" if r["status"] == "held" else "")
                   for r in requests if (", ".join(r["owner"]) or "-") == owner]
-    data = {"tasks": rows, "requests": requests, "inbox": counts, "head": s.head}
+    data = {"tasks": rows, "requests": requests, "inbox": counts, "leads": model.leads(s), "head": s.head}
     if a.all:
         data["pr_urls"] = list(dict.fromkeys(e["fields"]["pr"] for e in events
                                            if e.get("kind") == "set" and e.get("fields", {}).get("pr")))
@@ -564,11 +580,12 @@ def parser():
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
     add("answer", cmd_answer, "answer and close an inbox item", A("item", type=lambda v: int(v.lstrip("#"))), A("text"))
-    add("fire", cmd_fire, "open a trigger's item for the driver while it is due, else refuse with not_due "
+    add("fire", cmd_fire, "open a trigger's FIRED item for the driver while it is due, else refuse with not_due "
                           "(what cos promises --auto writes)",
-        A("task"), A("text", help="the item's text, after --"),
+        A("task"),
         A("--field", required=True, choices=model.WAITS, help="a request's when or a blocked task's wait_for"),
-        A("--value", required=True, help="the field's value the caller judged"))
+        A("--armed", required=True, type=int, metavar="SEQ",
+          help="the seq of the set that armed the field the caller judged, as ledger board --json reads it"))
     add("decide", cmd_decide, "record the human's decision on a queue item (cos decide writes it)",
         A("task", help="the item's task, or - for none"), A("verdict", choices=VERDICTS),
         A("--id", required=True, help="the queue item's id, <ledger>:<kind>:<task or #n>"),

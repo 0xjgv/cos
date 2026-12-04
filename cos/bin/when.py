@@ -2,7 +2,7 @@
 
   <task>, <ledger>/<task>   that task is done or dropped (a ledger here, by its directory name: cos-app.codex too)
   <PR url>                  https://github.com/<owner>/<repo>/pull/<n> is merged or closed; a trailing /, sub-path
-                            (/files), ?query or #fragment pasted with it is dropped
+                            (/files), ?query or #fragment pasted with it is dropped, a . or .. segment refused
   <UTC time>                2026-12-03T15:00Z or 2026-12-03T15:00:30Z has passed
   queue<N                   fewer than N PRs wait on the human in cos queue
   leads<N                   fewer than N open tasks with a lead in this ledger
@@ -13,11 +13,13 @@
 import re
 from datetime import datetime, timezone
 from typing import List, NamedTuple
+from urllib.parse import unquote
 
 NAME = r"[a-z0-9][a-z0-9_-]{0,62}"
-TASK = re.compile(rf"(?:([A-Za-z0-9][A-Za-z0-9._-]{{0,63}})/)?({NAME})")
+# A ledger is a directory, whose name holds up to 255 bytes: cos chief's <cos-<repo dir>>.<harness> outruns 64.
+TASK = re.compile(rf"(?:([A-Za-z0-9][A-Za-z0-9._-]{{0,254}})/)?({NAME})")
 REQUEST = re.compile(r"req-[0-9]+")
-PR = re.compile(r"(https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]{1,20})(?:/[^?#]*)?(?:[?#].*)?", re.ASCII)
+PR = re.compile(r"(https://github\.com/[\w.-]+/[\w.-]+/pull/[0-9]{1,20})(/[^?#]*)?(?:[?#].*)?", re.ASCII)
 TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z")
 CAP = re.compile(r"(queue|leads|load)<([0-9]+(?:\.[0-9]+)?)")
 
@@ -34,6 +36,9 @@ def term(text):
             raise ValueError(f"{text}: {m[2]} is a request; a term names a task")
         return Term("task", text, (m[1], m[2]))
     if m := PR.fullmatch(text):
+        # A browser resolves a . or .. segment (%2e too), so /pull/12/../13 is #13: refuse it rather than guess.
+        if any(unquote(seg) in (".", "..") for seg in (m[2] or "").split("/")):
+            raise ValueError(f"{text}: a PR URL holds no . or .. segment")
         return Term("pr", m[1], m[1])
     if TIME.fullmatch(text):
         try:
