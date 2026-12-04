@@ -141,12 +141,18 @@ def recover(ledger, t, pane, say):
     say(f"failed: {why[-1] if why else 'cos start --recover failed'}")
 
 
+def owner(t):
+    return (t.get("fields") or {}).get("owner")
+
+
 def still_due(ledger, t):
     """Whether t's lead may be resumed now, on a fresh read of its ledger (a pass reads each board once): its task is
-    still active, in review or blocked, and effects.refusal() has no objection, an unread PR or Reason included."""
+    still active, in review or blocked, still names t's lead and owner (the chief may have taken it over, or handed it
+    to another), and effects.refusal() has no objection, an unread PR or Reason included."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     now_t = next((x for x in (board or {}).get("tasks", []) if x.get("id") == t.get("id")), None)
-    return bool(now_t) and now_t.get("state") in LEADING and effects.refusal(now_t) is None
+    return bool(now_t) and now_t.get("state") in LEADING and prstate.has_lead(now_t) \
+        and now_t["lead"] == t.get("lead") and owner(now_t) == owner(t) and effects.refusal(now_t) is None
 
 
 def revive_ledger(ledger, live, dry):

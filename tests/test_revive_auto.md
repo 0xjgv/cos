@@ -14,7 +14,7 @@ a PR that merges after the third resume stops nothing and pops up nobody;
 a failed pop-up keeps the stop past the hour and is sent again each pass until it goes;
 a try is on disk before its resume runs;
 a lead whose task and rex-agents record name different conversations, or whose recorded one is malformed, is skipped and the ledger's next lead still resumes;
-a task dropped during a pass is not resumed (a fresh read when the resume is due);
+a task dropped during a pass, or whose lead the chief cleared or changed during it, or whose owner changed with the lead kept, is not resumed (a fresh read when the resume is due);
 a pending pop-up is not sent once the lead's PR merged;
 a stub `rex-agents status --all` slower than `effects.SUPERVISOR_S` leaves every pass blind (exit 1, nothing resumed) with `cos: rex-agents status --all timed out after <n> s` above the pass's own failure line, and one within it lets the pass resume the lead;
 a lead that last wrote its transcript before the machine booted is resumed at the first pass, with no grace period, told the machine restarted, that what it had running died, and to check its worktree, `cos pr` and `ledger show`;

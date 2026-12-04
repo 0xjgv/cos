@@ -139,7 +139,7 @@ TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
-            '(ledger say "$LEDGER_AS" "lesson: ..."), push once, then end your turn')
+            '(ledger say {} "lesson: ..."), push once, then end your turn')
 # The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
 REJECTED_HERE = "rejected in the chief's question"
@@ -264,9 +264,12 @@ def redeliver():
         requests = {r.get("id") for r in found.get("requests") or []}
         live = effects.live_workers() if live is None else live
         for i in waiting:
-            # A request's answer, like a task-less one's, is the chief's.
-            chiefs = not i.get("task") or i["task"] in requests
-            t = {} if chiefs else tasks.get(i["task"])
+            # The chief's: one recorded for it (to driver), even once its task has a lead; a task-less or request one;
+            # and one whose task has no lead now.
+            t = tasks.get(i["task"])
+            chiefs = i.get("to") == "driver" or not i.get("task") or i["task"] in requests or \
+                t is not None and not prstate.has_lead(t)
+            t = {} if chiefs else t
             who = "the chief" if chiefs else i["to"]
             if t is None:
                 lines.append(f"{Path(ledger).name}: #{i['n']} for {who}: its task {i['task']} is not on the board")
@@ -450,8 +453,9 @@ def ledger_cards(ledger, live, reads, needs, objects):
             f = t.get("fields") or {}
             url = f.get("pr") or ""
             s = matched(prs.get(t["id"]), url)
-            worker = "unknown"
-            if live is not None:
+            led = prstate.has_lead(t)
+            worker = "unknown" if led else "chief"
+            if live is not None and led:
                 mine, records = lead_pane(t, live, reads, env)
                 worker = "gone" if not mine else effects.classify(records, time.time()) if records is not None else "live"
             if s.get("state") in ("MERGED", "CLOSED"):
@@ -884,11 +888,13 @@ def answer(item, verdict, reason, merged, standing=False):
         ", the human merges it on GitHub" if kind == "stalled" and verdict == "approve" else ""
     return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
             + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
-            + (REJECTED if kind != "ask" and verdict == "reject" else "")), short
+            + (REJECTED.format(item["task"]) if kind != "ask" and verdict == "reject" else "")), short
 
 
 def act(item, qid, verdict, reason, live, tid=None, standing=False):
-    kind, t = item["kind"], item["t"]
+    kind = item["kind"]
+    # A task with no lead is the chief's own: its answer goes to the chief, as a task-less ask's does.
+    t = item["t"] if prstate.has_lead(item["t"]) else {}
     answered = kind == "ask" and verdict != "note"
     args = ["ledger", "decide", item["task"] or "-", verdict, "--id", qid, "--kind", kind, "--as", "human"]
     args += [f"--reason={reason}"] if reason else []  # = keeps a reason that starts with - its value
