@@ -994,6 +994,7 @@ class ParallelTest(StateTest):
         self.assertEqual(left(self.runs), [self.runs / "1/snapshots"])
         self.assertEqual((self.runs / "1/snapshots/live/FACT.txt").read_text(), "x\n")
 
+    @unittest.skipIf(os.geteuid() == 0, "root opens a file whatever its mode")
     def test_a_slot_whose_lock_cannot_be_opened_is_one_stderr_line_and_the_run_goes_on(self):
         (self.runs / "2/snapshots").mkdir(parents=True)
         (self.runs / "2.lock").touch(mode=0o000)
