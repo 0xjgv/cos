@@ -703,7 +703,8 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
 async def timeout(ctx: restate.ObjectContext, arg: dict) -> None:
     """An ack delay after a delivery, {key, to, gen}: its holder did not answer, so it is offline (no ack) and the wake
     goes to the next. A retry timer (an unread report in a failover) offers it again, in offer's order, so the unread
-    session comes after one that missed it fewer times. One whose offer is no longer the wake's live one does nothing. An earlier build sent its whole pending, which holds key, to and gen too."""
+    session comes after one that missed it fewer times. One whose offer is no longer the wake's live one does nothing.
+    An earlier build sent its whole pending, which holds key, to and gen too: it matches nothing."""
     key = arg.get("key") if isinstance(arg, dict) else None
     wakes = await load(ctx)
     rec = wakes.get(key) if isinstance(key, str) else None
