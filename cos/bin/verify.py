@@ -15,10 +15,13 @@ first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the 
     leaves it, is no run;
   - fetches origin's default branch (origin/HEAD, else main) into a ref of its own: its tip B is the base, and M,
     the merge-base of B and H, is where H forked from it;
-  - makes C, the commit the check runs on, what landing H on B lands: H itself when H holds B or B holds H, else a
-    merge of the two, from git merge-tree --write-tree's tree by git commit-tree, with a fixed author, committer
-    and date (MERGER) and no signature, so the same H and B make the same C. A merge that conflicts fails H with no
-    check run (conflicts with <default>@<B sha7>: <paths>; exit, merged and log null);
+  - makes C, the commit the check runs on, what landing H on B lands: H itself when H holds B or B holds H, else H
+    merged into B, as GitHub merges a PR into its base: git merge-tree --write-tree B H, which reads B's
+    .gitattributes, not the checkout's (GIT_ATTR_SOURCE), its tree committed by git commit-tree with B the first
+    parent and H the second, a fixed author and committer (MERGER) dated a second after the newer parent's committer
+    date, and no signature, so the same H and B make the same C. A merge that conflicts fails H with no check run
+    (conflicts with <default>@<B sha7>: <paths>, a path's bytes that are not UTF-8 escaped; exit, merged and log
+    null);
   - checks C out with git worktree add --detach under work/ (hooks and sparse checkout off) for the check, and, when B
     has a scripts/test.py, B, M and C again, one checkout per commit, for the listings, and removes each with git
     worktree remove --force when it ends, interrupted or not; no git command, nor ledger show, nor the check, sees
@@ -27,20 +30,20 @@ first; .cos/ is added to the repo's info/exclude, as cos check adds it). At the 
   - lists the units with B's own scripts/test.py, run from B's checkout beside the modules it imports, before the
     check runs: required, its list of M's tree, so a unit B gained after H forked is not required (it runs all the
     same once C holds it); listed, its list of C's own checkout, not the check's, so nothing discovery writes reaches
-    the check. A runner that predates --list (exit 2, its stderr's last line argparse's `<prog>: error: unrecognized
-    arguments: --list ...`), or none at B, leaves units null, and the exit alone judges; one that cannot list a tree
-    otherwise fails H, units null (the base's runner could not list the merge-base's|the head's units: <its stderr's
-    last line>);
+    the check; and its list of B's own checkout. A runner that predates --list (exit 2, its stderr's last line
+    argparse's `<prog>: error: unrecognized arguments: --list ...`), or none at B, leaves units null, and the exit
+    alone judges; one that cannot list a tree otherwise fails H, units null (the base's runner could not list the
+    merge-base's|the head's|the base's units: <its stderr's last line>);
   - runs the check in its checkout as cos check does (bash -o pipefail -c, stdin /dev/null), in its own process
     group, its output to H.<attempt>.log (attempt: the UTC time and the pid), which only this run's record names: a
     run that publishes no record deletes it, so an interrupted run leaves an earlier record and its log as they were;
   - fails when the check exits non-zero, moves HEAD from C or changes tracked files, or leaves a checkout whose HEAD
     or status git cannot read or cannot start on (could not read the checkout after the check: <the error>); and,
     when units were listed, when no unit ran while M requires some, a listed unit has no `ok <secs>s <unit>` line (not
-    run or failed: <unit>), or a required unit is not listed while neither the diff M..H nor M..B (renames as a
-    delete and an add) changes or deletes its file (dropped: <unit>; x.sh is tests/x.sh, test_m and test_m.Class are
-    tests/test_m.py); a required unit whose file M..H changes or deletes is removed in diff, which passes, and one
-    whose file M..B alone does is B's to drop;
+    run or failed: <unit>), or a required unit is not listed while the diff M..H (renames as a delete and an add)
+    leaves its file alone, and either M..B does too or B lists it (dropped: <unit>; x.sh is tests/x.sh, test_m and
+    test_m.Class are tests/test_m.py); a required unit whose file M..H changes or deletes is removed in diff, which
+    passes, and one B does not list, whose file M..B alone changes or deletes, is B's to drop;
   - writes H.json through a temp file: sha (H), base (B), default_branch (its name), merge_base (M), merged (C),
     verifier (<cos version>@<commit>), command, exit, verdict (pass or fail), why (each failure), units ({required,
     listed, ok} counts and {not_run, dropped, removed} names, or null), skipped (the tests every runner summary in the
@@ -95,10 +98,10 @@ PYTHON = shutil.which("python3.13") or sys.executable
 # No hook of the lead's repo runs in a checkout or fetch of cos verify's, and a checkout holds the whole commit,
 # whatever sparse checkout the lead's repo sets: a unit outside its cone is required all the same.
 GIT = ("git", "-c", "core.hooksPath=/dev/null", "-c", "core.sparseCheckout=false")
-# The author, committer and date of cos verify's merge commit: the same head and base make the same commit.
+# The author and committer of cos verify's merge commit, dated by its parents: the same head and base make the same
+# commit.
 MERGER = {"GIT_AUTHOR_NAME": "cos verify", "GIT_AUTHOR_EMAIL": "cos-verify@localhost",
-          "GIT_AUTHOR_DATE": "2000-01-01T00:00:00Z", "GIT_COMMITTER_NAME": "cos verify",
-          "GIT_COMMITTER_EMAIL": "cos-verify@localhost", "GIT_COMMITTER_DATE": "2000-01-01T00:00:00Z"}
+          "GIT_COMMITTER_NAME": "cos verify", "GIT_COMMITTER_EMAIL": "cos-verify@localhost"}
 
 
 class Refused(Exception):
@@ -264,21 +267,27 @@ def base_tip(wt):
 
 def merge(wt, sha, base, fork):
     """(the commit that landing sha on base lands, []): sha itself when either holds the other (fork, their
-    merge-base, is one of them), else a merge of the two, its tree git merge-tree --write-tree's, its commit git
-    commit-tree's by MERGER, unsigned; (None, the paths the merge conflicts on) when it conflicts. No worktree is
+    merge-base, is one of them), else sha merged into base, as GitHub merges a PR into its base: git merge-tree
+    --write-tree's tree of base, then sha, by base's own attributes (GIT_ATTR_SOURCE), not the checkout's, committed by
+    git commit-tree with base the first parent, by MERGER, unsigned, dated a second after the newer parent's committer
+    date; (None, the paths the merge conflicts on, a byte that is not UTF-8 escaped) when it conflicts. No worktree is
     touched: only objects are written."""
     if fork in (sha, base):
         return sha, []
-    done = subprocess.run([*GIT, "-C", wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", sha,
-                           base], capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env())
-    # The tree, then, on a conflict (exit 1), each path it conflicts on once, each NUL-terminated.
-    tree, *paths = done.stdout.split("\0")[:-1] or [""]
+    done = subprocess.run([*GIT, "-C", wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base,
+                           sha], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), "GIT_ATTR_SOURCE": base})
+    # The tree, then, on a conflict (exit 1), each path it conflicts on once, each NUL-terminated, as git stores it.
+    tree, *paths = [p.decode(errors="backslashreplace") for p in done.stdout.split(b"\0")[:-1]] or [""]
     if done.returncode not in (0, 1) or not SHA.fullmatch(tree):
-        raise Refused(f"git merge-tree failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
+        err = done.stderr.decode(errors="replace").strip().splitlines() or ["no output"]
+        raise Refused(f"git merge-tree failed: {err[-1]}")
     if done.returncode:
         return None, paths
-    return git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", sha, "-p", base, "-m", "cos verify: the head merged",
-               tree, extra=MERGER), []
+    # A second after both parents, so a check that reads recent history (git log --since) finds the merge.
+    when = max(map(int, git("-C", wt, "rev-list", "--no-walk", "--no-commit-header", "--format=%ct", sha,
+                            base).split())) + 1
+    return git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", base, "-p", sha, "-m", "cos verify: the head merged",
+               tree, extra=dict(MERGER, GIT_AUTHOR_DATE=f"@{when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")), []
 
 
 def check_out(wt, tree, commit, added):
@@ -322,17 +331,19 @@ def unit_file(unit):
 
 
 def audit(lists, changed, theirs, output):
-    """(units, why): the run's units judged by lists, listed's of the merge-base's tree (required) and of the tree the
-    check ran, changed and theirs, the files the diffs from the merge-base to the head and to the base change or
-    delete; (None, each why) when either tree could not be listed."""
-    (required, unlisted), (heads, unread) = lists
-    if unlisted or unread:
-        return None, [w for w in (unlisted, unread) if w]
+    """(units, why): the run's units judged by lists, listed's of the merge-base's tree (required), of the tree the
+    check ran and of the base's, changed and theirs, the files the diffs from the merge-base to the head and to the base
+    change or delete; (None, each why) when a tree could not be listed."""
+    (required, _), (heads, _), (bases, _) = lists
+    unread = [w for _, w in lists if w]
+    if unread:
+        return None, unread
     ok = set(OK.findall(output))
     gone = [u for u in required if u not in heads]
     units = {"required": len(required), "listed": len(heads), "ok": len(ok),
              "not_run": [u for u in heads if u not in ok],
-             "dropped": [u for u in gone if unit_file(u) not in changed | theirs],
+             # One whose file the base's diff alone touches is the base's to drop only while the base lacks it too.
+             "dropped": [u for u in gone if unit_file(u) not in changed and (unit_file(u) not in theirs or u in bases)],
              "removed": [u for u in gone if unit_file(u) in changed]}
     why = ([f"no unit ran, and the base requires {len(required)}"] if required and not ok else []) \
         + [f"not run or failed: {u}" for u in units["not_run"]] + [f"dropped: {u}" for u in units["dropped"]]
@@ -377,9 +388,9 @@ def run(name):
         check_out(wt, work, merged, added)
         # B's own runner judges the units: the default branch's tip is never a commit of the lead's and holds the newest
         # policy, so a head forked before the runner took --list is audited all the same. Run from B's checkout, beside
-        # the modules it imports, it lists the merge-base's tree and the merged one, each a checkout of its own, so
-        # nothing discovery writes reaches the check's. One that predates --list, or none, lists nothing, and the exit
-        # alone judges.
+        # the modules it imports, it lists the merge-base's tree, the merged one and its own, each a checkout of its
+        # own, so nothing discovery writes reaches the check's. One that predates --list, or none, lists nothing, and
+        # the exit alone judges.
         if git("-C", wt, "ls-tree", "--name-only", base, "--", "scripts/test.py"):
             trees = {c: work.with_name(f"{work.name}-{i}") for i, c in enumerate(dict.fromkeys((base, fork, merged)))}
             for commit, tree in trees.items():
@@ -387,7 +398,7 @@ def run(name):
             runner = trees[base]
             required = listed(runner, trees[fork], "the merge-base's")
             if required[1] != PREDATES:
-                lists = [required, listed(runner, trees[merged], "the head's")]
+                lists = [required, listed(runner, trees[merged], "the head's"), listed(runner, runner, "the base's")]
                 changed, theirs = (set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, c).splitlines())
                                    for c in (sha, base))
         load = [os.getloadavg()[0]]
@@ -442,6 +453,8 @@ def skipped(text):
 
 
 def main(argv):
+    # A path this locale cannot encode prints escaped, not as a traceback after the record is published.
+    sys.stdout.reconfigure(errors="backslashreplace")
     if argv[:1] == ["--judge"]:
         if len(argv) != 3:
             print("usage: verify.py --judge <sha> <command>", file=sys.stderr)

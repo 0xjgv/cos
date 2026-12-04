@@ -40,6 +40,8 @@ class B3(unittest.TestCase):
     def test_three(self):
         pass
 """
+# The trees the base's runner lists, in the order a failure to list each is told.
+WHOSE = ("the merge-base's", "the head's", "the base's")
 # A runner that predates --list, as every base before cos verify has: argparse refuses it, though its text names it.
 PREDATES_LIST = "import argparse\n\n# --list is no option here.\nargparse.ArgumentParser().parse_args()\n"
 
@@ -230,8 +232,9 @@ class Verify(unittest.TestCase):
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
         rec = self.record(sha)
-        # The merge is a commit of the head and main's tip, in that order; main's c.sh is in it and ran.
-        self.assertEqual(self.git(self.wt, "rev-list", "--parents", "-n", "1", rec["merged"]).split()[1:], [sha, tip])
+        # The merge is a commit of main's tip and the head, in that order, as GitHub merges the head into main; main's
+        # c.sh is in it and ran.
+        self.assertEqual(self.git(self.wt, "rev-list", "--parents", "-n", "1", rec["merged"]).split()[1:], [tip, sha])
         self.assertIn("c.sh", Path(rec["log"]).read_text())
         self.assertEqual((rec["sha"], rec["base"], rec["default_branch"], rec["merge_base"], rec["units"]),
                          (sha, tip, "main", fork, {"required": 3, "listed": 4, "ok": 4, "not_run": [], "dropped": [],
@@ -270,6 +273,67 @@ class Verify(unittest.TestCase):
                           "units": None, "log": None})
         self.assertEqual(list((self.tmp / "state/verify").glob("*.log")), [])
         self.assertEqual(self.judge(sha), (1, why))
+
+    def test_the_head_merges_into_mains_tip_as_github_merges_it(self):
+        # u.txt merges by union on both sides, which keeps the first side's line first: main's, then the head's.
+        self.main_moves_on({".gitattributes": "u.txt merge=union\n", "u.txt": "x\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        tip = self.main_moves_on({"u.txt": "x\nmain\n"})
+        self.task(check=f"printf 'x\\nmain\\nhead\\n' | cmp - u.txt && test \"$(git rev-parse HEAD^1)\" = {tip} "
+                        "&& make test")
+        sha = self.commit({"u.txt": "x\nhead\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+        self.assertEqual(self.git(self.wt, "rev-list", "--parents", "-n", "1", self.record(sha)["merged"]).split()[1:],
+                         [tip, sha])
+
+    def test_the_merge_reads_merge_attributes_from_mains_tip_not_the_leads_checkout(self):
+        # The head alone marks tests/test_b.py merge=union, which would keep both appends: main's tip does not.
+        tip = self.main_moves_on({"tests/test_b.py": TEST_B + B3})
+        sha = self.commit({"tests/test_b.py": TEST_B + "\n\n# edited\n",
+                           ".gitattributes": "tests/test_b.py merge=union\n"})
+        r = self.verify("a")
+        why = f"conflicts with main@{tip[:7]}: tests/test_b.py"
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, [why]))
+        self.assertEqual(self.record(sha)["merged"], None)
+
+    def test_the_merge_is_dated_a_second_after_its_newer_parent(self):
+        # A check that reads recent history (git log --since) finds the merge as new as what it merges: main's tip
+        # newer than the head, then the head newer than main's tip.
+        with mock.patch.dict(self.env, GIT_COMMITTER_DATE="@2000000000 +0000"):
+            self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
+        sha = self.commit()
+        self.assertEqual(self.verify("a").returncode, 0)
+        self.assertEqual(self.git(self.wt, "show", "-s", "--format=%at %ct", self.record(sha)["merged"]),
+                         "2000000001 2000000001")
+        with mock.patch.dict(self.env, GIT_COMMITTER_DATE="@2100000000 +0000"):
+            sha = self.commit({"y.txt": "y\n"})
+        self.assertEqual(self.verify("a").returncode, 0)
+        self.assertEqual(self.git(self.wt, "show", "-s", "--format=%at %ct", self.record(sha)["merged"]),
+                         "2100000001 2100000001")
+
+    def test_a_conflict_on_a_path_the_locale_cannot_decode_fails_the_record_an_earlier_pass_stood_on(self):
+        self.main_moves_on({"café.txt": "x\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit({"café.txt": "head\n"})
+        self.assertEqual(self.verify("a").returncode, 0)
+        tip = self.main_moves_on({"café.txt": "main\n"})
+        # ASCII is this locale's encoding, with Python's UTF-8 mode off: git's path bytes are no text here.
+        r = self.verify("a", env=dict(self.env, LC_ALL="C", PYTHONUTF8="0"))
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:], r.stderr),
+                         (1, [f"conflicts with main@{tip[:7]}: caf\\xe9.txt"], ""))
+        why = f"conflicts with main@{tip[:7]}: café.txt"
+        self.assertEqual(self.record(sha)["why"], [why])
+        self.assertEqual(self.judge(sha), (1, why))
+
+    def test_a_unit_the_head_drops_from_a_file_only_main_changed_fails_as_dropped(self):
+        # main adds a comment to tests/test_b.py and keeps B2; the head drops B2 by adding tests/skip_b2.
+        self.main_moves_on({"tests/test_b.py": "# main's comment\n" + TEST_B})
+        sha = self.commit({"tests/skip_b2": ""})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, ["dropped: test_b.B2"]))
+        self.assertEqual(self.record(sha)["units"],
+                         {"required": 3, "listed": 2, "ok": 2, "not_run": [], "dropped": ["test_b.B2"], "removed": []})
 
     def test_a_head_that_holds_mains_tip_or_that_main_holds_runs_alone(self):
         self.main_moves_on({"tests/c.sh": "echo c: ok\n"})
@@ -362,16 +426,14 @@ class Verify(unittest.TestCase):
         r = self.verify("a")
         refused = "helper.py: error: unrecognized arguments: --list-classes"
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
-                         (1, [f"the base's runner could not list the merge-base's units: {refused}",
-                              f"the base's runner could not list the head's units: {refused}"]))
+                         (1, [f"the base's runner could not list {whose} units: {refused}" for whose in WHOSE]))
         # argparse's own refusal of --list, word for word, from a runner that exits 1.
         refused = "test.py: error: unrecognized arguments: --list --root"
         self.main_moves_on({"scripts/test.py": f"import sys\n\nsys.exit({refused!r})\n"})
         self.commit({"y.txt": "y\n"})
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
-                         (1, [f"the base's runner could not list the merge-base's units: {refused}",
-                              f"the base's runner could not list the head's units: {refused}"]))
+                         (1, [f"the base's runner could not list {whose} units: {refused}" for whose in WHOSE]))
 
     def test_the_base_runner_lists_beside_its_modules_and_a_listing_that_fails_fails_the_head(self):
         # main's runner hands its work to a module beside it, so its own text never names --list: run from its own
@@ -402,8 +464,7 @@ class Verify(unittest.TestCase):
         sha = self.commit({"Makefile": "test:\n\tpython3 scripts/test.py\n"})
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
-                         (1, ["the base's runner could not list the merge-base's units: cannot list here",
-                              "the base's runner could not list the head's units: cannot list here"]))
+                         (1, [f"the base's runner could not list {whose} units: cannot list here" for whose in WHOSE]))
         self.assertEqual((self.record(sha)["exit"], self.record(sha)["units"]), (0, None))
 
     def test_a_check_that_changes_a_tracked_file_or_moves_head_fails(self):

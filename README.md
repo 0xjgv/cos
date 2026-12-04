@@ -1653,7 +1653,14 @@ It refuses a done task,
 one with no check field and a dirty worktree,
 fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
 makes the commit that landing the head on the base's tip lands: the head itself when either holds the other,
-else a merge of the two (`git merge-tree --write-tree`, then `git commit-tree` with a fixed author, committer and date and no signature, so the same head and tip make the same commit),
+else the head merged into the tip,
+as GitHub merges a PR into its base (`git merge-tree --write-tree <tip> <head>`,
+which reads the tip's `.gitattributes`,
+not the lead's checkout's,
+then `git commit-tree` with the tip the first parent,
+a fixed author and committer dated a second after the newer parent's committer date,
+and no signature,
+so the same head and tip make the same commit),
 checks that commit out with `git worktree add --detach` under `<state root>/verify/work/` for the check (and, when the base's tip has a `scripts/test.py`, that tip, the head's merge-base with it and the merged commit again, one checkout per commit, for the listings),
 with hooks and sparse checkout off,
 runs the check there as `cos check` does,
@@ -1673,14 +1680,16 @@ names the units before the check runs (`scripts/test.py --list --root <tree>`): 
 so a unit main gained after the branch forked is not required (the merged tree holds it, so it runs all the same),
 and those of the merged tree,
 listed in a checkout of its own so that nothing discovery writes reaches the check's,
-must each print an `ok` line in the run.
+must each print an `ok` line in the run;
+it lists the tip's own tree too.
 A head fails when the check exits non-zero,
 moves HEAD or changes a tracked file (a file it writes that git does not track is its output),
 leaves a checkout whose HEAD or status git cannot read or cannot start on (`could not read the checkout after the check: <the error>`),
 no unit ran while the merge-base requires some,
 a listed unit has no `ok` line (not run or failed),
-a required unit is gone while neither the head's diff from the merge-base nor the tip's touches its file (dropped; one the tip's diff alone touches is the tip's to drop),
-or the base's runner cannot list either tree (`the base's runner could not list the merge-base's units: <its last stderr line>`, or the head's);
+a required unit is gone while the head's diff from the merge-base leaves its file alone,
+and the tip's diff does too or the tip still lists it (dropped; one the tip no longer lists, whose file the tip's diff alone touches, is the tip's to drop),
+or the base's runner cannot list a tree (`the base's runner could not list the merge-base's units: <its last stderr line>`, or the head's, or the base's);
 a required unit whose file the diff changes or deletes is removed in diff, which passes, and `cos queue` names it on the PR's row and in the merge question.
 A test the run skips prints `ok` like one that passes, so the record counts the tests every runner summary in the run's output skipped (`skipped`) and never judges them;
 `cos queue` shows the count on the PR's row and in the merge question, and `cos evidence` on its verify line, beside the units removed in diff.
@@ -1723,7 +1732,8 @@ a check that leaves a process in the background is judged on the output written 
 a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`, not `GIT_NO_REPLACE_OBJECTS`;
 a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
 a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it, since git lists both as repository-local;
-the merge onto the tip runs any merge driver the lead's repo configures;
+the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
+a chief and `cos revive --auto` on one machine with different `COS_STATE` roots open the asker on different roots, so an asker the revive reopens reads the records under the revive service's root, not the chief's (both default to the same root);
 a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin, not origin itself;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.

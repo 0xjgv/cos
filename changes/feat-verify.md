@@ -1,7 +1,14 @@
 `cos verify [<task>]` runs a task's `check` on its worktree's HEAD merged onto the tip of origin's default branch, which it fetches as the base, in a clean worktree of the installed cos's own.
 It records the verdict at that HEAD in `<state root>/verify/<sha>.json` (its output in `<sha>.<attempt>.log`, which only that record names, so no rerun writes over it).
 The record names the head (`sha`), the tip (`base`, `default_branch`), `merge_base` and the commit the check ran on (`merged`).
-That commit is the head itself when either holds the other, else a merge of the two from `git merge-tree --write-tree` and `git commit-tree`, with a fixed author, committer and date and no signature;
+That commit is the head itself when either holds the other,
+else the head merged into the tip as GitHub merges a PR into its base,
+from `git merge-tree --write-tree <tip> <head>`,
+which reads the tip's `.gitattributes`,
+not the lead's checkout's,
+and `git commit-tree`,
+the tip its first parent,
+with a fixed author and committer dated a second after the newer parent's committer date and no signature;
 a head that passes alone but fails merged onto the tip fails, and one whose merge conflicts fails with no check run (`conflicts with <default>@<sha7>: <paths>`).
 No git command of its own, nor `ledger show`, nor the check, sees the caller's repository-local git variables (git's own list, `git rev-parse --local-env-vars`) or `GIT_NAMESPACE`, replace objects and the lead's sparse checkout are off, and its fetch writes no `FETCH_HEAD`.
 When the base's tip has a `scripts/test.py` that takes `--list` (the new `scripts/test.py --list [--root <dir>]`, which prints each unit's name, runs nothing and writes no bytecode),
@@ -9,11 +16,12 @@ that runner,
 run from the tip's checkout,
 names the units the head must run before the check runs,
 those of the merge-base's tree: a unit with no `ok` line,
-a unit gone while neither the head's diff from the merge-base nor the tip's touches its file,
+a unit gone while the head's diff from the merge-base leaves its file alone,
+and the tip's does too or the tip still lists it,
 no unit run,
 or a tree the runner cannot list fails the head,
 and a unit whose file the diff changes or deletes passes as removed in diff;
-it lists the merged tree in a checkout of its own, not the check's;
+it lists the merged tree in a checkout of its own, not the check's, and the tip's own tree;
 a runner that predates `--list` (it exits 2 on argparse's `unrecognized arguments: --list`), or none, leaves the exit alone to judge.
 A check that exits non-zero, moves HEAD, changes a tracked file or leaves a checkout whose HEAD or status git cannot read or cannot start on fails it too.
 `cos evidence` reads that record at the PR head in place of `.cos/check/<head>.log` (`verify: <cmd> passed at <sha7> (<record>)`, else `verify: <why>; run cos verify`),
@@ -48,6 +56,7 @@ a check that leaves a process in the background is judged on the output written 
 a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`;
 a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
 a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it;
-the merge onto the tip runs any merge driver the lead's repo configures;
+the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
+a chief and `cos revive --auto` on one machine with different `COS_STATE` roots open the asker on different roots, so an asker the revive reopens reads the records under the revive service's root, not the chief's (both default to the same root);
 a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin;
 and a lead on another machine writes its record there, not where `cos queue` reads it, so its PR stays stalled.
