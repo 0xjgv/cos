@@ -279,6 +279,8 @@ class ServeTests(unittest.TestCase):
 
     def test_the_orchestrator_also_runs_the_endpoint_and_distill(self):
         log = self.dir / "ran.log"
+        want = ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "improve decisions",
+                "merge-verified --auto", "promises --auto", "revive --auto", "watchdog --auto"]
         code = f"""import sys, threading, time, types
 from pathlib import Path
 from cos import serve, teammate
@@ -289,7 +291,7 @@ def run(*args):
     return 0
 def endpoint(port):
     run("endpoint", str(port))
-    while log.read_text().count("\\n") < 9 or not (stamp.exists() and stamp.read_text().endswith("\\n")):
+    while log.read_text().count("\\n") < {len(want)} or not (stamp.exists() and stamp.read_text().endswith("\\n")):
         time.sleep(0.1)
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -304,9 +306,7 @@ sys.exit(serve.main([]))
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
-        self.assertEqual(sorted(log.read_text().splitlines()),
-                         ["canary", "distill", "doctor --alert", "endpoint 19080", "failover --auto", "improve decisions",
-                          "merge-verified --auto", "promises --auto", "revive --auto", "watchdog --auto"])
+        self.assertEqual(sorted(log.read_text().splitlines()), want)
         self.assertEqual((self.dir / "state/.distill-ran").read_text(), datetime.date.today().isoformat() + "\n")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
