@@ -959,7 +959,7 @@ def report(n, out):
                       "saved: the interrupts a predictor at this agreement would have saved, the agreed asks; a "
                       "merge is protected: reported, never treated as permission",
                       "one row per ledger, item and head, and per key for an ask with a key: the first",
-                      "a Hold in the chief's question records nothing, so the merge figures cover recorded merges "
+                      "a Hold in the asker's question records nothing, so the merge figures cover recorded merges "
                       "and send-backs only",
                       "protected and a false approve's consequence follow the item kind, so an ask whose option "
                       "itself merges counts as an ask",

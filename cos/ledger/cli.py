@@ -11,6 +11,7 @@ import time
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 from .. import __version__
 from . import model
@@ -308,20 +309,20 @@ def cmd_answer(store, a):
 
 
 def cleared(store, tid, item):
-    """Whether item is one a Claude Code chief's question tid asks, which its PreToolUse hook let through to the human
-    and its PostToolUse hook has not finished recording (claim.asks: <ledger>/asks/<session id>.json)."""
-    for path in (store.root / "asks").glob("*.json"):
-        try:
-            state = json.loads(path.read_text())
-        except (OSError, ValueError):
-            continue
-        if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
-            continue
-        asked = state["ids"].get(tid)
-        if isinstance(state.get("cleared"), list) and tid in state["cleared"] and isinstance(asked, list) \
-                and item in asked:
-            return True
-    return False
+    """Whether item is one the asker's question tid asks, which its PreToolUse hook let through to the human and its
+    PostToolUse hook is recording now, in the state of the conversation <ledger>/asker.json records (claim.asks_path:
+    <ledger>/asks/<session id>.json): the model runs no tool while that hook runs, so a call left cleared (a dismissed
+    dialog), or cleared and answering by a hook killed in an earlier asker, is not its to record."""
+    try:
+        conv = json.loads((store.root / "asker.json").read_text())["conv"]
+        state = json.loads((store.root / "asks" / f"{quote(conv, safe='')}.json").read_text())
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    if not isinstance(state, dict) or not isinstance(state.get("ids"), dict):
+        return False
+    asked = state["ids"].get(tid)
+    return all(isinstance(state.get(k), list) and tid in state[k] for k in ("cleared", "answering")) \
+        and isinstance(asked, list) and item in asked
 
 
 def repo_of(url):
@@ -330,11 +331,11 @@ def repo_of(url):
     return f"{ref[0]}/{ref[1]}".lower() if ref else ""
 
 
-def under_chief(store):
-    """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
-    another session or a pane does not."""
+def under_asker(store):
+    """Whether a process <ledger>/asker.json records runs this one: the asker's own hooks run under it, and the chief,
+    a lead, another session or a pane does not."""
     try:
-        pids = {p.get("pid") for p in json.loads((store.root / "chief.json").read_text())["procs"]}
+        pids = {p.get("pid") for p in json.loads((store.root / "asker.json").read_text())["procs"]}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return False
     return bool(pids & human.ancestors())
@@ -345,7 +346,7 @@ def cmd_decide(store, a):
         why = human.not_human()
         need(not why, "not_human", f"Only the human decides, and {why}; nothing recorded.")
     else:
-        need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
+        need(a.dialog and cleared(store, a.dialog, a.id) and under_asker(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
@@ -655,7 +656,7 @@ def parser():
         A("--answer", type=lambda v: int(v.lstrip("#")), metavar="N", help="also answer inbox item N with it"),
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
         A("--text", help="the message --tell's item holds"),
-        A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
+        A("--dialog", metavar="TOOL_USE_ID", help="the asker's dialog hook only"),
         A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"),
         A("--standing", action="store_true",
           help="approve a ready PR to merge when verified, at a later head that only merges its base too (cos "

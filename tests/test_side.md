@@ -4,18 +4,12 @@ a second open reuses the live pane and splits nothing;
 a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
 a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
 its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into (the doorbell's block is checked in `tests/test_chief.py`).
-On a Claude Code chief's ledger (`chief.json` with `asks`): `side.todo_layout` draws the to-do,
-a rule,
-the line counting this ledger's decisions (a held PR and one merging when verified not among them) and the rest in `cos queue`,
-the problems and `q quit`,
-never more rows than the pane has,
-and `No decision waits` with none;
-`side.decisions` keeps every ledger's decisions (asks and ready PRs not held, cos watch's included, no prompt), oldest first and one of unknown age last.
-`side.todo_layout` draws them above that line under `WAITING ON YOU (N)`, read-only, each with its age, ledger, icon and short title, and `None here` in the line when only other ledgers' wait.
-One past `COS_ASK_AFTER_MIN` gets `!`, counted in the header, and bold red with `links` set (15 minutes when unset or not a number; at 1 a 5-minute one is marked); on short panes it keeps the oldest with a `… N more` row and never draws more rows or columns than the pane has.
-On a Codex chief's pane the same list shows between the merge order and the next row, at 80 and 40 columns, and on short panes the selected ask's options still show.
-The pane on a Claude Code chief's ledger lists its ask and another ledger's, each with its ledger and age, `!` and bold red under `COS_ASK_AFTER_MIN=0`, and `a`, Enter, `1`, `r` and `j` record nothing.
-The other cases run on a Codex chief's ledger (`harness: codex`), whose pane decides.
+`side.decisions` keeps every ledger's decisions (asks and ready PRs neither held nor merging when verified, cos watch's included, no prompt), oldest first and one of unknown age last.
+`side.waiting_rows` draws them under `WAITING ON YOU (N)`, read-only, each with its age, ledger, icon and short title;
+one that has waited 15 minutes (not 14:59) gets `!`, counted in the header, and bold red through `side.styled`;
+cut to its rows it keeps the oldest with a `… N more` row, and draws nothing when not one row fits.
+The pane draws the same list between the merge order and the next row, at 80 and 40 columns, and on short panes the selected ask's options still show and no line is wider than the pane.
+The pane on a ledger whose `asker.json` names a live process (the test's own pid with its start time) still shows the ask, lists it and another ledger's under `WAITING ON YOU (2)`, each with its ledger and age, `!` and bold red with `side.LATE_MIN` at 0, and `a` records a decision.
 Drawing it, as a function of the items, the selected one, whether `?` shows the keys and the terminal's size: the to-do first and always open (a line counting each owner's requests, then the request lines, or the placeholder alone), with no `t` on the pane;
 with four asks of four options each,
 every option and the next row drawn at 80x12 and 40x12 and the options hidden at 107x9 and 40x7 (`side.layout` says so) with no next row,
@@ -53,8 +47,7 @@ a PR after a task with no PR that waits on another PR placed after that PR, a `w
 each status word from a fixture `PR.last` (`checks running`, `conflict` over `failing`, `changes requested`, `in review`, `ready`);
 drawn between the to-do and needs you at 80 columns as position, number, title and status to the right edge, with `… 2 more` past five rows, and no escape unless `links` is set, then each PR number an OSC 8 link and the rows otherwise the same;
 below 60 columns the number and status only;
-at 80x24, 80x16, 80x12, 40x20 and 40x10 with a three-option ask, every option drawn, the section at most five rows and its `… N more` row when cut, never taller than the pane;
-on a Claude Code chief's pane, under the to-do and its rule.
+and at 80x24, 80x16, 80x12, 40x20 and 40x10 with a three-option ask, every option drawn, the section at most five rows and its `… N more` row when cut, never taller than the pane.
 The open requests come from `board.requests_lines` given the ledger's board, uncut, `no open requests` when it returns none and a read failure named.
 After a refresh the selection follows its item where it moved, then its id to a new head, else stays at its place.
 Reading a key through a pipe: an escape sequence (an arrow, an SS3 arrow, Shift+Up, F5) is one key whole, two arrows in one read are two keys, and a lone ESC and an Alt key are one each.

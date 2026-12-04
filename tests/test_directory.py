@@ -196,7 +196,8 @@ print(dest)
                         "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
         brief = self.root / "brief.md"
         brief.write_text("Fixture task\n")
-        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter")
+        # A cap no load reaches, so this machine's load never holds the start.
+        start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter", COS_LOAD_MAX="999999")
         self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture",
                      "--title", "Fixture", "--brief", str(brief), "--done", "Fixture done", env=start_env)
         self.set("same", f"pr={PR}", "state=active")

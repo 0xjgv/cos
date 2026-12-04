@@ -103,6 +103,7 @@ in process with the load patched, a load at or over the cores says the machine i
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a newest `cos check` log of 1587 s is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;
 once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;
+a PR past its bound is no problem while its lead's `cos teammate ask` (held by the test) is under an hour old, and is filed once it is older, while the PR of the task named like that lead (task `ana`, the chief's own, beside task `login`, led by `ana`) is filed at once;
 the lag's item answered, a run with Restate's admin down only a `restate admin` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once the admin answers files no second item;
 an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;

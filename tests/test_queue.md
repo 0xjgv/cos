@@ -7,13 +7,13 @@ a live standing approval (at an older head or the one shown) listing its PR last
 until a `standing-lapsed:<seq>:` note ends it,
 then `merging when verified: waits on <why>` from a `standing-waits:<seq>@<sha7>:` note at its head (the rendered line exact) and not judged again from a note of another head,
 an approve and a second standing approve refused by `cos decide` and `--next`'s `a` with nothing recorded,
-the chief never asking it,
+the asker never asking it,
 the human's reject sending it back and ending the approval,
 its next head a plain ready PR,
 and a `standing` field set by `ledger set` making nothing merging;
 a lapsed approval keeping its PR in `cos queue` with `approval lapsed: <why>` on its own line under the row (`lapsed` in `--json`), as a ready PR, then, not ready and flagged with a review thread, as a stalled one, until the human's reject takes it out, its next head a ready PR with no why;
 a reject at the PR's head that predates the approval and its lapse leaving the lapsed PR listed, and a reject after the lapse taking it out;
-an after= PR off the merge list, which offers no merge, left out of the chief's question while `cos queue` lists it;
+an after= PR off the merge list, which offers no merge, left out of the asker's questions while `cos queue` lists it;
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line, its standing approval unread, so not merging;
 a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers, which names o/r in every case but this) offered Merge and Hold alone, `cos decide --standing` refused with `not_listed` and nothing written, and a standing approval recorded while it was listed making nothing merging;
 and refused inside an agent with nothing written;
@@ -46,7 +46,9 @@ a decided PR out of the queue until its head moves,
 a second approve or reject refused under the lock,
 a reason starting with `-`,
 a prompt and a note recorded only;
-a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing),
+a `watch:ready:` approve merging then calling `PR.decide` keyed `decide:<url>:<sha>:approve`, a note keyed by its reason's digest, a reject naming who was told or exiting 1 when nobody was, a refused repeat, a failed merge calling nothing;
+a `watch:ready:` approve merging only into the base its `PR` object's `last` read shows at the ready head: no `gh pr merge` and no `PR.decide` when GitHub shows another base at that head (`its base is release on GitHub, not main as shown`) or when `last` is at another head (`cannot check its base: none was read`),
+and a merge once GitHub shows that base),
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
@@ -76,39 +78,38 @@ its `/items` marking `when_verified` only the ready PRs whose repo is on the mer
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
-The chief's questions to the human through `cos claim-hook --harness claude-code` in a chief's environment (`COS_ROLE=chief`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): a typed prompt's note naming the ledger's asks then its ready PRs,
+The asker's questions to the human through `cos claim-hook --harness claude-code` in the asker's environment (`COS_ROLE=asker`, `LEDGER_DIR`, `LEDGER_AS`, `CLAUDECODE`): its loop of `cos asker --wait`,
+then the dialog's `PreToolUse` and `PostToolUse`,
+handing the ledger's asks then its ready PRs one at a time and each once,
 each question tagged `[cos <id>]` (no prompt or stalled item; with Restate down, the asks alone);
-a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, an option's label approving with its option and Other text approving with the text, the chief's own (task-less) ask told in the hook's note, not over Reason, an unanswered question recording nothing;
-a question the note did not give (another ledger's id, a relabelled option, swapped descriptions, multiSelect) denied;
-no question handed while open inbox items from others (a lead's `DONE:`, heartbeat alerts; not the chief's own note) or a fresh rex-agents permission request under the chief's owner hash wait on the chief,
-the note naming them,
-a question asked on that turn denied,
-and all of them handed on the next prompt whatever still waits (held one prompt at most) (a request file older than rex-agents' longest wait not counted);
-each offered question naming, just before its tag, when cos closes it (`COS_ASK_MIN` after the note, at most 14 minutes, local time), and cleared when asked as given;
-a question asked, or closed unanswered, not offered again on a later turn whose note names another close time;
-a cleared question left unanswered closed by the `PermissionRequest` hook after `COS_ASK_MIN` with a deny, uncleared and recording nothing, refused if asked again on that turn and handed again on the next prompt;
-an answer whose PostToolUse comes after the close recorded once, as the human's;
-the hook's wait ending, with no output, once the human's answer is recorded;
-a call whose answers are still being recorded left cleared;
-the chief's own untagged question closed with its own message, the turn's cos questions still offered;
-the wait ending, with no output, once the chief's registry entry goes from `waiting` to another status;
-and no wait outside a chief;
-a chief whose chief.json lacks `asks` (started before its hooks read the dialog) told nothing and recording nothing;
-one whose chief.json has `asks` but not `overdue` (started before it asked overdue decisions) told nothing on a lead's message and asked on the human's prompt;
-a merge the ledger would refuse (a call cleared before this build names no ids) refused before it merges, nothing recorded;
-a PreToolUse whose input has `answers` denied, and its PostToolUse, one whose PreToolUse never ran and a second of a cleared one recording nothing;
-a tagged call on a turn whose note offered nothing (a `<reason-message` prompt with nothing past `COS_ASK_AFTER_MIN`), on an earlier turn, or with no turn id (no `prompt_id`, a state file with no `turn`) denied and not cleared, an untagged one let through;
-on a turn the human did not type (a lead's message, the doorbell's line), the decisions waiting `COS_ASK_AFTER_MIN` minutes alone (at 120, ask #15 at an hour left for the human's prompt), asked on that turn, recorded as the human's (`via: dialog`) and offered once;
-none while something waits on the chief, a turn that spends no hold;
-and one closed unanswered never offered on such a turn, a newly overdue one offered alone, until the human's next prompt.
-a merge label merging at the head it names (7 characters),
-refused with nothing recorded and no `gh pr merge` once the head moved,
-Hold recording nothing,
-Merge when verified recording a standing approval at the head its label names,
-its PR and its base (`via: dialog`) with no merge,
-and recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`),
-each question offered once a session (a held merge and asks already asked not offered on the next prompt, the PR at its next head offered again) and Other text sending the PR back;
+a cleared call's answers recorded as the human's (`via: dialog`) and told to each asker, Other text approving an ask with the text and an option's label approving with its option, the chief's own (task-less) ask told to the chief over Reason, an unanswered question and Hold recording nothing;
+a question not exactly as cos gave it (another ledger's id, a relabelled option, swapped descriptions, multiSelect, one decided meanwhile) denied;
+a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
+a dialog answered after its item was decided in a terminal recording nothing;
+a dialog closed with no `PostToolUse` (dismissed) not handed again in that conversation, recording nothing, even from a late answer once the next dialog is cleared;
+a Bash command in the asker that names `ledger decide` or `cos decide` denied, `cos asker --wait` let through, and in the chief a `ledger decide` left to the human check;
+a tagged call in the chief (`COS_ROLE=chief`) or in a session with no `COS_ROLE` denied, naming `cos asker`, and recording nothing, an untagged one let through in both, and the chief's prompt filed as a request with no decision handed to it;
+an untagged question in the asker (a waiting question with its `[cos <id>]` dropped) denied with `the asker asks only the questions cos asker --wait prints, exactly as printed`, its `PostToolUse` recording nothing, and the question handed again by `cos asker --wait`;
+a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head, where it offers Merge when verified too;
+Merge when verified recording a standing approval at the head its label names, its PR and its base (`via: dialog`) with no merge, and recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`);
+a merge refused with nothing recorded and no `gh pr merge` when GitHub,
+read right before it (the stub `gh`'s `github-<n>.json`, which each Restate sync writes as Restate reads the PR),
+shows another base (`its base is release on GitHub, not main as shown`) or head than the question while Restate still reads the old;
+a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded, and its question handed again by `cos asker --wait`;
+two `PostToolUse` runs at once on one call (cos's hook installed twice, both started while the test holds the call's state lock and released once each notes it waits on it) recording the answer once, the other saying and recording nothing, and leaving the call neither cleared nor answering;
+an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
+a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker, `asker.json` unchanged and nothing recorded;
+a hook that reaches `asker.json` while the test holds `asker.json.lock` waiting until it is released, then reading the new asker's record written meanwhile, denied and leaving it;
+a question whose check raises (`asker.json.lock` read-only) denied with `cos: cannot check this question (PermissionError: ...); nothing recorded`, and its answer recording nothing;
+a call a killed `PostToolUse` left answering no longer answering once the next question is cleared;
+a ledger whose folder name has a space (`team x`) handing `[cos team x:ask:#13]` and recording the answer `via: dialog`;
+a question whose text holds `[cos ` before its tag, in a ledger whose folder name holds `[` (`a[b`), recording the answer under the tag's id;
+a ready PR the human held, which the chief then held and released at the same head, handed again by the `cos asker --wait` that ran throughout, once that wait has read it gone;
+past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with Restate down keeping the asked ready PRs, so none is handed again;
+an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
+a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), off the merge list too, and the new PR's question then merging it;
+a send-back from a dialog left open while the PR was approved elsewhere to merge when verified refused as no question the asker asks now, the approval left standing;
 a ready PR's question naming the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
 before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.` with ` Its brief check is incomplete, so there may be more.` for one id on two lines (one with trailing blanks and a CR) beside an asked rule,
 and for 5 the first 3 joined by `; `,
@@ -117,8 +118,8 @@ a cut one ending in `…`,
 then `(+2 more in the PR body)`,
 an UNASKED line under `## Writers` not counted;
 ` No brief check names this head's rules.` when the lead's terms ask for brief checks and its worktree holds one that names another head, or none at all;
-and a session with no `COS_ROLE` recording nothing.
-The hooks run there as a chief's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `chief.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
+and a `ledger board` read that fails once (`board-fails`) while Restate is up keeping every question asked, so the next wait hands the next decision, not the first again.
+The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
 a lone option recommended beside Reject,
 the first 4 options with the first recommended and the rest listed in the text,
@@ -129,8 +130,9 @@ not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
 an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
-its text showing the PR,
-base and whole head that approves,
+each ready PR's text showing the PR,
+base and whole head its answer acts on,
+on the merge list or off it,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
 A ready PR's question adds nothing for its rules when its task names no brief, or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread), or the file at its head holds `(none)`, asked rules alone, or an UNASKED line only under `## Writers`.

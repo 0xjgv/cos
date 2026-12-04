@@ -12,7 +12,7 @@ and while an UNASKED rule's id is missing from the evidence's new `rules` list (
 or marked `removed` while the head's brief check still names it;
 on a pass it prints `rules: <n> asked, <m> unasked` and each unasked rule.
 `cos evidence --strict`, as `cos merge-verified` runs it, holds a gated lead to the same file, so a standing approval lapses at a head without one.
-The chief's merge question for a ready PR adds `Adds N rules the ticket did not ask for: ...`, from the UNASKED rules of the brief check at its head, each cut to 80 characters with `…`;
+The asker's merge question for a ready PR adds `Adds N rules the ticket did not ask for: ...`, from the UNASKED rules of the brief check at its head, each cut to 80 characters with `…`;
 when the lead's terms ask for brief checks (the same gate as `cos evidence`) but none names that head, it says that no brief check names this head's rules.
 The lead terms change on every ledger: the brief check's prompt asks for the file, its Rules from the PR's whole diff at every head and each `asked by` quoting the brief, the ticket or a decision of the chief or the human, never the lead's own words;
 the evidence carries `rules`, the PR body lists them and follows each change, and the question to `reviewer` carries the brief's text and asks for unasked rules, writers and deleting paths.

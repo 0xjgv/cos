@@ -1,18 +1,18 @@
 `tests/test_chief.py`: `cos chief`'s launch (claude with its model,
 `--effort xhigh` and name,
 its harness preface and `cos.md` appended and the caller's arguments,
+`--disallowedTools=AskUserQuestion`,
+so it cannot open a dialog,
 the default ledger `cos-<repo dir>` under `XDG_STATE_HOME`,
 `LEDGER_AS=driver`,
 `COS_ROLE=chief`,
 no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every event it reads in its settings,
-the tool events matching `Bash|AskUserQuestion`,
-`PermissionRequest` matching `AskUserQuestion`,
-each hook with a 900-second timeout,
+the tool events matching `Bash`,
 a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
-`asks` and `overdue` recorded in its `chief.json` and neither in an agy chief's),
+and no `asks` in its `chief.json`),
 and `cos chief` sending nothing to a stub ingress.
 Each test runs with `HOME` in its temp dir and no `COS_STATE` or `XDG_STATE_HOME` of its own, since a chief makes its repo's memory folder under the state root.
 A Claude chief's `--settings` names `autoMemoryDirectory` `<COS_STATE>/memory/o-r` for a repo whose `origin` is `git@github.com:o/r.git`, `https://github.com/o/r` or `ssh://git@github.com:22/o/r.git/`, and `<COS_STATE>/memory/cos-<repo dir>` for a repo with no remote, and the folder exists;
@@ -43,18 +43,34 @@ under `COS_CHIEF_REVIVE=1`, `cos revive --auto`'s reopen, a `--resume` that woul
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
-`--bg` and `--background` are refused;
+`--bg` and `--background` are refused, while a `--background` after `--` launches as the prompt;
 `--help` or `-v` first neither checks nor records;
 `--continue` after an exited chief starts unnamed, keeping the old conversation as previous;
 a failed launch restores the record;
 a malformed record does not block;
-`--fork-session` gets its own `--session-id`, and a prompt after `--` is not read as options;
+`--fork-session` gets its own `--session-id`,
+and a prompt after `--` is not read as options,
+while every option cos gives claude (`--session-id`, `--settings`, `--append-system-prompt`, `--dangerously-skip-permissions`, `--disallowedTools=AskUserQuestion`) comes before that `--`,
+the prompt stays last and `args` records the caller's own;
 and the human's override starts a second chief that joins the live one's record.
-In Rex (a stub `rex` that logs each call), `cos chief` opens the side pane beside its own pane (`rex split -b <REX_BLOCK> ... -- ... cos side <ledger>`) and records that pane, not the side pane;
-`--no-side` before `--` opens none and is not passed on, while one after `--` is;
+In Rex (a stub `rex` that logs each call),
+`cos chief` opens the side pane on its own pane's right,
+a third of the tab (`rex split -b <REX_BLOCK> --split=right --ratio 33 ... -- ... cos side <ledger>`),
+and the asker below the side pane,
+half its column (`-b <the side pane> --split=below --ratio 50`,
+on `tests/test_side.py`'s stateful fake Rex,
+`--cwd` the chief's directory,
+labelled `cos-asker:<ledger>`,
+running `env CLAUDE_CONFIG_DIR=<the chief's> LEDGER_DIR=<ledger> cos asker`,
+with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
+and records its own pane,
+not theirs;
+`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, last, and the asker then opens on the chief's right, a third of the tab;
+no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
+a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
 outside Rex, or with `--help` first, none opens;
-a Rex that cannot open it costs a warning and the chief starts;
-an agy chief's doorbell rings the chief's pane, never the side pane.
+a Rex that cannot open them costs a warning each, the asker's naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;
+an agy chief's doorbell rings the chief's pane, never the side or asker pane.
 `cos side --open` runs against `tests/test_side.py`'s stateful fake Rex and a live chief record (the test's own pid with its start time) whose pane is `block:chief`.
 It finds the ledger by name under `COS_STATE` with no `LEDGER_DIR`, by an absolute directory over another `LEDGER_DIR`, by `./ledger`, by `LEDGER_DIR`, and with neither by the repo's `cos-<repo dir>`;
 each time it splits `block:chief` unfocused with `cos side <resolved ledger>` and prints `cos side: opened <block> beside <ledger>'s chief (block:chief)`.
@@ -81,7 +97,6 @@ the record holds `harness: agy`, no conversation for a new chief and no Claude c
 a live agy chief refuses another, naming `cos chief --harness agy --resume <id>` and `agy --conversation <id>`;
 and `--harness` with anything but claude or agy exits 2.
 An agy chief in a Rex pane starts `cos doorbell` for its pid and pane, logging to `<ledger>/agy/doorbell.log`, which exits once agy does; with no pane there is none.
-A Claude Code chief in a Rex pane starts it too, as `cos doorbell <ledger> <pid> <block> <session>` from PATH (a stub, never the installed cos), logging to `<ledger>/doorbell.log`; outside Rex, or with `--help` first, none.
 The agy argv carries `--settings '{"verbosity": "low"}'`, merged into a caller's inline `--settings` object (its keys win) as one flag, while a settings file path passes after it as given.
 Reason's setup runs with only PATH and the temporary HOME, no `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `XDG_CONFIG_HOME`; the doorbell is `cos` from PATH; and an exited agy chief with no recorded conversation names `agy conversations list`.
 A `--settings` object naming `editorMode` hands that mode to the doorbell as `COS_AGY_EDITOR`.

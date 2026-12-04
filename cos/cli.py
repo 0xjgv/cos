@@ -21,7 +21,7 @@ from pathlib import Path
 from . import __commit__, __version__, canary
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import ingress, prstate
+from .bin import ingress, prstate, waiting
 from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
@@ -34,7 +34,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py", "merge-verified": "standing.py",
+           "side": "side.py", "asker": "asker.py", "merge-verified": "standing.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py"}
@@ -98,7 +98,7 @@ HELP = (
             "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
             "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
             "have stood with no push for 2 × COS_POLL_S plus its task's newest `cos check` wall time is stuck, named "
-            "with its lead's pane and what to do",
+            "with its lead's pane and what to do, unless its lead has waited under an hour on a `cos teammate ask`",
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
@@ -326,7 +326,9 @@ HELP = (
             "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
-            "in Rex it opens `cos side` beside the chief, a third of its tab; `--no-side` skips it",
+            "in Rex it opens `cos side` beside the chief, a third of its tab (`--no-side` skips it), and `cos asker` "
+            "below the side pane, half its rows (with no side pane, on the chief's right), unless the ledger's asker "
+            "runs; a pane Rex cannot open costs a warning, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
@@ -360,6 +362,9 @@ HELP = (
             "refused before any change while COS_QUEUE_MAX PRs (5) wait on the human across every ledger "
             "(`cos queue`'s ready and stalled items): it names them and prints the rerun line; an unreadable queue "
             "only warns",
+            "refused before any change while this machine's 1-minute load is at or over COS_LOAD_MAX (3) a core: it "
+            "names the load and prints the promise on load<N, N the cap times the cores; an unreadable load only "
+            "warns, and --dry-run reads none",
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
             "every lead is the poteto lead (`cos help profile` has its shape): its terms for its harness after the "
@@ -537,7 +542,7 @@ HELP = (
             "merges (a live standing approval, its repo on the merge list), ready or not, as `merging when "
             "verified: waits on "
             "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
-            "no approve, a reject sends it back, and the chief never asks it",
+            "no approve, a reject sends it back, and the asker never asks it",
             "a PR whose standing approval lapsed is listed, ready or not, with `approval lapsed: <why>` on its own "
             "line under it, until you approve or reject that PR after the lapse; a PR whose task's history cannot "
             "be read is listed as stalled, `its history could not be read: ...`, with a read of the PR or none",
@@ -724,33 +729,39 @@ HELP = (
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once (Owner.stop; "
             "README's Stop gate)",
             "as a chief's UserPromptSubmit hook (agy's PreInvocation, invocation 0) it files the human's prompt as a "
-            "ledger request (README's Requests); a Claude Code chief's also hands it the ledger's waiting decisions "
-            "to ask, and its AskUserQuestion hooks record your answers and close a question left unanswered "
-            "(README's Decisions in the chief)",
+            "ledger request (README's Requests)",
+            "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
+            "and records your answers; in any other session it denies a cos question (README's The asker)",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
         ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
          ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
             "side pane has its layout",
             "its keys decide the selected item (j/k or the arrows move it) as `cos queue --next`'s do, through the "
-            "same code; beside a Claude Code chief that asks you its decisions itself it takes q alone (README's "
-            "Decisions in the chief)",
+            "same code, while the ledger's asker runs too (README's The asker)",
             "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
             "it refuses inside an agent, as `cos decide` does",
             "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
             "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
             "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
             "to fix it")),
-        ("doorbell", "<ledger> <chief pid> <Rex block> [<Rex session>]",
-         "ring an idle chief: agy's when Reason holds its mail, Claude Code's when a decision is overdue",
-         "w", ("doorbell <ledger> <chief pid> <Rex block>",), (
-            "started by `cos chief` in Rex, not a command to type; it exits with the chief",
+        ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
+         ("asker [--wait]",), (
+            "opened by `cos chief` in Rex beside the chief, below its side pane, and reopened there by "
+            "`cos revive --auto` while the chief runs; run it yourself with LEDGER_DIR set: a Claude Code session "
+            "on Sonnet with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too",
+            "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
+            "a second is refused while that process runs, saying where it runs",
+            "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "
+            "no timeout; the chief never asks and never waits on you (README's The asker)",
+            "`--wait`, run by the asker itself, blocks until a decision waits that it has not asked, then prints its "
+            "question; it stats events.jsonl every 2 s and reads Restate at most once a minute, with no model turn")),
+        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
+         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
+            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
             "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
             "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
-            "a Claude Code chief gets a line when a decision has waited COS_ASK_AFTER_MIN minutes (15), its gate is "
-            "clear and it is idle (no dialog open), at most once in COS_BELL_MIN minutes (30) unless another is "
-            "overdue: that turn's hook puts it to you",
-            "logs each ring to <ledger>/agy/doorbell.log, a Claude Code chief's to <ledger>/doorbell.log")),
+            "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (
@@ -852,7 +863,10 @@ HELP = (
             "is its record",
             "`--auto` also reopens a ledger's Claude Code chief that died uncleanly once a lead wrote to it since, in "
             "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`; "
-            "<state root>/.sessions/chief-revives.json is its record")),
+            "<state root>/.sessions/chief-revives.json is its record",
+            "`--auto` also reopens a ledger's asker beside its chief, on any harness, while the chief runs in a Rex "
+            "pane and the asker's process is gone (a pane closed by hand included), with the same backoff and pop-up; "
+            "<state root>/.sessions/asker-revives.json is its record")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is older than the version ~/.local/bin/claude links "
@@ -900,7 +914,7 @@ HELP = (
             "is on the merge list (`cos machine --write --merge-repos`, never a Corgea repo) and whose URL is exactly "
             "https://github.com/<owner>/<repo>/pull/<n>: `cos decide --standing <id>@<sha>...` (or `--sha <sha>` with "
             "one id; the whole head, 40 hex digits), `cos queue --serve`'s Merge when verified, or that option in the "
-            "chief's question, each refused "
+            "asker's question, each refused "
             "unless the PR, base and head shown are the item's still; it records `ledger decide --standing --sha "
             "<head> --pr <url> --base <branch>`, and `cos queue` lists the PR as merging when verified, where it "
             "takes no approve, until it lapses, you reject the PR (its ready or stalled row) or its repo leaves the "
@@ -910,7 +924,7 @@ HELP = (
             "and base branch from GitHub's own repo (https://github.com/<owner>/<repo>.git, never the lead's origin) "
             "into a bare repo of its own (<state root>/.verify/<owner>/<repo>.git, no hooks, no system or global "
             "config), it merges at H' (`--squash --match-head-commit`) once the PR is ready and MERGEABLE, its after= "
-            "PR merged (an after= naming no task, `-` among them, waits, as `cos queue` and the chief's question "
+            "PR merged (an after= naming no task, `-` among them, waits, as `cos queue` and the asker's question "
             "hold it), its check log at H' passes (of the check field and of H') and `cos evidence --strict <H'> <url> "
             "<B>` passes, which judges that head and PR alone, takes a reviewer's answer, at an earlier head judged "
             "against B, and never the chief's review_waived, and H' keeps the approval at H: each commit on H''s "
@@ -1117,6 +1131,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_LOAD_MAX            `cos start` refuses a new lead while the 1-minute load is at or over this much a core (3)
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30),
                           and with no write before `cos watchdog` tells a busy lead's chief
@@ -1775,8 +1790,9 @@ def _canary_problems():
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
     here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos
-    ledger's chief) and each PR whose flags stand with no push past its bound (stuck:<hash of the PR and head>, for its
-    task's chief). None when Restate does not answer, which _restate_problems names: this run read no PR."""
+    ledger's chief) and each PR whose flags stand with no push past its bound, its lead not waiting on a teammate's
+    answer (stuck:<hash of the PR and head>, for its task's chief). None when Restate does not answer, which
+    _restate_problems names: this run read no PR."""
     sys.path.insert(0, str(PKG / "bin"))
     import board
     import effects
@@ -1834,7 +1850,9 @@ def _stuck(reads, objects, now):
     """Each open task's PR read open whose flags have stood, with no push since (its subscribers' newest), past two of
     the Poller's reads plus the task's measured `cos check` time, as a problem for its ledger's chief naming the lead's
     pane (Rex, read once and only for a stuck PR, as `cos board` reads it) and what to do. A read that is not current
-    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags."""
+    (prstate.stale) is none: the Poller's lag says so, and only a fresh read past the bound confirms the flags. Nor is
+    a PR whose lead has a `cos teammate ask` in flight under waiting.WAIT_S: it sits in that ask, as many minutes as
+    the teammate's queue takes."""
     import board
     import effects
     found, workers = {}, False
@@ -1847,7 +1865,8 @@ def _stuck(reads, objects, now):
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
         check = _check_seconds(f.get("worktree"))
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
-        if age <= bound:
+        if age <= bound or prstate.has_lead(t) and waiting.current(waiting.live(Path(ledger).parent), ledger,
+                                                                   t["lead"], now):
             continue
         workers = effects.live_workers() if workers is False else workers
         _, mine = effects.lead_panes(t, workers or [])
