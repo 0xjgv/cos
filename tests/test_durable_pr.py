@@ -1783,14 +1783,21 @@ class BranchPushTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(303)["subscribers"][0]["push"], {"sha": "q2", "at": 20})
 
     def test_a_push_branch_promote_carries_answers_the_missed_wake_only_when_it_came_after_the_offer(self):
-        for n, ago, woken in ((307, 0, 1), (308, 600, 2)):
+        for n, ago in ((307, 0), (308, 600)):
             with self.subTest(pushed_before_the_offer=bool(ago)):
-                self.missed(n, 1)
+                s = self.missed(n, 1)
                 self.push(n, 1, "bbbbbbb2", int(time.time()) - ago, branch=f"promoted-{n}")
                 self.promote(n, branch=f"promoted-{n}")
-                self.wait_undelayed(n)
-                wait_until(lambda: len(self.woken(n)) >= woken)
-                self.assertEqual(len(self.woken(n)), woken)
+                if ago:
+                    wait_until(lambda: len(self.woken(n)) >= 2)
+                    self.wait_undelayed(n)
+                    self.assertEqual(len(self.woken(n)), 2)
+                else:
+                    wait_until(lambda: self.wake(n, s["wake_key"]).get("phase") == "answered")
+                    self.wait_undelayed(n)
+                    self.assertEqual({k: self.wake(n, s["wake_key"])["answered"][k] for k in ("by", "how", "sha")},
+                                     {"by": conv(n, 1), "how": "push", "sha": "bbbbbbb2"})
+                    self.assertEqual(len(self.woken(n)), 1)
 
     def test_prune_clears_a_promoted_branch_a_week_after_its_last_push(self):
         self.push(304, 1, "r1", 100, branch="idle")
