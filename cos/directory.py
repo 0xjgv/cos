@@ -161,7 +161,7 @@ def restate_section(sections, objects, error, target, archive):
                            "recorded_address": s.get("address") or None, "worktree": s.get("worktree") or None,
                            "via": s.get("via") or None, "since": s.get("since"), "push": s.get("push"),
                            "offline": s.get("offline"), "detail": contact.get("detail")})
-        out["prs"].append(dict({k: state[k] for k in ("pending", "ended", "missed") if k in state}, object=kind,
+        out["prs"].append(dict({k: state[k] for k in ("ended",) if k in state}, wake=ingress.shown(state), object=kind,
                                key=key, timeline=ingress.timeline(kind, key), subscribers=people))
     return out
 

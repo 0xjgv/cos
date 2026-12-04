@@ -354,7 +354,9 @@ print(dest)
 
     def test_restate_subscribers_show_with_resolved_addresses(self):
         key = "https://github.com/owner/repo/pull/17"
-        self.admin.rows = (state_rows("PR", key, owner="claude-code:new-lead", pending={"key": "k", "to": "me/new-lead"},
+        held = {"packet": "WAKE", "phase": "held", "to": "claude-code:new-lead", "sent": {}, "read": {}, "backoff": {}}
+        self.admin.rows = (state_rows("PR", key, owner="claude-code:new-lead", wakes={"k": held},
+                                      last={"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k"},
                                       subscribers=[subscriber("claude-code:new-lead"),
                                                    subscriber("claude-code:gone", "declined", "watch")])
                            + state_rows("PR", "https://github.com/owner/repo/pull/18",
@@ -363,7 +365,8 @@ print(dest)
         got = json.loads(self.run_cos("directory", "--json", PR))
         self.assertEqual(got["ledgers"], [])
         pr, = got["restate"]["prs"]
-        self.assertEqual((pr["object"], pr["key"], pr["pending"]), ("PR", key, {"key": "k", "to": "me/new-lead"}))
+        self.assertEqual((pr["object"], pr["key"], pr["wake"]),
+                         ("PR", key, {"key": "k", "phase": "held", "to": "claude-code:new-lead"}))
         self.assertTrue(pr["timeline"].endswith("/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fowner%2Frepo%2Fpull%2F17"))
         self.assertEqual([(p["conversation"]["id"], p["owner"], p["status"], p["reason"], p["address"], p["recorded_address"])
                           for p in pr["subscribers"]],

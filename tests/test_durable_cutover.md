@@ -4,8 +4,8 @@ the harness's stub `reason-network` and the package's `ledger`: a real `git push
 the poller promoting it and the PR waking the pusher with the exact packet through `me/cos-actions` with that pane and cwd,
 its entry's `owner` its conversation and its own `Owner` object holding the PR's wake,
 the hook rerun with the same idempotency key creating no invocation and changing nothing,
-and the pusher's next push acking the pending wake;
-`cos ack` on a wake delivered after `cos watch` clearing `pending`, keeping the owner and the reason in `acks`, a second `cos ack` exiting 1, and the poller's next reads sending nothing;
+and the pusher's next push answering the wake it holds;
+`cos ack` on a wake delivered after `cos watch` answering it, keeping the owner and the reason in `acks`, a second `cos ack` exiting 1, and the poller's next reads sending nothing;
 `cos watch` and `cos unwatch` (this session first,
 a second session behind it,
 `--take` back and forth three times each landing,

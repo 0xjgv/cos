@@ -29,8 +29,9 @@ A Claude Code lead on a `~/.claude-<name>` account no variable names is read fro
 A Codex lead is read from its Rex pane: idle nudges it, blocked and a stale working pane go to its chief, and a child record's update is progress; a pane in error 150 s goes to its chief with the pane's message.
 An open task with a PR: a PR object that does not list the task's lead (one never read, as when the lead's push went unseen) gets one `PR.subscribe` with `via: ledger`, the lead's address, worktree, this machine's person, its pane and its real cwd, and none once it is listed;
 a lead listed declined or offline, a PR last read merged or closed, and an ended task get none.
-A PR read open with `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
-the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included.
+A PR read open whose current wake is `missed` files one `orphan:<hash of the PR and wake key>` item to the driver and rings the chief, naming the PR, its flags, the wake key, the task, the lead's resume line and `cos watch <PR> --take`;
+the same key, once rung or answered, is told no more, and a new missed key is told again, two keys on one head that share their first 128 characters included;
+a missed wake the PR's last read has moved past files nothing.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 With no admin API, a missed wake read through the ingress is filed and rung.

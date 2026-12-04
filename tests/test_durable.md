@@ -35,6 +35,7 @@ with an earlier build's rows written through the admin state API (an entry with 
 person or cwd on a `PR` and a `Branch`,
 a lead's entry,
 a ledger's binding with no conversation,
-a pending with no `phase` or `tried` offered to a lead `Owner`,
+a `pending` with no `phase` or `tried` offered to a lead `Owner` and a `missed`,
 and the `PR`'s own `popped` and `rerequested` marks) beside a current build's: each `stale` count rising by exactly the values that still need its rule,
+one `PR <field>` count per wake field an earlier build kept,
 and the current build's adding none.

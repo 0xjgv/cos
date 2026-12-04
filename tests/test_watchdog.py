@@ -645,7 +645,7 @@ class Watchdog(unittest.TestCase):
         threads = sha + "/review-threads/" + ",".join(f"thread-{i}" for i in range(20))  # past 128 characters
         self.pr_task()
         for wake in (threads + ",x", threads + ",y"):
-            self.restate.prs[self.PR] = dict(last=self.read(flags=("review-threads",), sha=sha),
+            self.restate.prs[self.PR] = dict(last=dict(self.read(flags=("review-threads",), sha=sha), wake_key=wake),
                                              subscribers=[gone], missed={"key": wake, "packet": "WAKE review-threads"})
             self.tick(MIN)
         self.assertEqual(self.items(), [("driver", self.orphan(threads + ",x"), "open"),
@@ -715,8 +715,8 @@ class Watchdog(unittest.TestCase):
         self.pr_task()
         out = self.tick(argv=())
         self.assertIn(f"cos-x/a: {self.PR} lists no entry for its lead: would subscribe it", out)
-        self.pr_task(last=self.read(flags=("conflict",)), subscribers=[{"conv": LEAD}],
-                     missed={"key": "k/conflict/", "packet": "WAKE conflict"})
+        last = self.read(flags=("conflict",))
+        self.pr_task(last=last, subscribers=[{"conv": LEAD}], missed={"key": last["wake_key"], "packet": "WAKE conflict"})
         out = self.tick(argv=())
         self.assertIn(f"cos-x/a: {self.PR} needs conflict and no session can take its wake: "
                       "would file it for its chief and ring it", out)

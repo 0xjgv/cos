@@ -1490,8 +1490,8 @@ class DurableCommandTests(unittest.TestCase):
         self.assertEqual([re.fullmatch(r"stale (.+): (\d+) \(.+\)", line).groups()
                           for line in got.stdout[len(head):].splitlines()],
                          [(rule, "0") for rule in ("subscriber owner", "subscriber person", "subscriber cwd",
-                                                   "subscriber dropped", "PR popped", "PR rerequested", "pending phase",
-                                                   "pending tried", "pending to")])
+                                                   "subscriber dropped", "PR popped", "PR rerequested", "PR delivered",
+                                                   "PR backoff", "PR missed", "PR pending", "PR wake")])
 
     def test_status_problems_exit_1(self):
         got = self.durable(["status"], admin(self, {"/deployments": {"deployments": []}, "/query": {"rows": []}}))
@@ -2058,9 +2058,9 @@ class WatchTests(unittest.TestCase):
     def test_ack_exits_1_when_nothing_is_acked_restate_fails_or_no_session_runs_it(self):
         got = self.run_cos("ack", self.URL, "why", replies={"ack": [(200, {"acked": False})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
-        self.assertIn(f"cos ack: this session holds no delivered wake on {self.URL}, so nothing was acked; most often a "
-                      "newer state of the PR replaced that wake, and a new WAKE follows if it needs this session",
-                      got.stderr)
+        self.assertIn(f"cos ack: the current wake on {self.URL} never reached this session or is answered, so nothing "
+                      "was acked; most often a newer state of the PR replaced that wake, and a new WAKE follows if it "
+                      "needs this session", got.stderr)
         got = self.run_cos("ack", self.URL, "why", replies={"ack": [(500, {"message": "down"})]})
         self.assertEqual((got.returncode, got.stdout), (1, ""))
         self.assertIn(f"cos ack: POST {self.env['COS_RESTATE_INGRESS']}/restate/call/PR/{self.KEY}/ack: HTTP 500",

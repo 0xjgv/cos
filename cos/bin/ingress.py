@@ -1,6 +1,8 @@
+import calendar
 import http.client
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -27,6 +29,15 @@ def admin_url():
 
 def deliver_s():
     return int(os.environ.get("COS_DELIVER_S") or 90)
+
+
+def ack_s():
+    """The ack delay, in seconds: COS_ACK_S, else COS_ACK_MIN minutes (15)."""
+    try:
+        seconds = os.environ.get("COS_ACK_S")
+        return float(seconds) if seconds else 60 * int(os.environ.get("COS_ACK_MIN") or 15)
+    except ValueError:
+        return 15 * 60
 
 
 def endpoint(port=PORT):
@@ -92,7 +103,10 @@ def lit(text):
     return "'" + text.replace("'", "''") + "'"
 
 
-KEYS = ("subscribers", "owner", "pending", "ended", "missed", "ready", "decisions", "last", "prs", "acks")
+# What an earlier build kept the wakes in: wakes_of() builds the records from it, and the PR's next handler clears it.
+# Delete them once `cos durable status` on the orchestrator counts no PR that holds one.
+LEGACY = ("delivered", "backoff", "missed", "pending", "wake")
+KEYS = ("subscribers", "owner", "wakes", "ended", "ready", "decisions", "last", "prs", "acks", *LEGACY)
 
 
 def objects(*names, keys=KEYS):
@@ -167,6 +181,91 @@ def subscribers(state) -> List[Subscriber]:
             seen.add(conv)
             out.append(upgrade(s))
     return out
+
+
+# A PR's wakes, its state `wakes`: one record per wake key, the last 20, oldest first.
+# {packet, phase, sent: {conv: epoch}, read: {conv: epoch}, backoff: {conv: {n, until}}}, where sent is when the PR
+# first offered the wake to each session and read when its ack delay began there (delivered, or printed at its
+# SessionStart). phase is offered, held or retry for the live offer (with to, gen, at, tried, failover, started),
+# missed when no session could take it, answered (with answered: {by, how: push | ack | legacy, at, sha}), or stale:
+# unanswered and not offered, so the next read of its key offers it again.
+LIVE = ("offered", "held", "retry")
+OFFER = ("to", "gen", "at", "tried", "failover", "started")
+
+
+def epoch(at):
+    try:
+        return calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
+    except (TypeError, ValueError):
+        return 0
+
+
+def wakes_of(state):
+    """The PR's wake records: its `wakes`, else built from what an earlier build kept. A delivered key was answered by
+    the session it reached; backoff goes to its key; missed is missed, its reader the session it was delivered to;
+    pending is its key's live offer (no phase: delivered, so held), sent and read where it went, unless it names no
+    subscriber (an earlier build's lead Owner), which offers it again; wake gives its key its packet."""
+    if isinstance(state.get("wakes"), dict):
+        return dict(state["wakes"])
+    out = {}
+
+    def record(key):
+        return out.setdefault(key, {"packet": "", "phase": "stale", "sent": {}, "read": {}, "backoff": {}})
+
+    for key, conv in (state.get("delivered") or {}).items():
+        record(key).update(phase="answered", sent={conv: 0}, read={conv: 0},
+                           answered={"by": conv, "how": "legacy", "at": 0, "sha": key.split("/")[0]})
+    backoff, missed, pending = (state.get(k) or {} for k in ("backoff", "missed", "pending"))
+    if backoff:
+        rec = record(backoff["key"])
+        rec.update(backoff=dict(backoff["to"]), sent={**{conv: 0 for conv in backoff["to"]}, **rec["sent"]})
+    for live in (missed, pending):
+        if live:
+            rec = record(live["key"])
+            rec["phase"] = "stale"
+            rec.pop("answered", None)
+    if missed:
+        record(missed["key"]).update(phase="missed", packet=missed["packet"])
+    if pending and pending["to"] in {s.get("conv") for s in state.get("subscribers") or [] if isinstance(s, dict)}:
+        rec, to, at = record(pending["key"]), pending["to"], epoch(pending["at"])
+        phase = {"offered": "offered", "retry": "retry"}.get(pending.get("phase"), "held")
+        rec.update({k: pending[k] for k in ("failover", "started") if k in pending}, phase=phase, to=to,
+                   gen=pending["gen"], at=pending["at"], tried=pending.get("tried", []),
+                   sent={**rec["sent"], to: at}, read={**rec["read"], **({to: at} if phase == "held" else {})})
+    wake = state.get("wake") or {}
+    if wake.get("key") in out and not out[wake["key"]]["packet"]:
+        out[wake["key"]]["packet"] = wake["packet"]
+    return out
+
+
+def current(state):
+    """The key of the wake the PR's last read stands at, while it reads open with flags and keeps that key's record."""
+    last = state.get("last") or {}
+    key = last.get("wake_key")
+    return key if last.get("state") == "OPEN" and last.get("flags") and key in wakes_of(state) else None
+
+
+def missed(state):
+    """The current wake's key while it is missed: no session could take it."""
+    key = current(state)
+    return key if key and wakes_of(state)[key]["phase"] == "missed" else None
+
+
+def shown(state):
+    """The current wake as cos watches and cos directory show it, {key, phase, to}, to null but for its live offer; or
+    None."""
+    key = current(state)
+    return {"key": key, "phase": wakes_of(state)[key]["phase"], "to": wakes_of(state)[key].get("to")} if key else None
+
+
+def held(state, me):
+    """me's subscriber entry while it holds the current wake: delivered to it, the PR's owner, active on it. Else
+    None."""
+    key = current(state)
+    rec = wakes_of(state)[key] if key else {}
+    entry = next((s for s in subscribers(state) if s["owner"] == me), None)
+    return entry if rec.get("phase") == "held" and rec.get("to") == me and state.get("owner") == me and entry \
+        and entry["status"] == "active" else None
 
 
 def walk(subs, owner, tried=(), first=None):

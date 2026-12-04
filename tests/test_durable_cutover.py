@@ -77,6 +77,10 @@ class CutoverTests(unittest.TestCase):
     def subs(self, obj, key):
         return self.h.state(obj, key).get("subscribers", [])
 
+    def wake(self, key):
+        st = self.h.state("PR", key)
+        return (st.get("wakes") or {}).get(ingress.current(st)) or {}
+
     def git(self, wt, *args):
         return subprocess.run(["git", "-C", str(wt), *args], env=dict(self.env, **GIT), check=True,
                               capture_output=True, text=True).stdout.strip()
@@ -114,7 +118,7 @@ class CutoverTests(unittest.TestCase):
         self.hook(wt, "s-1")
         wait_until(lambda: self.sends(key))
         self.assertEqual(self.sends(key), [f"send me/s1 {wake(pr, key)}"])
-        wait_until(lambda: self.h.state("PR", key).get("pending", {}).get("phase") == "delivered")
+        wait_until(lambda: self.wake(key).get("phase") == "held")
         st = self.h.state("PR", key)
         self.assertEqual([(s["conv"], s["owner"], s["via"], s["worktree"], s["push"], s["status"])
                           for s in st["subscribers"]],
@@ -125,7 +129,7 @@ class CutoverTests(unittest.TestCase):
                       if key in line]
         self.assertEqual((delivery["to"], delivery["request"]["pane"], delivery["request"]["cwd"]),
                          ("me/cos-actions", "block:s-1", str(wt)))
-        self.assertEqual((st["owner"], st["pending"]["to"]), ("claude-code:s-1", "claude-code:s-1"))
+        self.assertEqual((st["owner"], self.wake(key)["to"]), ("claude-code:s-1", "claude-code:s-1"))
         self.assertEqual(self.h.state("Owner", "claude-code:s-1")["prs"][key]["wake"]["key"],
                          prstate.derive(pr)["wake_key"])
         self.assertEqual(self.h.state("Branch", "hk/r feat"), {"pr": {"url": key, "at": at}})
@@ -139,7 +143,7 @@ class CutoverTests(unittest.TestCase):
         time.sleep(1.1)
         sha2, at2 = self.push(wt)
         self.hook(wt, "s-1")
-        wait_until(lambda: "pending" not in self.h.state("PR", key))
+        wait_until(lambda: self.wake(key).get("phase") == "answered")
         self.assertEqual(self.subs("PR", key)[0]["push"], {"sha": sha2, "at": at2})
         self.assertEqual(len(self.sends(key)), 1)
 
@@ -197,13 +201,13 @@ class CutoverTests(unittest.TestCase):
         self.fixture("pr-ak-r-1", failing("ak", 1, sha="k1"))
         self.live("a-1", "me/a1")
         self.cos("watch", key, sid="a-1")
-        wait_until(lambda: self.h.state("PR", key).get("pending", {}).get("phase") == "delivered")
+        wait_until(lambda: self.wake(key).get("phase") == "held")
         got = self.cos("ack", key, "main fails unit too", sid="a-1")
         self.assertEqual(got.stdout, f"acked the wake on {key}: the same state does not wake this session again\n")
         st = self.h.state("PR", key)
-        self.assertEqual(("pending" in st, st["owner"], [a["reason"] for a in st["acks"]]),
-                         (False, "claude-code:a-1", ["main fails unit too"]))
-        self.assertIn("cos ack: this session holds no delivered wake",
+        self.assertEqual((self.wake(key)["phase"], st["owner"], [a["reason"] for a in st["acks"]]),
+                         ("answered", "claude-code:a-1", ["main fails unit too"]))
+        self.assertIn("cos ack: the current wake on",
                       self.cos("ack", key, "again", sid="a-1", code=1).stderr)
         time.sleep(2)
         self.assertEqual(len(self.sends(key)), 1, "the poller's next reads send nothing for the acked state")

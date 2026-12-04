@@ -225,7 +225,9 @@ class Watches(unittest.TestCase):
         live, other, gone = "claude-code:live", "claude-code:other", "claude-code:gone"
         self.admin.rows = (
             state_rows("PR", URL.format(4), owner=live, subscribers=[subscriber(live), subscriber(other, "declined")],
-                       pending={"key": "k1", "to": "me/live@m"})
+                       last={"state": "OPEN", "flags": ["ci-failed"], "wake_key": "k1"},
+                       wakes={"k1": {"packet": "WAKE", "phase": "held", "to": live, "gen": "inv_1", "sent": {}, "read": {},
+                                     "backoff": {}}})
             + state_rows("PR", URL.format(11), subscribers=[subscriber(other, via="watch")])
             + state_rows("PR", URL.format(5), subscribers=[subscriber(gone)])
             + state_rows("PR", URL.format(8), subscribers=[subscriber(live)], ended={"at": 1795600000})
@@ -251,11 +253,11 @@ class Watches(unittest.TestCase):
         self.assertNotIn("timeline", four["watch"][1], "a session with no Owner object has no link")
         self.assertEqual(rows["o/r#5"]["watch"][0].get("owner_wake"), None)
         timeline = f"{self.admin_url}/ui/virtual-objects/PR/https%3A%2F%2Fgithub.com%2Fo%2Fr%2Fpull%2F4"
-        self.assertEqual(four["durable"], [{"owner": live, "pending": {"key": "k1", "to": "me/live@m"}, "object": "PR",
-                                            "key": URL.format(4), "timeline": timeline}])
+        self.assertEqual(four["durable"], [{"owner": live, "wake": {"key": "k1", "phase": "held", "to": live},
+                                            "object": "PR", "key": URL.format(4), "timeline": timeline}])
         text = self.cos("watches").stdout
         self.assertIn(f"restate:push (owner) active live {live} me/live@m", text)
-        self.assertIn(f"PR timeline {timeline} pending k1 to me/live@m", text)
+        self.assertIn(f"PR timeline {timeline} wake k1 held to {live}", text)
         self.assertEqual(rows["o/r#11"]["how"], "restate:watch")
         self.assertEqual(rows["o/r#11"]["flags"], ["restate:watch owner gone", "never read"],
                          "an active subscriber that is gone")

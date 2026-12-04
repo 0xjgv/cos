@@ -202,7 +202,7 @@ def read_restate(rows, snaps, contacts, objects):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
         row["snapshot"] = row["snapshot"] or snap
-        row["durable"].append(dict({k: state[k] for k in ("owner", "pending", "ended", "missed") if k in state},
+        row["durable"].append(dict({k: state[k] for k in ("owner", "ended") if k in state}, wake=ingress.shown(state),
                                    object=kind, key=key, timeline=ingress.timeline(kind, key)))
         for s in subs:
             via, subscription = s.get("via"), s.get("status") if isinstance(s.get("status"), str) else "unknown"
@@ -306,9 +306,9 @@ def line(r):
         parts.append(f"last {r['wake']['text']} at {r['wake']['at']} ({r['wake']['outcome']})")
     parts += [f"alert {a}" for a in r["alerts"]]
     for d in r["durable"]:
-        p = d.get("pending")
+        w = d.get("wake")
         parts.append(f"{d['object']} timeline {d['timeline']}" + (
-            f" pending {p.get('key') or '-'} to {p.get('to') or '-'}" if isinstance(p, dict) else ""))
+            f" wake {w['key']} {w['phase']}" + (f" to {w['to']}" if w["to"] else "") if w else ""))
     return "  ".join(parts)
 
 

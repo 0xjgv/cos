@@ -296,14 +296,16 @@ class DurableTests(unittest.TestCase):
         now = dict(old, owner="claude-code:conv-3", conv="claude-code:conv-3", person="far", pane="", cwd="/w/1")
         self.seed("PR", URL.format(30), {"subscribers": [old, lead, binding, now], "popped": {"aaaaaaa1": "t"},
                                          "rerequested": {"alice": "aaaaaaa1"},
-                                         "pending": {"key": "s/f/k", "to": "cos-x/t", "at": "t", "gen": "inv_old"}})
+                                         "pending": {"key": "s/f/k", "to": "cos-x/t", "at": "t", "gen": "inv_old"},
+                                         "missed": {"key": "s/f/k", "packet": "WAKE"}})
         self.seed("Branch", "o/r stale", {"subscribers": [old]})
         self.seed("PR", URL.format(31), {"subscribers": [now], "pending": {
             "key": "s/f/k", "to": now["conv"], "at": "t", "gen": "inv_new", "phase": "delivered", "tried": []}})
         after = self.stale()
         self.assertEqual({rule: n - before[rule] for rule, n in after.items()},
                          {"subscriber owner": 3, "subscriber person": 3, "subscriber cwd": 3, "subscriber dropped": 1,
-                          "PR popped": 1, "PR rerequested": 1, "pending phase": 1, "pending tried": 1, "pending to": 1})
+                          "PR popped": 1, "PR rerequested": 1, "PR delivered": 0, "PR backoff": 0, "PR missed": 1,
+                          "PR pending": 2, "PR wake": 0})
 
     def test_cos_watches_and_directory_show_a_subscriber_and_ui_opens_the_ui(self):
         url = URL.format(20)

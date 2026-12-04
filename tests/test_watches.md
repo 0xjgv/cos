@@ -2,7 +2,7 @@
 each PR's state its `PR` object's `last` and none before a read: its session's liveness and a gone owner flagged,
 a declined one not,
 an earlier build's lead entry read as its conversation's and a ledger's binding with no conversation dropped,
-the owner and a pending wake kept,
+the owner and the current wake (key, phase and the session it is offered to or held by) kept,
 each subscriber's own `Owner` object linked with its last wake on that PR (none for a session with no `Owner`),
 a PR Restate holds `ended` skipped,
 a Branch row following its newest push past a merged PR on a reused branch,

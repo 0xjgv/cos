@@ -6,9 +6,9 @@ import restate
 
 from ..bin import prstate
 from ..bin.identities import conversation
-from ..bin.ingress import subscribers
+from ..bin.ingress import current, held, subscribers, wakes_of
 from ..bin.prstate import pr_key
-from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, held, iso, keep,
+from .objects import (NOTICES, RETENTION, RUN, WHERE, EndReport, ack_delay, ask_reviewers, deliver, iso, keep,
                       my_person, popup, pr_label, wake_text)
 from .objects import get as pr_get
 from .objects import report as pr_report
@@ -44,12 +44,13 @@ def with_round(packet, ci):
     return "\n".join([head, prstate.round_line(ci["round"]), *([rest] if rest else [])])
 
 
-async def to_session(ctx, arg, packet, resume):
+async def to_session(ctx, arg, packet, resume, wake=None):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
-    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
+    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true. wake,
+    {pr, key}, names the wake the packet carries, which the host types into a live session once per ack delay."""
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
-               "packet": packet, "resume": resume}
+               "packet": packet, "resume": resume, **({"wake": wake} if wake else {})}
     if not person:
         return person, {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
     return person, await deliver(ctx, person, request)
@@ -118,7 +119,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
     or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as unread.
     Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and
-    nothing is sent or reported."""
+    nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued, or offered
+    again) is dropped."""
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
@@ -134,9 +136,13 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     if arg.get("delivered"):
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
+    rec = wakes_of(await ctx.object_call(pr_get, key=url, arg=None)).get(key) or {}
+    if (rec.get("phase"), rec.get("gen")) != ("offered", gen):
+        return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
     ci = effects.ci_round(e.get("ci"), url, me, s) if s else None
-    person, reply = await to_session(ctx, arg, wake_text(url, with_round(packet, ci), nxt), resume=True)
+    person, reply = await to_session(ctx, arg, wake_text(url, with_round(packet, ci), nxt), resume=True,
+                                     wake={"pr": url, "key": key})
     result = {"delivered": "delivered", "resumed": "delivered", "failed": "failed"}.get(reply["result"], "unread")
     if result == "delivered":
         e = dict(e, wake={"key": key, "at": now}, **({"ci": ci} if ci else {}))
@@ -215,14 +221,9 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
 
 
 def unanswered(state, me):
-    """The key of the wake this session holds unanswered on the PR whose state this is, or None: it holds the wake
-    (held()), the PR's open read still flags that wake, and the session has not pushed since the offer (a push while it
-    was offered cannot ack it)."""
-    pending, last, entry = state.get("pending") or {}, state.get("last") or {}, held(state, me)
-    if not entry or pending.get("key") != last.get("wake_key") or last.get("state") != "OPEN" or not last.get("flags"):
-        return None
-    push = entry.get("push")
-    return None if push and push["at"] >= prstate.epoch(pending["at"]) else pending["key"]
+    """The key of the current wake on the PR whose state this is while this session holds it unanswered (held()): a
+    push or an ack answers it."""
+    return current(state) if held(state, me) else None
 
 
 def blocks() -> bool:

@@ -24,7 +24,6 @@ from . import teammate as teammate_loop
 from .bin import ingress, prstate
 from .bin import profiles as profile_config
 from .bin import identities
-from .bin.identities import conversation
 from . import memory as chief_memory
 from .chief import launch as launch_chief, repo, side_open
 from .directory import main as directory
@@ -246,7 +245,8 @@ HELP = (
             "failed (`deliver failed`), which marks the subscriber offline and offers the wake to the next; "
             "or unread (`unknown`, or no reply in COS_DELIVER_S seconds), which leaves it to the next read",
             "a read offers a wake to a subscriber whose offer of it went failed or unread again no sooner than "
-            "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour (the PR's `backoff`): meanwhile the "
+            "COS_POLL_HOT_S seconds later, doubling with each miss up to an hour (the `backoff` of the wake's "
+            "record): meanwhile the "
             "walk passes over one whose offer failed and holds the wake for one whose offer went unread (a failover "
             "does not hold), and the pop-up is tried at each read until it goes out; that subscriber's push, "
             "`cos watch`, live session start, delivery or ack, or a new wake key, starts it over, and failover at "
@@ -585,7 +585,7 @@ HELP = (
             "one row per PR, and why: a ledger task, or a subscriber in its PR object, or its Branch object before "
             "the PR opens (restate:<how it subscribed>, from `cos watch` or a push), from the admin SQL API at "
             "COS_RESTATE_ADMIN; it marks the owner, shows each subscriber's subscription status, session liveness "
-            "and the pending wake, and links the object's invocation timeline in the Restate UI",
+            "and the current wake, and links the object's invocation timeline in the Restate UI",
             "an admin API that does not answer leaves those rows out, sets the JSON restate field to "
             "`unreachable: <reason>` and exits 1, as any failed read does",
             "each watcher's session: conversation, Reason address, live, gone or unknown (from "
@@ -679,7 +679,8 @@ HELP = (
             "the ack timer then marks no session `no ack` and pops nobody up; the session stays the owner, and the "
             "same state does not wake it again, a new one does",
             "`--ask` also pops your human up once with the reason as its question and the session's resume line",
-            "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
+            "exits 1 when the PR's current wake never reached this session or is answered, or Restate does not answer, "
+            "and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
          ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
@@ -1338,7 +1339,8 @@ def ack(args):
         print(f"cos ack: {e}", file=sys.stderr)
         return 1
     if not got.get("acked"):
-        print(f"cos ack: this session holds no delivered wake on {url}, so nothing was acked; most often a newer state "
+        print(f"cos ack: the current wake on {url} never reached this session or is answered, so nothing was acked; "
+              "most often a newer state "
               "of the PR replaced that wake, and a new WAKE follows if it needs this session", file=sys.stderr)
         return 1
     asked = {True: "; your human got the question",
@@ -1363,7 +1365,6 @@ def _stale(objects):
     kept = sum(len(ingress.subscribers(st)) for st in objects.values())
     read = [s for s in subs if isinstance(s, dict) and s.get("conv")]
     prs = [st for (kind, _), st in objects.items() if kind == "PR"]
-    pendings = [st["pending"] for st in prs if isinstance(st.get("pending"), dict)]
     stale = [(f"subscriber {rule.field}", rule.earlier_builds_wrote,
               sum(ingress.upgrade(s)[rule.field] != s.get(rule.field) for s in read)) for rule in ingress.UPGRADES]
     stale.append(("subscriber dropped", "no conversation, a ledger's binding before 8f4de3c, or a conversation's "
@@ -1371,10 +1372,9 @@ def _stale(objects):
     for mark in ("popped", "rerequested"):
         stale.append((f"PR {mark}", "kept on PR before 3a9ba54: its duty Owner's at the next read",
                       sum(mark in st for st in prs)))
-    stale.append(("pending phase", "none before 3a9ba54: delivered", sum("phase" not in p for p in pendings)))
-    stale.append(("pending tried", "none before 3a9ba54: nobody tried", sum("tried" not in p for p in pendings)))
-    stale.append(("pending to", "a lead Owner's <ledger>/<task>, before 8f4de3c: offered again at the next read",
-                  sum(not conversation(p.get("to")) for p in pendings)))
+    for name in ingress.LEGACY:
+        stale.append((f"PR {name}", "kept on PR before its wakes: built into wakes at its next handler",
+                      sum(name in st for st in prs)))
     return stale
 
 
@@ -1414,7 +1414,7 @@ def durable(args):
         served = [d for d in ingress.deployments() if any(s.get("name") == "PR" for s in d.get("services") or [])]
         rows = ingress.query("SELECT service_name, COUNT(DISTINCT service_key) AS n FROM state "
                              "WHERE service_name IN ('PR', 'Branch', 'Poller') GROUP BY service_name")
-        stale = _stale(ingress.objects("PR", "Branch", keys=("subscribers", "pending", "popped", "rerequested")))
+        stale = _stale(ingress.objects("PR", "Branch", keys=("subscribers", "popped", "rerequested", *ingress.LEGACY)))
     except ingress.Error as e:
         print(f"PROBLEM {e}")
         return 1

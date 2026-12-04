@@ -215,7 +215,7 @@ def follow(ledger, tasks, live, recs, save, items, auto):
                 continue
             owner = state.get("owner")
             held = owner != conv and any(x["owner"] == owner and x["status"] == "active" for x in subs)
-            missed = state["missed"].get("key") if isinstance(state.get("missed"), dict) else None
+            missed = ingress.missed(state)
             waits = bool(s.get("flags")) or s.get("ready") is True
             gone = not missed and waits and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
