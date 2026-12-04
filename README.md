@@ -1623,23 +1623,30 @@ and a read-only object store refuses a clean base merge.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
-`cos verify` is the installed cos and the base's runner, never the lead's branch, so no commit of the lead's changes the code that judges its head.
+`cos verify` is the installed cos and the merge-base's runner, a commit of the default branch, never the lead's branch, so no commit of the lead's changes the code that judges its head.
 The record it writes is a file the lead's own Unix user can write too (see the open risks).
 It refuses a done task,
 one with no check field and a dirty worktree,
 fetches origin's default branch into a ref of its own as the base (writing no `FETCH_HEAD`),
-checks the head out with `git worktree add --detach` under `<state root>/verify/work/` (and the head's merge-base with the base, when the base's runner lists units),
+checks the head out with `git worktree add --detach` under `<state root>/verify/work/` (and the head's merge-base with the base, when it has a `scripts/test.py`),
 with hooks and sparse checkout off,
 runs the check there as `cos check` does,
 in its own process group,
 and removes both worktrees after.
-No git command of its own, nor the check, sees the caller's repository-local git variables (`GIT_DIR`, `GIT_INDEX_FILE` and the like), and replace objects are off, so the commit checked out is the SHA recorded.
-When the base's `scripts/test.py` holds `--list`,
-its `scripts/test.py --list --root <tree>` names the units before the check runs: those of the merge-base's tree are required,
+No git command of its own,
+nor `ledger show`,
+nor the check,
+sees the caller's repository-local git variables (git's own list, `git rev-parse --local-env-vars`: `GIT_DIR`, `GIT_INDEX_FILE`, `GIT_SHALLOW_FILE` and the like) or `GIT_NAMESPACE`,
+and replace objects are off,
+so the commit checked out is the SHA recorded.
+The merge-base's own `scripts/test.py`,
+run in its checkout beside the modules it imports,
+names the units before the check runs (`scripts/test.py --list --root <tree>`, which writes no bytecode into the tree): those of the merge-base's tree are required,
 so a unit main gained after the branch forked is not the head's to run,
 and those of the head's tree must each print an `ok` line in the run.
 A head fails when the check exits non-zero,
 moves HEAD or changes a tracked file (a file it writes that git does not track is its output),
+leaves a checkout whose HEAD or status git cannot read (`could not read the checkout after the check: <git's error>`),
 no unit ran while the merge-base requires some,
 a listed unit has no `ok` line (not run or failed),
 a required unit is gone while the diff from the merge-base leaves its file alone (dropped),
@@ -1647,11 +1654,18 @@ or the base's runner cannot list either tree (`the base's runner could not list 
 a required unit whose file the diff changes or deletes is removed in diff, which passes, and `cos queue` names it on the PR's row and in the merge question.
 A test the run skips prints `ok` like one that passes, so the record counts the tests every runner summary in the run's output skipped (`skipped`) and never judges them;
 `cos queue` shows the count on the PR's row and in the merge question, and `cos evidence` on its verify line, beside the units removed in diff.
-A base with no `scripts/test.py`, or one whose text has no `--list` (as every base before `cos verify`), judges by the exit alone (`units: null`).
-The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `merge_base`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `skipped`, `wall_s`, `load` and `at`.
-Beside it are `<sha>.log`, which a run writes to a temp file and puts in place just before its record, so an interrupted run leaves an earlier record's log as it was, and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
+A merge-base with no `scripts/test.py`, or one whose runner predates `--list` (argparse's `unrecognized arguments: --list`, as every base before `cos verify`), judges by the exit alone (`units: null`).
+The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `merge_base`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `skipped`, `wall_s`, `load`, `log` and `at`.
+Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that writes no record deletes its own;
+and `<sha>.running`, whose `flock` a run holds while it runs at that SHA;
 a marker no run locks, as a killed run leaves it, is no run.
-A record passes only while no run holds its marker (a rerun reads `running`, whatever the record says, until it ends) and only when it is a pass throughout: verdict `pass`, exit 0, no why, and no unit not run or dropped.
+A record passes only while no run holds its marker (a rerun reads `running`, whatever the record says, until it ends),
+read under a shared lock on the marker that no run can take meanwhile,
+and only when it is a pass throughout: verdict `pass`,
+exit 0,
+no why (an empty one reads `failed`),
+and no unit not run or dropped.
+`cos queue` takes the notes it shows from that same read.
 Keyed by the SHA alone,
 a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
 `cos merge-verified` waits on none or a run in progress,
@@ -1669,7 +1683,12 @@ the base is origin's default branch, so a stacked PR is audited against it, not 
 a repo with no `origin/HEAD` is audited against origin's `main`, and refused when origin has none;
 the default branch is the clone's cached `origin/HEAD`, so a remote whose default branch changed since is audited against the old one while it still exists;
 two forks that share a head SHA share its record, so a pass under one's base runner passes the other's PR too, and with different checks each run replaces the other's record;
-a SIGKILLed run leaves its worktrees under `<state root>/verify/work/` and its check's process group running, which a rerun at that SHA does not wait for, and records are never pruned;
+a SIGKILLed run leaves its worktrees under `<state root>/verify/work/` and its check's process group running, which a rerun at that SHA does not wait for, and records and their logs are never pruned, a replaced record's log included;
+a merge-base whose `scripts/test.py` is not cos's runner and does not refuse `--list` through argparse lists whatever it prints, or fails to list, so every head fails;
+a head's test module that writes a file when discovery imports it dirties the checkout before the check, which a check that wants a clean tree fails;
+a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`, not `GIT_NO_REPLACE_OBJECTS`;
+a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
+a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it, since git lists both as repository-local;
 the record is written on the machine that runs `cos verify`, so a lead on another machine than the chief's leaves its PR stalled in that chief's `cos queue`.
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).

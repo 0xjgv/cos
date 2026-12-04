@@ -721,6 +721,8 @@ class MergeVerified(unittest.TestCase):
             self.assertEqual(self.verdicts(), {"a": f"wait: not verified at {self.head[:7]} yet: running"})
         path.write_text(passed(self.head, verdict="fail", why=["the check exited 2", "not run or failed: a.sh"]))
         self.assertEqual(self.verdicts(), {"a": f"lapse: not verified at {self.head[:7]}: the check exited 2"})
+        path.write_text(passed(self.head, verdict="fail", exit=2, why=[""]))
+        self.assertEqual(self.verdicts(), {"a": f"lapse: not verified at {self.head[:7]}: failed"})
         path.write_text(passed(self.head))
         self.assertEqual(self.verdicts(), {"a": f"merge: verified at {self.head[:7]}"})
 

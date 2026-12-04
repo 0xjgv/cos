@@ -488,10 +488,10 @@ def merge_lines(base, changes):
 def checked(sha, cmd):
     """None when cos verify's record at sha passed cmd, the task's check field (verify.judge); else (lapse or wait,
     why), waiting while no record is written or a run at sha is in progress."""
-    why = verify.judge(sha, cmd)
+    why, _ = verify.judge(sha, cmd)
     if why in (verify.NO_RECORD, verify.RUNNING):
         return "wait", f"not verified at {sha[:7]} yet: {why}"
-    return ("lapse", f"not verified at {sha[:7]}: {why}") if why else None
+    return None if why is None else ("lapse", f"not verified at {sha[:7]}: {why}")
 
 
 def verified(t, sha):

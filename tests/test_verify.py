@@ -5,10 +5,13 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY = ROOT / "cos/bin/verify.py"
@@ -40,15 +43,16 @@ class B3(unittest.TestCase):
 
 class Verify(unittest.TestCase):
     """A bare origin whose main holds this checkout's scripts/test.py, a Makefile running it, tests/a.sh and
-    tests/test_b.py; the lead's worktree a clone of it on a branch; ledger a stub that shows task a."""
+    tests/test_b.py; the lead's worktree a clone of it on a branch; ledger a stub that shows task a, but under a
+    GIT_DIR, where a ledger with no LEDGER_DIR is that other repo's."""
 
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, t, True)
         (t / "bin").mkdir()
         ledger = t / "bin/ledger"
-        ledger.write_text(f'#!/bin/sh\n[ "$1 $2 $3" = "show --json a" ] && exec cat {t}/task.json\n'
-                          'echo \'{"error": "unknown_task"}\'; exit 1\n')
+        ledger.write_text(f'#!/bin/sh\n[ -z "$GIT_DIR" ] && [ "$1 $2 $3" = "show --json a" ] && '
+                          f'exec cat {t}/task.json\necho \'{{"error": "unknown_task"}}\'; exit 1\n')
         ledger.chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "COS_STATE")}
         # HOME of its own: the scratch runner takes its slots there, not beside a runner this one runs under.
@@ -117,6 +121,8 @@ class Verify(unittest.TestCase):
                           "exit": 0, "verdict": "pass", "why": [],
                           "units": {"required": 3, "listed": 3, "ok": 3, "not_run": [], "dropped": [], "removed": []}})
         self.assertEqual(len(rec["load"]), 2)
+        # The log is this attempt's own: its SHA, the UTC time and the pid.
+        self.assertRegex(rec["log"], rf"/{sha}\.\d{{8}}T\d{{6}}Z-\d+\.log$")
         self.assertIn("ok", Path(rec["log"]).read_text())
         # Its own worktrees and the ref it fetched the base into are gone; the lead's worktree is as it was, its
         # FETCH_HEAD (none) too.
@@ -220,10 +226,11 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
         self.assertEqual(self.record(sha)["units"]["removed"], [])
 
-    def test_a_base_whose_runner_lists_nothing_judges_by_the_exit_alone(self):
-        # main moves to a runner whose text has no --list, as every base before cos verify has; asked to list, it
-        # would fail.
-        self.main_moves_on({"scripts/test.py": "import sys\nsys.exit(2 if sys.argv[1:] else 0)\n"})
+    def test_a_base_whose_runner_predates_list_or_has_none_judges_by_the_exit_alone(self):
+        # main moves to a runner that predates --list, as every base before cos verify has: argparse rejects it, though
+        # the runner's text names it.
+        self.main_moves_on({"scripts/test.py": "import argparse\n\n# --list is no option here.\n"
+                                               "argparse.ArgumentParser().parse_args()\n"})
         self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
         sha = self.commit()
         r = self.verify("a")
@@ -233,21 +240,46 @@ class Verify(unittest.TestCase):
         r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (1, ["the check exited 2"]))
         self.assertIsNone(self.record(sha)["units"])
-
-    def test_a_base_runner_that_lists_but_cannot_here_fails_the_head(self):
-        # main's runner imports a module beside it, which the copy cos verify runs lacks: with no audit, no pass,
-        # though the check, the head's own runner, passes.
-        runner = (ROOT / "scripts/test.py").read_text()
-        self.assertIn("import argparse\n", runner)
-        self.main_moves_on({"scripts/helper.py": "", "scripts/test.py": runner.replace("import argparse\n",
-                                                                                      "import argparse\nimport helper\n")})
+        # main with no runner at all.
+        (self.seed / "scripts/test.py").unlink()
+        self.main_moves_on({})
         self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
-        sha = self.commit()
+        sha = self.commit({"Makefile": "test:\n\ttrue\n"})
         r = self.verify("a")
-        why = "units: ModuleNotFoundError: No module named 'helper'"
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIsNone(self.record(sha)["units"])
+
+    def test_the_merge_bases_runner_lists_beside_its_modules_and_a_listing_that_fails_fails_the_head(self):
+        # main's runner hands its work to a module beside it, so its own text never names --list: run in the
+        # merge-base's checkout, it lists all the same, and a head whose make test runs a.sh alone fails.
+        runner = (ROOT / "scripts/test.py").read_text()
+        self.main_moves_on({"scripts/impl.py": runner, "scripts/test.py": "import impl\n\nimpl.main()\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit({"Makefile": "test:\n\tpython3 scripts/test.py a.sh\n"})
+        r = self.verify("a")
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
-                         (1, [f"the base's runner could not list the merge-base's {why}",
-                              f"the base's runner could not list the head's {why}"]))
+                         (1, ["not run or failed: test_b.B1", "not run or failed: test_b.B2"]))
+        # git failing to read the merge-base's tree is no runner absent: the run refuses, and the record stays failed.
+        fails = self.tmp / "gitfails"
+        fails.mkdir()
+        (fails / "git").write_text(f'#!/bin/sh\ncase " $* " in *" ls-tree "*) echo "fatal: injected" >&2; exit 128 ;; '
+                                   f'esac\nexec {shutil.which("git")} "$@"\n')
+        (fails / "git").chmod(0o755)
+        r = self.verify("a", env=dict(self.env, PATH=f"{fails}:{self.env['PATH']}"))
+        self.assertEqual((r.returncode, r.stderr), (2, "cos verify: git ls-tree --name-only failed: fatal: injected\n"))
+        self.assertEqual(self.judge(sha), (1, "not run or failed: test_b.B1"))
+        # A runner that lists, but not here: with no audit, no pass, though the check, its own run, passes.
+        anchor = "    if args.list:\n        print("
+        self.assertIn(anchor, runner)
+        self.main_moves_on({"scripts/impl.py": runner.replace(anchor, "    if args.list:\n"
+                                                                      "        sys.exit('cannot list here')\n"
+                                                                      "        print(")})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit({"Makefile": "test:\n\tpython3 scripts/test.py\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
+                         (1, ["the base's runner could not list the merge-base's units: cannot list here",
+                              "the base's runner could not list the head's units: cannot list here"]))
         self.assertEqual((self.record(sha)["exit"], self.record(sha)["units"]), (0, None))
 
     def test_a_check_that_changes_a_tracked_file_or_moves_head_fails(self):
@@ -261,7 +293,28 @@ class Verify(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout.splitlines()[1:]),
                          (1, [f"the check moved HEAD from {sha[:7]} to {parent[:7]}"]))
 
-    def test_no_git_command_of_its_own_reads_a_callers_index_or_a_replace_object(self):
+    def test_a_check_that_leaves_head_unreadable_fails_the_record_an_earlier_pass_stood_on(self):
+        # Once flag exists, the check puts its checkout on an orphan branch, with no HEAD commit, and fails.
+        flag = self.tmp / "flag"
+        sha = self.commit({"Makefile": f"test:\n\t[ ! -e {flag} ] || {{ git checkout -q --orphan gone; exit 1; }}\n"
+                                       "\tpython3 scripts/test.py\n"})
+        self.assertEqual(self.verify("a").returncode, 0)
+        flag.touch()
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:3]),
+                         (1, ["the check exited 2", "could not read the checkout after the check: git rev-parse "
+                                                    "--verify failed: fatal: Needed a single revision"]))
+        self.assertEqual(self.judge(sha), (1, "the check exited 2"))
+        self.assertEqual(list((self.tmp / "state/verify/work").iterdir()), [])
+
+    def test_listing_the_units_leaves_the_heads_checkout_as_clean_as_a_fresh_one(self):
+        # A check that wants no untracked file before it runs a unit: discovery's imports write no bytecode there.
+        self.commit({"Makefile": 'test:\n\ttest -z "$$(git status --porcelain --untracked-files=all)"\n'
+                                 "\tpython3 scripts/test.py\n"})
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, []), r.stdout + r.stderr)
+
+    def test_no_command_of_its_own_reads_a_callers_git_variables_or_a_replace_object(self):
         sha = self.commit()
         # A caller's own index, clean at the head, named by GIT_INDEX_FILE as a hook may: no checkout writes it.
         index = self.tmp / "index"
@@ -271,6 +324,12 @@ class Verify(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(subprocess.run(["git", "-C", str(self.wt), "status", "--porcelain"], env=env,
                                         capture_output=True, text=True, check=True).stdout, "")
+        # A GIT_DIR naming another repo reaches no ledger show, and a GIT_SHALLOW_FILE that cuts the head off its
+        # parents, which leaves the merge-base none, reaches no git command.
+        shallow = self.tmp / "shallow"
+        shallow.write_text(sha + "\n")
+        r = self.verify("a", env=dict(self.env, GIT_DIR=str(self.tmp / "origin.git"), GIT_SHALLOW_FILE=str(shallow)))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         # A replace object for the head, a commit whose make test fails: the head's own commit is the one judged.
         bad = self.commit({"Makefile": "test:\n\texit 1\n"})
         self.git(self.wt, "reset", "-q", "--hard", sha)
@@ -307,7 +366,23 @@ class Verify(unittest.TestCase):
         self.assertEqual(log.read_text(), before)
         self.assertEqual(self.judge(sha), (0, str(self.tmp / "state/verify" / f"{sha}.json")))
         self.assertEqual([p.name for p in log.parent.iterdir() if p.name.startswith(".")], [], "no temp file left")
+        self.assertEqual(sorted(p.name for p in log.parent.glob("*.log")), [log.name], "no log of the rerun's")
         self.assertEqual(list((self.tmp / "state/verify/work").iterdir()), [])
+
+    def test_a_rerun_that_cannot_write_its_record_leaves_the_records_log_as_it_was(self):
+        sha = self.commit()
+        self.assertEqual(self.verify("a").returncode, 0)
+        log = Path(self.record(sha)["log"])
+        before = log.read_text()
+        # The rerun's check takes the name cos verify writes its record through, by its pid, the check's parent's.
+        root = self.tmp / "state/verify"
+        self.task(check=f'echo the rerun; mkdir "{root}/.{sha}.json.$PPID"')
+        r = self.verify("a")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("IsADirectoryError", r.stderr)
+        self.assertEqual(log.read_text(), before)
+        self.assertEqual(sorted(p.name for p in root.glob("*.log")), [log.name], "no log of the rerun's")
+        self.assertEqual(self.judge(sha), (0, str(root / f"{sha}.json")))
 
     def test_judge_passes_only_a_record_that_is_a_pass_throughout(self):
         sha = self.commit()
@@ -316,7 +391,8 @@ class Verify(unittest.TestCase):
         for over, why in (({"exit": 2}, "not a consistent pass"), ({"why": None}, "not a consistent pass"),
                           ({"units": dict(rec["units"], not_run=["a.sh"])}, "not a consistent pass"),
                           ({"units": dict(rec["units"], dropped=["a.sh"])}, "not a consistent pass"),
-                          ({"why": ["the check exited 2"]}, "the check exited 2"), ({"verdict": "fail"}, "failed")):
+                          ({"why": ["the check exited 2"]}, "the check exited 2"), ({"verdict": "fail"}, "failed"),
+                          ({"why": [""], "verdict": "fail", "exit": 2}, "failed")):
             path.write_text(json.dumps(dict(rec, **over)))
             self.assertEqual(self.judge(sha), (1, why), over)
 
@@ -363,6 +439,48 @@ class Verify(unittest.TestCase):
         r = self.verify("a", "b")
         self.assertEqual((r.returncode, r.stderr), (2, "usage: cos verify [<task>]\n"))
         self.assertFalse((self.tmp / "state/verify").exists() and any((self.tmp / "state/verify").glob("*.json")))
+
+
+class Marker(unittest.TestCase):
+    """verify.judge and verify.claim in this process, on a marker and record in a temp COS_STATE."""
+
+    def test_judge_reads_under_a_lock_no_run_takes_meanwhile_and_a_run_outwaits_it(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import verify
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state, True)
+        sha = "1" * 40
+        (state / "verify").mkdir()
+        marker, path = state / "verify" / f"{sha}.running", state / "verify" / f"{sha}.json"
+        marker.touch()
+        failed = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["the check exited 2"],
+                  "units": None}
+        path.write_text(json.dumps(failed))
+        real, took = verify.read, []
+
+        def racing(s):
+            # A run takes the marker and publishes a pass, keeping its lock, right as judge reads.
+            fd = os.open(marker, os.O_RDWR)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+            else:
+                took.append(fd)
+                self.addCleanup(os.close, fd)
+                path.write_text(json.dumps(dict(failed, exit=0, verdict="pass", why=[])))
+            return real(s)
+
+        with mock.patch.dict(os.environ, COS_STATE=str(state)), mock.patch.object(verify, "read", racing):
+            self.assertEqual(verify.judge(sha, "make test"), ("the check exited 2", []))
+        self.assertEqual(took, [], "a run took the marker while judge read")
+        # A judge's shared lock, let go 0.2 s later, does not refuse a run that starts meanwhile.
+        reader = os.open(marker, os.O_RDONLY)
+        fcntl.flock(reader, fcntl.LOCK_SH)
+        threading.Timer(0.2, os.close, [reader]).start()
+        held = verify.claim(marker)
+        self.assertIsNotNone(held)
+        os.close(held)
 
 
 if __name__ == "__main__":

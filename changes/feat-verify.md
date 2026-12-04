@@ -1,21 +1,26 @@
-`cos verify [<task>]` runs a task's `check` at its worktree's HEAD in a clean worktree of the installed cos's own, fetches origin's default branch as the base, and records the verdict at that commit in `<state root>/verify/<sha>.json` (its output in `<sha>.log`).
-No git command of its own, nor the check, sees the caller's repository-local git variables (`GIT_DIR`, `GIT_INDEX_FILE` and the like), replace objects and the lead's sparse checkout are off, and its fetch writes no `FETCH_HEAD`.
-When the base has a `scripts/test.py` whose text holds `--list` (the new `scripts/test.py --list [--root <dir>]`, which prints each unit's name and runs nothing),
-the base's runner names the units the head must run before the check runs,
-those of the head's merge-base with the base: a unit with no `ok` line,
+`cos verify [<task>]` runs a task's `check` at its worktree's HEAD in a clean worktree of the installed cos's own,
+fetches origin's default branch as the base,
+and records the verdict at that commit in `<state root>/verify/<sha>.json` (its output in `<sha>.<attempt>.log`, which only that record names, so no rerun writes over it).
+No git command of its own, nor `ledger show`, nor the check, sees the caller's repository-local git variables (git's own list, `git rev-parse --local-env-vars`) or `GIT_NAMESPACE`, replace objects and the lead's sparse checkout are off, and its fetch writes no `FETCH_HEAD`.
+When the head's merge-base with the base has a `scripts/test.py` that takes `--list` (the new `scripts/test.py --list [--root <dir>]`, which prints each unit's name, runs nothing and writes no bytecode),
+that runner,
+run in the merge-base's checkout,
+names the units the head must run before the check runs,
+those of the merge-base's tree: a unit with no `ok` line,
 a unit gone while the diff from the merge-base leaves its file alone,
 no unit run,
 or a tree the runner cannot list fails the head,
-and a unit whose file the diff changes or deletes passes as removed in diff.
-A check that exits non-zero, moves HEAD or changes a tracked file fails it too.
+and a unit whose file the diff changes or deletes passes as removed in diff;
+a runner that predates `--list` (argparse refuses it), or none, leaves the exit alone to judge.
+A check that exits non-zero, moves HEAD, changes a tracked file or leaves a checkout whose HEAD or status git cannot read fails it too.
 `cos evidence` reads that record at the PR head in place of `.cos/check/<head>.log` (`verify: <cmd> passed at <sha7> (<record>)`, else `verify: <why>; run cos verify`),
 and so does `cos merge-verified`,
 which waits on no record or a run in progress,
 read by itself or on `cos evidence`'s verify line,
 and lapses on a failed one or one of another command.
-A record passes only while no run at its SHA is in progress and only when it is a pass throughout (verdict `pass`, exit 0, no why, no unit not run or dropped).
+A record passes only while no run at its SHA is in progress, read under a shared lock on its marker that no run can take meanwhile, and only when it is a pass throughout (verdict `pass`, exit 0, no why, no unit not run or dropped; an empty why reads `failed`).
 `cos queue` lists a ready PR whose task has a `check` field and no passing record at its head as stalled, `not verified at <sha7>: <why>`, so the chief never asks it;
-a passing record's removed units and the tests it skipped (summed over every runner the check ran) end the row's ask and the merge question's title as `(removed in diff: <units>; <n> tests skipped)`.
+a passing record's removed units and the tests it skipped (summed over every runner the check ran), from the read that passed it, end the row's ask and the merge question's title as `(removed in diff: <units>; <n> tests skipped)`.
 `cos check` still writes `.cos/check/<sha>.log` for development and the canary; nothing reads it as evidence.
 The canary reruns a failed unit alone up to 3 times, and `cos doctor` calls it a defect only when all 3 failed; a record from before, with one rerun, is unknown until `rm <state root>/.canary/result.json` reruns the pass.
 This changes the lead terms on every ledger: a lead runs `cos verify` in place of `cos check` before each push.
@@ -28,5 +33,10 @@ the base is origin's default branch, so a stacked PR is audited against it;
 a repo with no `origin/HEAD` is audited against origin's `main`, and refused when origin has none;
 a remote whose default branch changed since the clone cached `origin/HEAD` is audited against the old one while it still exists;
 two forks that share a head SHA share its record, so a pass under one's base runner passes the other's PR too, and with different checks each run replaces the other's record;
-a SIGKILLed run leaves its worktrees under `<state root>/verify/work/` and its check's process group running, which a rerun at that SHA does not wait for, and records are never pruned;
+a SIGKILLed run leaves its worktrees under `<state root>/verify/work/` and its check's process group running, which a rerun at that SHA does not wait for, and records and their logs are never pruned, a replaced record's log included;
+a merge-base whose `scripts/test.py` is not cos's runner and does not refuse `--list` through argparse lists whatever it prints, or fails to list, so every head fails;
+a head's test module that writes a file when discovery imports it dirties the checkout before the check, which a check that wants a clean tree fails;
+a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`;
+a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
+a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it;
 and a lead on another machine writes its record there, not where `cos queue` reads it, so its PR stays stalled.

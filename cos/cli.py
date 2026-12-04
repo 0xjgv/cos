@@ -767,12 +767,12 @@ HELP = (
             "runs the task's `check` field as `cos check` does, by default $LEDGER_AS's, at its worktree's HEAD "
             "checked out under <state root>/verify/work/, with origin's default branch fetched as the base; "
             "refuses a done or dropped task, one with no check field, and a dirty worktree: commit first",
-            "the base's scripts/test.py --list names the units the head must run, before the check runs: it fails "
-            "on a unit with no `ok` line, a unit dropped whose file the diff leaves alone, no unit run, or a tree it "
-            "cannot list; one whose file the diff changes is removed in diff, which passes; a check that exits "
-            "non-zero, moves HEAD or changes tracked files fails too",
-            "writes <state root>/verify/<sha>.json (and <sha>.log): the verdict `cos evidence`, `cos queue` and "
-            "`cos merge-verified` read at the PR head (README's Local check)",
+            "the merge-base's scripts/test.py --list names the units the head must run, before the check runs: it "
+            "fails on a unit with no `ok` line, a unit dropped whose file the diff leaves alone, no unit run, or a "
+            "tree it cannot list; one whose file the diff changes is removed in diff, which passes; a check that "
+            "exits non-zero, moves HEAD, changes tracked files or leaves a HEAD git cannot read fails too",
+            "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence`, "
+            "`cos queue` and `cos merge-verified` read at the PR head (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
             "fail, 2 when it refuses")),
         ("evidence", "[--strict <40-hex head> <PR URL> <40-hex base>] <task>",

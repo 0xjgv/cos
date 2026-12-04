@@ -1,7 +1,7 @@
 `tests/test_runner.py`: `scripts/test.py` copied into a temp root, run on a `tests/` of its own.
 A module with a passing and a failing `TestCase` class, a module that fails to import and a passing `.sh` file make four units: one per class, the broken module as one, the `.sh` file as one.
 Every test of the passing class runs once, the run exits 1, and the output of each failed unit is printed.
-`--list` prints those four names, sorted, one a line, and runs nothing; with a filter, the units it keeps; with `--root <dir>`, the units of that tree's `tests/`; `--root` without `--list` is refused (exit 2).
+`--list` prints those four names, sorted, one a line, runs nothing and writes no bytecode into either tree; with a filter, the units it keeps; with `--root <dir>`, the units of that tree's `tests/`; `--root` without `--list` is refused (exit 2).
 A filter that names a unit runs that unit alone (`claim.sh`, not `xclaim.sh`), and any other runs each unit whose name holds it; `make test UNITS=<unit>` passes the unit to the runner.
 With one unit at a time, the `.sh` files and `test_durable*` classes start first, by name, then the other classes by their test count, most first.
 On SIGTERM the runner sends a running `.sh` unit SIGTERM, so the unit's EXIT trap runs, then prints the failures collected so far and exits 130.

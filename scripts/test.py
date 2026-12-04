@@ -53,8 +53,9 @@ def base():
 def units(env, root=ROOT):
     found = [(p.name, ["bash", f"tests/{p.name}"]) for p in sorted(root.glob("tests/*.sh"))]
     files = sorted(p.name for p in root.glob("tests/test_*.py"))
-    with tempfile.TemporaryDirectory(prefix="cos-test-home-") as home:  # discovery imports every test module
-        classes = json.loads(subprocess.run([sys.executable, "-c", COLLECT, *files], cwd=root, check=True,
+    # Discovery imports every test module, and writes no bytecode beside it: cos verify lists a tree before its check.
+    with tempfile.TemporaryDirectory(prefix="cos-test-home-") as home:
+        classes = json.loads(subprocess.run([sys.executable, "-B", "-c", COLLECT, *files], cwd=root, check=True,
                                             env={**env, "HOME": home}, stdout=subprocess.PIPE, text=True).stdout)
     for f, names in classes.items():
         discover = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", f]

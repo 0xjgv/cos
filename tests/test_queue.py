@@ -261,6 +261,8 @@ class Queue(unittest.TestCase):
         passed = dict(record, exit=0, verdict="pass", why=[])
         (verify / f"{sha}.json").write_text(json.dumps(record))
         self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: not run or failed: a.sh: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(record, why=[""])))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: failed: {line}")
         (verify / f"{sha}.json").write_text(json.dumps(dict(passed, command="make ci")))
         self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: for another command: {line}")
         (verify / f"{sha}.json").write_text(json.dumps(passed))
@@ -277,6 +279,26 @@ class Queue(unittest.TestCase):
         with (verify / f"{sha}.running").open("w") as held:
             fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
+
+    def test_a_ready_prs_notes_are_of_the_read_of_its_record_that_passed_it(self):
+        # In this process: the record at r's head, which passed with a unit removed and 2 tests skipped, is replaced
+        # by a failed one with neither right after its first read.
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        import verify
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        passed = {"sha": "1" * 40, "command": "make test", "exit": 0, "verdict": "pass", "why": [],
+                  "units": {"removed": ["test_b.B2"]}, "skipped": 2}
+        reads = [passed]
+
+        def read(sha):
+            return reads.pop(0) if reads else dict(passed, exit=2, verdict="fail", why=["the check exited 2"],
+                                                   units=None, skipped=None)
+
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(verify, "read", read):
+            items = review_queue.queue()[0]
+        self.assertEqual(next(i["ask"] for i in items if i["id"] == "cos-x:ready:r"), "merge #1 PR 1 (review "
+                         "APPROVED, checks SUCCESS) (removed in diff: test_b.B2; 2 tests skipped)")
 
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.

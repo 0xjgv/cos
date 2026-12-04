@@ -3,9 +3,11 @@ a Makefile whose `test:` runs it,
 `tests/a.sh` and `tests/test_b.py` with two `TestCase` classes,
 the lead's worktree a clone on a branch,
 `ledger` a stub showing task `a` (`check: make test`),
+but none under a `GIT_DIR`,
+where a ledger with no `LEDGER_DIR` is that other repo's,
 `COS_STATE` and `HOME` in a temp dir.
 A good head passes: its record at `<COS_STATE>/verify/<sha>.json` names that SHA, `origin/main`'s tip as the base and the merge-base, `0.0.0@` as the verifier, exit 0, no why and the 3 units required, listed and run;
-its log holds the run's `ok` lines;
+its log, `<sha>.<UTC time>-<pid>.log`, holds the run's `ok` lines;
 its two worktrees and the `refs/cos-verify/` ref it fetched the base into are gone, the lead's worktree is clean and its fetch wrote the lead no `FETCH_HEAD`;
 `--judge` passes that SHA and command, printing the record's path, and says `no record` for a later commit and `for another command` for another command.
 A unit the head breaks fails with `the check exited 2` first, then `not run or failed: a.sh`.
@@ -17,15 +19,23 @@ A test the head skips passes with `1 tests skipped`, on its stdout, in its recor
 A head that drops `B2` while leaving `tests/test_b.py` alone fails `dropped: test_b.B2`: the base's runner lists the head's units from its files, so only a file's own behavior can drop one, and the fixture's `test_b.py` defines `B2` unless `tests/skip_b2` exists, which the head adds.
 A unit main gains after the lead branched is not required: with `tests/c.sh` new on main, an unrelated head passes with nothing dropped, its record naming main's new tip as the base and the branch point as the merge-base;
 with a class `B3` new in main's `tests/test_b.py`, a head that edits `tests/test_b.py` too passes with no `removed in diff: test_b.B3`.
-A base whose runner's text has no `--list` (as every base before `cos verify`; asked to list, it would fail) records `units: null` and judges by the exit alone: a pass on exit 0, `the check exited 2` on a failing Makefile.
-A base whose runner holds `--list` but cannot list here (it imports a module beside it, which the copy `cos verify` runs lacks) fails the head, exit 0 and `units: null`, with `the base's runner could not list the merge-base's units: ModuleNotFoundError: ...` and the same for the head's.
+A base whose runner predates `--list` (argparse refuses it, though a comment in its text names it) records `units: null` and judges by the exit alone: a pass on exit 0, `the check exited 2` on a failing Makefile; so does one with no `scripts/test.py` at all.
+A base whose `scripts/test.py` hands its work to `scripts/impl.py`, the real runner, so its own text never names `--list`, lists all the same, run in the merge-base's checkout: a head whose `make test` runs `a.sh` alone fails `not run or failed: test_b.B1` and `test_b.B2`.
+With a `git` on `PATH` that fails `ls-tree`, a rerun there refuses (exit 2, `git ls-tree --name-only failed: fatal: injected`) rather than take the runner as absent, and the failed record stands.
+A base runner that lists, but not here (it exits `cannot list here` on `--list`), fails the head, exit 0 and `units: null`, with `the base's runner could not list the merge-base's units: cannot list here` and the same for the head's.
 A check that rewrites a tracked file and then runs every unit fails `the check changed tracked files`; one that checks out `HEAD^` first fails `the check moved HEAD from <sha7> to <parent7>`.
-Run with `GIT_INDEX_FILE` naming a copy of the lead's index, a head passes and that index still reads the lead clean; with a replace object standing the head in for a commit whose `make test` fails, the head's own commit passes with its 3 units.
+A head that passed, rerun once its check puts the checkout on an orphan branch and fails, fails `the check exited 2` then `could not read the checkout after the check: git rev-parse --verify failed: fatal: Needed a single revision`, `--judge` reading the failure and no worktree left.
+A check that wants no untracked file before it runs a unit (`git status --porcelain --untracked-files=all` empty) passes: listing the units wrote no bytecode into the head's checkout.
+Run with `GIT_INDEX_FILE` naming a copy of the lead's index, a head passes and that index still reads the lead clean;
+run with `GIT_DIR` naming another repo, which the `ledger` stub refuses, and a `GIT_SHALLOW_FILE` listing the head, which leaves its merge-base none, it passes;
+with a replace object standing the head in for a commit whose `make test` fails, the head's own commit passes with its 3 units.
 A lead whose sparse checkout leaves `tests/` out passes with the 3 units required, listed and run.
-A rerun at a passing SHA interrupted by `SIGTERM` while its check runs exits 130 with `interrupted; no record written`, leaves the passing record's log as it was, `--judge` still passing, and no temp file or worktree behind.
-`--judge` passes a record only when it is a pass throughout: one edited to exit 2, a `why` that is not a list, a unit not run or one dropped reads `not a consistent pass`, a `why` reads its first, and a verdict `fail` reads `failed`.
+A rerun at a passing SHA interrupted by `SIGTERM` while its check runs exits 130 with `interrupted; no record written`, leaves the passing record's log as it was, `--judge` still passing, and no temp file, log of its own or worktree behind.
+A rerun whose check takes the temp name the record is written through (`.<sha>.json.<its parent's pid>`) fails with `IsADirectoryError`, leaving the passing record's log as it was, no log of its own, and `--judge` passing.
+`--judge` passes a record only when it is a pass throughout: one edited to exit 2, a `why` that is not a list, a unit not run or one dropped reads `not a consistent pass`, a `why` reads its first, and a verdict `fail`, or a first why that is empty, reads `failed`.
 A marker file no run locks is no run (`no record`), even one holding pid 1, a live pid this user cannot signal;
 while this test holds the marker's `flock`, `--judge` says `running` and a run refuses (`a run at <sha7> is in progress`, exit 2);
 once it lets go, a run passes and leaves the marker unlocked, and once this test takes it again, `--judge` says `running` though the record there passed;
 a record copied to another SHA's name is `for another head`.
 It refuses, exit 2, writing no record: a dirty worktree (an edited file; the lead's `.cos/evidence.json` is no dirt), a task with an empty `check` field, a done task, a worktree that is gone, an unknown task, and two tasks (the usage line).
+`Marker`, `verify.judge` and `verify.claim` in this process: while `judge` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `judge` reads the failure; a judge's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.

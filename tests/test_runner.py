@@ -181,6 +181,7 @@ class RunnerTests(unittest.TestCase):
         self.assertEqual(listed("pair"), "test_pair.FailTests\ntest_pair.PassTests\n")
         self.assertEqual(listed("--root", str(other)), "b.sh\ntest_one.OneTests\n")
         self.assertFalse((root / "ran.txt").exists() or (root / "ran.sh").exists() or (other / "ran.txt").exists())
+        self.assertEqual([*root.rglob("__pycache__"), *other.rglob("__pycache__")], [], "listing wrote bytecode")
         run = subprocess.run([sys.executable, "scripts/test.py", "--root", str(other)], cwd=root, capture_output=True,
                              text=True, timeout=60)
         self.assertEqual(run.returncode, 2)

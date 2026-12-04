@@ -43,7 +43,7 @@ the human's reject of another of the task's items leaving the approval live, a l
 evidence not yet at H' waiting and failing there lapsing, a review waiver the lead set itself too;
 `cos evidence` unable to read the open task ("no open task") waiting, with one stderr line, nothing lapsed, its wait noted without `cos evidence`'s own words (`cos evidence could not read the PR, the task or the repo`);
 a gpt reviewer's answer to the claude lead at its first head keeping an approval at a clean merge of main, and, once git fails walking from that head (a `git` first on `PATH` failing that `rev-list`), `cos evidence` failing as `could not judge` on `--covers`' git failure, which waits as that does;
-no `cos verify` record at H' yet (`not verified at <H'> yet: no record`) or a run there in progress (`... yet: running`) waiting, a failed record lapsing on its first why, a passing one merging;
+no `cos verify` record at H' yet (`not verified at <H'> yet: no record`) or a run there in progress (`... yet: running`) waiting, a failed record lapsing on its first why (`failed` when that is empty), a passing one merging;
 a task with no check field lapsing, and a record holding bytes that are not UTF-8 read as no record, which waits, the next task judged too;
 open review threads, changes requested, a closed PR and the chief's held= at H' lapsing;
 CONFLICTING, UNKNOWN, checks pending and a stale read waiting, the stale one naming when it was read;
