@@ -85,3 +85,13 @@ class HarnessPortTests(unittest.TestCase):
             durable_harness.Harness()
         self.assertEqual(str(raised.exception).count("restate-server exited 1"), 3)
         self.assertIn(f"failed binding to address '127.0.0.1:{port}'", str(raised.exception))
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class HarnessReadyTests(unittest.TestCase):
+    def test_an_admin_query_right_after_start_answers(self):
+        # No endpoint, whose start takes seconds: a loaded machine can start every partition later than that.
+        with mock.patch.object(durable_harness.Harness, "start_endpoint", lambda self: None):
+            h = durable_harness.Harness()
+        self.addCleanup(h.stop)
+        self.assertEqual(h.state("PR", "https://github.com/o/r/pull/1"), {})

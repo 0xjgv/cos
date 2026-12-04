@@ -6,8 +6,9 @@ a lead with a PR is kept on its PR's wakes, and a PR wake no live session takes 
   cos watchdog --auto   act on it, as `cos serve` does each minute unless machine.json's auto_watchdog is off
 
 It watches a lead whose task is active with no pr and no wait_for, with no open item in the ledger's inbox on its
-task, from it or to it (it waits on someone), whose conversation is known and has not exited cleanly, and that one live
-pane its owner runs. A Claude Code lead is read from its session registry, transcript and subagent transcripts; another
+task, from it or to it, and no `cos teammate ask` in flight under waiting.WAIT_S (it waits on someone), whose
+conversation is known and has not exited cleanly, and that one live pane its owner runs. A Claude Code lead is read
+from its session registry, transcript and subagent transcripts; another
 from its Rex pane's status records. RULES says when each kind of quiet opens an incident and whom it tells first;
 LADDER says who is told next when a rung cannot be reached, or when the lead makes no progress ANSWER_S after one was.
 One incident per task and conversation; the condition gone clears it. <state root>/.sessions/watchdog.json is its
@@ -19,8 +20,8 @@ the lead's conversation (its push went unseen, as a backgrounded `git push` does
 after any session there, as its push would have; PR.subscribe changes no entry already there, so a declined one stays
 declined.
 When the PR, read open, holds a wake no live session takes (missed, or a flagged or ready head while its lead has no
-live pane; a task with no lead, the chief's own, has no pane to lose), and no other active subscriber owns the PR,
-one inbox item per wake key goes to the driver, keyed
+live pane; a task with no lead, the chief's own, has no pane to lose), no other active subscriber owns the PR, and its
+lead has no `cos teammate ask` in flight under waiting.WAIT_S, one inbox item per wake key goes to the driver, keyed
 orphan:<hash of the PR and wake key>, and the chief is rung until Reason delivers it or finds no live chief, unless the
 item is answered first; the task's record keeps the item rung.
 """
@@ -36,6 +37,7 @@ import prstate
 import restart
 import review_queue
 import revive
+import waiting
 from claim import end_mark, person, state_root
 from identities import OWNER
 from revive import now
@@ -114,12 +116,12 @@ def observe(conv, pane, t0):
     return claude(conv, pane) if OWNER.fullmatch(conv)[1] == "claude-code" else rex_lead(pane, t0)
 
 
-def scope(t, live, items):
+def scope(t, live, items, asking):
     """(the lead's conversation, its one pane) while the watchdog covers it, else (None, None). An open inbox item on
-    its task, from it or to it means it waits on someone: an ask it filed, its question its chief passed on, or an
-    answer not yet delivered."""
+    its task, from it or to it, or asking, its current teammate ask, means it waits on someone: an ask it filed, its
+    question its chief passed on, an answer not yet delivered, or a teammate's answer."""
     f, names = t.get("fields") or {}, {t.get("id"), t.get("lead") or t.get("id")}
-    if t.get("state") != "active" or f.get("pr") or f.get("wait_for") \
+    if t.get("state") != "active" or f.get("pr") or f.get("wait_for") or asking \
             or any(i.get("task") == t.get("id") or {i.get("from"), i.get("to")} & names for i in items):
         return None, None
     conv = effects.lead_conversation(t)
@@ -195,8 +197,9 @@ def subscribe(t, url, conv, live):
 
 def follow(ledger, tasks, live, recs, save, items, auto):
     """One pass over the ledger's open tasks with a PR not read merged or closed: a lead the PR object does not list is
-    subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung. items are the
-    ledger's open inbox items: an orphan item on the task's history but not among them was answered."""
+    subscribed, and a PR read open whose wake no live session takes is filed for the chief and rung, unless its lead
+    waits on a teammate's answer (waiting.live, read when that wake is found). items are the ledger's open inbox items:
+    an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     for t in tasks:
         url = prstate.pr_key((t.get("fields") or {}).get("pr"))
@@ -223,6 +226,8 @@ def follow(ledger, tasks, live, recs, save, items, auto):
             gone = led and not missed and waits and not effects.lead_panes(t, live)[1]
             wake = missed or (s.get("wake_key") if gone else None)
             if held or s.get("state") != "OPEN" or not isinstance(wake, str) or not wake:
+                continue
+            if led and waiting.current(waiting.live(Path(ledger).parent), ledger, t["lead"], now()):
                 continue
             item = "orphan:" + hashlib.sha256(f"{url}\n{wake}".encode()).hexdigest()[:16]
             if (recs.get(key) or {}).get("told") == item:
@@ -269,14 +274,15 @@ def watch(ledger, live, recs, save, auto):
         print(f"{label}: ledger read failed")
         return
     items = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open"]
-    t0, kept = now(), set()
+    t0, kept, in_flight = now(), set(), waiting.live(Path(ledger).parent)
     for t in board["tasks"]:
         if t.get("state") in ("done", "dropped"):
             continue
         key = f"{label}/{t.get('id')}"
         kept.add(key)
         try:
-            conv, pane = scope(t, live, items)
+            asking = waiting.current(in_flight, ledger, t["lead"], t0) if prstate.has_lead(t) else None
+            conv, pane = scope(t, live, items, asking)
             r = recs.get(key)
             if r and conv and r.get("gen") != conv:  # a new conversation starts fresh
                 del recs[key]
@@ -293,6 +299,8 @@ def watch(ledger, live, recs, save, auto):
                     age = f" for {prstate.ago(t0 - since)}" if since is not None else ""
                     print(f"{key}: {kind or 'fine'}: {evidence}{age}; "
                           + (plan(r, due, t0) if due else "nothing to do"))
+                elif asking:
+                    print(f"{key}: {waiting.line(asking)}")
                 continue
             if not due:
                 if r:

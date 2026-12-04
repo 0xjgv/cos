@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import json
 import os
@@ -12,11 +13,13 @@ import unittest
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos/bin"))
 import board  # noqa: E402
 import prstate  # noqa: E402
+import waiting  # noqa: E402
 
 ME = "claude-code:me"
 H = hashlib.sha256(ME.encode()).hexdigest()[:16]
@@ -95,7 +98,8 @@ class Board(unittest.TestCase):
             ("f", {"pr": URL.format(6), "state": "done"}), ("h", {}), ("k", {})],
             asks=[{"task": None, "to": "human", "text": "Which port?"}])
 
-    def make(self, name, tasks, asks=()):
+    def make(self, name, tasks, asks=(), leads=None):
+        """A ledger of tasks, each led by its namesake unless leads names another."""
         d = self.tmp / "state" / name
         d.mkdir(parents=True)
         events = []
@@ -103,7 +107,7 @@ class Board(unittest.TestCase):
         def ev(kind, actor="driver", **f):
             events.append({"seq": len(events) + 1, "v": 3, "at": iso(600), "actor": actor, "kind": kind, **f})
         for task, fields in tasks:
-            ev("new", task=task, title=f"Task {task}", lead=task)
+            ev("new", task=task, title=f"Task {task}", lead=(leads or {}).get(task, task))
             ev("set", task=task, fields=dict({"state": "active", "owner": ME}, **fields))
         for a in asks:
             ev("ask", options=[], **a)
@@ -195,6 +199,50 @@ class Board(unittest.TestCase):
         self.assertTrue(self.admin.seen[0].startswith("SELECT "))
         self.assertEqual(self.gh_calls(), [], "no gh call")
         self.assertEqual(self.files(), before, "nothing written")
+
+    def test_a_lead_waiting_on_a_teammate_shows_its_wait_and_is_not_stuck(self):
+        # g's pane reads hung: it sits in a `cos teammate ask` of the reviewer, behind cos-y/z's.
+        self.restate()
+        other, since = self.make("cos-y", [("z", {})]), time.time() - 600
+        with contextlib.ExitStack() as asks:
+            for lead, ledger, at in (("z", other, since - 300), ("g", self.ledger, since)):
+                with mock.patch("time.time", return_value=at):
+                    asks.enter_context(waiting.hold(ledger, "reviewer", lead))
+            wait = f"waiting on reviewer since {time.strftime('%H:%M', time.gmtime(since))}Z (queue 1)"
+            for worker in ("working, " + wait, wait):
+                got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+                self.assertEqual((got.returncode, got.stderr), (0, ""))
+                lines = got.stdout.splitlines()
+                stuck, working, quiet = (lines.index(group) for group in ("leads stuck:", "leads working:", "quiet:"))
+                self.assertEqual(lines[stuck + 1:working], ["  h - active no PR worker=idle next: lead idle",
+                                                            "  k - active no PR worker=error next: lead error"])
+                self.assertIn(f"  g - active no PR worker={worker} next: lead working", lines[working + 1:quiet])
+                (self.tmp / "b-g.status").unlink(missing_ok=True)  # then Rex reads nothing of its pane
+
+    def test_a_wait_is_its_leads_so_it_shows_on_the_task_that_lead_runs_not_on_the_task_named_like_it(self):
+        # login is led by ana and the task ana by bea; both panes read hung, and ana asks the reviewer. A row names
+        # its lead: ana's row is login, bea's is the task ana.
+        self.restate()
+        ledger, since = self.make("cos-l", [("login", {}), ("ana", {})], leads={"login": "ana", "ana": "bea"}), time.time()
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": [
+            {"name": n, "owner": H, "session": "s", "block": f"b-{n}"} for n in ("ana", "bea")]}))
+        for n in ("ana", "bea"):
+            (self.tmp / f"b-{n}.status").write_text(json.dumps({"records": [
+                {"state": "working", "msg": "", "updated_at": iso(3600)}]}))
+        with contextlib.ExitStack() as ask:
+            with mock.patch("time.time", return_value=since):
+                ask.enter_context(waiting.hold(ledger, "reviewer", "ana"))
+            got = self.cos("board", env={"LEDGER_DIR": str(ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        wait = f"waiting on reviewer since {time.strftime('%H:%M', time.gmtime(since))}Z (queue 0)"
+        self.assertEqual(got.stdout.splitlines(), [
+            "restate: oldest PR read never",
+            "inbox: empty",
+            "leads stuck:",
+            "  bea - active no PR worker=working (no Rex status update for 30+ min) next: lead hung",
+            "leads working:",
+            f"  ana - active no PR worker=working, {wait} next: lead working",
+        ])
 
     def test_a_task_with_no_lead_is_the_chiefs_never_a_gone_worker_to_resume(self):
         # The chief's own tasks (ledger new with no --lead): no pane of their own, so none is gone.

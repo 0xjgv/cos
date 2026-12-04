@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
 from durable_harness import ROOT, ingress, wait_until
-from test_durable_poller import GH, node
+from test_durable_poller import GH, checks, node
 
 MERGE = r'''
 import json, os, sys
@@ -18,7 +18,14 @@ if sys.argv[1:3] == ["pr", "merge"]:
         f.write(" ".join(sys.argv[3:]) + "\n")
     sys.exit(0)
 if any("viewerDefaultMergeMethod" in a for a in sys.argv):
-    print(json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH"}}}))
+    # Asked for PR n, its base and head as the poller's fixture holds them.
+    vals = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a and not a.startswith("query="))
+    try:
+        with open(f"{os.environ['STUB']}/pr-{vals['o']}-{vals['r']}-{vals['n']}.json") as f:
+            pr = json.load(f)
+    except (KeyError, OSError):
+        pr = None
+    print(json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}}))
     sys.exit(0)
 '''
 
@@ -171,7 +178,9 @@ class DecideTests(unittest.TestCase):
 
     def test_decide_validates_and_a_reject_reaching_nobody_still_records(self):
         key = url(2)
-        self.fixture(2, node("dc", 2, sha="e1"))
+        # A check still running: with none, the PR reads ready COS_NO_CHECKS_S after its first read, and its ready pop-up
+        # would join the sends a loaded machine reaches the last assertion after.
+        self.fixture(2, node("dc", 2, sha="e1", **checks({"name": "unit", "status": "IN_PROGRESS"})))
         self.h.call("PR", key, "subscribe", {"sub": {"conv": "claude-code:gone-2", "via": "watch"}})
         for bad in ({"sha": "", "verdict": "approve", "reason": ""}, {"sha": "e1", "verdict": "maybe", "reason": ""},
                     {"sha": "e1", "verdict": "note", "reason": " "}):

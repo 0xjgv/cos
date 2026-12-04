@@ -32,7 +32,7 @@ No gh call and no write. Ranked:
               ledger (covering), ready or not, that cos merge-verified merges: its ready item, merging set to
               what cos merge-verified's latest note at its head says it waits on (waits on <why>),
               else not judged at <sha7> yet; it takes no approve, a reject sends it back (which
-              ends a standing approval), and the chief never asks it
+              ends a standing approval), and the asker never asks it
 An open PR whose standing approval lapsed (cos merge-verified's standing-lapsed:<seq>: why) is listed,
 lapsed set to why, until the human approves or rejects that approval's PR after the lapse (a decision
 before it, or of another PR, counts for nothing): a ready item when ready, else a stalled one (not
@@ -57,8 +57,9 @@ verdict, reason, the PR head sha, time), then acts:
                    merges nothing now; the ledger refuses one whose repo is off the merge list;
                    approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
-                   and records nothing when the merge fails; a page decision whose head moved since
-                   the page showed it records nothing
+                   and records nothing when the merge fails or GitHub, read right before it, has
+                   another base or head than the item, or Restate read no base for it; a page
+                   decision whose head moved since the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
@@ -84,14 +85,14 @@ unless the human runs them (human.py: no agent marker set, no agent CLI among it
 and write nothing;
 cos queue reads for anyone.
 
-A Claude Code chief puts its ledger's asks and ready PRs (not held) to the human with AskUserQuestion, up to 4 at
-a time, each question's text ending [cos <id>] (waiting, questions). cos claim-hook reads the human's answers from
-Claude Code's own record of the dialog, never from the model, and decides each through the same code as cos decide
-(dialog): an option approves with it; the human's own text approves an ask with it as the reason, or sends a ready
-PR back with it; Merge merges at the head the question showed; Merge when verified, offered only for a PR whose repo
-is on the merge list beside its ledger (machine.json's merge_repos, human.merge_repos), approves it standing at that
-head (the only merge an after= PR offers, so the chief leaves out an after= PR off the list until that PR merges);
-Hold records nothing.
+The ledger's asker (cos asker, a Claude Code session beside the chief) puts its asks and ready PRs (not held) to
+the human with AskUserQuestion, one at a time, each question's text ending [cos <id>] (waiting, questions). cos
+claim-hook reads the human's answers from Claude Code's own record of the dialog, never from the model, and decides
+each through the same code as cos decide (dialog): an option approves with it; the human's own text approves an ask
+with it as the reason, or sends a ready PR back with it; Merge merges at the head the question showed; Merge when
+verified, offered only for a PR whose repo is on the merge list beside its ledger (machine.json's merge_repos,
+human.merge_repos), approves it standing at that head (the only merge an after= PR offers, so the asker leaves out an
+after= PR off the list until that PR merges); Hold records nothing.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -138,15 +139,16 @@ RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4, "merging": 5}  # mergin
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
+UNREAD = "ledger read failed"  # queue's problem for a ledger it could not read
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say {} "lesson: ..."), push once, then end your turn')
-# The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
+# The asker's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
-REJECTED_HERE = "rejected in the chief's question"
+REJECTED_HERE = "rejected in the dialog"
 # A merge's label, now or when verified (a standing approval), and the head it names.
 MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
 VERIFIED = "Merge when verified"
-# What a Merge when verified question shows it approves: its PR, base and whole head (questions).
+# What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\. ")
 LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
@@ -221,12 +223,11 @@ def moot(t):
     return f"its PR {url} is {state.lower()}" if state in ("MERGED", "CLOSED") else None
 
 
-def deliver(ledger, n, t, text, live, in_chief=False):
+def deliver(ledger, n, t, text, live):
     """(sent | moot | waiting, how) of giving text, held by open inbox item #n, to its asker: t's lead, or the chief
     when t is empty (a task-less ask). Under the ledger's deliver.lock, and only while the item is open, so two runs
     never both send it. The item is closed once the text arrives, or when it can no longer help (moot); an asker
-    not reached keeps it (waiting). in_chief: the chief's own hook decides, so a task-less ask's answer reaches the
-    chief in that hook's note (Reason refuses a session's send to itself)."""
+    not reached keeps it (waiting)."""
     env = dict(os.environ, LEDGER_DIR=ledger)
     with open(Path(ledger) / "deliver.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -234,8 +235,7 @@ def deliver(ledger, n, t, text, live, in_chief=False):
         if item is None or item.get("status") != "open":
             return ("sent", f"item #{n} was closed already: {item.get('answer')}") if item else \
                 ("waiting", f"inbox item #{n} cannot be read")
-        reached, how = send(ledger, t, text, live) if t else (True, "in this note") if in_chief else \
-            send_chief(ledger, text)
+        reached, how = send(ledger, t, text, live) if t else send_chief(ledger, text)
         why = None if reached or not t else moot(t)
         if not reached and why is None:
             return "waiting", f"left as inbox item #{n}, " + ("which it reads only when told" if t else
@@ -381,8 +381,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
 
 
 def watch_items(objects, claimed=()):
-    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head; a PR an open
-    ledger task holds (claimed) is left to its ledger item."""
+    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head, with the base its
+    last read shows when that read is at the ready head, else none (merge refuses it); a PR an open ledger task
+    holds (claimed) is left to its ledger item."""
     items = []
     for (kind, url), st in sorted(objects.items()):
         if kind != "PR" or url in claimed:
@@ -393,11 +394,13 @@ def watch_items(objects, claimed=()):
                     or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
                            for d in st.get("decisions") or []):
                 continue
+            last = st.get("last") if isinstance(st.get("last"), dict) else {}
             items.append({"id": f"{WATCH}:ready:{m[1]}/{m[2]}#{m[3]}", "ledger": WATCH, "dir": None, "kind": "ready",
                           "task": None, "lead": st.get("owner") or "", "at": r.get("at") or "", "pr": url,
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
-                          "sha": r["sha"], "diff": r.get("diff"), "t": {},
+                          "sha": r["sha"], "base": (last.get("base") or "") if last.get("sha") == r["sha"] else "",
+                          "diff": r.get("diff"), "t": {},
                           "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
                                                "state": "OPEN"})})
         except (KeyError, TypeError, AttributeError) as exc:
@@ -628,7 +631,7 @@ def queue(only=None, reads=None, read=None):
     for ledger in found:
         got = ledger_items(ledger, live, reads, objects, claimed)
         if got is None:
-            problems.append(f"{ledger}: ledger read failed")
+            problems.append(f"{ledger}: {UNREAD}")
         items += got or []
     if only in (None, WATCH) and objects is not None:
         items += watch_items(objects, claimed)
@@ -680,11 +683,11 @@ def find(qid):
 
 def as_human(qid, verdict, reason, shown=None, found=None, tid=None, standing=False, saw=None):
     """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
-    chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
-    else None. found, a find(qid) the caller made already. tid, the chief's AskUserQuestion call the human answered,
+    asker's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
+    else None. found, a find(qid) the caller made already. tid, the asker's AskUserQuestion call the human answered,
     when its hook decides (act). standing, an approve of a ledger's ready PR to merge when verified, the only approve
     an after= one takes, at the head shown, which it needs whole (40 hex digits) unless saw gives it. saw, the (PR URL,
-    base, whole head) the page or the chief's question showed, else None: each must be the item's now."""
+    base, whole head) the page or the asker's question showed, else None: each must be the item's now."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
@@ -718,17 +721,27 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, standing=Fa
         return act(item, qid, verdict, reason, live, tid, standing)
 
 
-def waiting(ledger):
-    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs neither held nor
-    merging when verified, nor after= ones off the merge list, which offer no merge until that PR merges, read without
-    Rex; with Restate down, its asks alone."""
+def restate():
+    """The Restate objects (board.read), or None while Restate is down."""
     try:
-        objects = board.read()
+        return board.read()
     except ingress.Error:
-        objects = None
-    return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
-            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
-                             and (not i["after"] or when_verified(i)))]
+        return None
+
+
+def askable(i):
+    """Whether the asker asks item i: a ledger's ask, or its ready PR neither held nor merging when verified, nor an
+    after= one off the merge list, which offers no merge until that PR merges."""
+    return bool(i["dir"]) and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
+                               and (not i["after"] or when_verified(i)))
+
+
+def waiting(ledger, objects):
+    """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
+    Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone; None when
+    the ledger could not be read."""
+    items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))
+    return None if any(p.endswith(UNREAD) for p in problems) else [i for i in items if askable(i)]
 
 
 def option_reason(options, i):
@@ -739,11 +752,11 @@ def option_reason(options, i):
 
 
 def choices(item):
-    """[(label, description, verdict, reason)] the chief's question offers on ask item, the recommended first: its
+    """[(label, description, verdict, reason)] the asker's question offers on ask item, the recommended first: its
     first 4 options, each approving with its id as the page's buttons do, and Reject beside a lone one; Approve and
     Reject when it has none. A repeated id shows its whole option, and a repeated option is left out, so each label
     is the question's only one."""
-    reject = ("Reject", "tell the asker no", "reject", REJECTED_HERE)
+    reject = ("Reject", "tell whoever asked: no", "reject", REJECTED_HERE)
     got, seen = [], set()
     options = (item.get("options") or [])[:4]
     for i, o in enumerate(options):
@@ -752,14 +765,14 @@ def choices(item):
             seen.add(label)
             got.append((label, o.partition(":")[2].strip(), "approve", label))
     if not got:
-        return [("Approve", "tell the asker yes", "approve", ""), reject]
+        return [("Approve", "tell whoever asked: yes", "approve", ""), reject]
     got[0] = (got[0][0] + RECOMMENDED, *got[0][1:])
     return got + [reject] if len(got) == 1 else got
 
 
 def questions(items):
     """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
-    at the end of its text ([cos <id>]): the chief's hook reads it there to record the answer (dialog)."""
+    at the end of its text ([cos <id>]): the asker's hook reads it there to record the answer (dialog)."""
     got = []
     for i in items[:4]:
         if i["kind"] == "ready":
@@ -770,8 +783,8 @@ def questions(items):
             verified = [{"label": f"{VERIFIED} @{i['sha'][:7]}",
                          "description": "cos merges it at this head or one that only merges its base, once checks, "
                                         "evidence and check pass there"}] if when_verified(i) else []
-            # What a Merge when verified approves, whole: dialog records it only while each is the item's still.
-            pr = f"{i['pr']} into {i['base']} at {i['sha']}." if verified else i["pr"]
+            # What its answer acts on, whole: dialog records one only while each is the item's still.
+            pr = f"{i['pr']} into {i['base']} at {i['sha']}."
             got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {pr} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
@@ -785,45 +798,43 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer, shown=None, tid=None, question=""):
-    """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
+def dialog(qid, answer, tid=None, question=""):
+    """The human's answer to the asker's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
-    PR's merge label merges at the head it names, refused when the head moved, and its Merge when verified label
-    approves it standing at that head, refused unless the PR, base and whole head its question's text shows are the
-    item's still; Hold records nothing; anything else
-    sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
-    records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the chief, ledger decide
-    records the answer only while that call is cleared (--dialog)."""
+    PR's merge label merges at the head it names, its Merge when verified label approves it standing at that head,
+    and anything else sends it back with the text, each refused unless the PR, base and whole head its question's
+    text shows are the item's still; Hold records nothing; a held PR is refused. An item the asker no longer asks
+    (askable: merging when verified, say) is refused. No answer records nothing. tid, the AskUserQuestion call its
+    PreToolUse hook cleared: inside the asker, ledger decide records the answer only while that call is cleared
+    (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
         return 0, f"cos: {qid}: not answered; nothing recorded"
     found = find(qid)
-    item, standing = found[0], False
+    item = found[0]
     if item is None:
         return 1, found[2]
+    if item["kind"] == "ready" and answer == "Hold":
+        return 0, f"cos: {qid}: held; nothing recorded"
+    if item.get("held"):
+        return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
+    if not askable(item):
+        return 1, f"cos: {qid} is no question the asker asks now ({item['ask']}); nothing recorded"
     if item["kind"] == "ready":
-        if answer == "Hold":
-            return 0, f"cos: {qid}: held; nothing recorded"
-        if item["held"]:
-            return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
+        # The last: the PR's title, before it, may hold anything.
+        saw = [m.groups() for m in SHOWN.finditer(question or "")]
+        if not saw:
+            return 1, f"cos: {qid}: its question shows no PR, base and head; nothing recorded"
         merge = MERGE.fullmatch(answer)
         standing = bool(merge) and answer.startswith(VERIFIED)
-        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, shown)
-        if standing:
-            # The last: the PR's title, before it, may hold anything.
-            saw = [m.groups() for m in SHOWN.finditer(question or "")]
-            if not saw:
-                return 1, f"cos: {qid}: its question shows no PR, base and head to approve; nothing recorded"
-            return as_human(qid, verdict, reason, shown, found, tid, standing, saw[-1])
-    elif item["kind"] == "ask":
-        offered = choices(item)
-        pick = next((c for c in offered if c[0] == answer), None) or \
-            next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
-        verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
-    else:
-        return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
-    return as_human(qid, verdict, reason, shown, found, tid, standing)
+        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
+        return as_human(qid, verdict, reason, shown, found, tid, standing, saw[-1])
+    offered = choices(item)
+    pick = next((c for c in offered if c[0] == answer), None) or \
+        next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
+    verdict, reason = (pick[2], pick[3]) if pick else ("approve", answer)
+    return as_human(qid, verdict, reason, None, found, tid)
 
 
 @contextmanager
@@ -840,19 +851,29 @@ def in_ledger(ledger):
 
 
 def merge(item, method=None):
-    """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here.
+    """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here with the
+    PR's base and head on GitHub: refused unless each is the item's, an item with no base included, since Restate's
+    read may predate a retarget or a push; cos merge-verified, which names method, reads them itself right before.
     Returns (merged, method or why not)."""
     m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
     if not m or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
     if method is None:
-        ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-f",
-                           "query=query($o:String!,$r:String!){repository(owner:$o,name:$r){viewerDefaultMergeMethod}}",
-                           timeout=60)
+        if not item.get("base"):
+            return False, "cannot check its base: none was read"
+        ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-F", f"n={m[2]}",
+                           "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+                           "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
         try:
-            method = json.loads(out)["data"]["repository"]["viewerDefaultMergeMethod"].lower()
+            repo = json.loads(out)["data"]["repository"]
+            method, pr = repo["viewerDefaultMergeMethod"].lower(), repo["pullRequest"]
+            now = {"base": pr["baseRefName"], "head": pr["headRefOid"]}
         except (ValueError, KeyError, TypeError, AttributeError):
-            return False, f"cannot read the repo's merge method: {(err or out).strip() or 'no output'}"
+            return False, (f"cannot read the repo's merge method and the PR's base and head: "
+                           f"{(err or out).strip() or 'no output'}")
+        for what, was in (("base", item["base"]), ("head", item["sha"])):
+            if now[what] != was:
+                return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
@@ -937,7 +958,7 @@ def act(item, qid, verdict, reason, live, tid=None, standing=False):
         lines.append(f"{item['lead']} waits on a prompt; {focus(item)}")
     if text:
         who = item["lead"] if t else "the chief"
-        state, how = deliver(item["dir"], told, t, text, live, tid is not None)
+        state, how = deliver(item["dir"], told, t, text, live)
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
         lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")

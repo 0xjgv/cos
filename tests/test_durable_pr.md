@@ -88,6 +88,7 @@ and bad input (a bad `conv`, a blank or non-string reason, a non-bool `ask`, a m
 unanswered wake owed once with the two-line reason naming the PR and its flags (a push older than the offer not answering it, no line matching `actions.WAKE`, the packet not repeated),
 nothing on a second stop (and `cos claim-hook --harness claude-code` run twice at once on one Stop, as a Claude chief whose own settings carry the hook does, refusing it once with one `stops.jsonl` row; the same pair on a resume printing the missed wake once),
 owed again for a new key;
+with the hook's `{seen}`, a wake owed at each stop until `seen` holds its PR and key (the same key on another PR does not), so one a hook gave up on is owed again;
 nothing owed after an answering push, a healthy read, a `cos ack` (the next wake owed again), `cos unwatch` (the wake handed on, here to nobody), or a push made while the wake was offered, which answers it;
 a read moved past a wake owing only the unanswered key it came back to;
 another session's take owed by that session alone;

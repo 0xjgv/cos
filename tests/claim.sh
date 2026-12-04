@@ -19,6 +19,13 @@ class Ingress(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         if os.path.exists(sys.argv[1] + ".hang") and self.path.startswith(open(sys.argv[1] + ".hang").read()):
             time.sleep(30)
+        if os.path.exists(sys.argv[1] + ".trickle") and self.path.startswith(open(sys.argv[1] + ".trickle").read()):
+            # The reply a part at a time, each 4 s after the last: no one socket read waits the hook's 5 s.
+            for part in (b"HTTP/1.1 200 OK\r\n", b"content-type: application/json\r\n", b"content-length: 2\r\n\r\n", b"{}"):
+                time.sleep(4)
+                self.wfile.write(part)
+                self.wfile.flush()
+            return
         with open(sys.argv[1], "a") as log:
             log.write(json.dumps({"path": self.path, "idem": self.headers.get("idempotency-key"),
                                   "body": json.loads(body or b"null")}) + "\n")
@@ -287,9 +294,16 @@ done
 # loaded by many leads' make test, where 1.3 s did not.
 for hang in /query /restate/send/; do
   printf %s "$hang" >"$log.hang"
-  session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
-  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
-    fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
+  # The send comes only after the /query answers inside the hook's 0.8 s; on a loaded machine that answer can miss it,
+  # which ends the hook at the /query (also a cut, not this case's): run it again, at most 3 times.
+  for _ in 1 2 3; do
+    rm -f "$COS_STATE/.sessions/hook.log"
+    session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+    [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+      fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
+    [[ $hang == /query ]] || ! tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "SessionEnd: POST [^ ]*/query: (timeout|TimeoutError)\\('timed out'\\)$" || continue
+    break
+  done
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
     fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
 done
@@ -330,21 +344,25 @@ rows() {
     fail "$1: stops.jsonl '$(cat "$stops" 2>/dev/null)'"
 }
 row() { printf '{"v": 1, "conv": "claude-code:%s", "pr": "https://github.com/o/r/pull/%s", "key": "k%s", "flags": %s, "blocked": %s}' "$@"; }
+# The rows a hook wrote before: the session's own keys go to Owner.stop as seen, another session's do not.
+mkdir -p "${stops%/*}"
+printf '%s\n' "$(row s-1 0 0 '["conflict"]' true | jq -c '.at = "2026-01-01T00:00:00Z"')" \
+  "$(row s-9 9 9 '[]' false | jq -c '.at = "2026-01-01T00:00:00Z"')" >"$stops"
 out=$(payload s-1 | python3 "$root/bin/claim.py" 2>&1) || fail "Stop with a reason: hook exited $?"
 jq -se --arg r "$reason" '. == [{decision: "block", reason: $r}]' <<<"$out" >/dev/null ||
   fail "Stop with a reason: printed '$out', not one block decision"
-rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 1 1 '["ci-failed"]' true)]"
-[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: null}' "$log" >/dev/null ||
+rows "Stop with a reason: one blocked row" s-1 "[$(row s-1 0 0 '["conflict"]' true), $(row s-1 1 1 '["ci-failed"]' true)]"
+[[ $(grep -c . "$log") == 1 ]] && jq -e '. == {path: "/restate/call/Owner/claude-code%3As-1/stop", idem: null, body: {seen: [{pr: "https://github.com/o/r/pull/0", key: "k0"}]}}' "$log" >/dev/null ||
   fail "Stop: sent $(cat "$log")"
 session "Stop owing two wakes, no reason" "$(payload s-2)" ""
 rows "Stop with no reason: a row per owed wake, not blocked" s-2 \
   "[$(row s-2 1 1 '["ci-failed"]' false), $(row s-2 2 2 '["review-threads", "conflict"]' false)]"
 session "Stop owing nothing" "$(payload s-3)" ""
-[[ $(grep -c . "$stops") == 3 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
+[[ $(grep -c . "$stops") == 5 ]] || fail "Stop owing nothing wrote a row: $(cat "$stops")"
 : >"$log"
 session "Stop with stop_hook_active" "$(payload s-1 true)" ""
 session "Stop, a bad session id" "$(payload "bad id")" ""
-[[ ! -s $log && $(grep -c . "$stops") == 3 && ! -e $hooklog ]] ||
+[[ ! -s $log && $(grep -c . "$stops") == 5 && ! -e $hooklog ]] ||
   fail "a stop the gate refused, or a bad session id, sent $(cat "$log") or wrote a row"
 printf %s /restate/call/ >"$log.hang"
 session "Stop, restate-server hangs" "$(payload s-1)" ""
@@ -352,15 +370,21 @@ session "Stop, restate-server hangs" "$(payload s-1)" ""
 [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
   fail "Stop, restate-server hangs: took $(cat "$tmp/took") s, over 10 s"
 rm "$log.hang"
+printf %s /restate/call/ >"$log.trickle"
+session "Stop, restate-server trickles" "$(payload s-1)" ""
+# 16 s of parts, each inside a socket read's 5 s: the budget bounds the whole call.
+[[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 10) }' ||
+  fail "Stop, restate-server trickles: took $(cat "$tmp/took") s, over 10 s"
+rm "$log.trickle"
 touch "$log.down"
 session "Stop, restate-server refuses" "$(payload s-1)" ""
 rm "$log.down"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 session "Stop, restate-server down" "$(payload s-1)" ""
-[[ $(grep -c . "$hooklog") == 3 && $(grep -c . "$stops") == 3 ]] &&
-  sed -n 1p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" &&
-  sed -n 2p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
-  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
+[[ $(grep -c . "$hooklog") == 4 && $(grep -c . "$stops") == 5 ]] &&
+  sed -n 1,2p "$hooklog" | grep -cE "^[0-9T:-]+Z claude-code:s-1 Stop: POST $COS_RESTATE_INGRESS/restate/call/Owner/claude-code%3As-1/stop: .*timed out" | grep -qx 2 &&
+  sed -n 3p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: HTTP 500: \{\"message\": \"down\"\}$" &&
+  sed -n 4p "$hooklog" | grep -qE "^[0-9T:-]+Z claude-code:s-1 Stop: POST [^ ]*/stop: " ||
   fail "Stop with restate-server slow, refusing or down: hook.log '$(cat "$hooklog" 2>/dev/null)'"
 
 # Antigravity (agy) payloads: camelCase, the conversation in conversationId, the shell command in toolCall.args.
