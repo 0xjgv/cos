@@ -21,7 +21,7 @@ a read and a retry timer offering the wake to the candidate that missed it fewer
 an ack timer's handoff passing over a reader whose ack delay ran out, which goes `no ack`, and a decline's passing over a reader that exited;
 a retry timer offering the wake to a session tried before whose delivery failed, once it resumed or its backoff is up;
 a resume that took a missed wake keeping that wake's backoff cleared, so the wake comes back to it;
-a session back live while another holds its wake, or while the wake waits on a retry, offered it at that timer, its read before still letting it ack, and so is one back a second time after its first resume printed it the wake and it timed out;
+a session back live while another holds its wake, or while the wake waits on a retry, offered it at that timer, its read before still letting it ack, and so is one back a second time after its first resume printed it the wake and it timed out, and one restarted in another pane while active;
 an unread offer in a failover retried once the first candidate is out of its backoff, at once when one is, never at once at an ack delay of 0;
 and its retry waiting past a candidate whose ack delay ran out or runs out before its backoff, and, with none it could take, until each is out of its backoff.
 The pop-up for a wake no session can take going once per wake key, so another key at that head pops up again, and that key does too once the PR closes and reopens;
