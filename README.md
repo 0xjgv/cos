@@ -1180,7 +1180,7 @@ the `Stop` hook asks its `Owner` once (`Owner.stop`) which wakes it still owes: 
 still the key of the PR's last read on an open PR with flags,
 with no push or `cos ack` since the offer,
 and not named at an earlier stop.
-The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl` (`{v, at, conv, pr, key, flags, blocked}`).
+The hook appends one row per owed wake to `<state root>/.sessions/stops.jsonl` (`{v, at, conv, pr, key, flags, blocked}`) once it has printed the reason, and those rows are its record of what it named: it sends `Owner.stop` the session's keys there (`{seen}`), and `Owner.stop` owes none of them.
 With `machine.json`'s `stop_gate` at `block` on the orchestrator (`cos machine --write --stop-gate block`), `Owner.stop` also returns a two-line reason and the hook prints `{"decision": "block", "reason": …}`.
 Claude Code then refuses that stop and hands the session the reason: it names each PR and its flags, says to stop again if the wake was handled on GitHub, and else to push once or `cos ack`.
 The next stop carries `stop_hook_active`, and the hook sends nothing for it, so one wake key refuses one stop at most.
@@ -1188,8 +1188,9 @@ On agy (1.5.21) the hook answers `continue` rather than `block`, and agy's next 
 Without `block` the hook only records, and that is the default.
 `Owner.stop` reads `machine.json` at each stop that owes a wake, so a change needs no restart.
 A reply or a resolved thread needs no push, and the last read keeps its flags until the next one, so the gate can refuse one stop it should allow.
-The hook sets the `Owner.stop` socket timeout to 5 s minus its elapsed startup time, with a 10 ms minimum; an error costs one `hook.log` line, and the stop stands.
-A wake that `Owner.stop` named for a hook that gave up first is not named again: `Owner.stop` still marks it.
+The hook waits for `Owner.stop` 5 s from its start in all, under Codex's 10 s hook cap; an error costs one `hook.log` line, and the stop stands.
+A hook that gave up waiting writes no row, so the next stop names that wake again; a lock per session (`.sessions/stops-<hash>.lock`) makes a second hook on the same stop wait for the first one's rows, within its own budget.
+An earlier build's hook sends no `seen`, and `Owner.stop` marks each wake it names for it, as before.
 
 **Re-request.** When a reviewer's latest review commented or requested changes on an older head,
 they have not approved,

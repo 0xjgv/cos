@@ -230,11 +230,19 @@ def blocks() -> bool:
 
 
 @owner.handler()
-async def stop(ctx: restate.ObjectContext) -> dict:
+async def stop(ctx: restate.ObjectContext, arg=None) -> dict:
     """The session's Stop hook: each wake it holds unanswered (unanswered()), once per wake key, {owed: [{pr, key,
     flags}], reason}. reason, the text the hook refuses the stop with, only while machine.json's stop_gate is block
-    (cos machine --write --stop-gate block), read at each stop that owes one; else None."""
+    (cos machine --write --stop-gate block), read at each stop that owes one; else None.
+    arg {seen: [{pr, key}]}: the wakes the hook already named to its session, which are not owed again; the hook keeps
+    that record, so a wake named to a hook that gave up waiting is owed at the next stop. With no arg, as an earlier
+    build's hook sends, each wake owed is marked named here."""
     session_key(ctx.key(), "stop")
+    seen = arg.get("seen") if isinstance(arg, dict) else None
+    if arg is not None and not (isinstance(seen, list) and all(
+            isinstance(w, dict) and isinstance(w.get("pr"), str) and isinstance(w.get("key"), str) for w in seen)):
+        raise restate.TerminalError(f"Owner.stop: {arg!r} is not {{seen: [{{pr, key}}]}}")
+    seen = None if seen is None else {(w["pr"], w["key"]) for w in seen}
     prs = await ctx.get("prs", type_hint=dict) or {}
     owed = []
     for url, e in prs.items():
@@ -242,11 +250,12 @@ async def stop(ctx: restate.ObjectContext) -> dict:
             continue
         state = await ctx.object_call(pr_get, key=url, arg=None)
         key = unanswered(state, ctx.key())
-        if key and key != e.get("nudged"):
+        if key and key != e.get("nudged") and (url, key) not in (seen or ()):
             owed.append({"pr": url, "key": key, "flags": state["last"]["flags"]})
     if not owed:
         return {"owed": [], "reason": None}
-    ctx.set("prs", {**prs, **{o["pr"]: dict(prs[o["pr"]], nudged=o["key"]) for o in owed}})
+    if seen is None:
+        ctx.set("prs", {**prs, **{o["pr"]: dict(prs[o["pr"]], nudged=o["key"]) for o in owed}})
     wakes = "; ".join(f"{o['pr']} ({'+'.join(o['flags'])})" for o in owed)
     reason = (f"cos: the WAKE packet above for {wakes} is not answered.\n"
               "If you already handled it on GitHub, stop again; otherwise push once, or answer with "
