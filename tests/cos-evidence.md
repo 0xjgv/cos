@@ -39,10 +39,13 @@ It refuses an UNASKED rule there that the evidence's `rules` lack, one whose tex
 no file;
 a file whose `# sha:` line names another head;
 a file without its `## Rules`, `## Writers` or `## Deleting paths` line;
-and a Rules line that is neither `(none)`, `- R<n>: <rule> | asked by: <line>` nor `- R<n>: <rule> | UNASKED` (no colon, no `|` part, an empty rule, no `R`, a bare word).
+a Rules line that is neither `(none)`, `- R<n>: <rule> | asked by: "<line>"` nor `- R<n>: <rule> | UNASKED` (no colon, no `|` part, an empty rule, no `R`, a bare word, a citation that is empty, blank, unquoted or only trailing blanks);
+a Rules section with no line;
+an id on two Rules lines;
+and an id in two of the evidence's `rules`.
 It passes an UNASKED rule the evidence carries by its id, a `rules: <n> asked, <m> unasked` line then one `unasked: <id> (<decision>): <rule>` line each, the rule as the file words it, so a brief check that rewords a rule keeps its id's entry; and a file whose Rules hold `(none)`.
-A task with no brief, no terms file or terms without `.cos/brief-check/` passes with `unverified: rules: <task>'s terms predate the rules list`, as the cases outside the rules list do (their tasks have no brief).
-A `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused, gated or not.
+A gated task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
+A task with no brief, no terms file or terms without `.cos/brief-check/` passes with `unverified: rules: <task>'s terms predate the rules list`, its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
 With a `check` field it refuses a PR head with no `cos check` log, a red log, a log for another command and a passing log whose `# sha:` header names another head, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line;
 a log `cos check` itself wrote passes, end to end.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.

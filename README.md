@@ -1594,11 +1594,16 @@ The lead carries each UNASKED rule into the evidence's `rules` by its id,
 `{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
 its decision `asked <item>` (a product rule it asked its chief),
 `assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
-`cos evidence` fails when that file is missing at the head, names another head, lacks one of the three headers or holds a Rules line of another shape, and when the evidence's `rules` lack an UNASKED rule's id or mark it `removed` while the head's brief check still names it;
+`cos evidence` fails when that file is missing at the head,
+names another head,
+lacks one of the three headers,
+holds no line under `## Rules`,
+a Rules line of another shape (an `asked by` that quotes nothing) or one id on two lines,
+and when the evidence's `rules` hold an id twice,
+lack an UNASKED rule's id or mark it `removed` while the head's brief check still names it;
 it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
 It reads the Writers and Deleting paths sections' headers alone, not what they say.
-It checks a `rules` list's shape whenever the evidence has one.
-It holds a lead to the file only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`.
+It holds a lead to the file and the evidence's `rules` only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`, whatever its evidence's `rules` hold.
 The chief's merge question lists the unasked rules ([Decisions in the chief](#decisions-in-the-chief)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.

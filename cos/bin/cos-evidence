@@ -102,15 +102,19 @@ fi
 # The rules list: the brief check writes .cos/brief-check/<head>.md, naming each behaviour rule the diff adds or changes
 # and the brief or ticket line that asks for it, else UNASKED; the evidence's rules carry each UNASKED one by its id,
 # never its text, which a later brief check may reword. Only a lead whose terms file (cos start's, beside its brief)
-# asks for that file is held to it.
-jq -e '(has("rules") | not) or (.rules | type == "array" and all(.[]; type == "object"
-  and all(.id, .rule, .decision; type == "string") and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
-  <<<"$doc" >/dev/null 2>&1 ||
-  problem "rules: needs a list of {id, rule, decision}, each a string, its decision asked <item>, assumption or removed"
+# asks for that file is held to it, and to its evidence's rules, one entry per id.
 brief=$(field .fields.brief) rules=
 if [[ -z $brief ]] || ! grep -qF .cos/brief-check/ "${brief%.md}.terms.md" 2>/dev/null; then
   rules="unverified: rules: $id's terms predate the rules list"$'\n'
 else
+  if ! jq -e '(has("rules") | not) or (.rules | type == "array" and all(.[]; type == "object"
+    and all(.id, .rule, .decision; type == "string") and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
+    <<<"$doc" >/dev/null 2>&1; then
+    problem "rules: needs a list of {id, rule, decision}, each a string, its decision asked <item>, assumption or removed"
+  else
+    twice=$(jq -r '[(.rules // [])[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<<"$doc")
+    [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
+  fi
   bc="$wt/.cos/brief-check/$head.md"
   if [[ ! -f $bc ]]; then
     problem "rules: no brief check file at ${head:0:7}: $bc"
@@ -120,12 +124,19 @@ else
     for header in "## Rules" "## Writers" "## Deleting paths"; do
       grep -qxF -- "$header" "$bc" || problem "rules: $bc lacks its $header line"
     done
-    is_asked='^- R[0-9]+: .+ [|] asked by: .+$' is_unasked='^- (R[0-9]+): (.+) [|] UNASKED$' section= asked=0 unasked=0
+    # A citation is a quoted line with something in it; review_queue.py's unasked() reads UNASKED lines alike.
+    is_asked='^- (R[0-9]+): .+ [|] asked by: ".*[^[:space:]].*"$' is_unasked='^- (R[0-9]+): (.+) [|] UNASKED$'
+    section= asked=0 unasked=0 filled= seen=" "
     while IFS= read -r line; do
       line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
       if [[ $line == "## "* ]]; then
         section=$line
-      elif [[ $section != "## Rules" || $line =~ ^[[:space:]]*$ || $line == "(none)" ]]; then
+        [[ $line != "## Rules" ]] || filled=${filled:-no}
+        continue
+      fi
+      [[ $section == "## Rules" && -n $line ]] || continue
+      filled=yes
+      if [[ $line == "(none)" ]]; then
         continue
       elif [[ $line =~ $is_unasked ]]; then
         rid=${BASH_REMATCH[1]} rule=${BASH_REMATCH[2]} unasked=$((unasked + 1))
@@ -138,12 +149,16 @@ else
           problem "rules: the evidence's rules lack UNASKED $rid: $rule"
         fi
       elif [[ $line =~ $is_asked ]]; then
-        asked=$((asked + 1))
+        rid=${BASH_REMATCH[1]} asked=$((asked + 1))
       else
         problem "rules: $bc has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor" \
           "- R<n>: <rule> | UNASKED: $line"
+        continue
       fi
+      [[ $seen != *" $rid "* ]] || problem "rules: $bc names $rid on more than one Rules line"
+      seen+="$rid "
     done < <(tail -n +2 "$bc")
+    [[ $filled != no ]] || problem "rules: $bc's Rules hold neither (none) nor a rule line"
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
 fi

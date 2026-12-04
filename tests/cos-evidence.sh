@@ -355,19 +355,29 @@ cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <r
 <rule> | UNASKED: - .fields.state: bin/x:9 now sets done"
   refuses "a brief check file with no $header" "$want"
 done
+# A citation is a quoted line of the brief or ticket with something in it: an empty or blank quote, or none, is refused.
 for line in "- R3 an empty page ends the sync | UNASKED" "- R3: an empty page ends the sync" "- R3: | UNASKED" \
-  "- 3: an empty page ends the sync | UNASKED" "none"; do
+  "- 3: an empty page ends the sync | UNASKED" "none" '- R1: a retry waits 2s | asked by: ""' \
+  '- R1: a retry waits 2s | asked by: " "' "- R1: a retry waits 2s | asked by: intended"; do
   briefcheck "$line"
   refuses "a Rules line '$line'" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
 - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $line"
 done
-# A lead started before the rules list: its terms ask for no brief check file, so none is read.
+briefcheck "- R1: a retry waits 2s | asked by:   "
+refuses "a Rules line citing blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
+- R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R1: a retry waits 2s | asked by:"
+briefcheck
+refuses "a Rules section with no line" "cos-evidence: a: rules: $bcf's Rules hold neither (none) nor a rule line"
+# One id names one rule: a second Rules line under it, or a second entry in the evidence, is refused.
+briefcheck '- R1: a retry waits 2s | asked by: "retry a 503 | once"' "- R1: a 404 drops the row | UNASKED"
+evidence '.rules = [{id: "R1", rule: "a 404 drops the row", decision: "assumption"}]'
+refuses "an id on two Rules lines" "cos-evidence: a: rules: $bcf names R1 on more than one Rules line"
 briefcheck "- R2: a 404 drops the row | UNASKED"
-echo "Read <brief>, the assigned diff <exact scope>." >"$terms"
-rules "terms that predate the rules list" "unverified: rules: a's terms predate the rules list"
-rm "$terms"
-rules "no terms file" "unverified: rules: a's terms predate the rules list"
-# The evidence's rules list is checked whenever it is there.
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"},
+  {id: "R2", rule: "a 404 drops the row", decision: "removed"}]'
+refuses "an id in two of the evidence's rules" "cos-evidence: a: rules: the evidence's rules hold R2 more than once"
+# A gated lead's rules list is checked for its shape.
+briefcheck "(none)"
 for bad in '{}' '[1]' '[{id: "R2", rule: "x"}]' '[{id: 2, rule: "x", decision: "assumption"}]' \
   '[{id: "R2", rule: "x", decision: "maybe"}]' '[{id: "R2", rule: "x", decision: "asked"}]' \
   '[{id: "R2", rule: "x", decision: "assumption\n"}]' null; do
@@ -375,6 +385,14 @@ for bad in '{}' '[1]' '[{id: "R2", rule: "x"}]' '[{id: 2, rule: "x", decision: "
   refuses "rules $bad" "cos-evidence: a: rules: needs a list of {id, rule, decision}, each a string, its decision \
 asked <item>, assumption or removed"
 done
+# A lead started before the rules list: its terms ask for no brief check file, so none is read, nor the evidence's
+# rules, which may hold anything it wrote there before.
+briefcheck "- R2: a 404 drops the row | UNASKED"
+evidence '.rules = ["legacy note"]'
+echo "Read <brief>, the assigned diff <exact scope>." >"$terms"
+rules "terms that predate the rules list" "unverified: rules: a's terms predate the rules list"
+rm "$terms"
+rules "no terms file" "unverified: rules: a's terms predate the rules list"
 rm -r "${bcf%/*}"
 task
 evidence
