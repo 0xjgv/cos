@@ -223,7 +223,9 @@ class Queue(unittest.TestCase):
                 "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
                 "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
                     "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
-        self.prs["s"] = dict(prstate.derive(node), task_url=url)
+        s = dict(prstate.derive(node), task_url=url)
+        prstate.no_checks(s, {"sha": "3" * 40, "no_checks_since": iso(600)}, time.time())  # as PR.observe's grace
+        self.prs["s"] = s
         self.sync()
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
         self.assertIn("cos-x:ready:s", ready)

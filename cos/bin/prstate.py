@@ -19,8 +19,8 @@ FRAGMENT = """fragment pr on PullRequest{
   reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
-  commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
-    ... on CheckRun{name status conclusion detailsUrl annotations(first:1){nodes{message}}} ... on StatusContext{context state targetUrl}}}}}}}}"""
+  commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
+    ... on CheckRun{name status conclusion detailsUrl annotations(first:2){nodes{message}}} ... on StatusContext{context state targetUrl}}}}}}}}"""
 # A branch's open PRs are read only far enough to match one to a push (watches.find_pr): at the full fragment
 # ten of them cost 21 points a read.
 HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
@@ -28,10 +28,11 @@ HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
 # raise it if a ledger holds many more open PRs per owner.
 CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
-# A job GitHub Actions never started for the account's billing reads FAILURE with this as its one annotation. It is the
-# account owner's to fix, not the lead's: the PR reads CI BLOCKED, gated as if it had no checks, and clears itself
-# once a job runs. The annotation costs one point of the read's three per PR.
-BILLING = re.compile(r"job was not started because .*(?:payments have failed|spending limit|billing)", re.I)
+# A job GitHub Actions never started for the account's billing reads FAILURE with this as its only annotation. It is
+# the account owner's to fix, not the lead's: the PR reads CI BLOCKED, gated as one with no checks (no_checks), and
+# clears itself once a job runs. The annotations cost one point of the read's three per PR.
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased")
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
 STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
@@ -78,8 +79,8 @@ def derive(pr):
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
         name = c.get("name") or c.get("context") or "?"
         result = c.get("conclusion") or c.get("state")
-        if result in FAILED and any(BILLING.search(a.get("message") or "")
-                                    for a in (c.get("annotations") or {}).get("nodes") or []):
+        notes = [a.get("message") or "" for a in (c.get("annotations") or {}).get("nodes") or []]
+        if result == "FAILURE" and len(notes) == 1 and notes[0].startswith(BILLING):
             blocked.append({"name": name, "url": c.get("detailsUrl") or "", "why": "billing"})
         elif result in FAILED:
             failed.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or ""})
@@ -88,7 +89,8 @@ def derive(pr):
         else:
             passed += 1
     ci = (rollup.get("state") or "SUCCESS") if rollup else "NONE"
-    if ci in ("FAILURE", "ERROR") and blocked and not failed:
+    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > passed + len(failed) + len(pending) + len(blocked)
+    if ci in ("FAILURE", "ERROR") and blocked and not failed and not unread:
         ci = "PENDING" if pending else "BLOCKED"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})
@@ -143,7 +145,7 @@ def derive(pr):
     s["comments"] = unanswered(pr, author, commit.get("committedDate"))
     on["pr-comments"] = bool(s["comments"])
     s["flags"] = [f for f in FLAGS if on[f]]
-    settle(s, ci in ("SUCCESS", "BLOCKED"))
+    settle(s, ci == "SUCCESS")
     s["wake_key"] = wake_key(s)
     return s
 
@@ -321,9 +323,10 @@ def owner_marks(state, url):
 
 
 def no_checks(s, prev, now):
-    """A PR with no checks counts as green NO_CHECKS_S after its head was first read with none; prev is the
-    last read of it, now the read's time. Sets no_checks_since, kept while the head stays."""
-    if (s.get("checks") or {}).get("rollup") != "NONE":
+    """A PR with no checks, or only checks GitHub never started (BLOCKED), counts as green NO_CHECKS_S after its head
+    was first read so; prev is the last read of it, now the read's time. Sets no_checks_since, kept while the head
+    stays."""
+    if (s.get("checks") or {}).get("rollup") not in ("NONE", "BLOCKED"):
         return
     s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or \
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))

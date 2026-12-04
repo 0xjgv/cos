@@ -1793,8 +1793,9 @@ def _ci_blocked(reads):
     owners = {}
     for _, t, s in reads:
         if (s or {}).get("state") == "OPEN" and prstate.blocked(s):
-            url = t["fields"]["pr"]
-            owners.setdefault(prstate.URL.search(url)[1].lower(), []).append(url)
+            url = prstate.pr_key(t["fields"]["pr"])
+            urls = owners.setdefault(prstate.URL.search(url)[1], [])
+            urls += [] if url in urls else [url]
     return {f"ci-blocked:{owner}": (
         f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
         f"your spending limit needs to be increased\"); {len(urls)} open PR{'s' if len(urls) > 1 else ''} read it, "

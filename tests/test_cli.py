@@ -667,7 +667,7 @@ class DoctorTests(unittest.TestCase):
         urls = [f"https://github.com/0xjgv/thumper-v0/pull/{n}" for n in (128, 129)] + [PR212]
         blocked = {"rollup": "BLOCKED", "pass": 0, "failed": [], "pending": [],
                    "blocked": [{"name": "Thumper CLI scan", "url": "", "why": "billing"}]}
-        for n, url in enumerate(urls):
+        for n, url in enumerate(urls + urls[:1]):  # two tasks on one PR count it once
             self.task("cos-b", f"t{n}", pr=url)
         self.prs({url: {"last": pr_read(url, 60, checks=blocked)} for url in urls[:2]}
                  | {PR212: {"last": pr_read(PR212, 60)}})

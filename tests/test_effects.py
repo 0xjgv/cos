@@ -226,7 +226,10 @@ class PrState(unittest.TestCase):
                 "annotations": {"nodes": [{"message": "Process completed with exit code 1."}]}}
         blocked = prstate.derive(node(**rollup(scan)))
         self.assertEqual((blocked["flags"], blocked["checks"]["rollup"], blocked["checks"]["failed"], blocked["ready"]),
-                         ([], "BLOCKED", [], True), "gated as a PR with no checks: no ci-failed, so no WAKE")
+                         ([], "BLOCKED", [], False), "no ci-failed, so no WAKE")
+        graced = dict(blocked)
+        prstate.no_checks(graced, {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}, time.time())
+        self.assertTrue(graced["ready"], "ready as a PR with no checks is, once its grace passes")
         self.assertEqual(blocked["checks"]["blocked"], [{"name": "scan", "url": "https://x/job/1", "why": "billing"}])
         self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
         task = {"id": "t1", "state": "review", "lead": "t1", "fields": {"pr": "https://x/pull/1", "branch": "b"}}
@@ -237,9 +240,15 @@ class PrState(unittest.TestCase):
                          (["ci-failed"], "FAILURE", ["unit"]), "a real failure beside it still wakes, for itself alone")
         self.assertIn("failed: unit https://x/job/2", prstate.packet(dict(both, url="")))
         self.assertNotIn("scan", prstate.packet(dict(both, url="")))
+        quoted = dict(scan, annotations={"nodes": [{"message": "Process completed with exit code 1."},
+                                                  {"message": BILLING}]})
+        self.assertEqual(prstate.derive(node(**rollup(quoted)))["flags"], ["ci-failed"], "a job that ran and quotes it")
+        unread = rollup(scan)
+        unread["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 101
+        self.assertEqual(prstate.derive(node(**unread))["flags"], ["ci-failed"], "a failure may hide past 100 checks")
         running = prstate.derive(node(**rollup(scan, {"name": "lint", "status": "IN_PROGRESS"})))
         self.assertEqual((running["checks"]["rollup"], running["ready"]), ("PENDING", False))
-        self.assertIn("annotations(first:1){nodes{message}}", prstate.FRAGMENT, "the poller's one read carries it")
+        self.assertIn("annotations(first:2){nodes{message}}", prstate.FRAGMENT, "the poller's one read carries it")
 
     def test_a_ready_pr_has_no_flag_and_an_approvals_body_is_none(self):
         self.assertEqual((prstate.derive(node())["flags"], prstate.derive(node())["ready"]), ([], True))
