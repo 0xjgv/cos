@@ -196,10 +196,11 @@ def left(subs, convs):
 
 
 def late(rec, subs, tried, first, now):
-    """The sessions the wake rec reached, but first and those tried, whose ack delay ran out or that left: no offer
-    of it goes to them."""
-    gone = left(subs, rec["read"])
-    return [c for c, at in rec["read"].items() if c != first and c not in tried and (at + ack_s() <= now or c in gone)]
+    """The sessions the wake rec reached, but first and those tried, whose ack delay ran out on a read since they last
+    came back live (back), or that left: no offer of it goes to them."""
+    gone, back = left(subs, rec["read"]), rec.get("back") or {}
+    return [c for c, at in rec["read"].items() if c != first and c not in tried
+            and (at + ack_s() <= now and at >= back.get(c, 0) or c in gone)]
 
 
 def backed_off(rec, who, now):
@@ -805,6 +806,9 @@ async def session(ctx: restate.ObjectContext, arg: dict) -> dict:
         if r["phase"] == "stale" and me in r["read"]:
             wakes[k] = dict(r, read={c: at for c, at in r["read"].items() if c != me})
     rec = wakes[key] if key else rec
+    # Its read of the current wake from before it came back no longer counts it late, though it still lets it ack.
+    if key and rec["phase"] != "answered" and me in rec["read"]:
+        wakes[key] = rec = dict(rec, back={**(rec.get("back") or {}), me: now})
     at = where(arg, entry)
     moved = any(at[k] != (entry.get(k) or "") for k in WHERE)
     if status == "offline" or moved:

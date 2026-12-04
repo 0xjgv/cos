@@ -418,6 +418,20 @@ class OfferTests(unittest.TestCase):
                 self.assertEqual([d or 0 for d in timers(got)], [until - 1000 if why == "alone" else 0])
                 self.assertGreater(until, 1000)
 
+    def test_a_session_back_live_while_its_wake_is_held_or_retried_elsewhere_can_take_it_again(self):
+        # A read the wake at 100 and timed out; B holds it, or its unread offer waits on a retry timer.
+        for phase in ("held", "retry"):
+            with self.subTest(phase):
+                held = phase == "held"
+                state = dict(due(packet="P", phase=phase, to=B, gen="g1", at=iso(400), tried=[A], failover=True,
+                                 sent={A: 100, B: 400}, read={A: 100, **({B: 400} if held else {})},
+                                 backoff={} if held else {B: {"n": 1, "until": 1060}}),
+                             subscribers=[entry(A, "offline", "no ack"), entry(B)], **({"owner": B} if held else {}))
+                got = steps(state, resumed(A, 1000), ["timeout", {"key": K, "to": B, "gen": "g1"}, 1060])
+                self.assertEqual([to for to, _ in offers(got[1])], [A])
+                acked = steps(state, resumed(A, 1000), ["ack", {"conv": A, "reason": "done", "ask": False}, 1010])
+                self.assertTrue(acked[-1]["returned"]["acked"], "its read before still lets it ack")
+
     def test_an_unread_failovers_retry_waits_for_a_candidate_its_offer_could_take(self):
         # A read the wake, then its delivery failed: its backoff is up first, but its ack delay has run out by then.
         for why, a_read, a_until, c_misses in (("its ack delay ran out", 100, 500, 0),
