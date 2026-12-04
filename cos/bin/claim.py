@@ -171,7 +171,7 @@ def git_push(words, here):
     for w in words[i + 1:]:
         if value:
             value = False
-        elif w in ("-d", "--delete"):
+        elif w in ("-d", "--delete", "-n", "--dry-run"):
             return None
         elif w in PUSH_VALUE:
             value = True
