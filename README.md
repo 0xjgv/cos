@@ -276,7 +276,12 @@ The dialog's "Type something" is yours too: on an ask it approves with your text
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 a merge merges only at the head the question showed (`--match-head-commit`), and is refused when the head moved or the chief held the PR meanwhile;
 Hold, or a question left unanswered, records nothing and the item stays in `cos queue`;
-the asker asks each question once per conversation, however many wait (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either), so it comes back only as another question, a ready PR at its next head, or in a new asker.
+the asker asks each question once per conversation,
+however many wait (`asked` in its state file, from the moment its dialog shows, so a dialog you dismiss is not asked again either),
+so it comes back only as another question,
+a ready PR at its next head,
+a decision that left the queue and came back (a PR the chief held, then released),
+or in a new asker.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue.
 The side pane decides these too, whether or not the asker runs ([The side pane](#the-side-pane)).
 
