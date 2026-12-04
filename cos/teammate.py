@@ -57,9 +57,11 @@ SECRETS = ["Read(~/.config/**)", "Read(~/.ssh/**)", "Read(~/.aws/**)", "Read(~/.
            "Read(**/auth.json)", "Read(**/.env*)", "Read(**/*.pem)", "Read(**/*.key)"]
 # Each SECRETS rule as a pattern on a file's name or its path in a repo, which a snapshot of the repo must not hold:
 # `.netrc` for Read(~/.netrc), `.ssh/**` for Read(~/.ssh/**), `*.pem` for Read(**/*.pem). A dotfiles repo holds them.
-# But for ~/.codex: a repo's .codex/ is its project's codex config, and codex's one credential, auth.json, is refused
-# by its name.
-SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS if rule != "Read(~/.codex/**)"]
+SECRET_PATTERNS = [re.sub(r"^Read\((?:~|\*\*)/(.*)\)$", r"\1", rule) for rule in SECRETS]
+# A project's codex hooks, the one part of a .codex/ not refused by its path: a file under hooks/ is still refused by
+# its name or its path there. The rest stays refused, since config.toml can hold a bearer token and history.jsonl what
+# the human pasted.
+CODEX_HOOKS = ".codex/hooks.json", ".codex/hooks/"
 # Tracked templates of an env file, which hold names and no values: an agy teammate may read them.
 TEMPLATES = {".env.example", ".env.sample", ".env.template"}
 # What points git at a repo, index or object store (`git rev-parse --local-env-vars`, and GIT_NAMESPACE): a
@@ -559,7 +561,13 @@ def plain(top, name):
 
 
 def secret(path):
-    """Whether a file at path (relative, with /) has a name or path a SECRETS pattern matches, but for TEMPLATES."""
+    """Whether a file at path (relative, with /) has a name or path a SECRETS pattern matches in any case, as a
+    case-insensitive disk opens it, but for TEMPLATES and CODEX_HOOKS."""
+    path = path.lower()
+    if path == CODEX_HOOKS[0]:
+        return False
+    if path.startswith(CODEX_HOOKS[1]):
+        return secret(path[len(CODEX_HOOKS[1]):])
     name = PurePosixPath(path).name
     return name not in TEMPLATES and any(fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(path, p)
                                          for p in SECRET_PATTERNS)

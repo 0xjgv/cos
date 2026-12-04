@@ -434,7 +434,9 @@ class OtherHarnessTest(RepoTest):
         # path in the repo, committed or only staged.
         for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/config", True),
                              (".aws/credentials", False), (".codex/auth.json", True), (".env", True),
-                             ("id_rsa.pem", False), (".config/gh/hosts.yml", True)):
+                             ("id_rsa.pem", False), (".config/gh/hosts.yml", True), (".codex/config.toml", True),
+                             (".codex/history.jsonl", True), (".codex/hooks/.aws/credentials", True),
+                             (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True)):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("machine x login y password z\n")
             self.git("add", path, cwd=self.repo)
@@ -443,20 +445,25 @@ class OtherHarnessTest(RepoTest):
             for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
                 with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / path))}"):
                     self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
-            self.git("rm", "-q", "-f", path, cwd=self.repo)
+            self.git("rm", "-q", "-f", "--", path, cwd=self.repo)
             if commit:
                 self.git("commit", "-qm", f"no {path}", cwd=self.repo)
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
 
     def test_a_codex_or_agy_teammate_reads_a_repo_that_tracks_its_own_codex_project_config(self):
-        # A project's .codex/ holds its codex hooks and config, not the human's ~/.codex credential (auth.json).
-        for path in (".codex/hooks.json", ".codex/hooks/x.sh", ".codex/config.toml"):
+        # A project's .codex/ holds its codex hooks; the human's ~/.codex holds auth.json, config.toml and history.
+        for path in (".codex/hooks.json", ".codex/hooks/x.sh", ".codex/hooks/stop/run.py"):
             (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / path).write_text("{}\n")
         self.git("add", ".codex", cwd=self.repo)
         self.git("commit", "-qm", "codex hooks", cwd=self.repo)
+        (self.home / ".codex/hooks").mkdir(parents=True)  # the teammate's own folder reads alike
+        (self.home / ".codex/hooks.json").write_text("{}\n")
         self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
         self.assertEqual(self.run_answer("agy:gemini-4-neon-xhigh", AGY_RUN)[0][0], "ANSWER: 7")
+        (self.home / ".codex/history.jsonl").write_text("{}\n")
+        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.home / '.codex/history.jsonl'))}"):
+            self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN, during=lambda args: self.fail(f"{args[0]} ran"))
 
     def test_a_snapshot_whose_head_moved_after_its_check_is_refused(self):
         # The secret check reads HEAD before the clone: a commit that lands between them never reaches the teammate.

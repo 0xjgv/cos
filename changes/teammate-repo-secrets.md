@@ -1,3 +1,5 @@
-`cos teammate ask` to a codex or agy teammate no longer refuses a repo that tracks its own `.codex/` project config, such as a `.codex/hooks.json` Stop hook.
+`cos teammate ask` to a codex or agy teammate no longer refuses a repo that tracks its own codex hooks, `.codex/hooks.json` and `.codex/hooks/`, such as a Stop hook.
 The `~/.codex` deny had been applied to repo paths as `.codex/**`, so every such repo was refused.
-A file in a repo is still refused by its name (`auth.json`, `.credentials.json`, `.env*` but its templates, `*.pem`, `*.key`, `.netrc`) or its path (`.ssh/`, `.aws/`, `.config/`, `.reason/`, `.docker/`), and the deny on your real `~/.codex` is unchanged.
+A file under `.codex/hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, which can hold a bearer token, and `history.jsonl`) stays refused.
+A secret's name now matches in any case, so `AUTH.JSON` or `prod.PEM` is refused as a case-insensitive disk would open it.
+The deny on your real `~/.codex` is unchanged.

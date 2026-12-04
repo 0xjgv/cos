@@ -562,7 +562,8 @@ The asker decides whether a question continues an earlier answer's thread; any o
   It writes only `memory/` and its own `tmp/`, its shell's `TMPDIR`.
   agy's settings (`agy_argv`) allow reading the snapshots and writing `memory/` and deny the credential paths; measured on agy 1.5.22, its tools write only `memory/`, reach no network and read neither the repo nor the rest of your home.
   Before either starts, cos refuses, with one line and an `error` in the log, a repo whose HEAD or tracked changes hold a credential by its name (`.env*` but its templates, `*.pem`, `*.key`, `auth.json`, `.netrc` and the like) or its path (`.ssh/`, `.aws/`, `.config/`).
-  A repo's own `.codex/` is not refused by its path, since it holds that project's codex hooks and config; its `auth.json` is still refused by its name.
+  Names match in any case.
+  A repo's codex hooks, `.codex/hooks.json` and `.codex/hooks/`, are not refused by their path, since they hold that project's hooks; a file under `hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, `history.jsonl`) stays refused.
   It refuses a credential in the teammate's folder, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
   On codex it refuses a path its fence cannot deny (one with a control or glob character) and an `mcp_servers` in `/etc/codex/config.toml` or `managed_config.toml`, which `--ignore-user-config` keeps.
   git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
