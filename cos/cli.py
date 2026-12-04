@@ -34,7 +34,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py",
+           "side": "side.py", "merge-verified": "standing.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py"}
@@ -63,8 +63,9 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
             "`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`, "
-            "`cos promises --auto` and, on the orchestrator, the canary, and why: COS_AUTO_REVIVE, COS_AUTO_RESTART, "
-            "COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES or COS_AUTO_CANARY in its installed com.0xjgv.cos "
+            "`cos promises --auto` and, on the orchestrator, the canary and `cos merge-verified --auto`, and why: "
+            "COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES, "
+            "COS_AUTO_CANARY or COS_AUTO_MERGE in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
@@ -101,17 +102,16 @@ HELP = (
             "the shell's Claude Code config ($CLAUDE_CONFIG_DIR/.claude.json, else ~/.claude.json), when it exists, "
             "needs the reason-network MCP server: without it a session has no Reason address, so no WAKE reaches it; "
             "run `reason-network setup` from that shell",
-            "what a lead launch needs: every profile resolving (a user profile or `lead` that fails is a problem, "
-            "since a `cos start` with no `--profile` runs `lead` and refuses; a packaged one that fails is a plain "
-            "`unavailable here` line, as is a resolved profile's `skills_on` name with no SKILL.md in the lead "
-            "config's skills/), and rex-agents on PATH with `launch --help` naming `--settings` and "
-            "`--append-system-prompt-file`",
+            "what a lead launch needs: the poteto lead resolving on its default harness (a problem when it does "
+            "not, since every `cos start` without `--harness` runs it and refuses), each `skills_on` name with a "
+            "SKILL.md in the lead config's skills/ and the lead on each other harness kind (else a plain line), and "
+            "rex-agents on PATH with `launch --help` naming `--settings` and `--append-system-prompt-file`",
             "each Claude Code config cos launches into (CLAUDE_CONFIG_DIR else ~/.claude, COS_LEAD_CONFIG and each "
             "~/.claude-* holding .claude.json), when it exists, runs `cos claim-hook` on each event README's hooks "
             "block names (a missing Stop is a plain line unless machine.json's stop_gate is block); each but the "
             "first is an account a lead can run on (README's Lead accounts), a problem when not logged in (no "
             "oauthAccount in its .claude.json), or without the reason-network MCP server or the pstack@cursor-plugins "
-            "plugin the lead profile needs",
+            "plugin a Claude lead needs",
             "a session Reason does not list cannot be woken, since cos sends every WAKE over Reason: in it run `/mcp` "
             "and reconnect reason-network, or restart it; `reason-network doctor` checks the daemon; `claude -p`, "
             "`codex exec`, `claude mcp` and daemons with no terminal are not sessions",
@@ -142,11 +142,13 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-promises|--auto-canary|--auto-chief-revive <value>]...]",
+                    "--auto-failover|--auto-promises|--auto-canary|--auto-merge|--auto-chief-revive|"
+                    "--merge-repos <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] "
-          "[--auto-canary on|off] [--auto-chief-revive on|off]]",), (
+          "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
+          "[--merge-repos <owner>/<repo>,...|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -168,8 +170,16 @@ HELP = (
             "`--auto-canary off` (auto_canary), on the orchestrator, stops `cos serve`'s canary (`make test` on each "
             "new cos main or release) the same way, from its next minute; COS_AUTO_CANARY at 1 or 0 overrides it "
             "(README's Canary)",
+            "`--auto-merge off` (auto_merge), on the orchestrator, stops `cos serve` running `cos merge-verified "
+            "--auto` the same way, so a standing approval waits until it is on again or you run it; COS_AUTO_MERGE "
+            "at 1 or 0 overrides it",
             "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
-            "`--auto-revive off` stops that too")),
+            "`--auto-revive off` stops that too",
+            "`--merge-repos <owner>/<repo>,...` (merge_repos) lists the repos whose PRs you may approve to merge "
+            "when verified (`cos merge-verified`); `off`, as with none, lists none; a write naming a Corgea repo, "
+            "which never counts, is refused and writes nothing; a later `--write` keeps it, and each read takes it, "
+            "with no restart. Only the human adds a repo: a write that adds one passes the human check of `ledger decide` and, inside an agent, "
+            "is refused and writes nothing; anyone may remove one or write `off`")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -212,6 +222,8 @@ HELP = (
             "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
             "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
             "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log (README's Canary)",
+            "on the orchestrator also `cos merge-verified --auto` each minute unless switched off (see "
+            "`cos merge-verified`)",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
@@ -334,8 +346,8 @@ HELP = (
             "a second run prints `nothing to migrate`; exits 1 when a copy fails, leaving that folder as it was")),
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
-            "[--profile <name>] [--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] "
-            "[--check <cmd>] [--code-mode] [--dry-run]",
+            "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
+            "[--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
@@ -350,19 +362,24 @@ HELP = (
             "only warns",
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
-            "`--profile <name>` (see `cos profiles`) gives the lead its terms after the lead terms, its harness, and "
-            "its skills and plugins as Claude Code settings through `rex-agents launch --settings`: "
-            "profile=<name> and harness=<spec> on the task, kept by `--recover`, split out by `cos retro`; the "
-            "profile and its required plugins must be available, and a Codex profile with inline files needs Rex's "
-            "--append-system-prompt-file",
-            "no `--profile`: the lead profile, poteto-mode; `--profile default` refuses, naming the change, and so "
-            "does `--profile poteto-sol`, naming `--harness codex:gpt-6.2-sol:high --why <reason>`",
-            "a Claude lead runs its profile's permission_mode, else bypassPermissions; another mode is recorded as "
+            "every lead is the poteto lead (`cos help profile` has its shape): its terms for its harness after the "
+            "lead terms, and on Claude Code its skills and plugins as settings through `rex-agents launch "
+            "--settings`; its plugin must be installed, and on Codex it needs Rex's --append-system-prompt-file",
+            "`--profile` refuses, naming the change: for lean, bounded work that needs no PR of its own, the chief "
+            "uses its harness's native subagents, not a lead",
+            "a Claude lead runs bypassPermissions; another mode is recorded as "
             "permission=<mode> on the task from the worker's rex-agents record once it launches, and cleared when a "
             "relaunch runs bypassPermissions, for `cos retro` to split out",
             "`--harness <harness:model[:effort]> --why <reason>` overrides the model and effort for one launch and "
-            "picks a profile's overlay for its harness, within the limits in ~/.config/cos/limits.json; the reason, "
-            "one line, is why=<reason> on the task; refused with `--recover`",
+            "picks the lead's terms for its harness kind, within the limits in ~/.config/cos/limits.json: "
+            "harness=<spec> on the task, kept by `--recover`, split out by `cos retro`, and the reason, one line, as "
+            "why=<reason>; refused with `--recover`",
+            "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
+            "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
+            "lacks part of the lead contract, each with the chief's workaround: `cos evidence` reports its brief "
+            "check unverified (run the brief check yourself), `cos revive --auto` skips it (revive it by hand: `cos "
+            "revive`, or `cos start --recover` once its conversation is lost), and it runs on the account in `cos "
+            "start`'s CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
             "every start records the resolved model ID and effort as model= and effort= on the task, and `--recover` "
             "relaunches on them rather than on the harness's alias, which may since name another model (a task with "
             "none recorded relaunches on its harness, and records them)",
@@ -381,10 +398,8 @@ HELP = (
             "`--code-mode` pilots Claude Code's Code Mode on one lead: mode=codemode on the task, kept by "
             "`--recover`, split out by `cos retro`; `--recover --code-mode` is refused",
             "`--recover <lead>` relaunches a lead whose conversation is lost, after rerunning `wt-impl <branch>` from "
-            "the root to refresh its worktree's include files (a failure only warns); it keeps the task's recorded "
-            "profile and records the one a relaunch runs: a task with none (a plain lead's, from before) or poteto "
-            "or poteto-sol (the lead's old names) relaunches as lead (poteto-sol on codex:gpt-6.2-sol:high when the "
-            "task records no harness, model or effort)",
+            "the root to refresh its worktree's include files (a failure only warns), as the poteto lead whatever "
+            "`profile` field an older task records",
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
@@ -404,62 +419,24 @@ HELP = (
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
-        ("profile", "<name> [--harness <spec>]", "open an interactive session with a profile, here", "w",
-         ("profile <name> [--harness <spec>]",), (
-            "`cos profile lead` opens claude or codex in this directory, as the profile's harness says",
-            "`--harness <spec>` runs it on another harness its overlays allow: "
-            "`cos profile lead --harness codex:gpt-6.2-sol:high` for GPT-6.2 Sol at high effort",
-            "no chief and no ledger: lead-only terms (CHIEF, LEDGER_AS) belong in the profile's LEAD.md")),
-        ("profiles", "[--json]", "list user and packaged profiles and when to use them", "r",
-         ("profiles [--json]",), (
-            "each by name: its purpose, its harness and the harnesses its overlays run on, each with its overlay's "
-            "use_when, avoid_when and gaps",
-            "a profile is a directory holding PROFILE.md: your own in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles/"
-            "<name>/ (tagged (user), and it wins a name clash), or packaged in cos/agents/profiles/<name>/",
-            "PROFILE.md holds `key: value` frontmatter and terms shared by both launch commands; lead-only terms go "
-            "in LEAD.md beside it; cos fills in PLUGIN in these files, and CHIEF when starting a lead",
-            "an overlay per harness, on-claude.md or on-codex.md beside it (not claude.md, which Claude Code reads as "
-            "CLAUDE.md on a case-insensitive disk), holds that harness's keys and terms in the same shape, plus its "
-            "own use_when and avoid_when for picking that harness, and gaps, what a lead there lacks of the lead "
-            "contract with the chief's workaround for each; there its keys win over PROFILE.md's and its terms "
-            "follow PROFILE.md's, before LEAD.md",
-            "a profile with overlays runs on their harnesses alone, so a `--harness` of another kind refuses",
-            "fields: description, use_when, avoid_when; harness: claude:<fable|opus|sonnet|haiku|claude-*>[:<effort>] "
-            "or codex:<gpt-*>[:<effort>], effort low to ultra for Claude and none to ultra for Codex, within the "
-            "model limits (README's Model limits), default claude:opus:medium",
-            "skills, comma-separated: every other skill in the lead's skills/ and the worktree's .claude/skills/ is "
-            "turned off, except agent-browser and teammates; absent keeps them all",
-            "skills_on, comma-separated: each is turned on, over an `off` in the user's skillOverrides and over the "
-            "skills list; a name with no skill does nothing",
-            "plugins, comma-separated: every other installed plugin is turned off, and PLUGIN is the first one's "
-            "install path; absent keeps the user's",
-            "a memory field is ignored, as is any field cos does not know: a profile keeps no memory, its leads "
-            "read their repo's (`cos start`), and on Claude Code its leads and `cos profile` sessions alike run "
-            "with Claude Code's own memory off and edits denied under the state root's memory/ and "
-            "profiles/*/memory/, since only chiefs write memory",
-            "permission_mode: a `claude --permission-mode` value (acceptEdits, auto, bypassPermissions, dontAsk, "
-            "manual or plan; any other refuses the launch); `cos profile` passes it, absent keeps Claude Code's "
-            "default; a lead runs it, absent runs bypassPermissions",
-            "inline: comma-separated files, absolute or under PLUGIN/, whose text both launch commands append after "
-            "the terms, so it rides the system prompt and outlasts a context summary; a missing file refuses the "
-            "launch",
-            "a Codex harness uses native settings for skills, plugins and permissions; its optional "
-            "codex_plugin: <plugin>@<marketplace> requires that plugin installed and enabled and supplies the PLUGIN "
-            "path for the terms and inline",
-            "`lead`, every lead's profile unless `cos start` names another, works in poteto-mode from the pstack "
-            "plugin (`claude plugin marketplace add cursor/plugins`, then `claude plugin install "
-            "pstack@cursor-plugins`); `cos profile lead` opens it with its Claude overlay's permission_mode: "
-            "bypassPermissions",
-            "that overlay's skills_on turns on how, why, blast-radius and benchmark-checklist, user skills that wrap "
-            "the pstack skills of those names, so a user who keeps them off in skillOverrides has them in lead "
-            "sessions and leads alone",
-            "on a Codex harness (--harness codex:gpt-6.2-sol:high) `lead`'s Codex overlay uses the installed and "
-            "enabled pstack@pstack-claude plugin, inlines its Codex adapter after the skill, and delegates to Sol at "
-            "medium effort, or high for the hardest work",
-            "`tester` proves behavior with tests seen to fail and evidence matched to each claim, and needs the wio "
-            "plugin (wio@wio); `humanlayer` runs the rpi or shipwright flow inside the lead's worktree, asking its "
-            "parent at each gate, and needs those skills and their subskills in the lead's skills/",
-            "`--json` prints the same list for scripts")),
+        ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
+         ("profile [--harness <spec>]",), (
+            "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
+            "(claude:opus:medium): its terms for that harness, the files they inline and, on Claude Code, its "
+            "settings, but no chief, no ledger and none of the lead-only terms (lead.md, LEAD.md)",
+            "`--harness <spec>` runs it on another harness: `cos profile --harness codex:gpt-6.2-sol:high` for "
+            "GPT-6.2 Sol at high effort, within the model limits (README's Model limits)",
+            "the poteto lead's files are cos/agents/poteto/: on-claude.md and on-codex.md, each `key: value` "
+            "frontmatter then that harness's terms, and LEAD.md, the lead-only terms `cos start` adds after them; "
+            "cos fills in PLUGIN in them, and CHIEF in LEAD.md",
+            "on Claude Code it works in poteto-mode from the pstack plugin (`claude plugin marketplace add "
+            "cursor/plugins`, then `claude plugin install pstack@cursor-plugins`): every other installed plugin "
+            "turned off, bypassPermissions, poteto-mode's SKILL.md and its Claude Code adapter inlined after the "
+            "terms, and how, why, blast-radius and benchmark-checklist turned on, user skills that wrap the pstack "
+            "skills of those names, so a user who keeps them off in skillOverrides has them in lead sessions and "
+            "leads alone",
+            "on Codex it uses the installed and enabled pstack@pstack-claude plugin, inlines its Codex adapter after "
+            "the skill, and delegates to its own model at medium effort, or high for the hardest work")),
         ("teammate", "new|ask|tidy <name> | host", "create a teammate, or ask it one question now", "w",
          ("teammate new <name> [--description <text>] [--harness <spec>] [--global]",
           "teammate ask <name> [--thread <id>] <question>", "teammate tidy <name>", "teammate host"), (
@@ -528,13 +505,13 @@ HELP = (
             "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
         ("terms", "lead --parent <addr> [...] | --hook", "print a lead's terms; reload changed terms in a session", "w",
-         ("terms lead --parent <addr> [--profile <name>] [--harness <spec>] [--worktree <dir>] [--code-mode]",
+         ("terms lead --parent <addr> [--harness <spec>] [--worktree <dir>] [--code-mode]",
           "terms --hook"), (
             "`lead` prints the terms `cos start` writes to <brief>.terms.md (cos/bin/terms.py, their one renderer): "
-            "harness preface, lead.md, the profile's terms (PROFILE.md's, its harness overlay's, then LEAD.md; "
-            "`lead` with no `--profile`) and inline files, the Code Mode terms, with CHIEF the parent's address "
-            "(`--parent ''` names `none`) and PLUGIN the profile's plugin directory",
-            "`lead` exits 2 on a usage error, 1 when the profile does not resolve",
+            "harness preface, lead.md, the poteto lead's terms for the harness (its overlay's, then LEAD.md) and "
+            "inline files, the Code Mode terms, with CHIEF the parent's address (`--parent ''` names `none`) and "
+            "PLUGIN the lead's plugin directory",
+            "`lead` exits 2 on a usage error, 1 when the lead does not resolve on the harness",
             "`--hook` is the SessionStart hook `cos chief` and `cos start` give a Claude Code chief or lead, not a "
             "command to type: when the terms the installed cos renders differ from those the session launched on "
             "(COS_TERMS, their digest), it writes them to <state root>/.sessions/terms/<digest>.md and tells the "
@@ -556,14 +533,22 @@ HELP = (
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
-            "for `human` oldest first, then PRs ready to merge, then stalled PRs",
+            "for `human` oldest first, then PRs ready to merge, then stalled PRs, then PRs `cos merge-verified` "
+            "merges (a live standing approval, its repo on the merge list), ready or not, as `merging when "
+            "verified: waits on "
+            "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
+            "no approve, a reject sends it back, and the chief never asks it",
+            "a PR whose standing approval lapsed is listed, ready or not, with `approval lapsed: <why>` on its own "
+            "line under it, until you approve or reject that PR after the lapse; a PR whose task's history cannot "
+            "be read is listed as stalled, `its history could not be read: ...`, with a read of the PR or none",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
-            "stalled and `cos watch` items are left out and it exits 1; no gh call; plain and `--json` write "
+            "stalled and `cos watch` items are left out, but for a PR whose standing approval lapsed, listed stalled "
+            "from its ledger alone, and it exits 1; no gh call; plain and `--json` write "
             "nothing; the solo ledger is not read",
             "`--next` shows one item at a time: the first in full (task, PR, its status and diff, the whole ask, its "
             "options with the recommended one first), then one keystroke: 1-9 approves with that option, Enter with "
@@ -622,8 +607,18 @@ HELP = (
             "status alone")),
     )),
     ("STEER", (
-        ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
-         ("decide <id> approve|reject|note [--reason <text>]",), (
+        ("decide", "<id> approve|reject|note | --standing <id>@<sha>...",
+         "record your decision on a queue item, then act",
+         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>@<sha>...",
+               "decide --standing --sha <sha> <id>"), (
+            "`--standing` approves each ready PR named to merge when verified, at the whole head you saw, 40 hex "
+            "digits (`<id>@<sha>`, or `--sha <sha>` with one id; a prefix is refused), recording it with the PR's URL "
+            "and base, and nothing when the PR's head is another now: it "
+            "merges nothing now, lists the PR as merging when verified in `cos queue`, where it takes no approve, "
+            "and `cos merge-verified` merges it at that head or a "
+            "later one that only merges its base, once it is verified, else lapses it and asks you again; the "
+            "ledger refuses one whose repo is off the merge list (`cos machine --write --merge-repos`); an after= PR "
+            "(its question names the task it waits for) takes no other approve",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -682,7 +677,8 @@ HELP = (
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
-         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
+         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',
+          'flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...'), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
             "the target: a ledger's name under the state root, `cos-<target>`, a directory (the ledger whose chief's "
             "chief.json cwd shares its main checkout) or owner/repo or a GitHub URL (the one whose chief's origin "
@@ -692,6 +688,10 @@ HELP = (
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
             "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
+            "`--idea` files an improvement idea in the repo's suggestion box instead, `ledger ask - --to ideas`, "
+            "keyed idea:<hash>, and rings no one: the weekly `cos distill` folds the ideas by cause and asks you about "
+            "the top 3 at most a week in `cos queue`; it needs `--problem`, what you observed, or `--evidence`, and "
+            "`--problem` needs `--idea` (exit 2)",
             "exits 1 when the ledger refuses the write")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
@@ -762,7 +762,9 @@ HELP = (
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
-        ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
+        ("evidence", "[--strict <40-hex head> <PR URL> <40-hex base>] <task>",
+         "check a lead's evidence file against its PR head",
+         "rL", ("evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "it fails when the lead's own Claude Code transcript, not a subagent's, shows no fresh-context Agent call "
             "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
@@ -771,8 +773,8 @@ HELP = (
             "or `cos audit` fails",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head "
-            "(.cos/check/<head>.log), and prints `check: <cmd> passed at <sha7> in <s>s` after `ok` (README's Local "
-            "check)",
+            "(.cos/check/<head>.log, its `# sha:` header that head), and prints `check: <cmd> passed at <sha7> in "
+            "<s>s` after `ok` (README's Local check)",
             "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
             "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
             "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
@@ -781,12 +783,20 @@ HELP = (
             "malformed list fails",
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit followed only by "
-            "clean merges of the PR's base commit, printed as `independent review: <teammate> <thread> (<model>) at "
-            "<sha7>` (README's Independent review)",
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit H followed only by "
+            "merges of the base, the head landing on the PR's base commit as git's merge of H with it (`cos "
+            "merge-verified --covers`, in COS_VERIFY_REPO when set, else the worktree), printed "
+            "as `independent review: <teammate> <thread> (<model>) at <sha7>` (README's Independent review); git "
+            "failing on that judgment fails as `independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
-            "the task needs the fields pr, worktree and evidence")),
+            "`--strict <head> <PR URL> <base>`, as `cos merge-verified` runs it, takes no waiver: only a reviewer's "
+            "answer passes the independent review, one at an earlier head judged against <base>, the base tip the "
+            "merger fetched, not GitHub's baseRefOid; it fails first when GitHub reads another head or the task names "
+            "another PR (`<task>: head: ...`, `<task>: pr: ...`), and on evidence whose sha is short of that whole "
+            "head (`<task>: sha: ...`)",
+            "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
+            "field from that read")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
             "reads the task's lead conversation, found as `cos cost` finds transcripts, and its subagents' "
@@ -875,6 +885,89 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
+        ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
+         "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <H> <H'> [--base <ref>]"), (
+            "a standing approval is yours alone, given at the PR, its base and the head shown, for a PR whose repo "
+            "is on the merge list (`cos machine --write --merge-repos`, never a Corgea repo) and whose URL is exactly "
+            "https://github.com/<owner>/<repo>/pull/<n>: `cos decide --standing <id>@<sha>...` (or `--sha <sha>` with "
+            "one id; the whole head, 40 hex digits), `cos queue --serve`'s Merge when verified, or that option in the "
+            "chief's question, each refused "
+            "unless the PR, base and head shown are the item's still; it records `ledger decide --standing --sha "
+            "<head> --pr <url> --base <branch>`, and `cos queue` lists the PR as merging when verified, where it "
+            "takes no approve, until it lapses, you reject the PR (its ready or stalled row) or its repo leaves the "
+            "list; to withdraw it meanwhile, have the chief send the PR back (`ledger set <lead> held=<its head "
+            "sha>`), which lapses it",
+            "for each open task with one, at its PR's head H' as Restate last read it, after fetching the PR's head "
+            "and base branch from GitHub's own repo (https://github.com/<owner>/<repo>.git, never the lead's origin) "
+            "into a bare repo of its own (<state root>/.verify/<owner>/<repo>.git, no hooks, no system or global "
+            "config), it merges at H' (`--squash --match-head-commit`) once the PR is ready and MERGEABLE, its after= "
+            "PR merged (an after= naming no task, `-` among them, waits, as `cos queue` and the chief's question "
+            "hold it), its check log at H' passes (of the check field and of H') and `cos evidence --strict <H'> <url> "
+            "<B>` passes, which judges that head and PR alone, takes a reviewer's answer, at an earlier head judged "
+            "against B, and never the chief's review_waived, and H' keeps the approval at H: each commit on H''s "
+            "first-parent line back to H a merge whose second parent is in the base branch's tip B, and what H' lands "
+            "on B (its tree when it holds B, else git's merge of H' with B; one that conflicts waits) git's merge of "
+            "H with B (`--covers`)",
+            "right before it merges it reads GitHub (the PR open, ready and at H' in the repo approved, its base's tip "
+            "at B, no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, a squash merge "
+            "allowed, review threads resolved on every page, a page at a time, at most 11), then the check log at H', "
+            "then `cos evidence --strict` (run there alone, unless another wait has it run in the judgment), both "
+            "judged before GitHub's readiness once GitHub reads H' and B, so their lapse wins, then the ledger last "
+            "(its board for the task's after=, then the task's fields and history from one `ledger show`: the task "
+            "open, its held, pr, after, worktree, evidence, check, model, harness, review_waived, mode and "
+            "lead_conversation, and the approval), and waits on any change but another base, an open review thread "
+            "or changes requested, more review thread pages than it reads, GitHub naming the PR in another repo, a "
+            "merge queue or auto-merge, a repo with no squash merge, a check log at H' now failed or of another "
+            "command or head, or failing evidence, which lapse it; open risk: a base moved or retargeted between that "
+            "read and the merge is not judged",
+            "it merges by squash alone, which lands git's merge of H' with B as one commit: a repo that allows no "
+            "squash merge lapses the approval, telling you `the repo allows no squash merge, and cos merges by squash "
+            "alone, never by a merge commit; merge it yourself` (or `never by rebase`), naming its default method",
+            "a merge is recorded and told once GitHub reads the PR merged at H'; one GitHub took but has not made (a "
+            "merge queue's) lapses the approval at once, telling you `GitHub queued #<n> to merge at <sha7>; watch it "
+            "or dequeue it`: no run waits on it or submits it again",
+            "a lapse notes standing-lapsed:<seq>: <why> on the task first, which ends the approval, then asks you why, "
+            "naming the approved PR (key standing-lapsed:<seq>), and notes standing-told:<seq>; a failed ask is asked "
+            "again by the next run, which merges nothing, from the ledger alone with no read of the PR or Restate "
+            "down; the PR returns to `cos queue`, ready or not, read or not, with `approval lapsed: <why>` under its "
+            "row until you decide that PR after the lapse; it lapses when the task names another PR, GitHub another "
+            "repo, the PR another base, on a commit of the lead's own, a merge of anything but the base or anything "
+            "landing but git's merge of H with B, a committed merge attribute on a path the merge touches, an empty "
+            "directory anywhere in what lands (a squash may drop it), no check field or a check log of another "
+            "command or head, the check or `cos evidence` failing at H' (evidence at a SHA short of H' among it), "
+            "evidence on a waiver alone, held= at H', open review threads or changes requested, more review threads "
+            "than it reads, a merge queue or auto-merge, a repo with no squash merge, or a PR closed, or merged by "
+            "another, as Restate or GitHub reads it right before the merge; anything else waits, a git or gh failure "
+            "with one stderr line, and a fault of its own judging one PR waits that PR alone, with one stderr line, "
+            "the sweep going on to the next and the run exiting 1",
+            "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
+            "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
+            "it; `--dry-run` notes nothing",
+            "a merge tells the lead and you, naming both heads and the merge method; it reads the evidence and the "
+            "check log, never reruns them",
+            "`--covers <H> <H'>` runs that rule alone in this directory's repo, from git alone (no restate-server, "
+            "ledger or human check), its base B `--base` (a ref or oid), else origin/HEAD: no merge attribute "
+            "committed in H, B or what H' lands on B applies to a path H or H' does not hold as B does (GitHub's "
+            "merge reads it, the verifier none), what lands holds "
+            "each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it (blob and mode, no "
+            "path more or fewer), its root tree is git's merge's with the conflicted paths as it holds them (no "
+            "empty directory more or fewer), and each it reports conflicted is a text file of one regular mode in H "
+            "and B's one merge-base, H, B and what lands, holding both sides' line edits from that merge-base, which "
+            "may not "
+            "overlap (one base line changed by both, or an insertion by both at one place; edits to adjacent lines, "
+            "which git calls a conflict, are both applied, unless a line with no newline at its end would run into "
+            "the next); a conflict git reports of any other kind than one in a file's lines (`git merge-tree -z "
+            "--messages`; a directory renamed to more than one place, say) voids, beside a text conflict or alone, "
+            "as does anything else, naming what lands and the path; git judges it in a bare repo of the verifier's "
+            "own, reading no system, global or lead config, no system attributes file and no info/attributes; it "
+            "prints `keep: ...` and exits 0, or `void: <why>` and exits 1, or 2 on bad usage, a git failure or a "
+            "merge of H' with B that conflicts, and writes nothing in that repo; `cos evidence` takes a review at an "
+            "earlier head by it, failing as `could not judge` on its exit 2, which this waits on",
+            "`--dry-run` reads all a run reads, the reads right before the merge included, prints each verdict and "
+            "writes and merges nothing; `--auto`, which `cos serve` runs each minute on the orchestrator unless `cos "
+            "machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its environment, prints only what it did; it "
+            "refuses unless you run it, as `ledger decide` checks (no agent marker, no agent CLI above it, a "
+            "terminal), and `--auto`, which has no terminal, skips that alone")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -928,7 +1021,11 @@ HELP = (
             "`--since <time>` keeps the tasks closed after it",
             "`cos distill` reads these records")),
         ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run, the closed tasks retro read first, and opens nothing",
+            "`cos distill --dry-run` previews the run, the suggestion box's triage and the closed tasks retro read "
+            "first, and opens and files nothing",
+            "triages the suggestion box (`cos flag --idea`) each run, an empty week included: folds the ideas by "
+            "cause, writes the ranked backlog to <state root>/distill/<date>.suggestions.md, and asks you about the "
+            "top 3 at most a week in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
             "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
             "closed since the last good run",
             "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
@@ -992,13 +1089,13 @@ ENV = """the environment cos reads
                           git repo's own ledger; `cos start` refuses
   LEDGER_AS               who you are in the ledger: `driver` for a lead's parent, the lead's name for a lead
   COS_ROLE, COS_PROFILE   cos sets them for the session it launches, for a statusline or hook to read:
-                          COS_ROLE is chief, lead or profile; COS_PROFILE is the profile's name, unset
-                          for the chief
+                          COS_ROLE is chief, lead or profile; COS_PROFILE is `lead` for a lead and a
+                          `cos profile` session, unset for the chief
   COS_STATE               the state root (default ${XDG_STATE_HOME:-~/.local/state}/cos): the ledgers
                           `cos queue` and `cos board --all` walk, each repo's memory,
                           each teammate's log (teammates/<name>: profile.json, requests.jsonl)
-  XDG_CONFIG_HOME         your profiles live in ${XDG_CONFIG_HOME:-~/.config}/cos/profiles, global teammates
-                          in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
+  XDG_CONFIG_HOME         your model limits live in ${XDG_CONFIG_HOME:-~/.config}/cos/limits.json, global
+                          teammates in ${XDG_CONFIG_HOME:-~/.config}/cos/teammates
   COS_LEAD_CONFIG         the Claude Code config directory for leads and `cos profile`
                           (default $CLAUDE_CONFIG_DIR, then ~/.claude); `cos start --account` overrides it
   REASON_NETWORK          the reason-network command (default ~/.reason/bin/reason-network)
@@ -1085,22 +1182,18 @@ def launch_profile(args):
     if args in (["-h"], ["--help"]):
         print(usage("profile"))
         return 0
-    if len(args) not in (1, 3) or not all(args) or args[0].startswith("-") or args[1:2] not in ([], ["--harness"]):
+    if args and (len(args) != 2 or args[0] != "--harness" or not args[1]):
         print(usage("profile"), file=sys.stderr)
         return 2
-    name = args[0]
     try:
-        spec = profile_config.resolve(name, args[2] if len(args) == 3 else None, worktree=os.getcwd())
-        for file in filter(None, (spec["path"], spec["overlay"])):
-            if re.search(r"\b(CHIEF|LEDGER_AS|LEDGER_DIR)\b", profile_config.parse(Path(file))[1]):
-                raise profile_config.Error(f"profile {name}: move lead-only instructions from {Path(file).name} to LEAD.md")
+        spec = profile_config.resolve(args[1] if args else None, worktree=os.getcwd())
         terms = spec["terms"].replace("PLUGIN", spec["plugin_dir"])
         terms += "".join("\n" + Path(file).read_text() for file in spec["inline"])
         kind = spec["kind"]
         env = os.environ.copy()
         for key in ("LEDGER_AS", "LEDGER_DIR", "REX_AGENTS_RECORD"):
             env.pop(key, None)
-        env.update(COS_ROLE="profile", COS_PROFILE=spec["name"])
+        env.update(COS_ROLE="profile", COS_PROFILE="lead")
         teammate_loop.without_shims(env)
         executable = shutil.which(kind, path=env.get("PATH"))
         if executable is None:
@@ -1122,46 +1215,6 @@ def launch_profile(args):
     except (profile_config.Error, OSError, ValueError) as e:
         print(f"cos profile: {e}", file=sys.stderr)
         return 1
-
-
-def profiles(args):
-    if args not in ([], ["--json"]):
-        print(usage("profiles"), file=sys.stderr)
-        return 2
-    found, rc, when = [], 0, ("use_when", "avoid_when")
-    for entry in profile_config.listing():
-        path = Path(entry["path"])
-        try:
-            meta, _ = profile_config.parse(path)
-            harness = profile_config.parse_harness(meta.get("harness") or profile_config.DEFAULT_HARNESS)["harness"]
-            overlays = {kind: profile_config.parse(file)[0] for kind, file in profile_config.overlays(path).items()}
-        except (profile_config.Error, OSError, ValueError) as e:
-            print(f"cos profiles: {entry['name']}: {e}", file=sys.stderr)
-            rc = 1
-            continue
-        if not meta.get("description"):
-            print(f"cos profiles: {entry['name']}: no description in {entry['path']}", file=sys.stderr)
-            rc = 1
-        found.append({**entry, "description": meta.get("description", ""), "harness": harness,
-                      **{key: meta.get(key, "") for key in when},
-                      "overlays": {kind: {key: keys.get(key, "") for key in (*when, "gaps")}
-                                   for kind, keys in overlays.items()}})
-    if args:
-        print(json.dumps(found))
-        return rc
-    for p in found:
-        print(f"{p['name']}{' (user)' if p['user'] else ''}: {p['description']}")
-        print(f"  harness: {p['harness']}")
-        for key in when:
-            if p[key]:
-                print(f"  {key.replace('_', ' ')}: {p[key]}")
-        if p["overlays"]:
-            print(f"  runs on: {', '.join(p['overlays'])}")
-        for kind, keys in p["overlays"].items():
-            for key, text in keys.items():
-                if text:
-                    print(f"  {kind} {key.replace('_', ' ')}: {text}")
-    return rc
 
 
 def teammate(args):
@@ -1799,8 +1852,9 @@ def _stuck(reads, objects, now):
             "and no `cos check` log"
         found[_stuck_key(url, s["sha"])] = (Path(ledger).name, (
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
-            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); lead "
-            f"{t.get('lead') or t['id']}'s pane: {pane}; do: {do}"), None)
+            f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); "
+            + (f"lead {t['lead']}'s pane: {pane}; do: {do}" if prstate.has_lead(t) else
+               f"no lead, the chief owns it; do: {todo}, then push")), None)
     return found
 
 
@@ -1888,7 +1942,7 @@ def _launchd_domain(label):
 
 
 CLAIM_HOOK_EVENTS = ("PostToolUse", "SessionStart", "SessionEnd", "Stop")
-PSTACK = "pstack@cursor-plugins"  # the plugin of the packaged lead profile
+PSTACK = "pstack@cursor-plugins"  # the plugin the poteto lead runs on Claude Code
 
 
 def _account_lines(config):
@@ -1909,62 +1963,46 @@ def _account_lines(config):
                "no reason-network MCP server, so cos cannot wake a lead there; run "
                f"`CLAUDE_CONFIG_DIR={q} reason-network setup`"),
               (isinstance(plugins, dict) and PSTACK in plugins, f"{PSTACK} installed",
-               f"no {PSTACK} plugin, so a `cos start` there with no --profile refuses the lead profile; run "
+               f"no {PSTACK} plugin, so `cos start` refuses a Claude lead there; run "
                f"`CLAUDE_CONFIG_DIR={q} claude plugin install {PSTACK}`"))
     return [(f"account {config}: {good if ok else bad}", not ok) for ok, good, bad in checks]
 
 
 def _launch_lines():
-    """(text, problem) per line on what a lead launch needs: its profiles on their default harness and on each other
-    harness their overlays allow, rex-agents and the claim hooks."""
-    out, resolved = [], []
-    entries = {entry["name"]: entry for entry in profile_config.listing()}
+    """(text, problem) per line on what a lead launch needs: the poteto lead on its default harness and on each other
+    harness kind, rex-agents and the claim hooks."""
+    out, seen = [], ""
     skills = profile_config.config_dir() / "skills"
-
-    def refused(name, e, kind=""):
-        prefix = f"profile {name}"
-        rest = str(e)[len(prefix):] if str(e).startswith(prefix) else f": {e}"
-        return f"{prefix}{f' on {kind}' if kind else ''}{rest}"
-
-    for name in sorted(entries):
-        user = entries[name]["user"]
+    try:
+        spec = profile_config.resolve()
+    except (profile_config.Error, OSError, ValueError) as e:
+        spec, seen = None, str(e)
+        out.append((f"lead on {profile_config.DEFAULT_HARNESS}: {e}; every `cos start` without --harness runs it, so "
+                    "each refuses", True))
+    else:
+        out.append((f"lead: resolves on {spec['harness']}", False))
+        missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
+                   if on == "on" and not (skills / skill / "SKILL.md").is_file()]
+        if missing:
+            out.append((f"lead: skills_on names no skill in {skills}: {', '.join(missing)}", False))
+    # A `cos start --harness` of another kind: what it would refuse. The default harness's own refusal is not repeated.
+    for kind in profile_config.KINDS:
+        if spec and kind == spec["kind"]:
+            continue
         try:
-            spec = profile_config.resolve(name)
+            profile_config.fit(kind)
         except (profile_config.Error, OSError, ValueError) as e:
-            spec, seen, text = None, str(e), refused(name, e)
-            if name == profile_config.LEAD:
-                out.append((f"{text}; every `cos start` with no --profile runs it, so each refuses", True))
-            else:
-                out.append((text if user else f"{text} (unavailable here)", user))
-        else:
-            seen = ""
-            resolved.append(name)
-            missing = [skill for skill, on in spec["settings"].get("skillOverrides", {}).items()
-                       if on == "on" and not (skills / skill / "SKILL.md").is_file()]
-            if missing:
-                out.append((f"profile {name}: skills_on names no skill in {skills}: {', '.join(missing)}", False))
-        # A `cos start --harness` of another kind its overlays allow: what it would refuse. The default harness's own
-        # refusal is not repeated.
-        for kind in profile_config.overlays(Path(entries[name]["path"])):
-            if spec and kind == spec["kind"]:
-                continue
-            try:
-                profile_config.fit(name, kind)
-            except (profile_config.Error, OSError, ValueError) as e:
-                if str(e) != seen:
-                    text = refused(name, e, kind)
-                    out.append((text if user else f"{text} (unavailable here)", user))
-    if resolved:
-        out.insert(0, (f"profiles: {', '.join(resolved)} resolve", False))
+            if str(e) != seen:
+                out.append((f"lead on {kind}: {e} (unavailable here)", False))
 
     if not shutil.which("rex-agents"):
         out.append(("rex-agents: not on PATH, so `cos start` cannot launch a lead", True))
     else:
         launch = _output("rex-agents", "launch", "--help") or ""
-        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not its profile's, and writes its own "
-                               "memory",
-                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex profile "
-                                                "with inline files refuses to start"}
+        lacks = {"--settings": "a Claude lead keeps its own skills and plugins, not the poteto lead's, and writes "
+                               "its own memory",
+                 "--append-system-prompt-file": "a lead's terms go at the end of its brief, and a Codex lead refuses "
+                                                "to start"}
         gaps = [flag for flag in lacks if flag not in launch]
         out += [(f"rex-agents launch lacks {flag}: {lacks[flag]}; update rex-agents", True) for flag in gaps]
         if not gaps:
@@ -2090,7 +2128,7 @@ def doctor(args):
     loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
              "auto_watchdog": "cos watchdog --auto", "auto_failover": "cos failover --auto",
              "auto_promises": "cos promises --auto",
-             **({"auto_canary": "the canary"} if orchestrator else {})}
+             **({"auto_canary": "the canary", "auto_merge": "cos merge-verified --auto"} if orchestrator else {})}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
@@ -2384,7 +2422,7 @@ def install_launchd(args):
 
 HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr": pr,
             "watch": watch, "unwatch": unwatch, "ack": ack, "prompt": prompt, "profile": launch_profile,
-            "profiles": profiles, "teammate": teammate, "teammates": teammates, "doctor": doctor,
+            "teammate": teammate, "teammates": teammates, "doctor": doctor,
             "install-launchd": install_launchd, "serve": serve_loop.main, "durable": durable, "ledger": ledger_main,
             "update": update}
 

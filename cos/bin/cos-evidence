@@ -2,7 +2,18 @@
 set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
-[[ $# -eq 1 ]] || die "usage: cos evidence <task>"
+# --strict, as cos merge-verified runs it: the independent review passes on a reviewer's answer alone, never a waiver,
+# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first, and
+# evidence whose sha is not that whole head fails. A review at an earlier head is judged against the base commit it
+# names (want_base, the tip the merger fetched), not GitHub's baseRefOid.
+usage="usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>"
+strict= want= want_pr= want_base=
+if [[ ${1-} == --strict ]]; then
+  [[ $# -eq 5 && $2 =~ ^[0-9a-f]{40}$ && $4 =~ ^[0-9a-f]{40}$ ]] || die "$usage"
+  strict=1 want=$2 want_pr=$3 want_base=$4
+  shift 4
+fi
+[[ $# -eq 1 && $1 != -* ]] || die "$usage"
 id=$1
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
@@ -10,35 +21,47 @@ t=$(ledger show --json "$id" 2>/dev/null) &&
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 pr=$(field .fields.pr) wt=$(field .fields.worktree) ev=$(field .fields.evidence)
 [[ -n $pr && -n $wt && -n $ev ]] || die "$id: needs fields pr, worktree and evidence"
+[[ -z $strict || $pr == "$want_pr" ]] || die "$id: pr: the task's is $pr, not $want_pr"
 [[ $ev == /* ]] || ev="$wt/$ev"
 
 [[ -f $ev ]] || die "$id: no evidence file $ev"
-jq -se 'length == 1 and (.[0] | type == "object")' "$ev" >/dev/null 2>&1 || die "$id: $ev is not one JSON object"
+# The file read once: every field below is judged from this one copy (doc, one line of JSON), so a file replaced while
+# GitHub is read lends it none of its own.
+doc=$(jq -sce 'if length == 1 and (.[0] | type == "object") then .[0] else error end' "$ev" 2>/dev/null) ||
+  die "$id: $ev is not one JSON object"
 jq -e 'def s: type == "string";
   (.pr | s) and (.sha | s) and (.assumptions | type == "array") and (.open_risks | type == "array")
   and (.criteria | type == "array" and length > 0) and all(.criteria[];
     (.criterion | s) and (.command | s) and (.exit_code | type == "number")
-    and (.output_tail | s) and (.pass | type == "boolean"))' "$ev" >/dev/null 2>&1 ||
+    and (.output_tail | s) and (.pass | type == "boolean"))' <<<"$doc" >/dev/null 2>&1 ||
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
-ev_pr=$(jq -r .pr "$ev") sha=$(jq -r .sha "$ev")
+ev_pr=$(jq -r .pr <<<"$doc") sha=$(jq -r .sha <<<"$doc")
 gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefOid \
   -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
   die "$id: gh pr view $pr failed"
 read -r head url base <<<"$gh"
+[[ -z $strict || $head == "$want" ]] || die "$id: head: GitHub reads $head, not $want"
+[[ -z $strict ]] || base=$want_base
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
 bad=0
-[[ ${#sha} -ge 7 && $head == "$sha"* ]] || problem "stale: evidence at $sha, PR head $head"
+if [[ -n $strict && -n $sha && $sha != "$head" && $head == "$sha"* ]]; then
+  # The lead's terms name the full SHA; a short one, of any length, is no stale file to wait on, so cos
+  # merge-verified lapses on it.
+  problem "sha: evidence at $sha, not at the whole PR head $head, which --strict takes alone"
+elif [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
+  problem "stale: evidence at $sha, PR head $head"
+fi
 while IFS= read -r line; do
   problem "fails: $line"
-done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' "$ev")
+done < <(jq -r '.criteria[] | select(.pass | not) | "\(.criterion) (exit \(.exit_code)): \(.command)"' <<<"$doc")
 jq -e '.review | type == "array" and length >= 1 and length <= 3
-  and all(.[]; all(.where, .why; type == "string" and test("\\S")))' "$ev" >/dev/null 2>&1 ||
+  and all(.[]; all(.where, .why; type == "string" and test("\\S")))' <<<"$doc" >/dev/null 2>&1 ||
   problem "review: needs 1 to 3 {where: <file:line>, why: <what to check there>}, the places a reviewer should read first"
 jq -e '(has("consults") | not) or (.consults | type == "array"
-  and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' "$ev" >/dev/null 2>&1 ||
+  and all(.[]; type == "object" and all(.teammate, .thread, .question, .outcome; type == "string")))' <<<"$doc" >/dev/null 2>&1 ||
   problem "consults: needs a list of {teammate, thread, question, outcome}, each a string: the teammates the lead asked"
 # The local check: the log `cos check` writes for the task's check field at the PR head.
 cmd=$(field .fields.check) ran=
@@ -48,6 +71,8 @@ if [[ -n $cmd ]]; then
     problem "check: no passing $cmd log at ${head:0:7}; run cos check"
   elif [[ $(grep -m 1 '^# command: ' "$log") != "# command: $cmd" ]]; then
     problem "check: $log is for another command, not $cmd; run cos check"
+  elif [[ $(head -n 1 "$log") != "# sha: $head" ]]; then
+    problem "check: $log is for another head, not ${head:0:7}; run cos check"
   elif [[ $(tail -n 1 "$log") =~ $pass ]]; then
     ran="check: $cmd passed at ${head:0:7} in ${BASH_REMATCH[1]}s"
   else
@@ -75,28 +100,29 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
   fi
 fi
 # The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
-# by another model family than the task's, at the PR head or at an earlier one with only clean merges of the PR's base
-# since; else review_waived with a reason, set last by driver, the ledger actor of the chief and the human.
+# by another model family than the task's, at the PR head or at an earlier one whose change the head keeps through
+# merges of the PR's base alone; else review_waived with a reason, set last by driver, the ledger actor of the chief and
+# the human.
 fam() { case ${1%%-*} in claude | gpt | gemini) echo "${1%%-*}" ;; esac; }  # fam <model ID>: its family, else nothing
 family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
-export GIT_NO_REPLACE_OBJECTS=1  # covers reads the objects GitHub holds, not a local refs/replace view
-covers() {  # covers <commit>: the PR head is that commit, or the head's first-parent line reaches it through only merges
-  # of the PR's base commit (or an ancestor) whose tree is git's clean merge of their two parents: no edit, no conflict
-  local c p1 p2 more clean line to=$head
+covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit, by the rule cos merge-verified keeps
+  # the human's approval by (its --covers: merges of the PR's base alone since, the head landing on its base commit as
+  # git's merge of that commit with it), 1 when it does not, 2 when git failed or the head's merge with its base
+  # conflicts, printing --covers' stderr line
+  # In the worktree's repo, or, when cos merge-verified runs this, in its own (COS_VERIFY_REPO: what it fetched from
+  # GitHub alone).
   [[ $1 == "$head" ]] && return
-  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] && git -C "$wt" merge-base --is-ancestor "$1" "$head" 2>/dev/null || return
-  line=$(git -C "$wt" rev-list --first-parent --parents "$1..$head" 2>/dev/null) && [[ -n $line ]] || return
-  while read -r c p1 p2 more; do
-    [[ $c == "$to" && -n $p2 && -z $more ]] && git -C "$wt" merge-base --is-ancestor "$p2" "$base" 2>/dev/null &&
-      clean=$(git -C "$wt" merge-tree --write-tree "$p1" "$p2" 2>/dev/null) &&
-      [[ $clean == "$(git -C "$wt" rev-parse "$c^{tree}")" ]] || return
-    to=$p1
-  done <<<"$line"
-  [[ $to == "$1" ]]  # the reviewed commit is on the head's first-parent line, not a merged-in parent
+  [[ $1 =~ ^[0-9a-f]{40,64}$ ]] || return 1
+  if [[ -n ${COS_VERIFY_REPO-} ]]; then
+    (export GIT_DIR=$COS_VERIFY_REPO && python3 "$standing" --covers "$1" "$head" --base "$base" 2>&1 >/dev/null)
+  else
+    (cd "$wt" && python3 "$standing" --covers "$1" "$head" --base "$base" 2>&1 >/dev/null)
+  fi
 }
+standing="$(dirname "$(realpath "$0")")/standing.py"
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
 if jq -e '.fields | has("review_waived")' <<<"$t" >/dev/null 2>&1; then
   by=$(jq -r '[.history[]? | select(.fields | type == "object" and has("review_waived"))] | last | .actor // ""' <<<"$t")
@@ -112,7 +138,7 @@ fi
 # `ask` logs its LEDGER_AS (a teammate hosted here, "<task> via <sender>"). A teammate on another machine logs there,
 # so its answer is unverified here and is no independent review.
 teammates="${COS_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/cos}/teammates"
-consulted= independent=
+consulted= independent= unjudged=
 while IFS=$'\x1f' read -r name thread outcome; do
   log="$teammates/$name/requests.jsonl" answers=
   [[ $name =~ ^[a-z0-9][a-z0-9-]*$ && -f $log ]] &&
@@ -127,26 +153,37 @@ while IFS=$'\x1f' read -r name thread outcome; do
   [[ $name == reviewer || $name == reviewer-* ]] || continue  # only a reviewer's answer is a review
   while IFS=$'\x1f' read -r model at; do
     other=$(fam "$model")
-    [[ -z $independent && -n $family && -n $other && $other != "$family" ]] && covers "$at" &&
-      independent="independent review: $name $thread ($model) at ${at:0:7}"
+    [[ -z $independent && -n $family && -n $other && $other != "$family" ]] || continue
+    failed=$(covers "$at")
+    case $? in
+      0) independent="independent review: $name $thread ($model) at ${at:0:7}" ;;
+      2) unjudged="${at:0:7}: $failed" ;;
+    esac
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
-  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' "$ev" 2>/dev/null)
-if [[ -z $independent && -z $waiver && -z $family ]]; then
-  problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
-    "the chief sets review_waived=<reason>"
-elif [[ -z $independent && -z $waiver ]]; then
-  problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
-    "another model family than $family answered a consult in this machine's teammate log, at that head or at an" \
-    "earlier one with only clean merges of the base since; ask one here (cos teammate ask reviewer, or" \
-    "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+  (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' <<<"$doc" 2>/dev/null)
+if [[ -z $independent && ( -z $waiver || -n $strict ) ]]; then
+  # A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
+  if [[ -n $unjudged ]]; then
+    problem "independent review: could not judge the answer at $unjudged"
+  elif [[ -n $waiver ]]; then
+    problem "independent review: none at ${head:0:7}, and --strict takes no waiver ($waiver)"
+  elif [[ -z $family ]]; then
+    problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
+      "the chief sets review_waived=<reason>"
+  else
+    problem "independent review: none at ${head:0:7}: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
+      "another model family than $family answered a consult in this machine's teammate log, at that head or at an" \
+      "earlier one whose change it keeps through merges of the base alone; ask one here (cos teammate ask" \
+      "reviewer, or reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+  fi
 fi
 (( bad == 0 )) || exit 1
-echo "ok $id: $(jq '.criteria | length' "$ev") criteria pass at $sha"
+echo "ok $id: $(jq '.criteria | length' <<<"$doc") criteria pass at $sha"
 [[ -z $ran ]] || echo "$ran"
 [[ -z $check ]] || echo "$check"
 [[ -z $independent ]] || echo "$independent"
 [[ -z $waiver ]] || echo "$waiver"
 printf '%s' "$consulted"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
-  (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' "$ev"
+  (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' <<<"$doc"

@@ -23,7 +23,7 @@ except ImportError:
     from .claim import state_root
 
 PKG = Path(__file__).resolve().parent.parent
-USAGE = ("usage: cos terms lead --parent <addr> [--profile <name>] [--harness <spec>] [--worktree <dir>] [--code-mode]\n"
+USAGE = ("usage: cos terms lead --parent <addr> [--harness <spec>] [--worktree <dir>] [--code-mode]\n"
          "       cos terms --hook")
 
 
@@ -41,17 +41,15 @@ def chief(kind):
     return "\n\n".join(read(p).rstrip("\n") for p in (f"harness/{kind}.md", "cos.md"))
 
 
-def lead(parent, profile="", harness="", worktree="", codemode=False):
-    """A lead's terms: its harness's preface, lead.md, the profile's terms (PROFILE.md's body and its harness overlay's,
-    then LEAD.md) and its inline files, each after an empty line, then the Code Mode terms and, given a worktree, its
-    repo's memory. The profile is the lead's when none is given, as for cos start. CHIEF is the parent's address
-    (`none` with none), PLUGIN the profile's plugin directory."""
-    out = profiles.resolve(profile, harness or None, worktree or None, launch=False)
+def lead(parent, harness="", worktree="", codemode=False):
+    """A lead's terms: its harness's preface, lead.md, the poteto lead's terms (its harness overlay's body, then
+    LEAD.md) and its inline files, each after an empty line, then the Code Mode terms and, given a worktree, its repo's
+    memory. CHIEF is the parent's address (`none` with none), PLUGIN the lead's plugin directory."""
+    out = profiles.resolve(harness or None, worktree or None, launch=False)
     chief_at = parent or "none"
     preface = "codex.md" if out["kind"] == "codex" else "claude-code.md"
     parts = [read(f"harness/{preface}") + "\n", ended(read("lead.md")).replace("CHIEF", chief_at)]
-    beside = Path(out["path"]).parent / "LEAD.md"
-    for text in (out["terms"], beside.read_text() if beside.is_file() else ""):
+    for text in (out["terms"], (profiles.LEAD / "LEAD.md").read_text()):
         parts.append(ended(text).replace("CHIEF", chief_at).replace("PLUGIN", out["plugin_dir"]))
     parts += ["\n" + ended(text) for text in (Path(f).read_text() for f in out["inline"]) if text]
     if codemode:
@@ -83,8 +81,8 @@ def current(role):
     shown = subprocess.run(["ledger", "show", "--json", os.environ["LEDGER_AS"]], capture_output=True, text=True,
                            check=True, timeout=20, stdin=subprocess.DEVNULL)
     fields = json.loads(shown.stdout)["fields"]
-    return lead(fields.get("parent", ""), fields.get("profile", ""), fields.get("harness", ""),
-                fields.get("worktree", ""), fields.get("mode") == "codemode")
+    return lead(fields.get("parent", ""), fields.get("harness", ""), fields.get("worktree", ""),
+                fields.get("mode") == "codemode")
 
 
 def hook():
@@ -121,7 +119,7 @@ def main(argv):
     while argv[:1] == ["lead"] and rest:
         if rest[0] == "--code-mode":
             opts["codemode"], rest = True, rest[1:]
-        elif rest[0] in ("--parent", "--profile", "--harness", "--worktree") and len(rest) >= 2:
+        elif rest[0] in ("--parent", "--harness", "--worktree") and len(rest) >= 2:
             opts[rest[0][2:]], rest = rest[1], rest[2:]
         else:
             break
