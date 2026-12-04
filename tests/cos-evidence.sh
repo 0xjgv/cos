@@ -18,6 +18,8 @@ SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ "$1 $2 $3 $4" = "auth token --user o" ] && echo tok-o && exit
+# pr view first runs the shell in on-view, if any, once: something written while GitHub is read.
+[ "$1 $2" = "pr view" ] && [ -e "$STUB/on-view" ] && { sh "$STUB/on-view"; rm "$STUB/on-view"; }
 [ "$1 $2" = "pr view" ] && echo "${GH_TOKEN-}" >"$STUB/token" && [ -e "$STUB/head" ] &&
   jq -nr --arg h "$(cat "$STUB/head")" --arg b "$(cat "$STUB/base")" \
     '{headRefOid: $h, url: "https://github.com/o/r/pull/1", baseRefOid: $b}' | jq -r "$7"
@@ -112,8 +114,15 @@ done
 none() {  # none <family> <head7>: the refusal with neither
   echo "cos-evidence: a: independent review: none at $2: no reviewer (a teammate named reviewer or reviewer-<x>) of" \
     "another model family than $1 answered a consult in this machine's teammate log, at that head or at an earlier" \
-    "one with only clean merges of the base since; ask one here (cos teammate ask reviewer, or reviewer-<x>) with" \
-    "the diff, or the chief sets review_waived=<reason>"
+    "one whose change it keeps through merges of the base alone; ask one here (cos teammate ask reviewer, or" \
+    "reviewer-<x>) with the diff, or the chief sets review_waived=<reason>"
+}
+unjudged() {  # unjudged <case> <commit7> <git command>: refused with git's failure on the answer at that commit, which
+  # cos merge-verified waits on rather than lapsing
+  local status=0 want="cos-evidence: a: independent review: could not judge the answer at $2: cos merge-verified"
+  "$root/bin/cos-evidence" a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(wc -l <"$tmp/err") -eq 1 &&
+    $(cat "$tmp/err") == "$want --covers: git $3 failed: "* ]] || fail "$1: exited $status, stderr '$(cat "$tmp/err")'"
 }
 reviewed() {  # reviewed <fields> [<teammate>]: its log (reviewer's) holds one answer to a on thread th-9 with those fields
   local log="$COS_STATE/teammates/${2:-reviewer}/requests.jsonl"
@@ -132,7 +141,7 @@ refuses "an answer logged before model and head were" "$(none claude 1111111)"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\", from: \"b\"}"
 refuses "another task's answer" "$(none claude 1111111)"
 reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
-refuses "an answer at another head, not in the worktree" "$(none claude 1111111)"
+unjudged "an answer at another head, the worktree no repo yet" 2222222 rev-parse
 reviewed "{model: \"auto\", head: \"$sha\"}"
 refuses "an answer by a model of no known family" "$(none claude 1111111)"
 # Only a reviewer's answer is a review: a design-advisor's, by another family at the head, is a consult and no more.
@@ -176,6 +185,46 @@ evidence
 waive driver "doc-only: a README line"
 got=$("$root/bin/cos-evidence" a | sed -n 3p) || fail "waived by the chief: exited $?"
 [[ $got == "review waived by driver: doc-only: a README line" ]] || fail "waived by the chief: got '$got'"
+# --strict, as cos merge-verified runs it, takes no waiver: only a reviewer's answer passes.
+tip=$(cat "$tmp/base")
+status=0
+"$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
+[[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: independent review: none at 1111111, and \
+--strict takes no waiver (review waived by driver: doc-only: a README line)" ]] ||
+  fail "--strict, the chief's waiver alone: exited $status, stderr '$(cat "$tmp/err")'"
+evidence "$cites"
+reviewed "{model: \"gpt-6.2-astra\", head: \"$sha\"}"
+got=$("$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a | sed -n 3p) || fail "--strict, a reviewer's answer: exited $?"
+[[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at 1111111" ]] || fail "--strict, a reviewer's answer: got '$got'"
+# --strict judges only the head and PR it names: GitHub's head or the task's PR another fails before anything else.
+other=2222222222222222222222222222222222222222
+for args in "$other $pr|head: GitHub reads $sha, not $other" \
+  "$sha https://github.com/o/r/pull/2|pr: the task's is $pr, not https://github.com/o/r/pull/2"; do
+  status=0
+  # shellcheck disable=SC2086
+  "$root/bin/cos-evidence" --strict ${args%%|*} "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${args#*|}" ]] ||
+    fail "--strict ${args%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
+done
+# --strict judges the evidence file as read once, before GitHub: one at another head whose criteria pass, put in its
+# place while GitHub is read, lends it no field. And it takes the whole head alone, never a short SHA.
+evidence "$cites | .sha = \"$other\""
+mv "$ev" "$tmp/other.json"
+evidence "$cites | .criteria[1] += {exit_code: 1, pass: false}"
+printf 'cp %q %q\n' "$tmp/other.json" "$ev" >"$tmp/on-view"
+# Each case's evidence is set by the case before it: the next at a SHA one digit shorter, 7 then 6.
+digits=7
+for case in "replaced while GitHub is read|fails: syntax (exit 1): bash -n bin/x" \
+  "at a short SHA|sha: evidence at ${sha:0:7}, not at the whole PR head $sha, which --strict takes alone" \
+  "at a 6-digit SHA|sha: evidence at ${sha:0:6}, not at the whole PR head $sha, which --strict takes alone"; do
+  status=0
+  "$root/bin/cos-evidence" --strict "$sha" "$pr" "$tip" a >"$tmp/out" 2>"$tmp/err" || status=$?
+  [[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "cos-evidence: a: ${case#*|}" && ! -e $tmp/on-view ]] ||
+    fail "--strict, evidence ${case%%|*}: exited $status, stderr '$(cat "$tmp/err")'"
+  evidence "$cites | .sha = \"${sha:0:digits}\""
+  digits=$((digits - 1))
+done
+evidence
 waive a "mine"
 refuses "waived by the lead, after the chief" "cos-evidence: a: review_waived set by a; only the chief (driver) may waive
 $(none claude 1111111)"
@@ -212,16 +261,19 @@ evidence
 # The local check: with a check field, a passing cos check log for that command at the PR head.
 jq '.fields.check = "make test"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
 clog="$wt/.cos/check/$sha.log"
-checklog() {  # checklog <command> <exit>: the log cos check writes at the PR head
+checklog() {  # checklog <command> <exit> [<sha>]: the log cos check writes at the PR head, its header naming sha
   mkdir -p "${clog%/*}"
   printf '# sha: %s\n# tree: t\n# command: %s\n# host: h\n# started: 2026-12-01T12:00:00Z\nok\n# exit: %s wall_seconds: 42\n' \
-    "$sha" "$1" "$2" >"$clog"
+    "${3:-$sha}" "$1" "$2" >"$clog"
 }
 refuses "no check log" "cos-evidence: a: check: no passing make test log at 1111111; run cos check"
 checklog "make test" 1
 refuses "red check log" "cos-evidence: a: check: make test failed at 1111111; see $clog"
 checklog "make ci" 0
 refuses "check log for another command" "cos-evidence: a: check: $clog is for another command, not make test; run cos check"
+# A passing log of another head, copied to where cos check writes this one's.
+checklog "make test" 0 2222222222222222222222222222222222222222
+refuses "check log for another head" "cos-evidence: a: check: $clog is for another head, not 1111111; run cos check"
 checklog "make test" 0
 got=$("$root/bin/cos-evidence" a) || fail "green check log: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
@@ -287,7 +339,13 @@ task "" "" done
 refuses "done task" "cos-evidence: a: no open task"
 rm "$tmp/task.json"
 refuses "unknown task" "cos-evidence: a: no open task"
-[[ $("$root/bin/cos-evidence" 2>&1 || true) == "cos-evidence: usage: cos evidence <task>" ]] || fail "usage"
+for args in "" "--strict" "--strict a b" "--strict $sha $pr a" "--strict $sha $pr $tip" "--strict 1111111 $pr $tip a" \
+  "--strict $sha $pr 3333333 a" "--strict $sha $pr $tip a b" "--x a"; do
+  # shellcheck disable=SC2086
+  [[ $("$root/bin/cos-evidence" $args 2>&1 || true) == \
+    "cos-evidence: usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>" ]] ||
+    fail "usage: '$args'"
+done
 
 # The brief check: a fresh-context Agent call in the lead's transcript after the evidence SHA was committed.
 conv=0b7e3c1a-1111-2222-3333-444455556666
@@ -361,11 +419,11 @@ got=$("$root/bin/cos-evidence" a) || fail "cos check's log: exited $?"
 [[ $(sed -n 2p <<<"$got") =~ ^check:\ echo\ checked\ passed\ at\ ${sha:0:7}\ in\ [0-9]+s$ ]] || fail "cos check's log: got '$got'"
 
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
-# commit (baseRefOid), or an ancestor of it, whose tree is git's clean merge of its parents: not a merge with an edit
-# of its own (a space dropped too), one that commits its conflict, a merge of another branch (whatever the local
-# origin/main holds), a commit of the lead's own under a base merge, a head that dropped the reviewed commit, an answer at
-# the head's second parent, nor a base
-# commit the worktree lacks.
+# commit (baseRefOid), or an ancestor of it, and git's merge of its parents (cos merge-verified --covers): a conflict
+# beside the change, resolved keeping both, too; not a merge with an edit of its own (a space dropped too), one that
+# commits its conflict, a merge of another branch (whatever the local origin/main holds), a commit of the lead's own
+# under a base merge, a head that dropped the reviewed commit, an answer at the head's second parent, nor one at a
+# commit the worktree lacks. A base commit the worktree lacks fails git: no verdict, which cos merge-verified waits on.
 retask 'del(.fields.check, .fields.review_waived) | .history = []'
 g() { git -C "$wt" -c commit.gpgsign=false -c user.name=t -c user.email=t@t "$@"; }
 tree() {  # tree <f> <g>: a tree of the files f and g, holding those texts
@@ -403,6 +461,10 @@ reviewed "{model: \"gpt-6.2-astra\", head: \"$change\"}"
 passes "a base merge since the answer" "$merged" "$base"
 passes "two base merges since, one of a base edit two lines below the change" "$merged2" "$next"
 passes "a merge of an older base commit" "$merged" "$next"
+below=$(g commit-tree -p "$fork" -m "main edits the line below the change" "$(tree $'1\n2\nTHREE\n4\n5\n' $'x\n')")
+g merge-tree --write-tree "$change" "$below" >/dev/null && fail "main's edit below the change merges with no conflict"
+resolved=$(g commit-tree -p "$change" -p "$below" -m "merge main" "$(tree $'1\nA B\nTHREE\n4\n5\n' $'x\n')")
+passes "a base merge that resolves a conflict beside the change, keeping both" "$resolved" "$below"
 at "$evil" "$base"
 refuses "an edit inside the base merge since the answer" "$(none claude "${evil:0:7}")"
 at "$spaced" "$base"
@@ -417,10 +479,22 @@ refuses "a commit of the lead's own since the answer" "$(none claude "${own:0:7}
 at "$buried" "$base"
 refuses "a commit of the lead's own under a base merge" "$(none claude "${buried:0:7}")"
 at "$merged" 2222222222222222222222222222222222222222
-refuses "a base commit the worktree lacks" "$(none claude "${merged:0:7}")"
+unjudged "a base commit the worktree lacks" "${change:0:7}" rev-parse
 at "$second" "$onbase"
 refuses "an answer at the head's second parent, not on its first-parent line" "$(none claude "${second:0:7}")"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$dropped\"}"
 at "$merged" "$base"
 refuses "an answer at a commit the head dropped" "$(none claude "${merged:0:7}")"
+reviewed "{model: \"gpt-6.2-astra\", head: \"2222222222222222222222222222222222222222\"}"
+refuses "an answer at a commit the worktree lacks" "$(none claude "${merged:0:7}")"
+# --strict judges the answer against the base commit it is given (the tip cos merge-verified fetched), never GitHub's
+# baseRefOid: against main's commit that edits the changed line, the merge of main from before it is no merge of the base.
+reviewed "{model: \"gpt-6.2-astra\", head: \"$change\"}"
+at "$merged" "$base"
+got=$("$root/bin/cos-evidence" --strict "$merged" "$pr" "$base" a | sed -n 3p) || fail "--strict, its base GitHub's: exited $?"
+[[ $got == "independent review: reviewer th-9 (gpt-6.2-astra) at ${change:0:7}" ]] || fail "--strict, its base GitHub's: got '$got'"
+status=0
+"$root/bin/cos-evidence" --strict "$merged" "$pr" "$clash" a >"$tmp/out" 2>"$tmp/err" || status=$?
+[[ $status -eq 1 && ! -s $tmp/out && $(cat "$tmp/err") == "$(none claude "${merged:0:7}")" ]] ||
+  fail "--strict, another base than GitHub's: exited $status, stderr '$(cat "$tmp/err")'"
 echo "cos-evidence: ok"

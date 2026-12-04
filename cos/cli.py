@@ -34,7 +34,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check",
            "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py",
+           "side": "side.py", "merge-verified": "standing.py",
            "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
            "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py"}
@@ -63,8 +63,9 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
             "`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`, "
-            "`cos promises --auto` and, on the orchestrator, the canary, and why: COS_AUTO_REVIVE, COS_AUTO_RESTART, "
-            "COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES or COS_AUTO_CANARY in its installed com.0xjgv.cos "
+            "`cos promises --auto` and, on the orchestrator, the canary and `cos merge-verified --auto`, and why: "
+            "COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES, "
+            "COS_AUTO_CANARY or COS_AUTO_MERGE in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
@@ -141,11 +142,13 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-promises|--auto-canary|--auto-chief-revive <value>]...]",
+                    "--auto-failover|--auto-promises|--auto-canary|--auto-merge|--auto-chief-revive|"
+                    "--merge-repos <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] "
-          "[--auto-canary on|off] [--auto-chief-revive on|off]]",), (
+          "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
+          "[--merge-repos <owner>/<repo>,...|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -167,8 +170,16 @@ HELP = (
             "`--auto-canary off` (auto_canary), on the orchestrator, stops `cos serve`'s canary (`make test` on each "
             "new cos main or release) the same way, from its next minute; COS_AUTO_CANARY at 1 or 0 overrides it "
             "(README's Canary)",
+            "`--auto-merge off` (auto_merge), on the orchestrator, stops `cos serve` running `cos merge-verified "
+            "--auto` the same way, so a standing approval waits until it is on again or you run it; COS_AUTO_MERGE "
+            "at 1 or 0 overrides it",
             "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
-            "`--auto-revive off` stops that too")),
+            "`--auto-revive off` stops that too",
+            "`--merge-repos <owner>/<repo>,...` (merge_repos) lists the repos whose PRs you may approve to merge "
+            "when verified (`cos merge-verified`); `off`, as with none, lists none; a write naming a Corgea repo, "
+            "which never counts, is refused and writes nothing; a later `--write` keeps it, and each read takes it, "
+            "with no restart. Only the human adds a repo: a write that adds one passes the human check of `ledger decide` and, inside an agent, "
+            "is refused and writes nothing; anyone may remove one or write `off`")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -211,6 +222,8 @@ HELP = (
             "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
             "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
             "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log (README's Canary)",
+            "on the orchestrator also `cos merge-verified --auto` each minute unless switched off (see "
+            "`cos merge-verified`)",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
@@ -520,14 +533,22 @@ HELP = (
         ("queue", "[--json] [--next] [--serve]", "what needs you across every ledger, ranked", "w",
          ("queue [--json]", "queue --next", "queue --serve [--port N]"), (
             "every ledger `cos board --all` walks, one ranked line each: leads waiting on a prompt first, then asks "
-            "for `human` oldest first, then PRs ready to merge, then stalled PRs",
+            "for `human` oldest first, then PRs ready to merge, then stalled PRs, then PRs `cos merge-verified` "
+            "merges (a live standing approval, its repo on the merge list), ready or not, as `merging when "
+            "verified: waits on "
+            "<why>`, its latest note of what it waits on at that head, else `not judged at <sha7> yet`; one takes "
+            "no approve, a reject sends it back, and the chief never asks it",
+            "a PR whose standing approval lapsed is listed, ready or not, with `approval lapsed: <why>` on its own "
+            "line under it, until you approve or reject that PR after the lapse; a PR whose task's history cannot "
+            "be read is listed as stalled, `its history could not be read: ...`, with a read of the PR or none",
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
-            "stalled and `cos watch` items are left out and it exits 1; no gh call; plain and `--json` write "
+            "stalled and `cos watch` items are left out, but for a PR whose standing approval lapsed, listed stalled "
+            "from its ledger alone, and it exits 1; no gh call; plain and `--json` write "
             "nothing; the solo ledger is not read",
             "`--next` shows one item at a time: the first in full (task, PR, its status and diff, the whole ask, its "
             "options with the recommended one first), then one keystroke: 1-9 approves with that option, Enter with "
@@ -586,8 +607,18 @@ HELP = (
             "status alone")),
     )),
     ("STEER", (
-        ("decide", "<id> approve|reject|note", "record your decision on a queue item, then act", "w",
-         ("decide <id> approve|reject|note [--reason <text>]",), (
+        ("decide", "<id> approve|reject|note | --standing <id>@<sha>...",
+         "record your decision on a queue item, then act",
+         "w", ("decide <id> approve|reject|note [--reason <text>]", "decide --standing <id>@<sha>...",
+               "decide --standing --sha <sha> <id>"), (
+            "`--standing` approves each ready PR named to merge when verified, at the whole head you saw, 40 hex "
+            "digits (`<id>@<sha>`, or `--sha <sha>` with one id; a prefix is refused), recording it with the PR's URL "
+            "and base, and nothing when the PR's head is another now: it "
+            "merges nothing now, lists the PR as merging when verified in `cos queue`, where it takes no approve, "
+            "and `cos merge-verified` merges it at that head or a "
+            "later one that only merges its base, once it is verified, else lapses it and asks you again; the "
+            "ledger refuses one whose repo is off the merge list (`cos machine --write --merge-repos`); an after= PR "
+            "(its question names the task it waits for) takes no other approve",
             '`cos decide <id> reject --reason "<why>"`: the id comes from `cos queue`; `reject` and `note` need '
             "`--reason`; an id not in the queue now is refused and nothing is written",
             "records your decision as a decision event in the item's ledger (`ledger decide`: item, verdict, reason, "
@@ -726,7 +757,9 @@ HELP = (
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
-        ("evidence", "<task>", "check a lead's evidence file against its PR head", "rL", ("evidence <task>",), (
+        ("evidence", "[--strict <40-hex head> <PR URL> <40-hex base>] <task>",
+         "check a lead's evidence file against its PR head",
+         "rL", ("evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>",), (
             "run it before you approve: it fails on a stale SHA, a failing criterion or no review place",
             "it fails when the lead's own Claude Code transcript, not a subagent's, shows no fresh-context Agent call "
             "(any subagent_type but fork) after the second the evidence SHA was committed: the brief check",
@@ -735,8 +768,8 @@ HELP = (
             "or `cos audit` fails",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos check` left a passing log for that command at the PR head "
-            "(.cos/check/<head>.log), and prints `check: <cmd> passed at <sha7> in <s>s` after `ok` (README's Local "
-            "check)",
+            "(.cos/check/<head>.log, its `# sha:` header that head), and prints `check: <cmd> passed at <sha7> in "
+            "<s>s` after `ok` (README's Local check)",
             "each entry of the evidence file's optional `consults` list, {teammate, thread, question, outcome}, prints "
             "`consult: <teammate> <thread>: <outcome>`, or `unverified: consult: <teammate> <thread>: <outcome> (no "
             "answer to <task> on that thread in this machine's teammate log)` when that teammate's requests.jsonl "
@@ -745,12 +778,20 @@ HELP = (
             "malformed list fails",
             "it fails without an independent review: a consult of a reviewer (a teammate named reviewer or "
             "reviewer-<x>) whose answer that log holds from the task, by another model family (claude, gpt or gemini) "
-            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit followed only by "
-            "clean merges of the PR's base commit, printed as `independent review: <teammate> <thread> (<model>) at "
-            "<sha7>` (README's Independent review)",
+            "than the task's `model`, else its `harness`'s, at the PR head or at an earlier commit H followed only by "
+            "merges of the base, the head landing on the PR's base commit as git's merge of H with it (`cos "
+            "merge-verified --covers`, in COS_VERIFY_REPO when set, else the worktree), printed "
+            "as `independent review: <teammate> <thread> (<model>) at <sha7>` (README's Independent review); git "
+            "failing on that judgment fails as `independent review: could not judge the answer at <sha7>: <why>`",
             "or the chief's waiver, `ledger set <task> review_waived=\"<reason>\"`, printed as `review waived by "
             "driver: <reason>`; a waiver an actor other than driver set last, or a blank one, fails",
-            "the task needs the fields pr, worktree and evidence")),
+            "`--strict <head> <PR URL> <base>`, as `cos merge-verified` runs it, takes no waiver: only a reviewer's "
+            "answer passes the independent review, one at an earlier head judged against <base>, the base tip the "
+            "merger fetched, not GitHub's baseRefOid; it fails first when GitHub reads another head or the task names "
+            "another PR (`<task>: head: ...`, `<task>: pr: ...`), and on evidence whose sha is short of that whole "
+            "head (`<task>: sha: ...`)",
+            "the task needs the fields pr, worktree and evidence; it reads the evidence file once, judging every "
+            "field from that read")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
             "reads the task's lead conversation, found as `cos cost` finds transcripts, and its subagents' "
@@ -839,6 +880,89 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
+        ("merge-verified", "[--auto] [--dry-run]", "merge each PR you approved to merge when verified, once it is",
+         "w", ("merge-verified [--auto] [--dry-run]", "merge-verified --covers <H> <H'> [--base <ref>]"), (
+            "a standing approval is yours alone, given at the PR, its base and the head shown, for a PR whose repo "
+            "is on the merge list (`cos machine --write --merge-repos`, never a Corgea repo) and whose URL is exactly "
+            "https://github.com/<owner>/<repo>/pull/<n>: `cos decide --standing <id>@<sha>...` (or `--sha <sha>` with "
+            "one id; the whole head, 40 hex digits), `cos queue --serve`'s Merge when verified, or that option in the "
+            "chief's question, each refused "
+            "unless the PR, base and head shown are the item's still; it records `ledger decide --standing --sha "
+            "<head> --pr <url> --base <branch>`, and `cos queue` lists the PR as merging when verified, where it "
+            "takes no approve, until it lapses, you reject the PR (its ready or stalled row) or its repo leaves the "
+            "list; to withdraw it meanwhile, have the chief send the PR back (`ledger set <lead> held=<its head "
+            "sha>`), which lapses it",
+            "for each open task with one, at its PR's head H' as Restate last read it, after fetching the PR's head "
+            "and base branch from GitHub's own repo (https://github.com/<owner>/<repo>.git, never the lead's origin) "
+            "into a bare repo of its own (<state root>/.verify/<owner>/<repo>.git, no hooks, no system or global "
+            "config), it merges at H' (`--squash --match-head-commit`) once the PR is ready and MERGEABLE, its after= "
+            "PR merged (an after= naming no task, `-` among them, waits, as `cos queue` and the chief's question "
+            "hold it), its check log at H' passes (of the check field and of H') and `cos evidence --strict <H'> <url> "
+            "<B>` passes, which judges that head and PR alone, takes a reviewer's answer, at an earlier head judged "
+            "against B, and never the chief's review_waived, and H' keeps the approval at H: each commit on H''s "
+            "first-parent line back to H a merge whose second parent is in the base branch's tip B, and what H' lands "
+            "on B (its tree when it holds B, else git's merge of H' with B; one that conflicts waits) git's merge of "
+            "H with B (`--covers`)",
+            "right before it merges it reads GitHub (the PR open, ready and at H' in the repo approved, its base's tip "
+            "at B, no merge queue on its base, neither GitHub's merge queue nor auto-merge holding it, a squash merge "
+            "allowed, review threads resolved on every page, a page at a time, at most 11), then the check log at H', "
+            "then `cos evidence --strict` (run there alone, unless another wait has it run in the judgment), both "
+            "judged before GitHub's readiness once GitHub reads H' and B, so their lapse wins, then the ledger last "
+            "(its board for the task's after=, then the task's fields and history from one `ledger show`: the task "
+            "open, its held, pr, after, worktree, evidence, check, model, harness, review_waived, mode and "
+            "lead_conversation, and the approval), and waits on any change but another base, an open review thread "
+            "or changes requested, more review thread pages than it reads, GitHub naming the PR in another repo, a "
+            "merge queue or auto-merge, a repo with no squash merge, a check log at H' now failed or of another "
+            "command or head, or failing evidence, which lapse it; open risk: a base moved or retargeted between that "
+            "read and the merge is not judged",
+            "it merges by squash alone, which lands git's merge of H' with B as one commit: a repo that allows no "
+            "squash merge lapses the approval, telling you `the repo allows no squash merge, and cos merges by squash "
+            "alone, never by a merge commit; merge it yourself` (or `never by rebase`), naming its default method",
+            "a merge is recorded and told once GitHub reads the PR merged at H'; one GitHub took but has not made (a "
+            "merge queue's) lapses the approval at once, telling you `GitHub queued #<n> to merge at <sha7>; watch it "
+            "or dequeue it`: no run waits on it or submits it again",
+            "a lapse notes standing-lapsed:<seq>: <why> on the task first, which ends the approval, then asks you why, "
+            "naming the approved PR (key standing-lapsed:<seq>), and notes standing-told:<seq>; a failed ask is asked "
+            "again by the next run, which merges nothing, from the ledger alone with no read of the PR or Restate "
+            "down; the PR returns to `cos queue`, ready or not, read or not, with `approval lapsed: <why>` under its "
+            "row until you decide that PR after the lapse; it lapses when the task names another PR, GitHub another "
+            "repo, the PR another base, on a commit of the lead's own, a merge of anything but the base or anything "
+            "landing but git's merge of H with B, a committed merge attribute on a path the merge touches, an empty "
+            "directory anywhere in what lands (a squash may drop it), no check field or a check log of another "
+            "command or head, the check or `cos evidence` failing at H' (evidence at a SHA short of H' among it), "
+            "evidence on a waiver alone, held= at H', open review threads or changes requested, more review threads "
+            "than it reads, a merge queue or auto-merge, a repo with no squash merge, or a PR closed, or merged by "
+            "another, as Restate or GitHub reads it right before the merge; anything else waits, a git or gh failure "
+            "with one stderr line, and a fault of its own judging one PR waits that PR alone, with one stderr line, "
+            "the sweep going on to the next and the run exiting 1",
+            "each wait notes on the task what it waits on, standing-waits:<seq>@<sha7>: <why> (a failed call's why "
+            "without its own words), when that changed since its latest such note; `cos queue` and `cos board` show "
+            "it; `--dry-run` notes nothing",
+            "a merge tells the lead and you, naming both heads and the merge method; it reads the evidence and the "
+            "check log, never reruns them",
+            "`--covers <H> <H'>` runs that rule alone in this directory's repo, from git alone (no restate-server, "
+            "ledger or human check), its base B `--base` (a ref or oid), else origin/HEAD: no merge attribute "
+            "committed in H, B or what H' lands on B applies to a path H or H' does not hold as B does (GitHub's "
+            "merge reads it, the verifier none), what lands holds "
+            "each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it (blob and mode, no "
+            "path more or fewer), its root tree is git's merge's with the conflicted paths as it holds them (no "
+            "empty directory more or fewer), and each it reports conflicted is a text file of one regular mode in H "
+            "and B's one merge-base, H, B and what lands, holding both sides' line edits from that merge-base, which "
+            "may not "
+            "overlap (one base line changed by both, or an insertion by both at one place; edits to adjacent lines, "
+            "which git calls a conflict, are both applied, unless a line with no newline at its end would run into "
+            "the next); a conflict git reports of any other kind than one in a file's lines (`git merge-tree -z "
+            "--messages`; a directory renamed to more than one place, say) voids, beside a text conflict or alone, "
+            "as does anything else, naming what lands and the path; git judges it in a bare repo of the verifier's "
+            "own, reading no system, global or lead config, no system attributes file and no info/attributes; it "
+            "prints `keep: ...` and exits 0, or `void: <why>` and exits 1, or 2 on bad usage, a git failure or a "
+            "merge of H' with B that conflicts, and writes nothing in that repo; `cos evidence` takes a review at an "
+            "earlier head by it, failing as `could not judge` on its exit 2, which this waits on",
+            "`--dry-run` reads all a run reads, the reads right before the merge included, prints each verdict and "
+            "writes and merges nothing; `--auto`, which `cos serve` runs each minute on the orchestrator unless `cos "
+            "machine --write --auto-merge off` or COS_AUTO_MERGE=0 in its environment, prints only what it did; it "
+            "refuses unless you run it, as `ledger decide` checks (no agent marker, no agent CLI above it, a "
+            "terminal), and `--auto`, which has no terminal, skips that alone")),
         ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
          ("watchdog [--auto]",), (
             "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
@@ -1995,7 +2119,7 @@ def doctor(args):
     loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
              "auto_watchdog": "cos watchdog --auto", "auto_failover": "cos failover --auto",
              "auto_promises": "cos promises --auto",
-             **({"auto_canary": "the canary"} if orchestrator else {})}
+             **({"auto_canary": "the canary", "auto_merge": "cos merge-verified --auto"} if orchestrator else {})}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")

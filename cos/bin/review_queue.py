@@ -6,22 +6,41 @@ recorded as a ledger event the learning loop (cos retro, cos distill) reads.
   cos queue --serve [--port N]                        serve it as a local page for batch review
   cos queue --next                                    decide it one item at a time, one keystroke each
   cos decide <id> approve|reject|note [--reason <text>]
+  cos decide --standing <id>@<sha>...                approve ready PRs to merge when verified, each at
+                                                      the whole head the human saw, 40 hex digits (or
+                                                      --sha <sha> with one id)
 
 The queue reads every ledger cos board --all walks (beside $LEDGER_DIR, else under
 ${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}): each one's board and inbox, and the leads' panes
 from Rex; and, in one admin SQL query to Restate (COS_RESTATE_ADMIN), each task's PR as its PR object
 last read it (PR.last), and the cos watch PRs' PR objects. When
-Restate does not answer, the ready, stalled and cos watch items are left out and the exit is 1.
+Restate does not answer, the ready, stalled and cos watch items are left out, but for a task's PR whose
+standing approval lapsed, listed stalled from its ledger alone, and the exit is 1.
 No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one held by its after field is not listed; one
-              whose task's held field is its head (the chief sent it back) is marked held; a cos
+              nothing open), oldest head first; one held by its after field (an open task whose PR
+              has not merged, or a name no task has) names it as after, and only a standing
+              approval approves it; one whose
+              task's held field is its head (the chief sent it back) is marked held; a cos
               watch PR is listed while its PR object reads it ready and a cos watch subscriber has
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
               $COS_STALLED_MIN minutes (120), oldest activity first
+  5. merging  an open PR with a live standing approval, its repo on the merge list beside its
+              ledger (covering), ready or not, that cos merge-verified merges: its ready item, merging set to
+              what cos merge-verified's latest note at its head says it waits on (waits on <why>),
+              else not judged at <sha7> yet; it takes no approve, a reject sends it back (which
+              ends a standing approval), and the chief never asks it
+An open PR whose standing approval lapsed (cos merge-verified's standing-lapsed:<seq>: why) is listed,
+lapsed set to why, until the human approves or rejects that approval's PR after the lapse (a decision
+before it, or of another PR, counts for nothing): a ready item when ready, else a stalled one (not
+ready: ...), flagged or not; cos queue prints "approval lapsed: <why>" on its own line under it; with no
+good read of its PR (Restate down included), a stalled item, its PR has no good read yet: <url>. An open
+PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
+not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
+PR it names alone, keyed by human.pr_id (owner and repo in lowercase).
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -33,7 +52,10 @@ cos decide appends one decision event to the item's ledger (ledger decide, as hu
 verdict, reason, the PR head sha, time), then acts:
   ask              approve or reject answers its inbox item with the verdict and reason, and tells
                    the asker
-  ready            approve merges the PR first, as the repo owner's gh account with the repo's
+  ready            --standing approves it to merge when verified (cos merge-verified merges it at
+                   this head or a later one that only merges its base, with no further question) and
+                   merges nothing now; the ledger refuses one whose repo is off the merge list;
+                   approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails; a page decision whose head moved since
                    the page showed it records nothing
@@ -66,7 +88,10 @@ A Claude Code chief puts its ledger's asks and ready PRs (not held) to the human
 a time, each question's text ending [cos <id>] (waiting, questions). cos claim-hook reads the human's answers from
 Claude Code's own record of the dialog, never from the model, and decides each through the same code as cos decide
 (dialog): an option approves with it; the human's own text approves an ask with it as the reason, or sends a ready
-PR back with it; Merge merges at the head the question showed; Hold records nothing.
+PR back with it; Merge merges at the head the question showed; Merge when verified, offered only for a PR whose repo
+is on the merge list beside its ledger (machine.json's merge_repos, human.merge_repos), approves it standing at that
+head (the only merge an after= PR offers, so the chief leaves out an after= PR off the list until that PR merges);
+Hold records nothing.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -75,7 +100,8 @@ reason first, s skips it for this run, q quits. It decides through the same code
 then shows the next. It keeps nothing but its skips: rerun, it starts at the first open item.
 
 --serve serves the same queue on 127.0.0.1 (port N, default any free one) with approve, reject
-and note, through the same code as cos decide, and a board of every open task beside it: needs you
+and note, and Merge when verified on a ready PR on the merge list alone (when_verified), through
+the same code as cos decide, and a board of every open task beside it: needs you
 (the queue), lead working (a flag set, or no PR yet), waiting (CI, review, a dependency, a held
 merge) and done (merged or closed in the last 24h). Every request needs the token printed in its
 URL and a Host of 127.0.0.1:<port> or localhost:<port>; a decision also needs a matching Origin
@@ -108,7 +134,7 @@ import restart
 from effects import read_json, run
 from identities import HARNESSES, owner_hash, worker_conversation
 
-RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4}
+RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4, "merging": 5}  # merging: a ready item cos merges
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
@@ -117,7 +143,16 @@ REJECTED = ("; treat it as a review that requested changes: fix what it names, r
 # The chief's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
 RECOMMENDED = " (Recommended)"
 REJECTED_HERE = "rejected in the chief's question"
-MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
+# A merge's label, now or when verified (a standing approval), and the head it names.
+MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
+VERIFIED = "Merge when verified"
+# What a Merge when verified question shows it approves: its PR, base and whole head (questions).
+SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\. ")
+LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
+MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
+WAITS = "standing-waits:"  # its note of what it waits on: standing-waits:<seq>@<sha7>: why
+WHEN_VERIFIED = (", to merge when verified: cos merges it at this head or one that only merges its base, once its "
+                 "checks, cos evidence and cos check pass there; a commit of your own ends the approval")
 
 
 def lead_pane(t, live, reads, env=None):
@@ -274,7 +309,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                       "pr": url, "ask": prstate.one_line(ask), "sha": "", "diff": s.get("diff"),
                       "status": pr_status(s), "t": t, **extra})
 
-    for t, after, _, _ in effects.open_rows(found):
+    for t, after, _, _ in effects.open_rows(found, prs):
         try:
             f = t.get("fields") or {}
             if claimed is not None and prstate.pr_key(f.get("pr")):
@@ -285,23 +320,51 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                     r = effects.root(records)
                     add("prompt", t["id"], t, r.get("updated_at"), f"prompt: {r.get('msg') or '-'}",
                         session=mine[0]["session"], block=mine[0]["block"])
-            url, s = f.get("pr") or "", prs.get(t["id"]) or {}
-            if not url or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url \
-                    or s.get("state") != "OPEN":
+            url, s = f.get("pr") or "", matched(prs.get(t["id"]), f.get("pr"))
+            if not url or s and s.get("state") != "OPEN":
                 continue
-            # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos evidence
-            # alone checks that the chief did.
-            waived = f.get("review_waived")
-            title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
-            line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
-            if verdicts(t["id"], s["sha"], env) & {"approve", "reject"}:
+            line = url
+            if s:
+                # A review_waived reason leads the title, so the queue and merge question show it whoever set it: cos
+                # evidence alone checks that the chief did.
+                waived = f.get("review_waived")
+                title = f"[review waived: {prstate.one_line(str(waived))}] {s['title']}" if waived else s["title"]
+                line = f"#{s['number']} {title} (review {s['review']}, checks {s['checks']['rollup']})"
+            events = history(t["id"], env)
+            if events is None:
+                # Listed rather than hidden, saying why, read of its PR or not, since a lapse it holds goes unread:
+                # showing the human a PR is safe, and cos start's queue cap counts it.
+                print(f"cos queue: {name} {t['id']}: its history could not be read; listed as stalled", file=sys.stderr)
+                add("stalled", t["id"], t, s.get("updated_at"), f"its history could not be read: {line}",
+                    sha=s.get("sha") or "")
+                continue
+            if not s:
+                # No good read of its PR in Restate, or Restate unread: listed from the ledger alone once its standing
+                # approval lapsed, saying why.
+                gone = lapsed(events)
+                if gone:
+                    add("stalled", t["id"], t, "", f"its PR has no good read yet: {url}", lapsed=gone)
+                continue
+            # A PR the human approved to merge when verified, ready or not: cos merge-verified merges it (merging),
+            # unless it has merged it already.
+            d = covering(ledger, t, events)
+            merging = d and waits(d, s["sha"], events)
+            if d and not merging:
+                continue
+            # Why its approval lapsed, until the human decides it after the lapse (lapsed): listed, ready or not,
+            # flagged or not, whatever the human decided at this head before. Else a decision at this head takes it out.
+            gone = None if d else lapsed(events)
+            if not gone and verdicts(t["id"], s["sha"], url, env, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            if s.get("ready"):
-                if after == "-":
-                    add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"), f"merge {line}",
-                        sha=s["sha"], held=held(f, s["sha"]),
-                        title=title)
+            if merging or s.get("ready"):
+                add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
+                    f"merging when verified: {merging}" if merging
+                    else f"merge {line}" + (f" after {after}" if after else ""), sha=s["sha"],
+                    held=held(f, s["sha"]), title=title, after=after,
+                    base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
+            elif gone:
+                add("stalled", t["id"], t, s.get("updated_at"), f"not ready: {line}", sha=s["sha"], lapsed=gone)
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -382,7 +445,7 @@ def ledger_cards(ledger, live, reads, needs, objects):
         return None
     name, cards = Path(ledger).name, []
     prs = board.reads(objects or {}, found["tasks"])
-    rows = effects.open_rows(found)
+    rows = effects.open_rows(found, prs)
     for t, after, wait_for, wait_status in rows:
         if (name, t["id"]) in needs:
             continue
@@ -403,7 +466,7 @@ def ledger_cards(ledger, live, reads, needs, objects):
                 column, nxt = "lead working", "fixing " + "+".join(s["flags"]) if url else "no PR yet"
             else:
                 column, nxt = "waiting", s.get("next") or "PR not read yet"
-                nxt += f" after {after}" if nxt == "human merges" and after != "-" else ""
+                nxt += f" after {after}" if nxt == "human merges" and after else ""
             cards.append(card(name, t["id"], t.get("lead") or t["id"], t.get("title") or s.get("title") or "",
                               url, s, column, nxt, worker))
         except (KeyError, TypeError, AttributeError) as exc:
@@ -435,10 +498,114 @@ def kanban(items, live, reads, objects):
     return cards, problems
 
 
-def verdicts(task, sha, env):
-    """The human's verdicts on task's PR at head sha, from the task's ledger history."""
-    shown = read_json(lambda d: isinstance(d, dict), "ledger", "show", task, "--json", env=env) or {}
-    return {e.get("verdict") for e in shown.get("history") or [] if e.get("kind") == "decision" and e.get("sha") == sha}
+def show_task(task, env):
+    """The task as ledger show reads it, its fields and its history (its ledger events) from one read, so of one ledger
+    revision; None when it cannot be read, which is not no events: its caller waits or skips the task."""
+    return read_json(lambda d: isinstance(d, dict) and isinstance(d.get("history"), list), "ledger", "show", task,
+                     "--json", env=env)
+
+
+def history(task, env):
+    """The task's ledger events (show_task); None when they cannot be read."""
+    shown = show_task(task, env)
+    return None if shown is None else shown["history"]
+
+
+def verdicts(task, sha, pr, env, events=None):
+    """The human's verdicts on task's PR pr at head sha, from the task's ledger history (events, when read already, else
+    read here, a failed read giving none, as cos side's merge order alone takes it): its decisions keyed by that PR
+    (human.pr_id) or by none; a standing approval decides no head."""
+    return {e.get("verdict") for e in (history(task, env) if events is None else events) or []
+            if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")
+            and (not e.get("pr") or human.pr_id(e["pr"]) == human.pr_id(pr))}
+
+
+def latest_standing(events):
+    """The latest decision with standing true among a task's ledger events, else None."""
+    return next((e for e in reversed(events) if e.get("kind") == "decision" and e.get("standing") is True), None)
+
+
+def live_standing(events):
+    """The live standing approval among a task's ledger events: its latest decision with standing true, unless cos
+    merge-verified's standing-lapsed:<its seq> or standing-merged:<its seq> note (its merge done) or a later reject
+    of the PR's ready or stalled item (the human sent the PR back; one keyed by another PR, human.pr_id, aside) ended
+    it; else None."""
+    d = latest_standing(events)
+    if d is None:
+        return None
+    ended = noted(events, (f"{LAPSED}{d.get('seq')}:", f"{MERGED}{d.get('seq')}:"))
+    rejected = any(e.get("kind") == "decision" and e.get("verdict") == "reject" and on_pr(e, d)
+                   for e in events[events.index(d) + 1:])
+    return None if ended or rejected else d
+
+
+def on_pr(e, d):
+    """Whether event e is the human's decision on the ready or stalled item of approval d's PR: keyed by that PR
+    (human.pr_id), or either names none (the task's)."""
+    return e.get("item_kind") in ("ready", "stalled") \
+        and (not e.get("pr") or not d.get("pr") or human.pr_id(e["pr"]) == human.pr_id(d["pr"]))
+
+
+def lapsed(events):
+    """Why the task's latest standing approval lapsed, as cos merge-verified's standing-lapsed:<its seq>: note among
+    the task's events says, until the human approves or rejects that approval's PR (on_pr) after that note; else
+    None."""
+    d = latest_standing(events)
+    if d is None:
+        return None
+    key = f"{LAPSED}{d.get('seq')}:"
+    note = next((e for e in reversed(events) if e.get("kind") == "say" and str(e.get("text")).startswith(key)), None)
+    if note is None:
+        return None
+    if any(e.get("kind") == "decision" and e.get("verdict") in ("approve", "reject") and on_pr(e, d)
+           for e in events[events.index(note) + 1:]):
+        return None
+    return note["text"][len(key):].strip()
+
+
+def repo_of(url):
+    """<owner>/<repo>, lowercase, of a GitHub PR URL as GitHub writes one (human.pr_ref); "" for anything else."""
+    ref = human.pr_ref(url)
+    return f"{ref[0]}/{ref[1]}".lower() if ref else ""
+
+
+def covering(ledger, t, events):
+    """The human's approval cos merge-verified merges task t's PR on, t's ledger events read: its live standing
+    approval, while its PR's repo is on the merge list beside the ledger directory ledger (human.merge_repos); else
+    None. It makes the PR's queue item merging."""
+    if repo_of((t.get("fields") or {}).get("pr")) not in human.merge_repos(ledger):
+        return None
+    return live_standing(events)
+
+
+def when_verified(item):
+    """Whether queue item is a ledger's ready PR whose repo is on the merge list beside its ledger (human.merge_repos):
+    the only item the human may approve to merge when verified."""
+    return item["kind"] == "ready" and bool(item.get("dir")) and item.get("repo") in human.merge_repos(item["dir"])
+
+
+def after_hint(item):
+    """What ready item, a PR after another's (after=), takes in place of a merge now."""
+    return (f"merges only when verified: cos decide --standing {item['id']}@{item['sha']}" if when_verified(item)
+            else f"merges once {item['after']}'s PR has: approve it then")
+
+
+def noted(events, prefix):
+    """The text of the latest note (ledger say) among a task's events that starts with prefix (a str or a tuple of
+    them), else None."""
+    return next((e["text"] for e in reversed(events) if e.get("kind") == "say"
+                 and isinstance(e.get("text"), str) and e["text"].startswith(prefix)), None)
+
+
+def waits(d, sha, events):
+    """What approval d, which covers a task's PR (covering), waits on to merge it at head sha, as cos merge-verified's
+    latest note of it among the task's events says (standing-waits:<d's seq>@<sha7>: why): "waits on <why>"; "not
+    judged at <sha7> yet" when that note is of another head, or none is written; None once it merged the PR on d
+    (standing-merged:<d's seq>:)."""
+    if noted(events, f"{MERGED}{d['seq']}:"):
+        return None
+    at, _, why = (noted(events, f"{WAITS}{d['seq']}@") or "").partition(": ")
+    return f"waits on {why}" if at == f"{WAITS}{d['seq']}@{sha[:7]}" else f"not judged at {sha[:7]} yet"
 
 
 def queue(only=None, reads=None, read=None):
@@ -455,7 +622,8 @@ def queue(only=None, reads=None, read=None):
     except ingress.Error as exc:
         objects, why = None, exc
     if objects is None:
-        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed: {why}")
+        problems.append(f"restate unreachable: ready, stalled and cos watch PRs are not listed, but for a PR whose "
+                        f"approval lapsed: {why}")
     claimed = set()
     for ledger in found:
         got = ledger_items(ledger, live, reads, objects, claimed)
@@ -465,7 +633,7 @@ def queue(only=None, reads=None, read=None):
     if only in (None, WATCH) and objects is not None:
         items += watch_items(objects, claimed)
     now = time.time()
-    items.sort(key=lambda i: (RANK[i["kind"]], prstate.epoch(i["at"]) or now))
+    items.sort(key=lambda i: (RANK["merging" if i.get("merging") else i["kind"]], prstate.epoch(i["at"]) or now))
     for n, i in enumerate(items, 1):
         at = prstate.epoch(i["at"])
         i.update(rank=n, age_s=None if at is None else max(0, int(now - at)),
@@ -483,7 +651,8 @@ def stat(d):
 
 def show(items):
     lines = [f"{i['rank']:>2}. {i['id']}  {i['age']}  {i['task'] or '-'}  {i['pr'] or '-'}  {i['ask']}"
-             + (f"  ({stat(i['diff'])})" if i["diff"] else "") for i in items]
+             + (f"  ({stat(i['diff'])})" if i["diff"] else "")
+             + (f"\n    approval lapsed: {i['lapsed']}" if i.get("lapsed") else "") for i in items]
     return "\n".join(lines) or "queue empty: nothing needs you"
 
 
@@ -491,12 +660,12 @@ def agent():
     return human.not_human()
 
 
-def decide(qid, verdict, reason, shown=None):
+def decide(qid, verdict, reason, shown=None, standing=False, saw=None):
     """cos decide, --next, --serve and cos side: refused inside an agent, else as_human."""
     why = agent()
     if why:
         return 3, f"cos decide: only the human decides, and {why}; nothing recorded. Run it from your own shell."
-    return as_human(qid, verdict, reason, shown)
+    return as_human(qid, verdict, reason, shown, standing=standing, saw=saw)
 
 
 def find(qid):
@@ -509,11 +678,13 @@ def find(qid):
     return item, live, None
 
 
-def as_human(qid, verdict, reason, shown=None, found=None, tid=None):
+def as_human(qid, verdict, reason, shown=None, found=None, tid=None, standing=False, saw=None):
     """The human's decision on qid, recorded and acted on, for a caller that knows the human made it: decide, or the
     chief's hook with the human's answer (dialog). shown, the head the human saw (all of it, or 7 or more characters),
     else None. found, a find(qid) the caller made already. tid, the chief's AskUserQuestion call the human answered,
-    when its hook decides (act)."""
+    when its hook decides (act). standing, an approve of a ledger's ready PR to merge when verified, the only approve
+    an after= one takes, at the head shown, which it needs whole (40 hex digits) unless saw gives it. saw, the (PR URL,
+    base, whole head) the page or the chief's question showed, else None: each must be the item's now."""
     reason = (reason or "").strip()
     if verdict not in VERDICTS:
         return 2, f"cos decide: verdict is one of {', '.join(VERDICTS)}, not {verdict!r}"
@@ -522,24 +693,42 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None):
     item, live, why = found or find(qid)
     if item is None:
         return 1, why
+    if item.get("merging") and verdict == "approve":
+        return 1, (f"cos decide: {qid} is merging when verified ({item['merging']}), so it takes no approve; a reject "
+                   "sends it back; nothing recorded")
+    if standing and (verdict, item["kind"], bool(item["dir"])) != ("approve", "ready", True):
+        return 2, f"cos decide: --standing approves a ledger's ready PR, not {qid}; nothing recorded"
+    if item.get("after") and verdict == "approve" and not standing:
+        return 1, (f"cos decide: {qid} waits for {item['after']}'s PR to merge (after=), so it {after_hint(item)}; "
+                   "nothing recorded")
+    if standing and not shown:
+        return 2, f"cos decide: --standing names the head you saw: {qid}@<sha>; nothing recorded"
+    if standing and not saw and not re.fullmatch(r"[0-9a-f]{40}", shown):
+        return 2, f"cos decide: --standing names the whole head you saw, 40 hex digits: {qid}@<sha>; nothing recorded"
     if shown is not None and not (shown == item["sha"] or len(shown) >= 7 and item["sha"].startswith(shown)):
         return 1, (f"cos decide: {qid}: the head is {item['sha'][:7] or 'none'} now, not {shown[:7] or 'none'} as shown; "
                    "nothing recorded. Reload and decide again.")
+    for what, was, now in zip(("PR", "base", "head"), saw or (), (item["pr"], item.get("base"), item["sha"])):
+        if was != now:
+            return 1, (f"cos decide: {qid}: its {what} is {now or 'none'} now, not {was or 'none'} as shown; nothing "
+                       "recorded")
     if item["dir"] is None:
         return act_watch(item, qid, verdict, reason)
     with in_ledger(item["dir"]):
-        return act(item, qid, verdict, reason, live, tid)
+        return act(item, qid, verdict, reason, live, tid, standing)
 
 
 def waiting(ledger):
-    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs not held, read
-    without Rex; with Restate down, its asks alone."""
+    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs neither held nor
+    merging when verified, nor after= ones off the merge list, which offer no merge until that PR merges, read without
+    Rex; with Restate down, its asks alone."""
     try:
         objects = board.read()
     except ingress.Error:
         objects = None
     return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
-            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not i["held"])]
+            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
+                             and (not i["after"] or when_verified(i)))]
 
 
 def option_reason(options, i):
@@ -574,11 +763,18 @@ def questions(items):
     got = []
     for i in items[:4]:
         if i["kind"] == "ready":
-            got.append({"question": f"Merge {ref(i)} {i['title']}? {i['pr']} Type something to send it back to its "
-                                    f"lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
-                        "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
-                                     "description": "merge it at this head, then tell its lead"},
-                                    {"label": "Hold", "description": "not now: it stays in cos queue"}],
+            # An after= PR merges only once its after's has: it offers no merge now.
+            now = [] if i.get("after") else [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
+                                               "description": "merge it at this head, then tell its lead"}]
+            after = f" It waits for {i['after']}'s PR to merge first." if i.get("after") else ""
+            verified = [{"label": f"{VERIFIED} @{i['sha'][:7]}",
+                         "description": "cos merges it at this head or one that only merges its base, once checks, "
+                                        "evidence and check pass there"}] if when_verified(i) else []
+            # What a Merge when verified approves, whole: dialog records it only while each is the item's still.
+            pr = f"{i['pr']} into {i['base']} at {i['sha']}." if verified else i["pr"]
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {pr} Type something to send it back to "
+                                    f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
+                        "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
                         "multiSelect": False})
             continue
         more = (i.get("options") or [])[4:]
@@ -589,11 +785,13 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer, shown=None, tid=None):
+def dialog(qid, answer, shown=None, tid=None, question=""):
     """The human's answer to the chief's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
-    PR's merge label merges at the head it names, refused when the head moved; Hold records nothing; anything else
+    PR's merge label merges at the head it names, refused when the head moved, and its Merge when verified label
+    approves it standing at that head, refused unless the PR, base and whole head its question's text shows are the
+    item's still; Hold records nothing; anything else
     sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
     records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the chief, ledger decide
     records the answer only while that call is cleared (--dialog)."""
@@ -601,7 +799,7 @@ def dialog(qid, answer, shown=None, tid=None):
     if not answer:
         return 0, f"cos: {qid}: not answered; nothing recorded"
     found = find(qid)
-    item = found[0]
+    item, standing = found[0], False
     if item is None:
         return 1, found[2]
     if item["kind"] == "ready":
@@ -610,7 +808,14 @@ def dialog(qid, answer, shown=None, tid=None):
         if item["held"]:
             return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
         merge = MERGE.fullmatch(answer)
+        standing = bool(merge) and answer.startswith(VERIFIED)
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, shown)
+        if standing:
+            # The last: the PR's title, before it, may hold anything.
+            saw = [m.groups() for m in SHOWN.finditer(question or "")]
+            if not saw:
+                return 1, f"cos: {qid}: its question shows no PR, base and head to approve; nothing recorded"
+            return as_human(qid, verdict, reason, shown, found, tid, standing, saw[-1])
     elif item["kind"] == "ask":
         offered = choices(item)
         pick = next((c for c in offered if c[0] == answer), None) or \
@@ -618,7 +823,7 @@ def dialog(qid, answer, shown=None, tid=None):
         verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
     else:
         return 1, f"cos: {qid} is a {item['kind']} item, which the chief does not ask; nothing recorded"
-    return as_human(qid, verdict, reason, shown, found, tid)
+    return as_human(qid, verdict, reason, shown, found, tid, standing)
 
 
 @contextmanager
@@ -634,18 +839,20 @@ def in_ledger(ledger):
             os.environ["LEDGER_DIR"] = before
 
 
-def merge(item):
-    """Merge a ready PR at the head the human saw. Returns (merged, method or why not)."""
-    m, gh = prstate.URL.search(item["pr"]), str(prstate.HERE / "cos-gh")
+def merge(item, method=None):
+    """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here.
+    Returns (merged, method or why not)."""
+    m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
     if not m or not item["sha"]:
-        return False, f"no PR URL and head to merge: {item['pr'] or '-'}"
-    ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[1]}", "-f", f"r={m[2]}", "-f",
-                       "query=query($o:String!,$r:String!){repository(owner:$o,name:$r){viewerDefaultMergeMethod}}",
-                       timeout=60)
-    try:
-        method = json.loads(out)["data"]["repository"]["viewerDefaultMergeMethod"].lower()
-    except (ValueError, KeyError, TypeError, AttributeError):
-        return False, f"cannot read the repo's merge method: {(err or out).strip() or 'no output'}"
+        return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
+    if method is None:
+        ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-f",
+                           "query=query($o:String!,$r:String!){repository(owner:$o,name:$r){viewerDefaultMergeMethod}}",
+                           timeout=60)
+        try:
+            method = json.loads(out)["data"]["repository"]["viewerDefaultMergeMethod"].lower()
+        except (ValueError, KeyError, TypeError, AttributeError):
+            return False, f"cannot read the repo's merge method: {(err or out).strip() or 'no output'}"
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
@@ -669,7 +876,7 @@ def picked(item, verdict, reason):
     return None, reason
 
 
-def answer(item, verdict, reason, merged):
+def answer(item, verdict, reason, merged, standing=False):
     """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one."""
     kind = item["kind"]
     if verdict == "note" or kind not in ("ask", "ready", "stalled"):
@@ -677,14 +884,14 @@ def answer(item, verdict, reason, merged):
     option, note = picked(item, verdict, reason)
     short = verdict + (f', option "{option}"' if option else "") + (f", reason: {note}" if note else "")
     subject = f'your question "{item["ask"]}"' if kind == "ask" else f"your PR {item['pr']} @ {item['sha'][:7]}"
-    done = f", merged it ({merged})" if merged else ", the human merges it on GitHub" \
-        if kind == "stalled" and verdict == "approve" else ""
+    done = f", merged it ({merged})" if merged else WHEN_VERIFIED if standing else \
+        ", the human merges it on GitHub" if kind == "stalled" and verdict == "approve" else ""
     return (f"cos decide: the human decided {item['id']} ({subject}): {verdict}"
             + (f', option "{option}"' if option else "") + done + (f", reason: {note}" if note else "")
             + (REJECTED.format(item["task"]) if kind != "ask" and verdict == "reject" else "")), short
 
 
-def act(item, qid, verdict, reason, live, tid=None):
+def act(item, qid, verdict, reason, live, tid=None, standing=False):
     kind = item["kind"]
     # A task with no lead is the chief's own: its answer goes to the chief, as a task-less ask's does.
     t = item["t"] if prstate.has_lead(item["t"]) else {}
@@ -694,8 +901,11 @@ def act(item, qid, verdict, reason, live, tid=None):
     args += ["--sha", item["sha"]] if item["sha"] else []
     args += ["--answer", str(item["n"])] if answered else []
     args += [f"--dialog={tid}"] if tid is not None else []
+    # A PR's decisions are keyed by its task and URL, from its ready item or its stalled one.
+    args += ["--pr", item["pr"]] if kind in ("ready", "stalled") and human.pr_ref(item["pr"]) else []
+    args += ["--standing", "--base", item["base"]] if standing else []
     merged = None
-    if kind == "ready" and verdict == "approve":
+    if kind == "ready" and verdict == "approve" and not standing:
         # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.
         ok, out, err = run(*args, "--check")
         if not ok:
@@ -703,7 +913,7 @@ def act(item, qid, verdict, reason, live, tid=None):
         ok, merged = merge(item)
         if not ok:
             return 1, f"cos decide: {item['pr']} was not merged, nothing recorded: {merged}"
-    text, short = answer(item, verdict, reason, merged)
+    text, short = answer(item, verdict, reason, merged, standing)
     args += ["--tell", item["lead"] if t else "driver", f"--text={text}"] if text else []
     ok, out, err = run(*args, "--json")
     try:
@@ -719,6 +929,8 @@ def act(item, qid, verdict, reason, live, tid=None):
         lines.append(f"answered inbox item #{item['n']}: {verdict}: {reason}".rstrip(": "))
     elif merged:
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
+    elif standing:
+        lines.append(f"cos merge-verified merges {item['pr']} once verified, at {item['sha'][:7]} or a later head")
     elif kind == "stalled" and verdict == "approve":
         lines.append(f"merge it on GitHub: {item['pr']}")
     elif kind == "prompt":
@@ -818,7 +1030,8 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;f
 <div id="board" class="board" hidden></div></main>
 <footer><label for="reason" class="meta" style="flex:1 1 100%">Reason (needed for reject and note)</label>
 <textarea id="reason"></textarea>
-<button data-v="approve">Approve</button><button data-v="reject">Reject</button><button data-v="note">Note</button>
+<button data-v="approve">Approve</button><button data-v="standing">Merge when verified</button>
+<button data-v="reject">Reject</button><button data-v="note">Note</button>
 <div id="status" role="status" aria-live="polite"></div></footer>
 <script>
 const token = new URLSearchParams(location.search).get("t") || "";
@@ -970,6 +1183,8 @@ function render() {
     items.forEach((it, i) => ol.append(itemEl(it, i)));
   }
   document.querySelector("button[data-v=approve]").textContent = approveLabel();
+  const it = items[sel];
+  document.querySelector("button[data-v=standing]").hidden = !(it && it.when_verified && merges(it));
   $("empty").hidden = onBoard || items.length > 0;
   $("count").textContent = items.length + (items.length === 1 ? " item" : " items") + " · " + cards.length + " on the board";
   const picked = (onBoard ? board.querySelector("li.sel") : ol.children[sel]);
@@ -988,20 +1203,25 @@ async function load() {
   render();
   if (d.problems && d.problems.length) say(d.problems.join("; "), true);
 }
-function approveLabel() { const it = items[sel]; return it && it.kind === "ready" ? "Approve & merge" : "Approve"; }
+function merges(it) { return it.kind === "ready" && !it.merging; }  // a merging one takes no approve
+function approveLabel() { const it = items[sel]; return it && merges(it) ? "Approve & merge" : "Approve"; }
 function optionId(o) { return o.split(":")[0].trim() || o; }
 async function decide(verdict, option) {
   const it = items[sel];
   if (!it) return;
+  const standing = verdict === "standing";
+  if (standing) verdict = "approve";
   const typed = $("reason").value.trim(), reason = option ? option + (typed ? ": " + typed : "") : typed;
   if (verdict !== "approve" && !reason) { say("A " + verdict + " needs a reason.", true); $("reason").focus(); return; }
-  if (verdict === "approve" && it.kind === "ready" && !confirm("Merge " + it.pr + "?")) return;
+  const what = standing ? "Merge when verified: " + it.pr + " into " + it.base + " at " + it.sha : "Merge " + it.pr;
+  if (verdict === "approve" && merges(it) && !confirm(what + "?")) return;
   if (busy) return;
   busy = true;
-  try { await send(it, verdict, reason); } finally { busy = false; }
+  try { await send(it, verdict, reason, standing); } finally { busy = false; }
 }
-async function send(it, verdict, reason) {
-  const r = await fetch("/decide", {method: "POST", body: JSON.stringify({id: it.id, verdict, reason, sha: it.sha}),
+async function send(it, verdict, reason, standing) {
+  const body = JSON.stringify({id: it.id, verdict, reason, sha: it.sha, standing, pr: it.pr, base: it.base});
+  const r = await fetch("/decide", {method: "POST", body,
     headers: {"Content-Type": "application/json", "X-Cos-Token": token}});
   const d = await r.json().catch(() => ({ok: false, message: "HTTP " + r.status}));
   say(d.message, !d.ok);
@@ -1061,7 +1281,8 @@ class Page(BaseHTTPRequestHandler):
             items, problems, live, objects = queue(reads=reads)
             cards, more = kanban(items, live, reads, objects)
             problems += [m for m in more if m not in problems]
-            return self.reply(200, {"items": [public(i) for i in items], "board": cards, "problems": problems})
+            return self.reply(200, {"items": [dict(public(i), when_verified=when_verified(i)) for i in items],
+                                    "board": cards, "problems": problems})
         self.reply(404, {"ok": False, "message": "not found"})
 
     def do_POST(self):
@@ -1075,11 +1296,16 @@ class Page(BaseHTTPRequestHandler):
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length)) if 0 < length <= 65536 else None
             qid, verdict, reason, sha = body["id"], body["verdict"], body.get("reason") or "", body["sha"]
-            if not all(isinstance(x, str) for x in (qid, verdict, reason, sha)):
+            standing = body.get("standing", False)
+            # A Merge when verified approves the PR, base and whole head the page showed.
+            saw = (body["pr"], body["base"], sha) if standing is True else None
+            if not all(isinstance(x, str) for x in (qid, verdict, reason, sha, *(saw or ()))) \
+                    or not isinstance(standing, bool):
                 raise TypeError
         except (ValueError, KeyError, TypeError):
-            return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha}"})
-        code, text = decide(qid, verdict, reason, shown=sha)
+            return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha, standing}, and "
+                                                            "pr and base with standing"})
+        code, text = decide(qid, verdict, reason, shown=sha, standing=standing, saw=saw)
         self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 
 
@@ -1115,7 +1341,7 @@ def shown(i, pos, total):
     lines = [f"{pos} of {total}  {i['id']}  {i['kind']}  {i['age']}  task {i['task'] or '-'}  PR {i['pr'] or '-'}"
              + (f"  {st['status']}: {st['detail']}" if st else "") + (f"  ({stat(i['diff'])})" if i["diff"] else "")
              + ("  held" if i.get("held") else ""),
-             i.get("text") or i["ask"]]
+             i.get("text") or i["ask"]] + ([f"approval lapsed: {i['lapsed']}"] if i.get("lapsed") else [])
     lines += [f"  {n}. {o}" + ("  (recommended: Enter)" if n == 1 else "")
               for n, o in enumerate((i.get("options") or [])[:9], 1)]
     if i["kind"] == "prompt":
@@ -1200,8 +1426,12 @@ def press(item, k, state):
         if not reason:
             return None, f"a {verdict} needs a reason; nothing recorded"
     if verdict == "approve" and item["kind"] == "ready":
+        if item.get("merging"):
+            return None, f"merging when verified: {ref(item)} takes no approve; r sends it back; nothing recorded"
         if item.get("held"):
             return None, f"held: {ref(item)} waits for its lead's next push; nothing recorded"
+        if item.get("after"):
+            return None, f"after {item['after']}: {ref(item)} {after_hint(item)}; nothing recorded"
         print(f"merge {item['pr']}? [y/N] ", end="", flush=True)
         yes = keystroke()
         print(yes.strip())
@@ -1232,14 +1462,27 @@ def main(argv):
     if argv[:1] == ["decide"]:
         p = argparse.ArgumentParser(prog="cos decide", description=__doc__,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-        p.add_argument("id")
-        p.add_argument("verdict", choices=VERDICTS)
+        p.add_argument("id", nargs="*", help="the item's id, then its verdict (approve, reject or note); with "
+                                             "--standing, one or more ids, each <id>@<the head you saw>")
         p.add_argument("--reason", default="")
+        p.add_argument("--standing", action="store_true", help="approve each ready PR to merge when verified")
+        p.add_argument("--sha", help="with --standing and one id, the whole head you saw (40 hex digits)")
         a = p.parse_args(argv[1:])
+        if not (a.id if a.standing else len(a.id) == 2 and a.id[1] in VERDICTS):
+            p.error(f"give an id and a verdict ({', '.join(VERDICTS)}), or --standing and ids")
+        if a.sha is not None and not a.standing:
+            p.error("--sha goes with --standing")
+        # Each standing approval names the head the human saw: <id>@<sha>, or --sha with one id.
+        heads = [(i.rpartition("@")[0], i.rpartition("@")[2]) if "@" in i else (i, a.sha) for i in a.id]
+        if a.standing and (a.sha is not None and len(a.id) != 1 or not all(sha for _, sha in heads)):
+            p.error("--standing names the head you saw: <id>@<sha> or --sha <sha> with one id")
         if not agent():
             report(redeliver())
-        code, text = decide(a.id, a.verdict, a.reason)
-        print(text, file=sys.stdout if code == 0 else sys.stderr)
+        code = 0
+        for qid, sha in heads if a.standing else [(a.id[0], None)]:
+            got, text = decide(qid, "approve" if a.standing else a.id[1], a.reason, shown=sha, standing=a.standing)
+            print(text, file=sys.stdout if got == 0 else sys.stderr)
+            code = max(code, got)
         return code
     p = argparse.ArgumentParser(prog="cos queue", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--json", action="store_true", help="print the items as JSON")

@@ -88,6 +88,7 @@ case "$1" in
        [ -e "$STUB/tasks/$5" ] && { echo "ledger: Task $5 exists." >&2; exit 1; }
        echo todo >"$STUB/tasks/$5" ;;
   show) [ -e "$STUB/ledger-down" ] && exit 1
+        [ "$3" = --json ] && [ -e "$STUB/history.$2.json" ] && { cat "$STUB/history.$2.json"; exit 0; }
         [ -e "$STUB/tasks/$3.json" ] && { cat "$STUB/tasks/$3.json"; exit 0; }
         [ -e "$STUB/tasks/$3" ] || { echo '{"error": "unknown_task"}' >&2; exit 1; }
         printf '{"state":"%s","lead":"%s"}\n' "$(cat "$STUB/tasks/$3")" "$3"; exit 0 ;;

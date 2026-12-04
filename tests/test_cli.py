@@ -772,7 +772,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
         for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES",
-                    "COS_AUTO_CANARY"):
+                    "COS_AUTO_CANARY", "COS_AUTO_MERGE"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
@@ -782,9 +782,10 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos failover --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs the canary: on (default)\n", got.stdout)
+        self.assertIn("cos serve runs cos merge-verified --auto: on (default)\n", got.stdout)
         (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
                                                              '"auto_failover": "off", "auto_promises": "off", '
-                                                             '"auto_canary": "off"}')
+                                                             '"auto_canary": "off", "auto_merge": "off"}')
         # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
@@ -799,10 +800,12 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos failover --auto: off (machine.json auto_failover)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
         self.assertIn("cos serve runs the canary: off (machine.json auto_canary)\n", got.stdout)
+        self.assertIn("cos serve runs cos merge-verified --auto: off (machine.json auto_merge)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
         (self.state / "machine.json").write_text(LAPTOP)
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
         self.assertNotIn("the canary", got.stdout, "only the orchestrator runs the canary")
+        self.assertNotIn("merge-verified", got.stdout, "only the orchestrator merges when verified")
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],

@@ -88,7 +88,8 @@ def queue_size(_):
     items, problems, _, _ = review_queue.queue(read=([], objects))
     if problems:
         raise Unread("; ".join(problems))
-    return sum(i["kind"] in ("ready", "stalled") for i in items)
+    # A PR cos merge-verified merges (merging) waits on it, not the human.
+    return sum(i["kind"] in ("ready", "stalled") and not i.get("merging") for i in items)
 
 
 def reader():

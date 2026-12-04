@@ -1,5 +1,5 @@
 `tests/test_serve.py`: `cos serve` (`cos/serve.py`) against a stub `reason-network` and a temp state root: `--host-only` listening as `teammates` and `cos-actions` and running `cos doctor --alert` after its first wait (its pop-up sent) and none while the listeners start while it keeps running and runs no distill and no canary,
-and removes a canary stamp left from an orchestrator past,
+and removes the canary's and `cos merge-verified`'s stamps left from an orchestrator past,
 its supervised loops reading a stub `rex-agents`;
 `cos revive --auto` and `cos restart-stale --auto` running each tick by default, and `off` for either in `machine.json` stopping it at its next tick while the other runs and the process stays up;
 `cos watchdog --auto` running each tick and stopped by `machine.json`'s `auto_watchdog` `off` at its next tick while revive runs on;
@@ -16,6 +16,7 @@ the doctor,
 `cos watchdog --auto`,
 `cos failover --auto`,
 `cos promises --auto`,
+`cos merge-verified --auto`,
 `cos improve decisions`,
 distill and the canary (`COS_AUTO_RESTART=0`),
 stamping the day in `.distill-ran`,

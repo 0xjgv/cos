@@ -32,6 +32,10 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
+# cos merge-verified's note that ends a standing approval (standing-lapsed:<seq>: why): a PR decided before it is the
+# human's to decide again.
+LAPSED = "standing-lapsed:"
+BAD_PR = "is not a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more"
 # A pasted log can be a request's text: its FIRED item carries this much of it, then points at `ledger show`.
 TEXT_MAX = 2000
 
@@ -193,6 +197,8 @@ def cmd_set(store, a):
             closed = s.tasks[req]["state"]
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
+        # The one form cos merge-verified, cos queue and cos decide judge a PR by (human.pr_ref).
+        need(not fields.get("pr") or human.pr_ref(fields["pr"]), "bad_pr", f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
@@ -318,6 +324,12 @@ def cleared(store, tid, item):
     return False
 
 
+def repo_of(url):
+    """<owner>/<repo>, lowercase, of a GitHub PR URL (human.pr_ref); "" for anything else."""
+    ref = human.pr_ref(url)
+    return f"{ref[0]}/{ref[1]}".lower() if ref else ""
+
+
 def under_chief(store):
     """Whether a process <ledger>/chief.json records runs this one: the chief's own hooks run under it, and a lead,
     another session or a pane does not."""
@@ -336,6 +348,17 @@ def cmd_decide(store, a):
         need(a.dialog and cleared(store, a.dialog, a.id) and under_chief(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
+    # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
+    need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
+         and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "
+                                              "--sha <its 40-hex head> --pr <its URL> --base <its base branch>.")
+    need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
+         "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
+    need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
+    # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one.
+    need(not a.standing or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
+         f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
+         "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -347,7 +370,22 @@ def cmd_decide(store, a):
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
         if a.verdict != "note" and a.sha:
-            need(not any(e.get("kind") == "decision" and e.get("item") == a.id
+            # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
+            # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse
+            # (standing-lapsed:<its seq>:) reopens each head of its PR decided before that lapse: the human's to
+            # decide again (cos queue lists it).
+            pr = a.kind in ("ready", "stalled")
+
+            def same(e):
+                if not pr:
+                    return e.get("item") == a.id
+                return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
+                    and (not e.get("pr") or not a.pr or human.pr_id(e["pr"]) == human.pr_id(a.pr))
+            approvals = {str(e.get("seq")): e for e in events if e.get("kind") == "decision" and e.get("standing")}
+            since = max((e.get("seq", 0) for e in events if pr and e.get("kind") == "say" and e.get("task") == task
+                         and str(e.get("text")).startswith(LAPSED)
+                         and same(approvals.get(e["text"][len(LAPSED):].split(":", 1)[0]) or {})), default=0)
+            need(not any(e.get("kind") == "decision" and e.get("seq", 0) > since and same(e) and not e.get("standing")
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
@@ -355,7 +393,9 @@ def cmd_decide(store, a):
         e = store.append(events, torn, {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
                                         "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id,
                                         "item_kind": a.kind, "verdict": a.verdict, "reason": a.reason or "",
-                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {})})
+                                        "sha": a.sha or "", **({"n": a.answer} if a.answer is not None else {}),
+                                        **({"pr": a.pr} if a.pr else {}),
+                                        **({"standing": True, "base": a.base} if a.standing else {})})
         written = [e]
         if a.answer is not None:
             written.append(store.append(events + written, 0, {
@@ -532,7 +572,8 @@ def render_event(e):
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
             "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
-            "decision": lambda: f"decision {e.get('verdict')} {e.get('item')}" + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
+            "decision": lambda: f"decision {e.get('verdict')}{' standing' * bool(e.get('standing'))} {e.get('item')}"
+                                + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
                                 + (f": {e['reason']}" if e.get("reason") else "")}.get(k)
     text = body() if body else f"{k} " + (e.get("text") or "")
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
@@ -604,7 +645,13 @@ def parser():
         A("--tell", metavar="NAME", help="also open an item for NAME, keyed decision:<id>#<seq>, holding --text"),
         A("--text", help="the message --tell's item holds"),
         A("--dialog", metavar="TOOL_USE_ID", help="the chief's dialog hook only"),
-        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"))
+        A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"),
+        A("--standing", action="store_true",
+          help="approve a ready PR to merge when verified, at a later head that only merges its base too (cos "
+               "merge-verified): with its full --sha, --pr and --base, its repo on the merge list (machine.json's "
+               "merge_repos)"),
+        A("--pr", help="the PR URL of a ready or stalled item, which a --standing approval approves"),
+        A("--base", help="the base branch a --standing approval approves"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))
