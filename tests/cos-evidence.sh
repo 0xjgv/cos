@@ -332,6 +332,11 @@ unasked: R3 (removed): an empty page ends the sync"
 briefcheck "(none)"
 evidence
 rules "no rule" "rules: 0 asked, 0 unasked"
+briefcheck $'- R2: a 404 drops the row | UNASKED \r'
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
+rules "trailing blanks and a CR" "rules: 0 asked, 1 unasked
+unasked: R2 (assumption): a 404 drops the row"
+evidence
 rm "$bcf"
 refuses "no brief check file" "cos-evidence: a: rules: no brief check file at 1111111: $bcf"
 briefcheck "(none)"

@@ -122,6 +122,7 @@ else
     done
     is_asked='^- R[0-9]+: .+ [|] asked by: .+$' is_unasked='^- (R[0-9]+): (.+) [|] UNASKED$' section= asked=0 unasked=0
     while IFS= read -r line; do
+      line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
       if [[ $line == "## "* ]]; then
         section=$line
       elif [[ $section != "## Rules" || $line =~ ^[[:space:]]*$ || $line == "(none)" ]]; then
