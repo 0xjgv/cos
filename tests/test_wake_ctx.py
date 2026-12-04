@@ -278,6 +278,25 @@ class OfferTests(unittest.TestCase):
                          [(A, "offline", "no ack"), (B, "offline", "no ack"), (C, "active", None)])
 
 
+@unittest.skipUnless(durable_harness.python_argv(), "neither restate-sdk nor uv is installed")
+class OwnerOfferTests(unittest.TestCase):
+    PR = {"subscribers": [entry(A), entry(B)], "last": last(),
+          "wakes": {K: record(packet="P", phase="offered", to=A, gen="g1", at=iso(0), tried=[], sent={A: 0})}}
+    ARG = {"pr": URL, "key": K, "gen": "g1", "packet": "P", "next": "none", "s": None, "person": "me",
+           "pane": "block:c1", "cwd": "/w"}
+
+    def test_an_offer_goes_only_while_its_key_is_current_offered_to_its_session_and_not_declined(self):
+        declined = copy.deepcopy(self.PR)
+        declined["subscribers"][0]["status"] = "declined"
+        flagless, other = copy.deepcopy(self.PR), copy.deepcopy(self.PR)
+        flagless["last"]["flags"] = []
+        other["wakes"][K]["to"] = B
+        for why, pr, sent in (("live", self.PR, True), ("a read with no flags", flagless, False),
+                              ("its session declined", declined, False), ("offered to another", other, False)):
+            with self.subTest(why):
+                self.assertEqual(run("owner_offer", {"me": A, "pr": pr, "arg": self.ARG}), sent)
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] in (["drive"], ["shared_reads"], ["owner_offer"]):
         sys.path.insert(0, str(ROOT))

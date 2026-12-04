@@ -120,8 +120,8 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     footer naming next) to the session in pane, resuming it in cwd when it is gone, and reports the reply: delivered
     or resumed as delivered (resumed as started too), failed as failed (deliver failed), unknown or none as unread.
     Its last reply is kept as delivery. delivered: true is a wake the SessionStart hook printed: it is recorded and
-    nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued, or offered
-    again) is dropped."""
+    nothing is sent or reported. An offer the PR no longer holds live (answered since it was queued, offered again,
+    its key no longer the current one, or its session declined) is dropped."""
     session_key(ctx.key(), "offer")
     url, key, gen, packet, nxt, s = (arg.get(k) for k in ("pr", "key", "gen", "packet", "next", "s")) \
         if isinstance(arg, dict) else (None,) * 6
@@ -137,9 +137,12 @@ async def offer(ctx: restate.ObjectContext, arg: dict) -> None:
     if arg.get("delivered"):
         ctx.set("prs", {**prs, url: dict(e, wake={"key": key, "at": now})})
         return
-    rec = wakes_of(await ctx.object_call(pr_get, key=url, arg=None)).get(key) or {}
+    state = await ctx.object_call(pr_get, key=url, arg=None)
+    rec = wakes_of(state).get(key) or {}
+    entry = next((s for s in subscribers(state) if s["owner"] == me), None)
     # shortcut: a wake answered after this read is still sent; serializing answer and send at the host would close it.
-    if (rec.get("phase"), rec.get("gen")) != ("offered", gen):
+    if current(state) != key or (rec.get("phase"), rec.get("gen"), rec.get("to")) != ("offered", gen, me) \
+            or not entry or entry["status"] == "declined":
         return
     ctx.set("prs", {**prs, url: dict(e, offer={"key": key, "gen": gen, "packet": packet, "next": nxt, "at": now})})
     ci = effects.ci_round(e.get("ci"), url, me, s) if s else None

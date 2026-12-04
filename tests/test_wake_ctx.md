@@ -12,3 +12,4 @@ a read offering the wake to a reader whose delivery failed once its backoff is u
 the packet's footer naming the candidate the handoff would take, not one backed off;
 a read and a retry timer offering the wake to the candidate that missed it fewer times first;
 and an ack timer's handoff passing over a reader whose ack delay ran out, which goes `no ack`.
+`Owner.offer` sending only while its key is the current one, offered to its own session with its `gen`, and that session has not declined.
