@@ -219,16 +219,19 @@ evidence
 # The local check: with a check field, a passing cos check log for that command at the PR head.
 jq '.fields.check = "make test"' "$tmp/task.json" >"$tmp/t" && mv "$tmp/t" "$tmp/task.json"
 clog="$wt/.cos/check/$sha.log"
-checklog() {  # checklog <command> <exit>: the log cos check writes at the PR head
+checklog() {  # checklog <command> <exit> [<sha>]: the log cos check writes at the PR head, its header naming sha
   mkdir -p "${clog%/*}"
   printf '# sha: %s\n# tree: t\n# command: %s\n# host: h\n# started: 2026-12-01T12:00:00Z\nok\n# exit: %s wall_seconds: 42\n' \
-    "$sha" "$1" "$2" >"$clog"
+    "${3:-$sha}" "$1" "$2" >"$clog"
 }
 refuses "no check log" "cos-evidence: a: check: no passing make test log at 1111111; run cos check"
 checklog "make test" 1
 refuses "red check log" "cos-evidence: a: check: make test failed at 1111111; see $clog"
 checklog "make ci" 0
 refuses "check log for another command" "cos-evidence: a: check: $clog is for another command, not make test; run cos check"
+# A passing log of another head, copied to where cos check writes this one's.
+checklog "make test" 0 2222222222222222222222222222222222222222
+refuses "check log for another head" "cos-evidence: a: check: $clog is for another head, not 1111111; run cos check"
 checklog "make test" 0
 got=$("$root/bin/cos-evidence" a) || fail "green check log: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
@@ -428,7 +431,7 @@ refuses "a commit of the lead's own since the answer" "$(none claude "${own:0:7}
 at "$buried" "$base"
 refuses "a commit of the lead's own under a base merge" "$(none claude "${buried:0:7}")"
 at "$merged" 2222222222222222222222222222222222222222
-unjudged "a base commit the worktree lacks" "${change:0:7}" merge-base
+unjudged "a base commit the worktree lacks" "${change:0:7}" rev-parse
 at "$second" "$onbase"
 refuses "an answer at the head's second parent, not on its first-parent line" "$(none claude "${second:0:7}")"
 reviewed "{model: \"gpt-6.2-astra\", head: \"$dropped\"}"

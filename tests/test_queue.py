@@ -700,6 +700,41 @@ class Queue(unittest.TestCase):
         self.append(kind="set", task="g", fields={"standing": "true"})
         self.assertIn("cos-x:ready:g", self.cos("queue").stdout)
 
+    def test_a_lapsed_approval_keeps_its_pr_in_the_queue_with_why_until_the_human_decides_it(self):
+        seq = self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                          item_kind="ready", verdict="approve", reason="", sha="0" * 40, standing=True)
+        self.append(kind="say", task="r", text=f"standing-lapsed:{seq}: its lead committed 1111111")
+
+        def rows(qid):
+            """qid's row in cos queue and the line under it."""
+            lines = self.cos("queue").stdout.splitlines()
+            n = next(n for n, line in enumerate(lines) if f" {qid} " in line)
+            return lines[n].split("  ", 4)[-1], lines[n + 1]
+        why = "    approval lapsed: its lead committed 1111111"
+        self.assertEqual(rows("cos-x:ready:r"), ("merge #1 PR 1 (review APPROVED, checks SUCCESS)", why))
+        # A review thread opened as well: not ready, and flagged, it stays, with why.
+        self.prs["r"].update(ready=False, review="REVIEW_REQUIRED", flags=["review-threads"])
+        self.sync()
+        self.assertEqual(rows("cos-x:stalled:r"), ("not ready: #1 PR 1 (review REVIEW_REQUIRED, checks SUCCESS)", why))
+        item = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:stalled:r")
+        self.assertEqual(item["lapsed"], "its lead committed 1111111")
+        # The human decides it: it leaves the queue, and at its next head, ready again, it is a ready PR with no why.
+        self.decide("cos-x:stalled:r", "reject", "--reason", "answer the thread")
+        self.assertNotIn("cos-x:stalled:r", self.cos("queue").stdout)
+        self.prs["r"].update(sha="9" * 40, ready=True, review="APPROVED", flags=[])
+        self.sync()
+        self.assertEqual(rows("cos-x:ready:r")[0], "merge #1 PR 1 (review APPROVED, checks SUCCESS)")
+        self.assertNotIn("approval lapsed", self.cos("queue").stdout)
+
+    def test_a_pr_after_another_off_the_merge_list_is_left_out_of_the_chiefs_question_but_stays_in_cos_queue(self):
+        # Off the merge list, h, after r, offers no merge at all: a question of Hold alone, which the dialog refuses.
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
+        for task, n in (("g", 2), ("r", 1)):
+            self.append(kind="set", task=task, fields={"held": str(n) * 40})
+        self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.asked("p1")],
+                         ["cos-x:ask:#13]", "cos-x:ask:#15]"])
+        self.assertIn("cos-x:ready:h", self.cos("queue").stdout)
+
     def test_a_pr_whose_tasks_history_cannot_be_read_is_listed_as_undecided(self):
         # r's live standing approval is in its history: unread, r is listed for the human to decide, as every other PR
         # is, not as merging when verified.
@@ -1394,14 +1429,12 @@ class Questions(unittest.TestCase):
                                             "with your words as the reason. [cos cos-x:ready:r]")
         self.assertEqual([o["label"] for o in after["options"]], ["Merge when verified @1111111", "Hold"])
         self.assertEqual(review_queue.MERGE.fullmatch("Merge when verified @1111111")[1], "1111111")
-        # Merge when verified only for a ledger's PR whose repo the list beside the ledger names: off it, an after=
-        # PR offers no merge at all.
+        # Merge when verified only for a ledger's PR whose repo the list beside the ledger names.
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
         for item, labels in ((dict(ready, repo="o/r"), ["Merge #1 @1111111", "Merge when verified @1111111", "Hold"]),
-                             (dict(ready, repo="o/x"), ["Merge #1 @1111111", "Hold"]),
-                             (dict(ready, repo="o/x", after="g"), ["Hold"])):
+                             (dict(ready, repo="o/x"), ["Merge #1 @1111111", "Hold"])):
             q, = review_queue.questions([dict(item, dir=str(tmp / "cos-x"))])
             self.assertEqual([o["label"] for o in q["options"]], labels)
         self.assertEqual([q["question"] for q in got], [

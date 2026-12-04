@@ -278,6 +278,7 @@ as it records every decision ([Only the human decides](#only-the-human-decides))
 with that PR's URL (`--pr`),
 its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
 Only a PR whose repo is on the merge list takes one: `merge_repos` in the `machine.json` beside the ledger, `<owner>/<repo>` names joined by commas, which `cos machine --write --merge-repos <owner>/<repo>,...` writes and `off` empties.
+That is the `machine.json` of the state root the ledger is found under: a ledger linked into it from elsewhere takes the root's list, never the one beside its target.
 The list is empty until you write it, and it never admits a Corgea repo (owner `Corgea`, in any case): a write that names one is refused with one line and writes nothing.
 Only you add a repo to it: a write that adds one passes the same human check as a decision and, inside an agent, is refused with one line and writes nothing, while anyone may remove one or write `off`.
 Off the list the question and `cos queue --serve` offer no Merge when verified,
@@ -294,12 +295,16 @@ A reject of it, or any later reject of yours of that same queue item, ends it, a
 Its merge ends it too, so the task's next PR is yours to decide.
 To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
 A PR held by its after= field (a task whose PR has not merged) offers `Merge when verified @<sha7>` (on the merge list) and `Hold`, but no merge now; `cos decide` takes no other approve of it.
+Off the merge list it offers no merge at all, so the chief leaves it out of its questions until that PR merges, and `cos queue` still lists it.
 `cos merge-verified --auto`,
 which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
 merges the PR later at its head H' as Restate last read it,
 once it is verified there: the PR ready and MERGEABLE,
 the after= task's PR merged,
 its check log and `cos evidence` passing at H' (read, never rerun),
+`cos evidence` on a reviewer's answer (its `independent review:` line),
+never on the chief's `review_waived` alone,
+which lapses the approval so you merge it yourself,
 and H' keeping the approval at the approved head H,
 by merging only its base since.
 H' keeps it when H is in H', each commit on H''s first-parent line back to H is a merge of two parents whose second is in the base commit B, and each such merge is git's merge of its parents and nothing more.
@@ -308,34 +313,46 @@ Each path merge-tree reports conflicted is a text file (no NUL byte) of one regu
 P1,
 P2 and C,
 and C holds both parents' line edits from that merge-base,
-applied together (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned against the repo's config).
-Those edits may not overlap: both changing one base line, or both inserting at one place, voids, while edits to adjacent lines, which git calls a conflict, are both applied in base order.
-Anything else voids too, naming the merge and the path: a mode or type change, a file that is not text, a path one side deleted or both added, or parents with two merge-bases.
+applied together (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned).
+Those edits may not overlap: both changing one base line, or both inserting at one place, voids, while edits to adjacent lines, which git calls a conflict, are both applied in base order, unless that runs a line one side left with no newline at its end into the next.
+Anything else voids too, naming the merge and the path: a mode or type change, a file that is not text, a path one side deleted or both added, parents with two merge-bases, or a conflict git names no file for (a directory renamed to more than one place).
 So a merge that resolves a conflict beside the PR's change by keeping both keeps the approval; one that resolves a conflict any other way, edits any path, or moves a line lapses it.
-Git reads attributes from the empty tree there, not from the lead's worktree, so a `.gitattributes` the lead writes picks no merge driver.
+Git judges each merge in a bare repo of the verifier's own,
+deleted after,
+whose objects are the lead's repo's (`objects/info/alternates`): it reads no system,
+global or lead config and no `info/attributes`,
+and attributes come from the empty tree,
+so nothing the lead writes (a `.gitattributes`, `.git/info/attributes`, a `merge.<driver>` in its config) picks a merge driver or shapes a diff.
 B is the base commit Restate read with H' (`base_sha`, from the GitHub read that gave the head), never what the lead's `origin` serves, which the lead may point anywhere.
 It fetches the PR's head and base into the lead's worktree as `refs/cos/verify/<n>/head` and `base` (no `FETCH_HEAD`, `origin/*` untouched) for their objects, and waits while that read names no base commit or the fetch did not bring it.
 `cos merge-verified --covers <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory, its base `origin/HEAD` unless `--base` names one;
-it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage or a git failure, and writes nothing but the objects merge-tree stores.
+it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage or a git failure, and writes nothing in that repo.
 `cos evidence` takes a reviewer's answer at an earlier head by the same rule.
-Right before it merges it reads the task (held=, its PR, after=), the approval (its repo still on the list) and the PR on GitHub (open, ready, at H') again, and waits on any change but another base, open review threads or changes requested, which lapse it.
-That GitHub read is whole or it waits: a failed `gh` call, or an answer with errors, though it holds a ready PR.
+Right before it merges it reads the task (held=, its PR, after=), the approval (its repo still on the list) and the PR on GitHub (open, ready, at H', its base at B) again, and waits on any change but another base, open review threads or changes requested, which lapse it.
+That read lapses it too when GitHub names the PR in another repo than the task's: GitHub follows a moved repo's old name, so a repo moved off the list, to Corgea say, is caught there.
+That GitHub read is whole or it waits: a failed `gh` call, an answer with errors, though it holds a ready PR, or more review threads than its one page of 100 holds.
 A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
-It merges as `cos decide` does, at H' alone (`--match-head-commit`), then tells the lead and you, naming H, H' and the merge method.
+It merges as `cos decide` does, at H' alone (`--match-head-commit`), then reads the PR again and, once GitHub reads it merged at H', tells the lead and you, naming H, H' and the merge method.
+A merge GitHub takes but has not made, a merge queue's, waits as `queued to merge`: no run merges it again while that is its latest wait at H', and the first to read it merged at H' records the merge (method `merge queue`).
 It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or the check log is not yet written at H', or a git, gh or ledger call fails, `cos evidence`'s included.
 Each wait notes on the task what it waits on, `standing-waits:<seq>@<sha7>: <why>`, when that changed since its latest such note: a failed call's note names what failed without the call's own words, which change from run to run and go to stderr alone.
 The approval lapses when the task names another PR,
+GitHub names it in another repo,
 the PR another base,
 on a commit of the lead's own,
 a merge of anything but the base or one that changes the PR's own change or anything the base did not,
 a task with no check field (nothing verifies it),
 failing evidence or check at H',
+evidence that passes on a waiver alone,
 the chief's held= at H',
 open review threads or changes requested,
 or a closed PR: `cos merge-verified` asks you why (key `standing-lapsed:<seq>`),
 then notes `standing-lapsed:<seq>` on the task,
 which ends the approval,
-and the PR is back in `cos queue` as a ready PR.
+and the PR is back in `cos queue`,
+ready or not,
+with `approval lapsed: <why>` on its own line under its row,
+until you decide it or it closes.
 A failed ask prints one line to stderr and ends nothing, so the next run asks again.
 `cos merge-verified --dry-run` prints each task's verdict, and why, and writes and merges nothing, so an agent may run it too.
 It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
@@ -1460,7 +1477,7 @@ and a read-only object store refuses a clean base merge.
 The lead commits, then runs `cos check` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.
 `cos check` refuses a dirty worktree, runs the command from the worktree root and writes `.cos/check/<sha>.log`: a header with the `sha`, `tree`, `command`, `host` (`uname -srm`) and `started` time, the command's output, then `# exit: <n> wall_seconds: <s>`.
 A check that moves `HEAD` or leaves the worktree dirty fails, since the SHA would not name what ran.
-`cos evidence` refuses a PR head with no such log, a red one, or one for another command.
+`cos evidence` refuses a PR head with no such log, a red one, one for another command, or one whose `# sha:` header names another head.
 A passing log proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).

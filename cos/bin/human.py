@@ -81,10 +81,11 @@ def not_human(terminal=True):
 
 def merge_repos(ledger):
     """The repos whose PRs cos may merge when verified, each <owner>/<repo> in lowercase: merge_repos, comma-separated,
-    in the machine.json beside the ledger directory ledger (the state root, for each of cos's ledgers), but never a
-    Corgea repo, listed or not; none when it is unset or cannot be read."""
+    in the machine.json beside the ledger directory ledger as found (the state root, for each of cos's ledgers; a
+    ledger linked there from elsewhere takes the root's, not the one beside its target), but never a Corgea repo,
+    listed or not; none when it is unset or cannot be read."""
     try:
-        listed = json.loads((Path(os.path.realpath(ledger)).parent / "machine.json").read_text()).get("merge_repos")
+        listed = json.loads((Path(os.path.abspath(ledger)).parent / "machine.json").read_text()).get("merge_repos")
     except (OSError, ValueError, AttributeError):
         return set()
     return repos(listed)

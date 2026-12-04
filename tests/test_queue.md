@@ -11,6 +11,8 @@ the chief never asking it,
 the human's reject sending it back and ending the approval,
 its next head a plain ready PR,
 and a `standing` field set by `ledger set` making nothing merging;
+a lapsed approval keeping its PR in `cos queue` with `approval lapsed: <why>` on its own line under the row (`lapsed` in `--json`), as a ready PR, then, not ready and flagged with a review thread, as a stalled one, until the human's reject takes it out, its next head a ready PR with no why;
+an after= PR off the merge list, which offers no merge, left out of the chief's question while `cos queue` lists it;
 a task whose history `ledger show` cannot read listed as undecided, with one stderr line, its standing approval unread, so not merging;
 a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers, which names o/r in every case but this) offered Merge and Hold alone, `cos decide --standing` refused with `not_listed` and nothing written, and a standing approval recorded while it was listed making nothing merging;
 and refused inside an agent with nothing written;
@@ -108,7 +110,7 @@ not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
 an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
-and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names (an after= one off it left Hold alone),
+and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma), never for no list, another repo or an entry that is no <owner>/<repo>, and never for a Corgea repo, listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.

@@ -7,32 +7,39 @@ usage: cos merge-verified [--auto] [--dry-run]
 
 An approval is the human's `ledger decide <task> approve --kind ready --sha H --pr <url> --base <branch> --standing`
 (cos decide --standing, cos queue --serve's Merge when verified, the chief's question) on a PR whose repo is on the
-merge list beside its ledger (machine.json's merge_repos, human.merge_repos, which never admits a Corgea repo; the
-ledger refuses one off it): the task's latest decision event with standing true, live while its repo stays listed,
-the task is open and its PR reads open, until a standing-lapsed:<seq> note on the task (ledger say), its merge's
-standing-merged:<seq> note or the human's later reject of the same queue item ends it. cos queue lists the task's PR
-as merging when verified while it is live. For each ledger and each open task with a live one, at the head H' Restate
-last read on its PR (PR.last), after fetching its head and base into the task's worktree as
-refs/cos/verify/<n>/head and base (no FETCH_HEAD, origin/* untouched), its base commit B the one Restate read with H'
-(base_sha), never what the worktree's origin serves:
+merge list in the state root its ledger is found under (machine.json's merge_repos beside the ledger's path, a
+linked ledger's link, human.merge_repos, which never admits a Corgea repo; the ledger refuses one off it): the task's
+latest decision event with standing true, live while its repo stays listed, the task is open and its PR reads open,
+until a standing-lapsed:<seq> note on the task (ledger say), its merge's standing-merged:<seq> note or the human's
+later reject of the same queue item ends it. cos queue lists the task's PR as merging when verified while it is
+live. For each ledger and each open task with a live one, at the head H' Restate last read on its PR (PR.last),
+after fetching its head and base into the task's worktree as refs/cos/verify/<n>/head and base (no FETCH_HEAD,
+origin/* untouched), its base commit B the one Restate read with H' (base_sha), never what the worktree's origin
+serves:
   lapse  the task's pr not the PR approved, its base not the one approved, H' not keeping the approval at H
-         (survives), no check field, the check log at H' failed, cos evidence failing at H' (its independent review
-         included), held= at H', open review threads or changes requested, the PR closed
+         (survives), no check field, the check log at H' failed, cos evidence failing at H' (its check log's # sha:
+         header included) or passing on the chief's review_waived rather than a reviewer's answer (its independent
+         review), held= at H', open review threads or changes requested, the PR closed
   wait   the PR read stale or behind the fetched head, no B in that read or none the fetch brought, after= on a task
          whose PR has not merged, GitHub CONFLICTING or UNKNOWN, checks pending or failed, the review not done, the
          check log or the evidence not written at H' yet, a git, gh or ledger call that failed (one stderr line; cos
          evidence's included)
   merge  none of these, the PR ready, and, read again right before it, the task's held, pr and after, its live
-         approval (its repo still listed) and its PR on GitHub (open, ready, at H', a PR with no checks ready from
-         Restate's no_checks_since at H' as the poller reads it; a failed gh call or an answer with errors waits) as
-         judged, else a wait, or a lapse when GitHub reads another base, open review threads or changes requested: cos
-         decide's merge at H' (--match-head-commit H'), then a standing-merged:<seq> note on the task, an item for its
-         lead (sent to its session as cos decide sends one) and one for the human, each naming H, H' and the method
+         approval (its repo still listed) and its PR on GitHub (open, ready, at H', its base at B, its review threads
+         all on the one page read, a PR with no checks ready from Restate's no_checks_since at H' as the poller reads
+         it; a failed gh call or an answer with errors waits) as judged, else a wait, or a lapse when GitHub names the
+         PR in another repo than the task's (a moved repo), reads another base, open review threads or changes
+         requested: cos decide's merge at H' (--match-head-commit H'), then, once GitHub reads the PR merged at H', a
+         standing-merged:<seq> note on the task, an item for its lead (sent to its session as cos decide sends one)
+         and one for the human, each naming H, H' and the method
+A merge GitHub takes but has not made (its merge queue's) waits as "queued to merge"; while that is the latest wait
+noted at H', no run merges again, and the first to read the PR merged at H' records it (method "merge queue").
 A lapse wins over a wait, but for a stale read, a head past it or a check log not yet written. A lapse asks the human
 (key standing-lapsed:<seq>), then writes its note, which ends the approval: a failed ask ends nothing, so the next
-run asks again. The PR returns to cos queue to decide. A wait notes what it waits on, standing-waits:<seq>@<H' sha7>:
-why (a failed call's why without its own words, which change from run to run), only when that differs from the latest
-such note; cos queue and cos board show it. Evidence and the check log are read, never rerun.
+run asks again. The PR returns to cos queue to decide, its row saying why until the human decides it. A wait notes
+what it waits on, standing-waits:<seq>@<H' sha7>: why (a failed call's why without its own words, which change from
+run to run), only when that differs from the latest such note; cos queue and cos board show it. Evidence and the
+check log are read, never rerun.
 
 H' keeps the approval at H (survives) when H is in H', each commit on H''s first-parent line back to H is a merge of
 two parents whose second is in B, and each such merge C, of parents P1 and P2, is git's merge of them and nothing
@@ -41,16 +48,17 @@ path more or fewer), and each it reports conflicted is a text file (no NUL byte)
 100755) in P1 and P2's one merge-base, P1, P2 and C, holding in C both parents' line edits from that merge-base
 (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned), which
 must not overlap: both editing one base line, or both inserting at one place, overlaps, while edits to adjacent
-lines, which git calls a conflict, are both applied in base order. Anything else voids, naming the merge and the
-path. So a merge that resolves a conflict beside the PR's change by keeping both keeps it; one that resolves a
-conflict any other way, edits any path, or moves a line does not. Attributes come from no tree, so a .gitattributes
-in the lead's worktree picks no merge driver. cos evidence takes a review at an earlier head by the same rule
-(--covers).
+lines, which git calls a conflict, are both applied in base order, but for a line left with no newline at its end
+followed by another. A merge git conflicts on in no one file (a directory renamed to more than one place) voids, as
+does anything else, naming the merge and the path. So a merge that resolves a conflict beside the PR's change by
+keeping both keeps it; one that resolves a conflict any other way, edits any path, or moves a line does not. It is
+judged in a bare repo of the verifier's own, deleted after, whose objects are the lead's repo's: no system, global or
+lead config, no info/attributes, attributes from the empty tree, so nothing of the lead's picks a merge driver or
+shapes a diff. cos evidence takes a review at an earlier head by the same rule (--covers).
 
 --covers runs that rule alone, from git alone (no restate-server, ledger or human check), in the repo of the current
 directory, --base (a ref or oid, origin/HEAD unless given) as B: it prints keep: or void: and why, and exits 0 to
-keep, 1 to void, 2 on bad usage or a git failure (one stderr line); it writes nothing but the objects git merge-tree
-stores. Bare, it acts and prints each verdict; --auto (cos serve on the orchestrator, each minute, unless
+keep, 1 to void, 2 on bad usage or a git failure (one stderr line); it writes nothing in that repo. Bare, it acts and prints each verdict; --auto (cos serve on the orchestrator, each minute, unless
 machine.json's auto_merge is off) prints only what it did; --dry-run prints each verdict and writes (no note, no
 ask) and merges nothing, so anyone may run it (it still fetches each PR into refs/cos/verify/ of its task's
 worktree, and runs cos evidence). Bare or --auto, it refuses
@@ -66,7 +74,9 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import board
@@ -85,9 +95,16 @@ PASSED = re.compile(r"# exit: 0 wall_seconds: [0-9]+")
 # judge" is git failing on a review at an earlier head (--covers' exit 2).
 UNREAD = re.compile(r": gh pr view \S+ failed$|: stale: evidence at |: no open task$|: independent review: could not "
                     r"judge ", re.M)
-# The PR as the poller reads it, read again right before the merge.
-PR = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){...pr}}}\n"
-      + prstate.FRAGMENT)
+# cos evidence's line for a reviewer's answer; with none, it passed on the chief's waiver alone.
+REVIEWED = re.compile(r"^independent review: ", re.M)
+# The PR as the poller reads it, read again right before the merge and after it, and whether more review threads
+# follow the page it reads: the same field as the fragment's, so the same page.
+PR = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){...pr "
+      "reviewThreads(first:100){pageInfo{hasNextPage}}}}}\n" + prstate.FRAGMENT)
+# What a merge GitHub took but has not made waits on: a merge queue's run, say.
+QUEUED = "queued to merge"
+# The empty tree, which a merge's attributes come from.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 # A hunk header of git diff --unified=0, @@ -<start>[,<count>] +...: where it sits in the old text and how many of
 # its lines it removes (1 when it names no count).
 HUNK = re.compile(rb"@@ -(\d+)(?:,(\d+))? ")
@@ -103,22 +120,40 @@ class Wait(Exception):
         self.why = why
 
 
-def git(wt, *args, codes=(0,), timeout=effects.GIT_S, raw=False):
-    """(git's exit code, its stdout: bytes when raw, else text, a byte not UTF-8 replaced) in the worktree wt; Wait
-    for an exit code not in codes. Attributes come from the empty tree (git 2.42 on), not from a .gitattributes in the
-    lead's worktree, which could name a merge driver (union) that resolves a conflict for git merge-tree; a diff has
-    no context whatever GIT_DIFF_OPTS says, as edits asks."""
+def git(repo, *args, codes=(0,), timeout=effects.GIT_S, raw=False):
+    """(git's exit code, its stdout: bytes when raw, else text, a byte not UTF-8 replaced) in repo: a lead's worktree
+    (a path), with this process's environment, replace refs off; or the verifier's own repo (its environment, from
+    verifier), with that alone. Wait for an exit code not in codes."""
+    where, env = ([], repo) if isinstance(repo, dict) else \
+        (["-C", repo], dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1"))
     try:
-        done = subprocess.run(["git", "-C", wt, *args], capture_output=True, stdin=subprocess.DEVNULL,
-                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
-                                       GIT_GRAFT_FILE=os.devnull, GIT_DIFF_OPTS="--unified=0",
-                                       GIT_ATTR_SOURCE="4b825dc642cb6eb9a060e54bf8d69288fbee4904"), timeout=timeout)
+        done = subprocess.run(["git", *where, *args], capture_output=True, stdin=subprocess.DEVNULL, env=env,
+                              timeout=timeout)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise Wait(f"git {args[0]} failed", exc) from None
     if done.returncode not in codes:
         err = " ".join(done.stderr.decode(errors="replace").split())
         raise Wait(f"git {args[0]} failed", err[-300:] or f"exit {done.returncode}")
     return done.returncode, done.stdout if raw else done.stdout.decode(errors="replace")
+
+
+@contextmanager
+def verifier(wt):
+    """The environment of a bare repo of the verifier's own for one judgment, deleted after it: its objects are the
+    lead's repo's at wt (objects/info/alternates), and git merge-tree writes its own there. The lead's repo could
+    name a merge driver (its info/attributes, its config's merge.<driver>) or shape a diff (diff.algorithm), and so
+    resolve a conflict or move a line; here no system, global or lead config is read, no info/attributes exists, and
+    attributes come from the empty tree (git 2.42 on), not from any tree's .gitattributes."""
+    objects = git(wt, "rev-parse", "--path-format=absolute", "--git-path", "objects")[1].strip()
+    with tempfile.TemporaryDirectory(prefix="cos-verify-") as tmp:
+        home, own = Path(tmp, "home"), Path(tmp, "repo.git")
+        home.mkdir()
+        env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
+               "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_SOURCE": EMPTY_TREE}
+        # No template: nothing but the bare layout, so no info/attributes from a template directory either.
+        git(env, "init", "--quiet", "--bare", "--template=", str(own))
+        (own / "objects/info/alternates").write_text(objects + "\n")
+        yield dict(env, GIT_DIR=str(own))
 
 
 def commits(wt, s, head):
@@ -145,47 +180,57 @@ def commits(wt, s, head):
 
 
 def survives(wt, base, h, sha, name=None):
-    """None when head sha keeps the human's approval at h in the repo at wt, base the PR's base commit (name, else
-    base, in why); else why not. It keeps it when h is in sha, each commit on sha's first-parent line back to h is a
-    merge of two parents whose second is in base, and each such merge is git's merge of its parents (merged). Wait
-    when git fails."""
+    """None when head sha keeps the human's approval at h in the lead's repo at wt, base the PR's base commit, a ref
+    or oid (name, else base, in why); else why not. It keeps it when h is in sha, each commit on sha's first-parent
+    line back to h is a merge of two parents whose second is in base, and each such merge is git's merge of its
+    parents (merged), judged in the verifier's own repo. Wait when git fails."""
     name = name or base
     # A commit the repo does not hold is in no head: merge-base would fail on it (exit 128) rather than say so.
     missing, found = git(wt, "rev-parse", "--verify", "--quiet", f"{h}^{{commit}}", codes=(0, 1))
-    if missing or git(wt, "merge-base", "--is-ancestor", found.strip(), sha, codes=(0, 1))[0]:
+    if missing:
         return f"{h[:7]} is not in {sha[:7]}: its branch was rewritten"
-    h = found.strip()
-    # The first-parent line, not the commits the base lacks: once the PR merges, the base holds its commits too.
-    to, own, merges = sha, [], []
-    for row in git(wt, "rev-list", "--first-parent", "--parents", f"{h}..{sha}")[1].splitlines():
-        c, *parents = row.split()
-        if len(parents) == 1:
-            own.append(c)
-        elif len(parents) == 2 and not git(wt, "merge-base", "--is-ancestor", parents[1], base, codes=(0, 1))[0]:
-            merges.append((c, *parents))
-        else:
-            return f"merge {c[:7]} merges something other than {name}"
-        to = parents[0]
-    if own:
-        return f"its lead committed {own[-1][:7]}" + (f" and {len(own) - 1} more" if len(own) > 1 else "")
-    if to != h:
-        return f"{h[:7]} is not on {sha[:7]}'s first-parent line"
-    # Oldest first, so why names the first merge that went wrong.
-    for c, p1, p2 in reversed(merges):
-        why = merged(wt, c, p1, p2)
-        if why:
-            return why
+    h, oid = found.strip(), None
+    with verifier(wt) as v:
+        if git(v, "merge-base", "--is-ancestor", h, sha, codes=(0, 1))[0]:
+            return f"{h[:7]} is not in {sha[:7]}: its branch was rewritten"
+        # The first-parent line, not the commits the base lacks: once the PR merges, the base holds its commits too.
+        to, own, merges = sha, [], []
+        for row in git(v, "rev-list", "--first-parent", "--parents", f"{h}..{sha}")[1].splitlines():
+            c, *parents = row.split()
+            if len(parents) == 2:
+                # The base read in the lead's repo, which alone holds its refs, once a merge needs it.
+                oid = oid or git(wt, "rev-parse", "--verify", f"{base}^{{commit}}")[1].strip()
+            if len(parents) == 1:
+                own.append(c)
+            elif len(parents) == 2 and not git(v, "merge-base", "--is-ancestor", parents[1], oid, codes=(0, 1))[0]:
+                merges.append((c, *parents))
+            else:
+                return f"merge {c[:7]} merges something other than {name}"
+            to = parents[0]
+        if own:
+            return f"its lead committed {own[-1][:7]}" + (f" and {len(own) - 1} more" if len(own) > 1 else "")
+        if to != h:
+            return f"{h[:7]} is not on {sha[:7]}'s first-parent line"
+        # Oldest first, so why names the first merge that went wrong.
+        for c, p1, p2 in reversed(merges):
+            why = merged(v, c, p1, p2)
+            if why:
+                return why
     return None
 
 
-def merged(wt, c, p1, p2):
-    """None when commit c is git's merge of its parents p1 and p2 and nothing more, else why not, naming a path: each
-    path git merges cleanly (git merge-tree) as git merges it, with no path more or fewer, and each it conflicts on a
-    regular text file of one mode in p1 and p2's one merge-base, p1, p2 and c, holding both parents' line edits from
-    that merge-base (merge_lines)."""
-    out = git(wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", p1, p2, codes=(0, 1), raw=True)[1]
+def merged(v, c, p1, p2):
+    """None when commit c is git's merge of its parents p1 and p2 and nothing more, judged in the verifier's repo v,
+    else why not, naming a path: each path git merges cleanly (git merge-tree) as git merges it, with no path more or
+    fewer, and each it conflicts on a regular text file of one mode in p1 and p2's one merge-base, p1, p2 and c,
+    holding both parents' line edits from that merge-base (merge_lines). A conflict git names no file for (a
+    directory renamed to more than one place, say) leaves git no merge to match."""
+    code, out = git(v, "merge-tree", "--write-tree", "--name-only", "--no-messages", p1, p2, codes=(0, 1), raw=True)
     tree, *conflicted = [line for line in out.split(b"\n") if line]
-    want, got = entries(wt, tree), entries(wt, c)
+    if code and not conflicted:
+        return f"merge {c[:7]}: git's merge of its parents conflicts in no one file (a directory renamed to more than " \
+               "one place, say)"
+    want, got = entries(v, tree), entries(v, c)
 
     def say(path, why):
         return f"merge {c[:7]}: {path.decode(errors='replace')} {why}"
@@ -195,31 +240,35 @@ def merged(wt, c, p1, p2):
     if not conflicted:
         return None
     # Two merge-bases (each parent merged the other's earlier commit) leave no one base to merge lines from.
-    bases = git(wt, "merge-base", "--all", p1, p2, codes=(0, 1))[1].split()
+    bases = git(v, "merge-base", "--all", p1, p2, codes=(0, 1))[1].split()
     if len(bases) != 1:
         return say(conflicted[0], f"conflicts and its parents have {len(bases)} merge-bases")
-    trees = [entries(wt, x) for x in (bases[0], p1, p2)] + [got]
+    trees = [entries(v, x) for x in (bases[0], p1, p2)] + [got]
     for path in conflicted:
         found = [t.get(path) for t in trees]
         if None in found or len(set(mode for mode, _ in found)) > 1 or found[0][0] not in (b"100644", b"100755"):
             return say(path, "conflicts and is not a regular file of one mode in the merge-base, both parents and the "
                              "merge")
         ids = [oid.decode() for _, oid in found]
-        base, ours, theirs, mine = (git(wt, "cat-file", "blob", oid, raw=True)[1] for oid in ids)
+        base, ours, theirs, mine = (git(v, "cat-file", "blob", oid, raw=True)[1] for oid in ids)
         if any(b"\0" in text for text in (base, ours, theirs)):
             return say(path, "conflicts and is not text")
-        both = merge_lines(base, edits(wt, ids[0], ids[1]) + edits(wt, ids[0], ids[2]))
+        both = merge_lines(base, edits(v, ids[0], ids[1]) + edits(v, ids[0], ids[2]))
         if both is None:
             return say(path, "conflicts where both parents change the same lines")
-        if both != mine:
+        # A line one side leaves with no newline at its end, then a line of the other's: joined, a line neither wrote.
+        if any(not line.endswith(b"\n") for line in both[:-1]):
+            return say(path, "conflicts where a line with no newline at its end would run into the next")
+        if b"".join(both) != mine:
             return say(path, "is not both parents' changes applied to their merge-base")
     return None
 
 
-def entries(wt, tree):
-    """{path, as git quotes it: (mode, blob or commit id)} for each file and submodule in tree, a tree or commit."""
+def entries(v, tree):
+    """{path, as git quotes it: (mode, blob or commit id)} for each file and submodule in tree, a tree or commit, read
+    in the verifier's repo v."""
     found = {}
-    for line in git(wt, "ls-tree", "-r", "--full-tree", tree, raw=True)[1].split(b"\n"):
+    for line in git(v, "ls-tree", "-r", "--full-tree", tree, raw=True)[1].split(b"\n"):
         if line:
             meta, path = line.split(b"\t", 1)
             mode, _, oid = meta.split()
@@ -227,12 +276,12 @@ def entries(wt, tree):
     return found
 
 
-def edits(wt, a, b):
+def edits(v, a, b):
     """The line edits from blob a to blob b, each (start, end, lines): a's lines start to end (counted from 0, end
     excluded; start == end for an insertion before line start) replaced by lines. git diff's histogram diff, which
-    git merge-tree aligns lines by, with no context; each option that shapes a hunk is pinned against the repo's
-    config, so the lead's config moves no line."""
-    out = git(wt, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--unified=0",
+    git merge-tree aligns lines by, with no context, in the verifier's repo v; each option that shapes a hunk is
+    pinned on the command line too."""
+    out = git(v, "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--text", "--unified=0",
               "--inter-hunk-context=0", "--histogram", "--no-indent-heuristic", a, b, raw=True)[1]
     found, last = [], b""
     # Only hunks follow the first @@ header: a line in one is @@ (the next hunk), -, + or \ No newline at end of file.
@@ -252,9 +301,9 @@ def edits(wt, a, b):
 
 
 def merge_lines(base, changes):
-    """The text base with changes, both sides' line edits from it (edits), applied; None when the runs of base lines
-    the two sides edit overlap, an insertion by both at one place included. Runs that only touch, which git calls a
-    conflict, are fine, applied in base order: an insertion goes before a run that starts where it is."""
+    """The lines of the text base with changes, both sides' line edits from it (edits), applied; None when the runs of
+    base lines the two sides edit overlap, an insertion by both at one place included. Runs that only touch, which
+    git calls a conflict, are fine, applied in base order: an insertion goes before a run that starts where it is."""
     lines = io.BytesIO(base).readlines()
     out, at, last = [], 0, None
     for start, end, new in sorted(changes, key=lambda e: e[:2]):
@@ -262,12 +311,14 @@ def merge_lines(base, changes):
             return None
         out += lines[at:start] + new
         at, last = end, (start, end)
-    return b"".join(out + lines[at:])
+    return out + lines[at:]
 
 
 def verified(ledger, t, sha):
-    """None when the task's check log for its check field and its evidence pass at sha, else (lapse or wait, why);
-    Wait when cos evidence could not read the PR, the task or the repo."""
+    """None when the task's check log for its check field and its evidence pass at sha, the evidence on a reviewer's
+    answer (cos evidence's independent review), else (lapse or wait, why): the chief's review_waived passes cos
+    evidence, and the human, not cos, merges on a waiver. Wait when cos evidence could not read the PR, the task or
+    the repo."""
     f = t["fields"]
     wt = f.get("worktree") or ""
     if not f.get("check"):
@@ -287,9 +338,12 @@ def verified(ledger, t, sha):
         at = ""
     if not (isinstance(at, str) and len(at) >= 7 and sha.startswith(at)):
         return "wait", f"no evidence at {sha[:7]} yet"
-    ok, _, err = run(str(HERE / "cos-evidence"), t["id"], env=dict(os.environ, LEDGER_DIR=ledger), timeout=300)
-    if ok:
+    ok, out, err = run(str(HERE / "cos-evidence"), t["id"], env=dict(os.environ, LEDGER_DIR=ledger), timeout=300)
+    if ok and REVIEWED.search(out):
         return None
+    if ok:
+        waiver = next((line for line in out.splitlines() if line.startswith("review waived by ")), "none named")
+        return "lapse", f"cos evidence passes at {sha[:7]} on a waiver ({waiver}), not an independent review"
     if UNREAD.search(err):
         raise Wait("cos evidence could not read the PR, the task or the repo", err.strip().splitlines()[-1])
     return "lapse", f"cos evidence fails at {sha[:7]}: {(err.strip().splitlines() or ['no output'])[0]}"
@@ -358,8 +412,9 @@ def judge(ledger, t, after, d, s, objects):
 
 def recheck(env, t, after, d, s, objects):
     """None when task t (its held and pr fields, its after), the live approval d that covers it and its PR on GitHub
-    (open, ready, at s["sha"]), read again right before the merge, are as judge read them; why it lapses when GitHub
-    reads an objection to d (objection); else Wait."""
+    (in the repo approved, open, ready, at s["sha"], its base at s["base_sha"], its review threads all on the one page
+    read), read again right before the merge, are as judge read them; why it lapses when GitHub names the PR in
+    another repo or reads an objection to d (objection); else Wait."""
     found = effects.read_board(env)
     if found is None:
         raise Wait("not merged: the ledger read failed")
@@ -376,15 +431,27 @@ def recheck(env, t, after, d, s, objects):
     url = t["fields"]["pr"]
     # Read whole, unlike the poller's read, which keeps the rest of an answer with a GraphQL error (on its review
     # threads, say).
+    pr = pull(url, PR, "not merged: GitHub could not be read")
     try:
-        live = prstate.derive(pull(url, PR, "not merged: GitHub could not be read"))
+        live, more = prstate.derive(pr), pr["reviewThreads"]["pageInfo"]["hasNextPage"]
     except (KeyError, TypeError, AttributeError, ValueError):
         raise Wait("not merged: GitHub's answer is not a PR as asked") from None
     # A PR with no checks reads ready as the poller reads it: from when Restate first read this head with none.
     prstate.no_checks(live, board.last(objects, url) or {}, time.time())
+    # GitHub follows a moved repo's old name to its PR and names the repo it is in now, which the merge list and
+    # Corgea's exclusion, judged on the task's URL, never saw.
+    repo = review_queue.repo_of(url)
+    if review_queue.repo_of(live["url"]) != repo:
+        return f"GitHub reads its PR as {live['url'] or 'no URL'}, in another repo than {repo}, the one approved"
     objected = objection(d, live)
     if objected:
         return objected
+    if more is not False:
+        raise Wait("not merged: its PR has more review threads than one read of GitHub holds")
+    # A base reset since Restate's read could drop a commit the merges since H brought in.
+    if live["base_sha"] != s.get("base_sha"):
+        raise Wait(f"not merged: GitHub reads {live['base']} at {live['base_sha'][:7] or 'none'}, not "
+                   f"{(s.get('base_sha') or 'none')[:7]}, which it was judged against")
     if (live["sha"], live["state"], live["ready"]) != (s["sha"], "OPEN", True):
         raise Wait(f"not merged: GitHub reads it {live['state']} at {live['sha'][:7]}, "
                    f"{'ready' if live['ready'] else 'not ready'}"
@@ -410,8 +477,18 @@ def tell(ledger, env, t, text, key):
             review_queue.deliver(ledger, n, t, text, effects.live_workers())
 
 
-def act(ledger, env, t, d, s, verdict, why):
-    """Lapse or merge task t's approval d at s; the line saying what it did."""
+def landed(url, sha):
+    """Whether GitHub reads PR url merged at head sha; a read that fails is not yet."""
+    try:
+        pr = pull(url, PR, "")
+    except Wait:
+        return False
+    return pr.get("state") == "MERGED" and pr.get("headRefOid") == sha
+
+
+def act(ledger, env, t, d, s, verdict, why, queued=False):
+    """Lapse or merge task t's approval d at s, a merge recorded only once GitHub reads the PR merged at s["sha"]; or,
+    queued (GitHub took the merge on an earlier run and has made it since), record it. The line saying what it did."""
     url, head, sha, seq = t["fields"]["pr"], d["sha"][:7], s["sha"][:7], d["seq"]
     if verdict == "lapse":
         # The human is told first, the note that ends the approval written next: a failed ask (effects.ask's stderr
@@ -424,9 +501,15 @@ def act(ledger, env, t, d, s, verdict, why):
         if not ok:
             raise Wait("ledger say failed, so nothing lapsed: the next run tries again", err.strip())
         return f"lapsed {url} at {sha}: {why}"
-    merged, method = review_queue.merge({"pr": url, "sha": s["sha"]})
-    if not merged:
-        raise Wait("not merged: the merge failed", method)
+    if queued:
+        method = "merge queue"
+    else:
+        merged, method = review_queue.merge({"pr": url, "sha": s["sha"]})
+        if not merged:
+            raise Wait("not merged: the merge failed", method)
+        # gh pr merge exits 0 too when the branch's merge queue takes the PR, which may yet fail to merge it.
+        if not landed(url, s["sha"]):
+            raise Wait(QUEUED, "gh pr merge took it, and GitHub has not merged it yet")
     key = f"{review_queue.MERGED}{seq}"
     text = f"cos merge-verified merged {url} at {sha} ({method}) on the human's approval at {head}"
     ok, _, err = run("ledger", "say", t["id"], f"{key}: {text}", "--as", ACTOR, env=env)
@@ -485,7 +568,7 @@ def main(argv):
         prs = board.reads(objects, found["tasks"])
         for t, after, _, _ in effects.open_rows(found, prs):
             s = review_queue.matched(prs.get(t["id"]), (t.get("fields") or {}).get("pr"))
-            if s.get("state") not in ("OPEN", "CLOSED"):
+            if s.get("state") not in prstate.PR_STATES:
                 continue
             url = t["fields"]["pr"]
             where = f"{name} {t['id']} {url}"
@@ -497,9 +580,18 @@ def main(argv):
             d = review_queue.covering(ledger, t, events)
             if d is None or review_queue.noted(events, f"{review_queue.MERGED}{d['seq']}:"):
                 continue
+            # A merge GitHub took at this head on an earlier run (its merge queue's, say): never asked for again, it is
+            # recorded once GitHub reads it merged. Another merged PR is the human's or GitHub's, not this approval's.
+            queued = s["state"] != "CLOSED" and review_queue.waits(d, s["sha"], events) == f"waits on {QUEUED}"
+            if s["state"] == "MERGED" and not queued:
+                continue
             try:
-                verdict, why = judge(ledger, t, after, d, s, objects)
-                if verdict == "merge" and not a.dry_run:
+                if queued:
+                    verdict, why = ("merge", f"GitHub merged it at {s['sha'][:7]}") if landed(url, s["sha"]) \
+                        else ("wait", QUEUED)
+                else:
+                    verdict, why = judge(ledger, t, after, d, s, objects)
+                if verdict == "merge" and not (a.dry_run or queued):
                     objected = recheck(env, t, after, d, s, objects)
                     if objected:
                         verdict, why = "lapse", objected
@@ -507,7 +599,7 @@ def main(argv):
                     if not a.auto or a.dry_run:
                         print(f"{where}: {verdict}: {why}")
                 else:
-                    print(f"{where}: {act(ledger, env, t, d, s, verdict, why)}")
+                    print(f"{where}: {act(ledger, env, t, d, s, verdict, why, queued)}")
                     continue
             except Wait as exc:
                 print(f"cos merge-verified: {where}: wait: {exc}", file=sys.stderr)

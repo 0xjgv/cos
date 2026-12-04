@@ -29,6 +29,9 @@ No gh call and no write. Ranked:
               what cos merge-verified's latest note at its head says it waits on (waits on <why>),
               else not judged at <sha7> yet; it takes no approve, a reject sends it back (which
               ends a standing approval), and the chief never asks it
+An open PR whose standing approval lapsed (cos merge-verified's standing-lapsed:<seq>: why) is listed,
+lapsed set to why, until the human approves or rejects it: a ready item when ready, else a stalled one
+(not ready: ...), flagged or not; cos queue prints "approval lapsed: <why>" on its own line under it.
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -78,7 +81,8 @@ Claude Code's own record of the dialog, never from the model, and decides each t
 (dialog): an option approves with it; the human's own text approves an ask with it as the reason, or sends a ready
 PR back with it; Merge merges at the head the question showed; Merge when verified, offered only for a PR whose repo
 is on the merge list beside its ledger (machine.json's merge_repos, human.merge_repos), approves it standing at that
-head (the only merge an after= PR offers); Hold records nothing.
+head (the only merge an after= PR offers, so the chief leaves out an after= PR off the list until that PR merges);
+Hold records nothing.
 
 --next shows the first item in full (task, PR, the whole ask, its options, the recommended one first)
 and reads one keystroke: 1-9 approves with that option, Enter with the recommended one, a approves
@@ -322,13 +326,17 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             merging = d and waits(d, s["sha"], events)
             if verdicts(t["id"], s["sha"], env, events) & {"approve", "reject"} or d and not merging:
                 continue
+            # Why its approval lapsed, until the human decides it: listed, ready or not, flagged or not.
+            gone = None if d else lapsed(events)
             updated = prstate.epoch(s.get("updated_at") or "")
             if merging or s.get("ready"):
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merging when verified: {merging}" if merging
                     else f"merge {line}" + (f" after {after}" if after != "-" else ""), sha=s["sha"],
                     held=held(f, s["sha"]), title=title, after=None if after == "-" else after,
-                    base=s.get("base") or "", repo=repo_of(url), merging=merging)
+                    base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
+            elif gone:
+                add("stalled", t["id"], t, s.get("updated_at"), f"not ready: {line}", sha=s["sha"], lapsed=gone)
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:
                 add("stalled", t["id"], t, s.get("updated_at"), f"no GitHub activity: {line}", sha=s["sha"])
         except (KeyError, TypeError, AttributeError) as exc:
@@ -490,6 +498,22 @@ def live_standing(events):
     return None if ended or rejected else d
 
 
+def lapsed(events):
+    """Why the task's latest standing approval lapsed, as cos merge-verified's standing-lapsed:<its seq>: note among
+    the task's events says, until the human approves or rejects the task's PR after that note; else None."""
+    d = next((e for e in reversed(events) if e.get("kind") == "decision" and e.get("standing") is True), None)
+    if d is None:
+        return None
+    key = f"{LAPSED}{d.get('seq')}:"
+    note = next((e for e in reversed(events) if e.get("kind") == "say" and str(e.get("text")).startswith(key)), None)
+    if note is None:
+        return None
+    if any(e.get("kind") == "decision" and e.get("item_kind") in ("ready", "stalled")
+           and e.get("verdict") in ("approve", "reject") for e in events[events.index(note) + 1:]):
+        return None
+    return note["text"][len(key):].strip()
+
+
 def repo_of(url):
     """<owner>/<repo>, lowercase, of a GitHub PR URL; "" for anything else."""
     m = prstate.URL.search(url or "")
@@ -577,7 +601,8 @@ def stat(d):
 
 def show(items):
     lines = [f"{i['rank']:>2}. {i['id']}  {i['age']}  {i['task'] or '-'}  {i['pr'] or '-'}  {i['ask']}"
-             + (f"  ({stat(i['diff'])})" if i["diff"] else "") for i in items]
+             + (f"  ({stat(i['diff'])})" if i["diff"] else "")
+             + (f"\n    approval lapsed: {i['lapsed']}" if i.get("lapsed") else "") for i in items]
     return "\n".join(lines) or "queue empty: nothing needs you"
 
 
@@ -636,13 +661,15 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, standing=Fa
 
 def waiting(ledger):
     """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs neither held nor
-    merging when verified, read without Rex; with Restate down, its asks alone."""
+    merging when verified, nor after= ones off the merge list, which offer no merge until that PR merges, read without
+    Rex; with Restate down, its asks alone."""
     try:
         objects = board.read()
     except ingress.Error:
         objects = None
     return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
-            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"]))]
+            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
+                             and (not i["after"] or when_verified(i)))]
 
 
 def option_reason(options, i):
@@ -1234,7 +1261,7 @@ def shown(i, pos, total):
     lines = [f"{pos} of {total}  {i['id']}  {i['kind']}  {i['age']}  task {i['task'] or '-'}  PR {i['pr'] or '-'}"
              + (f"  {st['status']}: {st['detail']}" if st else "") + (f"  ({stat(i['diff'])})" if i["diff"] else "")
              + ("  held" if i.get("held") else ""),
-             i.get("text") or i["ask"]]
+             i.get("text") or i["ask"]] + ([f"approval lapsed: {i['lapsed']}"] if i.get("lapsed") else [])
     lines += [f"  {n}. {o}" + ("  (recommended: Enter)" if n == 1 else "")
               for n, o in enumerate((i.get("options") or [])[:9], 1)]
     if i["kind"] == "prompt":

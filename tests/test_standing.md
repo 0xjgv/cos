@@ -2,7 +2,10 @@
 a real ledger,
 a stub admin `/query` holding each PR's `last`,
 a `machine.json` beside the ledgers whose `merge_repos` lists o/r,
-stub `gh` (its GraphQL read of a PR, the merge's recheck, from `live/<n>`, failing on a marker file; `cos evidence`'s read of the PR's head, from `heads/<n>`, and base, from `bases/<n>` if it exists; its merge failing while `merge-fails` exists, printing it),
+each task's claude lead's consult of a gpt reviewer answered at its head in the teammate log under `COS_STATE` (its independent review),
+stub `gh` (its GraphQL read of a PR, the merge's recheck and its read after the merge, from `live/<n>`, `MERGED` once `merged-<n>` exists, failing on a marker file;
+`cos evidence`'s read of the PR's head, from `heads/<n>`, and base, from `bases/<n>` if it exists;
+its merge failing while `merge-fails` exists, printing it, else making `merged-<n>`, unless `merge-queues` exists, as a merge queue takes it),
 a stub `ledger` that fails `ask`,
 the history read `show <task> --json`,
 or `cos evidence`'s `show --json <task>`,
@@ -38,6 +41,13 @@ that GitHub read waiting, with one stderr line and nothing merged, when its answ
 a PR with no checks that Restate reads ready (its `no_checks_since` past the grace) merging, GitHub read with none too;
 an after= PR waiting until its first PR reads merged, then merging;
 `--auto` printing only what it did, two failed merges with different `gh` errors waiting with no merge recorded, noted once (`not merged: the merge failed`) while each run prints `gh`'s own words;
+a merge GitHub's merge queue takes (`gh pr merge` exiting 0, GitHub still reading the PR open) waiting, noted once as `queued to merge`, never merged again while GitHub reads it open, then recorded (`standing-merged:<seq>:`, `(merge queue)`) once GitHub and Restate read it merged;
+a review the chief waived, with no reviewer's answer, lapsing (`cos evidence passes at <sha7> on a waiver (...), not an independent review`), and a reviewer's answer beside the waiver merging;
+a check log at H' whose `# sha:` header names H lapsing on `cos evidence`'s `is for another head`;
+GitHub's last read waiting when more review threads follow its page (`hasNextPage`, which it asks for), or when it reads the base at another commit than the one judged, then merging once it reads that one;
+that read naming the PR in another repo (a moved one), Corgea's or another listed one, lapsing;
+a ledger linked into the state root from elsewhere judged by the root's merge list (none), not the one beside its target (o/r): nothing judged or merged;
+a `* merge=union` line in the lead's `.git/info/attributes`, or one naming a merge driver of the lead's config, leaving a conflict on the PR's own line a conflict, so a merge that keeps both lines or the PR's alone lapses;
 a `standing` field set by `ledger set` and a plain approve approving nothing;
 a refusal with an agent marker (`LEDGER_AS`, `CLAUDECODE`, `COS_ROLE`) or with restate-server unreachable, nothing merged;
 and a refusal with no terminal, or with `claude` above it, `--auto` too, while `--auto` with no terminal (as `cos serve` runs it) runs, and `--dry-run` runs for anyone: no terminal, `claude` above it, or `LEDGER_AS` set.
@@ -64,4 +74,10 @@ a conflicted path whose mode one side or the merge changes,
 or that both add,
 voids (`f conflicts and is not a regular file of one mode in the merge-base, both parents and the merge`),
 one holding a NUL byte voids (`f conflicts and is not text`),
-and parents with two merge-bases void (`f conflicts and its parents have 2 merge-bases`).
+parents with two merge-bases void (`f conflicts and its parents have 2 merge-bases`),
+a line the PR leaves with no newline at its end and one the base adds after it,
+run together,
+void (`f conflicts where a line with no newline at its end would run into the next`),
+and a merge git conflicts on in no one file (the base splits a directory evenly while the PR adds to it; exit 1, no conflicted path),
+though its tree is git's own,
+voids (`git's merge of its parents conflicts in no one file`).

@@ -48,6 +48,8 @@ if [[ -n $cmd ]]; then
     problem "check: no passing $cmd log at ${head:0:7}; run cos check"
   elif [[ $(grep -m 1 '^# command: ' "$log") != "# command: $cmd" ]]; then
     problem "check: $log is for another command, not $cmd; run cos check"
+  elif [[ $(head -n 1 "$log") != "# sha: $head" ]]; then
+    problem "check: $log is for another head, not ${head:0:7}; run cos check"
   elif [[ $(tail -n 1 "$log") =~ $pass ]]; then
     ran="check: $cmd passed at ${head:0:7} in ${BASH_REMATCH[1]}s"
   else
