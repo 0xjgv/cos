@@ -202,12 +202,17 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
     die "COS_LOAD_MAX must be a number above 0, the 1-minute load per core: '$load_max'"
   # A dry run launches nothing, so it previews the start whatever the load.
   if (( ! dry )); then
-    if read -r load cores below over < <(python3 -c 'import os, sys
-load, cores = os.getloadavg()[0], os.cpu_count() or 1
-below = float(sys.argv[1]) * cores
-print(f"{load:.2f}", cores, f"{below:.2f}".rstrip("0").rstrip("."), int(load >= below))' "$load_max" 2>/dev/null); then
+    # below, N in the promise's load<N, is the cap times the cores rounded up to 0.01, the one threshold the hold
+    # compares too, so the hold lifts exactly when the promise fires.
+    if read -r load cores below over < <(python3 -c 'import decimal, os, sys
+load, cores = os.getloadavg()[0], os.cpu_count()
+below = (decimal.Decimal(sys.argv[1]) * cores).quantize(decimal.Decimal("0.01"), decimal.ROUND_UP)
+below = format(below.normalize(), "f")
+print(f"{load:.2f}", cores, below, int(not load < float(below)))' "$load_max" 2>/dev/null); then
+      rerun=("${invoked_as[@]}" "${argv[@]}")
+      [[ -z ${COS_LOAD_MAX-} ]] || rerun=("COS_LOAD_MAX=$load_max" "${rerun[@]}")
       (( ! over )) || die "load $load on $cores cores is at or over COS_LOAD_MAX=$load_max a core ($below)
-cos-start: hold $lead as a promise that fires when the load drops below $below, and rerun its line then: ledger request --promise --when 'load<$below' -- $(sq "held: $(q "${invoked_as[@]}" "${argv[@]}")")"
+cos-start: hold $lead as a promise that fires when the load drops below $below, and rerun its line then: ledger request --promise --when 'load<$below' -- $(sq "held: $(q "${rerun[@]}")")"
     else
       echo "cos-start: this machine's load cannot be read, so COS_LOAD_MAX is not checked" >&2
     fi

@@ -73,13 +73,21 @@ rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.jso
 
 # A start holds while the 1-minute load is at or over COS_LOAD_MAX (3 by default) a core, 12 on the stub's 4 cores,
 # with the promise whose load<N trigger fires below it; a dry run previews it whatever the load.
-loaded() { local s; s=$(printf '%q ' "$root/bin/cos-start" a "${ok_args[@]}")
+# loaded <load> <cap> <N> [<the rerun line's prefix>]
+loaded() { local s; s=$(printf '%q ' ${4:+"$4"} "$root/bin/cos-start" a "${ok_args[@]}")
   printf '%s\n%s' "cos-start: load $1 on 4 cores is at or over COS_LOAD_MAX=$2 a core ($3)" \
     "cos-start: hold a as a promise that fires when the load drops below $3, and rerun its line then: ledger request --promise --when 'load<$3' -- 'held: ${s% }'"; }
 echo 12 >"$tmp/load"
 refuses "load at the cap" "$(loaded 12.00 3 12)" a "${ok_args[@]}"
 echo 60.56 >"$tmp/load"
-COS_LOAD_MAX=2.5 refuses "load over a set cap" "$(loaded 60.56 2.5 10)" a "${ok_args[@]}"
+# A cap set for the start stays on its rerun line, so the rerun holds against the cap the promise waited on.
+COS_LOAD_MAX=2.5 refuses "load over a set cap" "$(loaded 60.56 2.5 10 COS_LOAD_MAX=2.5)" a "${ok_args[@]}"
+# N is the cap times the cores rounded up to 0.01, and the hold compares the same N: held at 3.01, never below 0.01.
+echo 3.01 >"$tmp/load"
+COS_LOAD_MAX=.7515 refuses "load at a rounded cap" "$(loaded 3.01 .7515 3.01 COS_LOAD_MAX=.7515)" a "${ok_args[@]}"
+echo 0.5 >"$tmp/load"
+COS_LOAD_MAX=.001 refuses "a tiny cap" "$(loaded 0.50 .001 0.01 COS_LOAD_MAX=.001)" a "${ok_args[@]}"
+echo 60.56 >"$tmp/load"
 got=$("$root/bin/cos-start" a "${ok_args[@]}" 2>&1) && fail "load over the cap: started"
 eval "set -- ${got##*then: }"
 [[ $# -eq 7 && "$1 $2 $3 $4 $5 $6" == "ledger request --promise --when load<12 --" ]] ||

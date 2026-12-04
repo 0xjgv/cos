@@ -1,7 +1,7 @@
 # Sourced by each tests/cos-start-*.sh: the stubs, temp dirs and helpers they share. Each part sourcing it gets its own
 # temp dir, stub ingress and repo.
 set -euo pipefail
-unset LEDGER_DIR LEDGER_AS
+unset LEDGER_DIR LEDGER_AS COS_LOAD_MAX COS_QUEUE_MAX
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 
 root=$(cd "$(dirname "$0")/../cos" && pwd)

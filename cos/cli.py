@@ -360,6 +360,9 @@ HELP = (
             "refused before any change while COS_QUEUE_MAX PRs (5) wait on the human across every ledger "
             "(`cos queue`'s ready and stalled items): it names them and prints the rerun line; an unreadable queue "
             "only warns",
+            "refused before any change while this machine's 1-minute load is at or over COS_LOAD_MAX (3) a core: it "
+            "names the load and prints the promise on load<N, N the cap times the cores; an unreadable load only "
+            "warns, and --dry-run reads none",
             "refused before any change for a request's ID (req-<n>): start a task, then `ledger set <task> "
             "request=<req>`",
             "every lead is the poteto lead (`cos help profile` has its shape): its terms for its harness after the "
@@ -1108,6 +1111,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_LOAD_MAX            `cos start` refuses a new lead while the 1-minute load is at or over this much a core (3)
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30),
                           and with no write before `cos watchdog` tells a busy lead's chief
