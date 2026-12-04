@@ -762,32 +762,45 @@ def unasked(item):
     <worktree>/.cos/brief-check/<head>.md as cos evidence reads it: an UNASKED line is `- R<n>: <rule> | UNASKED` under
     `## Rules`, trailing blanks stripped. It names each id once, the first 3 each on one line and cut to 80
     characters, an ellipsis ending a cut one, and how many more its PR body holds; "" with none. When the lead's terms
-    ask for brief checks (cos evidence's gate) and none names this head, it says so; a lead whose terms predate them
-    gets "".
+    ask for brief checks (cos evidence's gate) and no file at this head lists its rules in a shape cos evidence takes
+    (none there, another head's, Rules empty or holding a line of another shape), it says so; a lead whose terms
+    predate them gets "".
     A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
     and head in the text."""
     fields = (item.get("t") or {}).get("fields") or {}
     brief, worktree = fields.get("brief") or "", fields.get("worktree")
     try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
-        gated = bool(brief) and ".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_text()
-    except (OSError, ValueError):
+        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+    except OSError:
         gated = False
-    if not (gated and worktree):
+    if not gated:
         return ""
+    missing = " No brief check names this head's rules."
+    if not worktree:
+        return missing
     try:
         lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode().split("\n")
     except (OSError, ValueError):
-        lines = []
+        return missing
     if lines[:1] != [f"# sha: {item['sha']}"]:
-        return " No brief check names this head's rules."
-    rules, section = {}, ""
+        return missing
+    rules, section, held = {}, "", 0
     for line in lines[1:]:
         line = line.rstrip()
         if line.startswith("## "):
             section = line
-        elif section == "## Rules" and (m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line)):
+        elif section != "## Rules" or not line:
+            continue
+        elif m := re.fullmatch(r"- (R[0-9]+): (.*\S.*) \| UNASKED", line):
+            held += 1
             rule = prstate.one_line(m[2])
             rules.setdefault(m[1], rule if len(rule) <= 80 else rule[:79] + "…")
+        elif line == "(none)" or re.fullmatch(r'- R[0-9]+: .*\S.* \| asked by: ".*\S.*"', line):
+            held += 1
+        else:
+            return missing
+    if not held:
+        return missing
     if not rules:
         return ""
     shown = list(rules.values())[:3]

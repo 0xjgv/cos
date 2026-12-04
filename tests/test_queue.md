@@ -133,12 +133,7 @@ its text showing the PR,
 base and whole head that approves,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
-A ready PR's question adds nothing for its rules when its task names no worktree or no brief,
-or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread),
-or the file at its head holds `(none)`,
-asked rules alone,
-an UNASKED line whose rule is blank,
-or an UNASKED line only under `## Writers`.
+A ready PR's question adds nothing for its rules when its task names no brief, or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread), or the file at its head holds `(none)`, asked rules alone, or an UNASKED line only under `## Writers`.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),
 never for no list,
 another repo or an entry that is no <owner>/<repo>,
@@ -147,3 +142,5 @@ listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
+A gated lead's question says ` No brief check names this head's rules.` when the file at its head has an empty Rules section or a line of another shape (a lowercase `unasked`, an empty citation, a blank rule), or when its task names no worktree;
+the terms marker is read as bytes, so terms that are not UTF-8 still gate.

@@ -1656,10 +1656,19 @@ class Questions(unittest.TestCase):
                        {"worktree": str(tmp), "brief": str(tmp / "brief.md")}):
             self.assertEqual(question(fields), want, fields)
         (tmp / "brief.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
-        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"', "- R2:    | UNASKED",
+        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"',
                       "(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"):
             (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n")
             self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), want, rules)
+        # A gated lead whose brief check at the head cos evidence would refuse, or whose task names no worktree: the
+        # question says no brief check names the head's rules, never that it adds none. The marker is read as bytes,
+        # so terms that are not UTF-8 in this locale still gate.
+        warned = want.replace("? https", "? No brief check names this head's rules. https")
+        (tmp / "brief.terms.md").write_bytes("Écrire <worktree>/.cos/brief-check/<SHA>.md.".encode("latin-1"))
+        for rules in ("", "- R2: a 404 drops the row | unasked", '- R1: a retry waits 2s | asked by: ""', "- R2:    | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n")
+            self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), warned, rules)
+        self.assertEqual(question({"brief": str(tmp / "brief.md")}), warned)
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

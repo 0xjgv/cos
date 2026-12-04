@@ -269,7 +269,8 @@ the text names them before the PR,
 each id once,
 each cut to 80 characters with `…` marking a cut.
 It reads `<worktree>/.cos/brief-check/<head>.md`, not the lead's evidence, so it shows the head's own rules in the check's words.
-When the lead's terms ask for brief checks, as `cos evidence` gates them, but none names this head, the text says `No brief check names this head's rules.`; a lead started before the rules list has terms that ask for none, and its question says nothing of rules.
+When the lead's terms ask for brief checks, as `cos evidence` gates them, but no file at this head lists its rules in a shape `cos evidence` takes (none there, another head's, or Rules empty or holding a line of another shape), the text says `No brief check names this head's rules.`;
+a lead started before the rules list has terms that ask for none, and its question says nothing of rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so the asker gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The chief's `PostToolUse` hook reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so the asker gets it exactly as from `cos decide`;
