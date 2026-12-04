@@ -87,9 +87,12 @@ class Queue(unittest.TestCase):
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
-        merge_method = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH"}}}'
+        # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
+        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f"\"api graphql\") echo '{merge_method}' ;; "
+                         f'"api graphql") n=; for a; do case $a in n=*) n=${{a#n=}} ;; esac; done; '
+                         f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
@@ -154,10 +157,20 @@ class Queue(unittest.TestCase):
         (t / "state/cos-y/events.jsonl").write_text("")
 
     def sync(self):
+        """Restate reads self.prs and the cos watch PRs, and GitHub reads each one's base and head as Restate does."""
         rows = []
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
+            self.on_github(s["number"], s["base"], s["sha"])
+        for r in self.watching:
+            if r["key"] == "ready":
+                ready = json.loads(r["value_utf8"])
+                self.on_github(ready["number"], "main", ready["sha"])
         self.restate.rows = rows + self.watching
+
+    def on_github(self, n, base, sha):
+        """PR n's base and head as GitHub reads them right before a merge."""
+        (self.tmp / f"github-{n}.json").write_text(json.dumps({"baseRefName": base, "headRefOid": sha}))
 
     def watch(self, *rows):
         self.watching = [r for group in rows for r in group]
@@ -1196,12 +1209,23 @@ class Queue(unittest.TestCase):
         # Their own questions, untagged, are not cos's.
         own = [{"question": "Lunch?", "header": "Lunch", "multiSelect": False,
                 "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
-        self.assertIsNone(self.ask("PreToolUse", own, "t-own", env=chief))
+        for env in (chief, lead):
+            self.assertIsNone(self.ask("PreToolUse", own, "t-own", env=env))
         # The chief's prompt is filed as a request, and no decision is handed to it to ask.
         said = self.hook("UserPromptSubmit", chief, prompt="what needs me?", prompt_id="p1")
         self.assertEqual(said["hookSpecificOutput"]["additionalContext"],
                          "cos: filed req-20; ledger set <task> request=req-20 links the work it starts.")
         self.assertEqual((self.decisions(), self.sends()), ([], []))
+
+    def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
+        # Its tag dropped, the human's answer would record nothing, so the human never sees it.
+        q = self.waited()
+        untagged = [dict(q, question=q["question"].rsplit(" [cos ", 1)[0])]
+        self.assertEqual(self.ask("PreToolUse", untagged, "t1"), {"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": "deny",
+            "permissionDecisionReason": "the asker asks only the questions cos asker --wait prints, exactly as printed"}})
+        self.assertIsNone(self.ask("PostToolUse", untagged, "t1", {untagged[0]["question"]: "use 9090"}))
+        self.assertEqual((self.decisions(), self.waited()), ([], q))
 
     def test_the_askers_bash_never_runs_a_decide(self):
         # Its tool shells run under the asker, where ledger decide --dialog looks for the asker's hooks.
@@ -1253,6 +1277,20 @@ class Queue(unittest.TestCase):
         self.assertIn("cos decide: cos-x:ready:g: its base is release now, not main as shown; nothing recorded",
                       said["hookSpecificOutput"]["additionalContext"])
         self.assertEqual((self.decisions(), self.merges()), ([], []))
+
+    def test_the_askers_merge_records_nothing_once_github_reads_another_base_or_head(self):
+        # Retargeted, or pushed, on GitHub before Restate read it: GitHub, read right before the merge, refuses it.
+        g = self.question("cos-x:ready:g")
+        for tid, base, sha, why in (
+                ("t1", "release", "2" * 40, "its base is release on GitHub, not main as shown"),
+                ("t2", "main", "9" * 40, f"its head is {'9' * 40} on GitHub, not {'2' * 40} as shown")):
+            with self.subTest(why=why):
+                self.on_github(2, base, sha)
+                self.assertIsNone(self.ask("PreToolUse", [g], tid))
+                said = self.ask("PostToolUse", [g], tid, {g["question"]: "Merge #2 @2222222"})
+                self.assertIn(f"cos decide: https://github.com/o/r/pull/2 was not merged, nothing recorded: {why}",
+                              said["hookSpecificOutput"]["additionalContext"])
+                self.assertEqual((self.merges(), self.decisions()), ([], []))
 
     def test_the_askers_merge_when_verified_records_a_standing_approval_at_the_head_shown(self):
         g = self.question("cos-x:ready:g")

@@ -102,6 +102,7 @@ ELSEWHERE = ("the ledger's asker (cos asker) puts cos's decisions to the human; 
              "ledger ask --to human files a new one")
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos asker --wait gave it: ask it again with those questions"
+UNTAGGED = "the asker asks only the questions cos asker --wait prints, exactly as printed"
 UNOWNED = "this session is not the ledger's recorded asker (<ledger>/asker.json); nothing recorded"
 
 
@@ -602,12 +603,12 @@ def tags(given):
 
 def cleared(kind, conv, hook):
     """An AskUserQuestion that carries a tagged question goes to the human only from the asker asker.json records,
-    with no answer the model filled in, and each of its questions exactly one of the decisions waiting now: the reason
-    it is denied, else None, its tool_use_id cleared for PostToolUse to record."""
-    given = hook.get("tool_input")
+    with no answer the model filled in, and each of its questions exactly one of the decisions waiting now; the asker
+    asks no other, whose answer nothing records. The reason it is denied, else None, its tool_use_id cleared for
+    PostToolUse to record."""
+    given, ledger = hook.get("tool_input"), asker(kind, conv)
     if not tags(given):
-        return None
-    ledger = asker(kind, conv)
+        return UNTAGGED if ledger else None
     if not ledger:
         return ELSEWHERE
     if given.get("answers"):

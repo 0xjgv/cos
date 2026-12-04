@@ -8,7 +8,8 @@ one at a time and with no timeout,
 so it shows on your phone too.
 In Rex, `cos chief` opens it beside the chief, below the side pane, for a chief on any harness, unless the ledger's asker runs (`<ledger>/asker.json`); `cos asker` with `LEDGER_DIR` set starts it anywhere, and a second one is refused while the first runs.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker there once it is gone, a pane closed by hand included, with a lead's backoff and its pop-up after three reopens in an hour.
-It loops on `cos asker --wait`, which blocks with no model turn until a decision waits that it has not asked and prints its question; its hooks let a question through only exactly as given, with no answers the model filled in, and record your answers as `cos decide` would.
+It loops on `cos asker --wait`, which blocks with no model turn until a decision waits that it has not asked and prints its question; its hooks let through only cos's questions, exactly as given, with no answers the model filled in, and record your answers as `cos decide` would.
+An approve that merges (`cos decide`, `cos queue --next` and `--serve`, `cos side` and the asker) reads the PR's base and head on GitHub right before the merge, with the merge method, and records nothing when either is not the one cos read.
 The chief no longer asks you anything: `cos chief` launches Claude Code with `AskUserQuestion` disallowed, so its turn, and every lead waiting on it, never waits on you, and your answer to its own task-less ask reaches it over Reason.
 `cos chief`'s own options to Claude Code (that one, its settings and hooks, its terms) go before a `--` you pass, after which Claude Code reads no option.
 `ledger decide --dialog` now records only from under the process `asker.json` records, not `chief.json`'s, and only while the asker's answer hook records that call; a tagged question in any other session is denied.

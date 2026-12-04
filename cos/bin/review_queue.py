@@ -57,8 +57,9 @@ verdict, reason, the PR head sha, time), then acts:
                    merges nothing now; the ledger refuses one whose repo is off the merge list;
                    approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
-                   and records nothing when the merge fails; a page decision whose head moved since
-                   the page showed it records nothing
+                   and records nothing when the merge fails or GitHub, read right before it, has
+                   another base or head than the item; a page decision whose head moved since the
+                   page showed it records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
@@ -847,19 +848,27 @@ def in_ledger(ledger):
 
 
 def merge(item, method=None):
-    """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here.
+    """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here with the
+    PR's base and head on GitHub: refused unless each is the item's (its base when it has one), since Restate's read
+    may predate a retarget or a push; cos merge-verified, which names method, reads them itself right before.
     Returns (merged, method or why not)."""
     m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
     if not m or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
     if method is None:
-        ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-f",
-                           "query=query($o:String!,$r:String!){repository(owner:$o,name:$r){viewerDefaultMergeMethod}}",
-                           timeout=60)
+        ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-F", f"n={m[2]}",
+                           "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
+                           "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
         try:
-            method = json.loads(out)["data"]["repository"]["viewerDefaultMergeMethod"].lower()
+            repo = json.loads(out)["data"]["repository"]
+            method, pr = repo["viewerDefaultMergeMethod"].lower(), repo["pullRequest"]
+            now = {"base": pr["baseRefName"], "head": pr["headRefOid"]}
         except (ValueError, KeyError, TypeError, AttributeError):
-            return False, f"cannot read the repo's merge method: {(err or out).strip() or 'no output'}"
+            return False, (f"cannot read the repo's merge method and the PR's base and head: "
+                           f"{(err or out).strip() or 'no output'}")
+        for what, was in (("base", item.get("base")), ("head", item["sha"])):
+            if was and now[what] != was:
+                return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],

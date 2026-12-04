@@ -18,7 +18,14 @@ if sys.argv[1:3] == ["pr", "merge"]:
         f.write(" ".join(sys.argv[3:]) + "\n")
     sys.exit(0)
 if any("viewerDefaultMergeMethod" in a for a in sys.argv):
-    print(json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH"}}}))
+    # Asked for PR n, its base and head as the poller's fixture holds them.
+    vals = dict(a.split("=", 1) for a in sys.argv[3:] if "=" in a and not a.startswith("query="))
+    try:
+        with open(f"{os.environ['STUB']}/pr-{vals['o']}-{vals['r']}-{vals['n']}.json") as f:
+            pr = json.load(f)
+    except (KeyError, OSError):
+        pr = None
+    print(json.dumps({"data": {"repository": {"viewerDefaultMergeMethod": "SQUASH", "pullRequest": pr}}}))
     sys.exit(0)
 '''
 
