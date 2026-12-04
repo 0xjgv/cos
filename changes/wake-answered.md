@@ -57,6 +57,6 @@ A known limit, late by at most one ack delay: a take made while the PR's last re
 the wake goes first to that session, a live one, and to the later taker at that session's ack timer.
 A known limit, duplicate and never lost: `Branch.promote` forwards each session's latest push only, so a push of another head and then one back to the wake's head, both before the PR's first promotion, answers nothing;
 the PR is back at that head, at the wake's own key while its flags are the same, and its session's ack timer hands the wake to the next session too.
-A push answers a wake only when it is of another head and came after the wake was sent, so the latest push answers no wake the pushes before it would not: forwarding it alone loses none.
+The latest push is one of the session's pushes, so forwarding it alone answers no wake the whole series would not: it can add a delivery, never lose one.
 A known limit, stale and never lost: a `cos watch --take` that is a PR's first handler after the upgrade, while an earlier build's pending wake's key is due, gets the packet that build stored at once, which can name other failed checks than the last read;
 should the taker not answer, the next read rebuilds the packet and the taker's ack timer hands the new one on, but an ack from the taker answers the key, so a check the old packet did not name wakes no one at that head.
