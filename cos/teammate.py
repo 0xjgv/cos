@@ -770,19 +770,22 @@ def merge(memory, base, mine, unread, modes):
     only while memory holds base's, and each dir that leaves empty goes with it; then a note it added or changed is
     taken whole while memory holds base's (or none), else merged with memory's (union). Removals go first, so a note
     takes the place of a dir, or of a note whose name differs only in case on a disk that ignores case. A note that
-    fails, whose path in memory could not be read, or whose name or path is a credential's (secret), is named on
-    stderr and the others still go."""
+    fails, or whose path in memory could not be read, is named on stderr and the others still go. One whose name or
+    path is a credential's (secret) is named on stderr, unsaved, and then the run's removals wait for a later run."""
     current, closed, _ = regular_files(memory)
     under = lambda paths, name: paths & {name, *map(str, PurePosixPath(name).parents)}
-    removed = sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
-                     and (current.get(name) == base[name] or under(closed, name)))
-    for name in [*removed, *sorted(name for name in mine if mine[name] != base.get(name))]:
+    # Never saved, since another run's harness reads memory/ past its own secret check; and while one waits, no
+    # removal goes either, so a note moved to such a name keeps its old place.
+    refused = sorted(name for name in mine if mine[name] != base.get(name) and secret(name))
+    for name in refused:
+        print(f"cos teammate: {memory / name} not saved: its name or path is a credential's", file=sys.stderr, flush=True)
+    removed = [] if refused else sorted(name for name in base.keys() - mine.keys() if not under(unread, name)
+                                        and (current.get(name) == base[name] or under(closed, name)))
+    for name in [*removed, *sorted(n for n in mine if mine[n] != base.get(n) and n not in refused)]:
         old, new, now = base.get(name), mine.get(name), current.get(name)
         try:
             if under(closed, name):
                 raise OSError("it, or a dir above it, could not be read there")
-            if new is not None and secret(name):  # another run's harness reads memory/, past its own secret check
-                raise OSError("its name or path is a credential's")
             put(memory, name, new if now in (None, old) else union(now, old or b"", new), modes.get(name))
         except (OSError, RuntimeError) as e:
             print(f"cos teammate: {memory / name} not saved: {e}", file=sys.stderr, flush=True)

@@ -1192,6 +1192,15 @@ class ParallelTest(StateTest):
         self.assertFalse((self.memory / ".NETRC").exists() or (self.memory / "keys/id.pem").exists())
         self.assertEqual(err.getvalue().count("is a credential's"), 2)
 
+    def test_a_note_a_run_moves_to_a_credentials_name_stays_where_it_was(self):
+        def moves(memory):
+            (memory / "tables.md").rename(memory / ".env.EXAMPLE")
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.at_once(moves)
+        self.assertEqual((self.memory / "tables.md").read_text(), "orders: db1\n")
+        self.assertFalse((self.memory / ".env.EXAMPLE").exists())
+        self.assertIn("is a credential's", err.getvalue())
+
     def test_a_file_whose_name_a_save_draws_for_its_temp_stays(self):
         taken = uuid.UUID(int=1)
         other = self.memory / f".cos-{taken.hex[:12]}"
