@@ -25,6 +25,18 @@ class Trickle(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class Ok(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get("content-length") or 0))
+        self.send_response(200)
+        self.send_header("content-length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+    def log_message(self, *args):
+        pass
+
+
 class DeadlineTests(unittest.TestCase):
     def took(self, url):
         start = time.monotonic()
@@ -38,6 +50,24 @@ class DeadlineTests(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         self.assertLess(self.took(f"http://127.0.0.1:{server.server_port}/"), 1.5, "1.6 s of parts")
+
+    def test_an_address_whose_family_fails_is_skipped_for_the_next(self):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ok)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        port = server.server_port
+        both = [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", port, 0, 0)),
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+        real = socket.socket
+
+        def no_ipv6(family=socket.AF_INET, *args, **kwargs):
+            if family == socket.AF_INET6:
+                raise OSError(47, "Address family not supported by protocol family")
+            return real(family, *args, **kwargs)
+
+        with mock.patch.object(socket, "getaddrinfo", return_value=both), mock.patch.object(socket, "socket", no_ipv6):
+            self.assertEqual(ingress.request(f"http://both.invalid:{port}/", {}, timeout=5), {})
 
     def test_each_address_a_host_resolves_to_gets_only_what_is_left(self):
         class Stalled(socket.socket):

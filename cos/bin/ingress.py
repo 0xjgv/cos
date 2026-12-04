@@ -80,8 +80,9 @@ def _deadlined(base):
                 left = self._deadline - time.monotonic()
                 if left <= 0:
                     break
-                sock = socket.socket(family, kind, proto)
+                sock = None
                 try:
+                    sock = socket.socket(family, kind, proto)
                     sock.settimeout(left)
                     if source_address:
                         sock.bind(source_address)
@@ -89,7 +90,8 @@ def _deadlined(base):
                     return sock
                 except OSError as e:
                     failed = e
-                    sock.close()
+                    if sock is not None:
+                        sock.close()
             raise failed or socket.timeout("timed out")
 
         def connect(self):
