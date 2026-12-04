@@ -1033,8 +1033,11 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
 the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
-A wake nobody answered (Answering without a push) wakes again when its state comes back after another, settled as a new one is whatever key came between, with a packet built from the read that settled it and kept while its state stays;
-until that read, `cos watch --take` does not hand it out, and an answered one never comes again.
+A wake nobody answered (Answering without a push) wakes again when its state comes back after another,
+settled as a new one is whatever key came between,
+or after the PR closed and reopened,
+with a packet built from the read that settled it and kept while its state and what the packet names (failed checks, threads, comments) stay;
+a `cos watch --take` before that read gets the wake at that read, and an answered one never comes again.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
@@ -1075,14 +1078,20 @@ Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a l
 
 `PR` keeps one record per wake key in `wakes`: the last 20 read, a key read again counting as the newest, and the current key's and the live offer's however old.
 An answered key 20 newer keys pushed out is offered again should it come back.
-A record holds the wake's packet, when it was first sent to and read by each session (a session back live forgets its reads of the wakes left `stale`, the current one included while its key is back and settling), and each session's backoff.
+A record holds the wake's packet and a digest of the read it was built from,
+when it was first sent to and read by each session (a session back live forgets its reads of the wakes left `stale`, the current one included while its key is back and settling),
+each session's backoff,
+and the session that asked for it (`taker`: `cos watch --take`, or a subscribe while it was missed),
+offered it first until one of its offers reports,
+its earlier read kept so it can ack while that offer is out.
 Its phase is `offered`, `held` or `retry` for its one live offer, which only the current key has, `missed` when no session could take it, `answered`, or `stale`: unanswered, and offered again when its key comes back.
 An answered record says by whom, how (`push`, `ack`, or `legacy` for a key an earlier build delivered) and when.
 Each event decides from the record of its own key alone, so a late timer or offer of a key the PR has moved past changes nothing: `Owner.offer` sends only while its key is the current one, offered to its session with its `gen`, and that session has not declined.
 A late report changes nothing either but a `delivered` one, which records that the wake reached its session, so that session can ack it while nothing has answered it.
-A known limit: a `delivered` report held up past a close and reopen of the PR, or past its session's restart, counts for the wake as it stands then.
+A known limit: a `delivered` report held up past a close and reopen of the PR, past its session's restart or past the upgrade below, counts for the wake as it stands then, so that session can ack it before the new delivery reaches it.
 An earlier build's `pending`, `missed`, `delivered`, `wake` and `backoff` become records at the PR's next handler, any but `PR.get`, the same records whenever it runs: a delivered key is `answered` (`legacy`), and a pending or missed one `stale` with its packet and no send, read or backoff times.
-So a PR that held a pending or missed wake at the upgrade has it offered once more at the next read of its key, and an earlier build's offer or ack timer still on its way matches nothing.
+A read of the PR merged or closed drops them with its wakes.
+So a PR that held a pending or missed wake at the upgrade has it offered once more at the read that settles its key, with a packet built from that read, and an earlier build's offer or ack timer still on its way matches nothing.
 `cos durable status` counts the PRs that still hold an earlier build's field.
 
 A candidate's `Owner` never sends the packet itself: it asks the session's own machine.
@@ -1101,7 +1110,8 @@ while another key or changed text is typed.
 It dedups nothing for a session Reason gives no `since`, at an `ack_s` of 0, or past a week, how long the host keeps a mark in `deliveries.json`.
 A known limit: a PR closed and reopened inside the ack delay whose wake's packet comes back byte for byte is not typed again into the same Reason session, though the PR records it delivered.
 A send Reason only queued (its `queued:` receipt: the session went offline since `who`) replies `failed` and marks nothing.
-`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack: a wake offered to it again inside that delay keeps its deadline, and one offered after the delay ran out, or asked for with `cos watch --take`, starts a new one;
+A known limit: should that session come back and read the queued packet while another session holds the wake, its `cos ack` gets `acked: false`, since the PR never saw the wake reach it.
+`delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` from its first read of that wake to ack: a wake offered to it again inside that delay keeps its deadline, and one offered after the delay ran out, or asked for with `cos watch --take`, starts a new one at its delivery;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
 `unknown`,
 no reply,
@@ -1109,9 +1119,10 @@ or a reply to another `id` backs the candidate off from that wake and holds it f
 which offers it with a new `id` to the first candidate not backed off,
 fewest misses of that wake first,
 so a candidate whose offer went unread comes after one that missed it fewer times once its backoff is up;
-a retry timer orders them the same way.
+a retry timer orders them the same way, and goes once the first candidate it could take is out of its backoff, at once when one is.
 A failover (an ack timer, a session's end) gives it to an active candidate even backed off.
-No offer the PR makes by itself goes to a session the wake reached whose ack delay ran out: it is `no ack`, and its resume or `cos watch --take` takes the wake back.
+No offer the PR makes by itself goes to a session the wake reached whose ack delay ran out (it is `no ack`) or that left by a clean end, nor an ack or retry timer's to a session tried before that left: its resume or `cos watch --take` takes the wake back.
+One whose delivery failed is offered the wake again once its backoff is up or it is back.
 The packet's `Next if you don't answer` names the candidate that order puts after the one it goes to.
 A session on the mini goes the same way, to the mini's own `cos-actions`.
 The `Owner` keeps each PR's last reply as `prs[<pr>].delivery`.

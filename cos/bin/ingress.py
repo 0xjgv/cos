@@ -182,11 +182,13 @@ def subscribers(state) -> List[Subscriber]:
 
 
 # A PR's wakes, its state `wakes`: one record per wake key, the last 20 but the current key's and the live one's,
-# oldest first. {packet, phase, sent: {conv: epoch}, read: {conv: epoch}, backoff: {conv: {n, until}}}, where sent is
-# when the PR first offered the wake to each session and read when its ack delay began there (delivered, or printed at
-# its SessionStart). phase is offered, held or retry for the live offer (with to, gen, at, tried, failover, started),
-# missed when no session could take it, answered (with answered: {by, how: push | ack | legacy, at, sha}), or stale:
-# unanswered and not offered, so the next read of its key offers it again.
+# oldest first. {packet, source, phase, sent: {conv: epoch}, read: {conv: epoch}, backoff: {conv: {n, until}}, taker},
+# where source is the digest of the read the packet was built from (prstate.packet_source), sent is when the PR first
+# offered the wake to each session, read when its ack delay began there (delivered, or printed at its SessionStart),
+# and taker the session that asked for it (cos watch --take, or a subscribe while it was missed), offered it first
+# until one of its offers reports. phase is offered, held or retry for the live offer (with to, gen, at, tried,
+# failover, started), missed when no session could take it, answered (with answered: {by, how: push | ack | legacy, at,
+# sha}), or stale: unanswered and not offered, so the next read of its key offers it again.
 LIVE = ("offered", "held", "retry")
 OFFER = ("to", "gen", "at", "tried", "failover", "started")
 
