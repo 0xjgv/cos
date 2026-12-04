@@ -605,6 +605,13 @@ class Watchdog(unittest.TestCase):
         self.tick()
         self.assertEqual((self.items(), self.sent()), ([], []))
 
+    def test_an_earlier_builds_missed_wake_the_pr_has_moved_past_files_nothing(self):
+        gone = {"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}
+        self.pr_task(last=self.read(flags=("ci-failed",), sha="c" * 40), subscribers=[gone],
+                     missed={"key": "b" * 40 + "/conflict/", "packet": "WAKE conflict"})
+        self.tick()
+        self.assertEqual((self.items(), self.sent()), ([], []))
+
     def test_a_flagged_pr_whose_lead_has_no_live_pane_goes_to_the_chief(self):
         last = self.read(flags=("review-threads",))
         # Delivered to its lead before it died: the key stays delivered, so the PR never sets missed.
