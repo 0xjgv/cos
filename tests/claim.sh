@@ -276,11 +276,11 @@ for hang in /query /restate/send/; do
   # which ends the hook at the /query (also a cut, not this case's): run it again, at most 3 times.
   for _ in 1 2 3; do
     session "SessionEnd, $hang hangs" '{"hook_event_name": "SessionEnd", "session_id": "s-1"}' ""
+    [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
+      fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
     [[ $hang == /query ]] || ! tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -q "SessionEnd: POST [^ ]*/query" || continue
     break
   done
-  [[ -s $tmp/took ]] && awk -v took="$(cat "$tmp/took")" 'BEGIN { exit !(took <= 5) }' ||
-    fail "SessionEnd, $hang hangs: took $(cat "$tmp/took") s, over 5 s"
   tail -n 1 "$COS_STATE/.sessions/hook.log" | grep -qE "^[0-9T:-]+Z claude-code:s-1 SessionEnd: POST [^ ]*$hang.*timed out" ||
     fail "SessionEnd, $hang hangs: hook.log '$(cat "$COS_STATE/.sessions/hook.log")'"
 done

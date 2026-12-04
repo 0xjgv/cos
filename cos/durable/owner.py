@@ -242,6 +242,7 @@ async def stop(ctx: restate.ObjectContext, arg=None) -> dict:
     if arg is not None and not (isinstance(seen, list) and all(
             isinstance(w, dict) and isinstance(w.get("pr"), str) and isinstance(w.get("key"), str) for w in seen)):
         raise restate.TerminalError(f"Owner.stop: {arg!r} is not {{seen: [{{pr, key}}]}}")
+    seen = None if seen is None else {(w["pr"], w["key"]) for w in seen}
     prs = await ctx.get("prs", type_hint=dict) or {}
     owed = []
     for url, e in prs.items():
@@ -249,7 +250,7 @@ async def stop(ctx: restate.ObjectContext, arg=None) -> dict:
             continue
         state = await ctx.object_call(pr_get, key=url, arg=None)
         key = unanswered(state, ctx.key())
-        if key and key != e.get("nudged") and {"pr": url, "key": key} not in (seen or ()):
+        if key and key != e.get("nudged") and (url, key) not in (seen or ()):
             owed.append({"pr": url, "key": key, "flags": state["last"]["flags"]})
     if not owed:
         return {"owed": [], "reason": None}

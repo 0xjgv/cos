@@ -535,7 +535,9 @@ def stopped(conv, decision="block"):
             except BlockingIOError:
                 if left() <= 0:
                     raise ingress.Error("another Stop hook of this session held its lock past the budget")
-                time.sleep(0.05)
+                time.sleep(min(0.05, left()))
+        if left() <= 0:
+            raise ingress.Error("the budget ran out waiting for another Stop hook of this session")
         got = ingress.call("Owner", conv, "stop", {"seen": named(path, conv)}, timeout=max(left(), 0.01))
         owed = got.get("owed") if isinstance(got, dict) else None
         if not isinstance(owed, list):
@@ -969,7 +971,7 @@ def main(kind=None):
                     ended(conv)
                 else:
                     resumed(conv, hook.get("cwd") or os.getcwd())
-            except ingress.Error as e:
+            except (ingress.Error, OSError) as e:
                 log(f"{conv} {event}: {e}")
         return
     if kind == "antigravity" and (event != "PostToolUse" or hook.get("tool_name") != "run_command"):
