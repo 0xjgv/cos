@@ -131,11 +131,14 @@ else
     section= asked=0 unasked=0 held=0 none=0 seen=" "
     while IFS= read -r line || [[ -n $line ]]; do  # a last line with no newline is read too
       line=${line%"${line##*[![:space:]]}"}  # an editor's trailing blanks or CR are no malformed line
-      if [[ $line == "## "* ]]; then  # Rules runs from the first `## Rules` to the next heading, whatever comes after
+      if [[ $line == "## "* ]]; then  # Rules is the first heading and runs to the next; what follows goes ungated
         if [[ $section == rules ]]; then
           section=done
         elif [[ -z $section && $line == "## Rules" ]]; then
           section=rules
+        elif [[ -z $section ]]; then
+          ! grep -qxF "## Rules" "$bc" || problem "rules: $bc's first heading is $line, not ## Rules"
+          section=done
         fi
         continue
       fi

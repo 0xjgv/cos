@@ -788,8 +788,9 @@ def unasked(item):
     headers = set(lines) >= {"## Rules", "## Writers", "## Deleting paths"}  # whole lines, as cos evidence's grep -x
     for line in lines[1:]:
         line = line.rstrip()
-        if line.startswith("## "):  # Rules runs from the first `## Rules` to the next heading, as in cos evidence
-            section = "done" if section == "rules" else "rules" if not section and line == "## Rules" else section
+        if line.startswith("## "):  # Rules is the first heading and runs to the next, as in cos evidence
+            bad = bad or not section and line != "## Rules"
+            section = "rules" if not section and line == "## Rules" else "done"
         elif section != "rules" or not line:
             continue
         elif re.search("[\udc80-\udcff]", line):  # a byte that is no UTF-8: cos evidence refuses the line, so the count

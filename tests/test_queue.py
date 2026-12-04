@@ -1712,6 +1712,11 @@ class Questions(unittest.TestCase):
         self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
                                                        "the row. Its brief check is incomplete, so there may be more. "
                                                        "https"))
+        # Rules after another heading, behind a fenced example holding a Rules of its own: incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Writers\n```\n## Rules\n(none)\n## Writers\n```\n## Deleting paths\n(none)\n"
+            "## Rules\n- R2: a 404 drops the row | UNASKED\n")
+        self.assertEqual(question(brief), warned)
         # A literal U+FFFD is UTF-8, and a rule like any other.
         (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
             f"# sha: {'1' * 40}\n## Rules\n- R2: bad input becomes \ufffd | UNASKED\n## Writers\n(none)\n"

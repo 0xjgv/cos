@@ -49,5 +49,6 @@ A task with no brief, no terms file or terms without `.cos/brief-check/` passes 
 With a `check` field it refuses a PR head with no `cos check` log, a red log, a log for another command and a passing log whose `# sha:` header names another head, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line;
 a log `cos check` itself wrote passes, end to end.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.
-It refuses an evidence id not of the form `R<n>` (blank, lowercase), an UNASKED last line with no newline after it that the evidence lacks, a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
+It refuses an evidence id not of the form `R<n>` (blank, lowercase), a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
 Rules runs from the first `## Rules` to the next heading: a second `## Rules` with an example UNASKED line, fenced under Writers, passes as Writers' ungated content.
+It refuses a brief-check file whose first heading is not `## Rules` (Rules behind a fenced example under Writers), so a later `## Rules` can hide no rule.

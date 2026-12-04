@@ -390,12 +390,13 @@ for bad in '{}' '[1]' '[{id: "R2", rule: "x"}]' '[{id: 2, rule: "x", decision: "
   refuses "rules $bad" "cos-evidence: a: rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its \
 decision asked <item>, assumption or removed"
 done
-# The last line read with no newline after it; a rule of blanks; (none) beside a rule; a removed id still cited.
-briefcheck "(none)"
-printf '%s\n' "# sha: $sha" "## Writers" "(none)" "## Deleting paths" "(none)" "## Rules" >"$bcf"
-printf '%s' "- R2: a 404 drops the row | UNASKED" >>"$bcf"
+# Rules after another heading, as behind a fenced example that holds a Rules of its own; a rule of blanks; (none)
+# beside a rule; a removed id still cited.
+printf '%s\n' "# sha: $sha" "## Writers" '```' "## Rules" "(none)" "## Writers" '```' "## Deleting paths" "(none)" \
+  "## Rules" "- R2: a 404 drops the row | UNASKED" >"$bcf"
 evidence
-refuses "an UNASKED last line with no newline" "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
+refuses "Rules after another heading" "cos-evidence: a: rules: $bcf's first heading is ## Writers, not ## Rules
+cos-evidence: a: rules: $bcf's Rules hold neither (none) nor a rule line"
 briefcheck "- R2:    | UNASKED"
 refuses "a rule of blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | \
 asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2:    | UNASKED"
