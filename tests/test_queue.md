@@ -101,7 +101,10 @@ a question whose text holds `[cos ` before its tag, in a ledger whose folder nam
 a ready PR the human held, which the chief then held and released at the same head, handed again by the `cos asker --wait` that ran throughout, once that wait has read it gone;
 past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with Restate down keeping the asked ready PRs, so none is handed again;
 an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
-and a merge of a PR the chief held after the question was asked refused with nothing merged.
+a merge of a PR the chief held after the question was asked refused with nothing merged;
+a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), off the merge list too, and the new PR's question then merging it;
+a send-back from a dialog left open while the PR was approved elsewhere to merge when verified refused as no question the asker asks now, the approval left standing;
+and a `ledger board` read that fails once (`board-fails`) while Restate is up keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
 a lone option recommended beside Reject,
@@ -113,8 +116,9 @@ not the first with its id,
 and a ready PR's Merge,
 Merge when verified and Hold,
 an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
-its text showing the PR,
-base and whole head that approves,
+each ready PR's text showing the PR,
+base and whole head its answer acts on,
+on the merge list or off it,
 and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
 a label the merge pattern does not match.
 `covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),

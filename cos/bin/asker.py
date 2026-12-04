@@ -62,6 +62,13 @@ def recorded(ledger):
     return rec if ok else None
 
 
+def account(ledger, default):
+    """The Claude Code config the asker opens on: the one asker.json records (None: the default account), else, for
+    a ledger with none recorded, default."""
+    rec = recorded(ledger) or {}
+    return rec["config"] if "config" in rec else default
+
+
 def live(ledger):
     """The recorded asker's processes that still run, or None when ps cannot be read: a pid counts only with the start
     time it had when recorded, so a reused pid does not."""
@@ -134,8 +141,12 @@ def launch(ledger):
 
 def unasked(ledger, conv, objects):
     """The questions of the ledger's waiting decisions that conv has not asked, in queue order, by the Restate
-    objects given (review_queue.restate); conv's asked keeps those that still wait (claim.still_asked)."""
-    live = [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i])]
+    objects given (review_queue.restate); conv's asked keeps those that still wait (claim.still_asked). A ledger read
+    that failed hands none and keeps every one asked."""
+    waits = review_queue.waiting(ledger, objects)
+    if waits is None:
+        return []
+    live = [q for i in waits for q in review_queue.questions([i])]
     with claim.asks(ledger, conv) as state:
         state["asked"] = claim.still_asked(state["asked"], live, objects)
     return [q for q in live if q not in state["asked"]]

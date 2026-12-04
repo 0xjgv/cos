@@ -80,8 +80,9 @@ class Queue(unittest.TestCase):
         restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
-        # ledger show fails while show-fails exists.
+        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails.
         stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
+                             f'[ "$1" = board ] && rm {t}/board-fails 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
@@ -1514,6 +1515,55 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
         self.assertEqual((self.merges(), self.decisions()), ([], []))
 
+    def test_a_dialog_on_a_pr_its_task_left_at_the_same_head_records_nothing(self):
+        # Off the merge list too, a ready PR's question shows its PR, base and whole head. r and g move to new PRs
+        # at the same heads while the human reads the dialog: neither its merge nor its send-back reaches them.
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/other"}))
+        g, r = self.question("cos-x:ready:g"), self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [g, r], "t1"))
+        for task, n, sha in (("g", 7, "2"), ("r", 6, "1")):
+            self.append(kind="set", task=task, fields={"pr": f"https://github.com/o/r/pull/{n}"})
+            self.prs[f"{task}{n}"] = dict(pr(n, True, 3600, 4 * 3600), sha=sha * 40)
+        self.sync()
+        said = self.ask("PostToolUse", [g, r], "t1", {g["question"]: "split it", r["question"]: "Merge #1 @1111111"})
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+        for task, now, was in (("g", 7, 2), ("r", 6, 1)):
+            self.assertIn(f"cos decide: cos-x:ready:{task}: its PR is https://github.com/o/r/pull/{now} now, not "
+                          f"https://github.com/o/r/pull/{was} as shown; nothing recorded",
+                          said["hookSpecificOutput"]["additionalContext"])
+        # Asked again on its new PR, the same head merges it.
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t2"))
+        self.ask("PostToolUse", [r], "t2", {r["question"]: "Merge #6 @1111111"})
+        self.assertEqual(self.merges(), [f"pr merge https://github.com/o/r/pull/6 --squash --match-head-commit {'1' * 40}"])
+
+    def test_a_dialogs_send_back_of_a_pr_approved_elsewhere_to_merge_when_verified_records_nothing(self):
+        # Approved to merge when verified in a terminal while its dialog stayed open, g is no question the asker
+        # asks: the dialog's own text no longer sends it back, which would end that approval.
+        g = self.question("cos-x:ready:g")
+        self.assertIsNone(self.ask("PreToolUse", [g], "t1"))
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="g", item="cos-x:ready:g",
+                    item_kind="ready", verdict="approve", reason="", sha="2" * 40, standing=True)
+        self.assertEqual(list(self.merging()), ["cos-x:ready:g"])
+        said = self.ask("PostToolUse", [g], "t1", {g["question"]: "Please split the change"})
+        self.assertEqual(self.decisions(), [("cos-x:ready:g", "approve", "")])
+        self.assertIn("cos: cos-x:ready:g is no question the asker asks now (merging when verified: not judged at "
+                      "2222222 yet); nothing recorded", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(list(self.merging()), ["cos-x:ready:g"])
+
+    def test_a_failed_ledger_read_keeps_what_the_asker_asked(self):
+        # One `ledger board` read fails while Restate is up: the wait keeps every question asked, so once the ledger
+        # reads again it hands the next decision, not the first again.
+        first = self.waited()
+        self.assertIsNone(self.ask("PreToolUse", [first], "t1"))
+        (self.tmp / "board-fails").touch()
+        code = (f"import json, os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker, review_queue; "
+                "print(json.dumps(asker.unasked(os.environ['LEDGER_DIR'], 'claude-code:asker-s', review_queue.restate())))")
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.asker_env())
+        self.assertEqual((r.returncode, r.stdout), (0, "[]\n"), r.stderr)
+        self.assertFalse((self.tmp / "board-fails").exists(), "the read failed")
+        self.assertNotEqual(self.waited(), first)
+
     def test_with_restate_down_the_asker_is_handed_the_asks_alone(self):
         env = dict(self.asker_env(), COS_RESTATE_ADMIN="http://127.0.0.1:9")
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live(env)],
@@ -1555,8 +1605,8 @@ class Questions(unittest.TestCase):
         self.assertEqual([q["question"] for q in got], [
             "Which?\nPick. [cos cos-x:ask:#1]", "Which?\nPick. [cos cos-x:ask:#2]",
             "Which?\nPick.\nOther options: e: five; f [cos cos-x:ask:#3]",
-            "Merge #1 Add x? https://github.com/o/r/pull/1 Type something to send it back to its lead with your words as "
-            "the reason. [cos cos-x:ready:r]"])
+            f"Merge #1 Add x? https://github.com/o/r/pull/1 into main at {'1' * 40}. Type something to send it back to "
+            "its lead with your words as the reason. [cos cos-x:ready:r]"])
         self.assertEqual([[o["label"] for o in q["options"]] for q in got],
                          [["Approve", "Reject"], ["deploy (Recommended)", "Reject"],
                           ["a (Recommended)", "b", "c", "d"],

@@ -67,6 +67,7 @@ and records its own pane,
 not theirs;
 `--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, last, and the asker then opens on the chief's right, a third of the tab;
 no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
+a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open them costs a warning each, the asker's naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;
 an agy chief's doorbell rings the chief's pane, never the side or asker pane.

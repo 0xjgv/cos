@@ -138,6 +138,7 @@ RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4, "merging": 5}  # mergin
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker
 VERDICTS = ("approve", "reject", "note")
 WATCH = "watch"
+UNREAD = "ledger read failed"  # queue's problem for a ledger it could not read
 REJECTED = ("; treat it as a review that requested changes: fix what it names, record the correction "
             '(ledger say {} "lesson: ..."), push once, then end your turn')
 # The asker's questions (questions, dialog): the recommended option's label suffix, a Reject's reason, a merge's label.
@@ -146,7 +147,7 @@ REJECTED_HERE = "rejected in the dialog"
 # A merge's label, now or when verified (a standing approval), and the head it names.
 MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
 VERIFIED = "Merge when verified"
-# What a Merge when verified question shows it approves: its PR, base and whole head (questions).
+# What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\. ")
 LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
@@ -626,7 +627,7 @@ def queue(only=None, reads=None, read=None):
     for ledger in found:
         got = ledger_items(ledger, live, reads, objects, claimed)
         if got is None:
-            problems.append(f"{ledger}: ledger read failed")
+            problems.append(f"{ledger}: {UNREAD}")
         items += got or []
     if only in (None, WATCH) and objects is not None:
         items += watch_items(objects, claimed)
@@ -724,13 +725,19 @@ def restate():
         return None
 
 
+def askable(i):
+    """Whether the asker asks item i: a ledger's ask, or its ready PR neither held nor merging when verified, nor an
+    after= one off the merge list, which offers no merge until that PR merges."""
+    return bool(i["dir"]) and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
+                               and (not i["after"] or when_verified(i)))
+
+
 def waiting(ledger, objects):
-    """The decisions ledger holds for the human, as cos queue ranks them: its asks and its ready PRs neither held nor
-    merging when verified, nor after= ones off the merge list, which offer no merge until that PR merges, read without
-    Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone."""
-    return [i for i in queue(only=Path(ledger).name, read=(None, objects))[0]
-            if i["dir"] and (i["kind"] == "ask" or i["kind"] == "ready" and not (i["held"] or i["merging"])
-                             and (not i["after"] or when_verified(i)))]
+    """The decisions ledger holds for the human that the asker asks (askable), as cos queue ranks them, read without
+    Rex and by objects, the Restate objects restate() returned; with Restate down (None), its asks alone; None when
+    the ledger could not be read."""
+    items, problems, _, _ = queue(only=Path(ledger).name, read=(None, objects))
+    return None if any(p.endswith(UNREAD) for p in problems) else [i for i in items if askable(i)]
 
 
 def option_reason(options, i):
@@ -772,8 +779,8 @@ def questions(items):
             verified = [{"label": f"{VERIFIED} @{i['sha'][:7]}",
                          "description": "cos merges it at this head or one that only merges its base, once checks, "
                                         "evidence and check pass there"}] if when_verified(i) else []
-            # What a Merge when verified approves, whole: dialog records it only while each is the item's still.
-            pr = f"{i['pr']} into {i['base']} at {i['sha']}." if verified else i["pr"]
+            # What its answer acts on, whole: dialog records one only while each is the item's still.
+            pr = f"{i['pr']} into {i['base']} at {i['sha']}."
             got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {pr} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
@@ -787,45 +794,43 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer, shown=None, tid=None, question=""):
+def dialog(qid, answer, tid=None, question=""):
     """The human's answer to the asker's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
-    PR's merge label merges at the head it names, refused when the head moved, and its Merge when verified label
-    approves it standing at that head, refused unless the PR, base and whole head its question's text shows are the
-    item's still; Hold records nothing; anything else
-    sends it back with the text, at the head shown (its question's) when given; a held PR is refused. No answer
-    records nothing. tid, the AskUserQuestion call its PreToolUse hook cleared: inside the asker, ledger decide
-    records the answer only while that call is cleared (--dialog)."""
+    PR's merge label merges at the head it names, its Merge when verified label approves it standing at that head,
+    and anything else sends it back with the text, each refused unless the PR, base and whole head its question's
+    text shows are the item's still; Hold records nothing; a held PR is refused. An item the asker no longer asks
+    (askable: merging when verified, say) is refused. No answer records nothing. tid, the AskUserQuestion call its
+    PreToolUse hook cleared: inside the asker, ledger decide records the answer only while that call is cleared
+    (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
         return 0, f"cos: {qid}: not answered; nothing recorded"
     found = find(qid)
-    item, standing = found[0], False
+    item = found[0]
     if item is None:
         return 1, found[2]
+    if item["kind"] == "ready" and answer == "Hold":
+        return 0, f"cos: {qid}: held; nothing recorded"
+    if item.get("held"):
+        return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
+    if not askable(item):
+        return 1, f"cos: {qid} is no question the asker asks now ({item['ask']}); nothing recorded"
     if item["kind"] == "ready":
-        if answer == "Hold":
-            return 0, f"cos: {qid}: held; nothing recorded"
-        if item["held"]:
-            return 1, f"cos: {qid}: its chief sent it back (held); nothing recorded"
+        # The last: the PR's title, before it, may hold anything.
+        saw = [m.groups() for m in SHOWN.finditer(question or "")]
+        if not saw:
+            return 1, f"cos: {qid}: its question shows no PR, base and head; nothing recorded"
         merge = MERGE.fullmatch(answer)
         standing = bool(merge) and answer.startswith(VERIFIED)
-        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, shown)
-        if standing:
-            # The last: the PR's title, before it, may hold anything.
-            saw = [m.groups() for m in SHOWN.finditer(question or "")]
-            if not saw:
-                return 1, f"cos: {qid}: its question shows no PR, base and head to approve; nothing recorded"
-            return as_human(qid, verdict, reason, shown, found, tid, standing, saw[-1])
-    elif item["kind"] == "ask":
-        offered = choices(item)
-        pick = next((c for c in offered if c[0] == answer), None) or \
-            next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
-        verdict, reason, shown = (pick[2], pick[3], None) if pick else ("approve", answer, None)
-    else:
-        return 1, f"cos: {qid} is a {item['kind']} item, which the asker does not ask; nothing recorded"
-    return as_human(qid, verdict, reason, shown, found, tid, standing)
+        verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
+        return as_human(qid, verdict, reason, shown, found, tid, standing, saw[-1])
+    offered = choices(item)
+    pick = next((c for c in offered if c[0] == answer), None) or \
+        next((c for c in offered if c[0].replace(RECOMMENDED, "") == answer), None)
+    verdict, reason = (pick[2], pick[3]) if pick else ("approve", answer)
+    return as_human(qid, verdict, reason, None, found, tid)
 
 
 @contextmanager

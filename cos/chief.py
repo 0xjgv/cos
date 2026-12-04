@@ -402,12 +402,12 @@ def open_side(ledger, block):
 
 
 def open_asker(ledger, block, config):
-    """`cos asker` beside the chief's Rex pane block (below its side pane) on the chief's Claude Code config (None:
-    the default account), unless the ledger's asker runs (README's The asker): asker.open_pane's (its block, how).
-    Raises leadpane.Error when Rex cannot do it."""
+    """`cos asker` beside the chief's Rex pane block (below its side pane) on the Claude Code config asker.json
+    records, else config, the chief's (None: the default account), unless the ledger's asker runs (README's The
+    asker): asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
     sys.path.insert(0, str(PKG / "bin"))
     import asker
-    return asker.open_pane(str(ledger), block, os.getcwd(), config)
+    return asker.open_pane(str(ledger), block, os.getcwd(), asker.account(ledger, config))
 
 
 def side_open(args):

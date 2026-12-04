@@ -18,4 +18,4 @@ Gone too from 0.17.0: the chief's overdue questions (`COS_ASK_AFTER_MIN`), the d
 The side pane decides whether or not an asker runs, so a dismissed or interrupted asker never leaves you without a way to decide.
 A chief started before this build keeps its old hooks until its next `cos chief`: cos denies the questions it would ask, so its decisions wait for the asker; start one with `cos asker` meanwhile.
 A chief dialog left open across the update records nothing when answered: answer or close open chief dialogs before updating, then restart the chief.
-Stale sessions and Account failover do not move the asker; once it exits, the reopen starts it on the account it ran on, which `asker.json` records (with `CLAUDE_CONFIG_DIR` unset for the default account), whatever the chief's harness or the pane's shell sets.
+Stale sessions and Account failover do not move the asker; once it exits, `cos chief` and the reopen start it on the account it ran on, which `asker.json` records (with `CLAUDE_CONFIG_DIR` unset for the default account), whatever the chief's harness or the pane's shell sets.

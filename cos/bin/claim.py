@@ -613,9 +613,10 @@ def cleared(kind, conv, hook):
     if given.get("answers"):
         return FILLED
     import review_queue  # here, not at the top: the hook's other events, and effects, which imports this file, skip it
-    # Whole: a swapped description or a multiSelect would show the human another question than cos's.
+    # Whole: a swapped description or a multiSelect would show the human another question than cos's. A ledger read
+    # that failed (None) lists none, so each is denied before asked below is pruned.
     objects = review_queue.restate()
-    live = [q for i in review_queue.waiting(ledger, objects) for q in review_queue.questions([i])]
+    live = [q for i in review_queue.waiting(ledger, objects) or [] for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
     if not own(ledger, conv):
@@ -673,10 +674,6 @@ def answered(kind, conv, hook):
         state["answering"].append(tid)
     import review_queue
     answers = (hook.get("tool_response") or {}).get("answers") or {}
-    # A ready PR's question names the head it showed in its Merge label: a send-back is refused past it too.
-    shown = {q["question"]: m[1] for q in hook["tool_input"]["questions"] if isinstance(q, dict)
-             for o in q.get("options") or [] if isinstance(o, dict)
-             and (m := review_queue.MERGE.fullmatch(str(o.get("label"))))}
     lines, failed = [], set()
     try:
         for question, qid in tags(hook.get("tool_input")):
@@ -684,7 +681,7 @@ def answered(kind, conv, hook):
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
             try:
-                code, said = review_queue.dialog(qid, answers.get(question), shown.get(question), tid, question)
+                code, said = review_queue.dialog(qid, answers.get(question), tid, question)
             except Exception as exc:  # a ledger read or, past the record, a delivery failing
                 code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; asked again while it still waits"
             lines.append(said)

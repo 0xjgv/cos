@@ -259,6 +259,19 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.launched(self.cli("chief", "--report"))
         self.assertEqual([s[-1] for s in self.splits()], [str((self.root / "ledger").resolve())])
 
+    def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
+        # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
+        ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
+        (self.root / "ledger").mkdir()
+        personal = dict(self.env, CLAUDE_CONFIG_DIR=str(self.root / "personal-account"))
+        for config, env in ((str(work), [f"CLAUDE_CONFIG_DIR={work}"]), (None, ["-u", "CLAUDE_CONFIG_DIR"])):
+            with self.subTest(config=config):
+                (self.root / "ledger" / "asker.json").write_text(json.dumps(
+                    {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", "config": config}))
+                self.launched(self.cli("chief", "--report", "--fresh", env=personal))
+                asker = self.splits()[-1]
+                self.assertEqual(asker[asker.index("--"):], ["--", "env", *env, f"LEDGER_DIR={ledger}", "cos", "asker"])
+
     def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
         result = self.cli("chief", "--report")

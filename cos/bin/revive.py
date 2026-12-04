@@ -543,9 +543,8 @@ def auto_asker(ledger, recs, save):
         return
     # The first that Rex still has, else the first, which gate's ready() holds back until Rex has it.
     pane = next((b for b in panes if leadpane.view(b) is not None), panes[0])
-    mine = asker.recorded(ledger) or {}
     label, cwd = Path(ledger).name, rec.get("cwd") or str(Path.home())
-    config = mine["config"] if "config" in mine else rec.get("config")
+    config = asker.account(ledger, rec.get("config"))
     say = lambda msg: print(f"{label} asker: {msg}")
 
     def act(r):
