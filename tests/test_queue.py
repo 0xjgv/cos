@@ -59,12 +59,14 @@ def state_rows(kind, key, **values):
     return [{"service_name": kind, "service_key": key, "key": k, "value_utf8": json.dumps(v)} for k, v in values.items()]
 
 
-def watched(n, ready=True, subs=("active",), decisions=(), via="watch"):
-    url = f"https://github.com/o/r/pull/{n}"
+def watched(n, ready=True, subs=("active",), decisions=(), via="watch", last=None):
+    """A cos watch PR's object rows; last, its last read, by default at the ready head into main."""
+    url, sha = f"https://github.com/o/r/pull/{n}", f"{n}" * 40
     state = {"owner": "claude-code:w", "decisions": list(decisions),
+             "last": last or {"number": n, "sha": sha, "base": "main"},
              "subscribers": [{"conv": f"claude-code:w{i}", "status": s, "via": via} for i, s in enumerate(subs)]}
     if ready:
-        state["ready"] = {"sha": f"{n}" * 40, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
+        state["ready"] = {"sha": sha, "number": n, "title": f"PR {n}", "review": "APPROVED", "checks": "SUCCESS",
                           "at": iso(4.5 * 3600 + n), "diff": None}
     return [{"service_name": "PR", "service_key": url, "key": k, "value_utf8": json.dumps(v)} for k, v in state.items()]
 
@@ -162,11 +164,13 @@ class Queue(unittest.TestCase):
         for s in self.prs.values():
             rows += state_rows("PR", s["url"], last=dict(s, read_at=s.get("checked_at") or iso(30)))
             self.on_github(s["number"], s["base"], s["sha"])
+        claimed = {s["url"] for s in self.prs.values()}
         for r in self.watching:
-            if r["key"] == "ready":
-                ready = json.loads(r["value_utf8"])
-                self.on_github(ready["number"], "main", ready["sha"])
-        self.restate.rows = rows + self.watching
+            if r["key"] == "last" and r["service_key"] not in claimed:
+                last = json.loads(r["value_utf8"])
+                self.on_github(last["number"], last["base"], last["sha"])
+        # A PR a ledger task holds has one last read, its task's.
+        self.restate.rows = rows + [r for r in self.watching if r["key"] != "last" or r["service_key"] not in claimed]
 
     def on_github(self, n, base, sha):
         """PR n's base and head as GitHub reads them right before a merge."""
@@ -318,6 +322,25 @@ class Queue(unittest.TestCase):
         self.restate.seen.clear()
         self.assertIn("was not merged, nothing recorded", self.decide("watch:ready:o/r#7", "approve", code=1))
         self.assertEqual([path for path, _, _ in self.restate.seen], ["/query"])
+
+    def test_a_cos_watch_pr_merges_only_into_the_base_restate_read_at_its_ready_head(self):
+        pr, sha = "https://github.com/o/r/pull/7", "7" * 40
+        for read, github, why in (
+                # Retargeted on GitHub at the same head before Restate read it again.
+                ({"number": 7, "sha": sha, "base": "main"}, "release",
+                 "its base is release on GitHub, not main as shown"),
+                # Restate's last read is at another head than its ready one, so no base was read at the ready head.
+                ({"number": 7, "sha": "9" * 40, "base": "main"}, "main", "cannot check its base: none was read")):
+            with self.subTest(why=why):
+                self.watch(watched(7, last=read))
+                self.on_github(7, github, sha)
+                self.restate.seen.clear()
+                self.assertIn(f"cos decide: {pr} was not merged, nothing recorded: {why}",
+                              self.decide("watch:ready:o/r#7", "approve", code=1))
+                self.assertEqual((self.merges(), [path for path, _, _ in self.restate.seen]), ([], ["/query"]))
+        self.watch(watched(7))
+        self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
+        self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
 
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")

@@ -58,8 +58,8 @@ verdict, reason, the PR head sha, time), then acts:
                    approve merges the PR first, as the repo owner's gh account with the repo's
                    default merge method and only at the head the item shows (--match-head-commit),
                    and records nothing when the merge fails or GitHub, read right before it, has
-                   another base or head than the item; a page decision whose head moved since the
-                   page showed it records nothing
+                   another base or head than the item, or Restate read no base for it; a page
+                   decision whose head moved since the page showed it records nothing
   stalled          approve prints the PR to merge on GitHub and tells the task's lead
   watch:ready      approve merges as above; every verdict goes to the PR object's decide handler
                    (PR.decide, once per head: approve or reject, and each distinct note), which sends a
@@ -381,8 +381,9 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
 
 
 def watch_items(objects, claimed=()):
-    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head; a PR an open
-    ledger task holds (claimed) is left to its ledger item."""
+    """A ready item per cos watch PR whose PR object reads it ready, not yet decided at its head, with the base its
+    last read shows when that read is at the ready head, else none (merge refuses it); a PR an open ledger task
+    holds (claimed) is left to its ledger item."""
     items = []
     for (kind, url), st in sorted(objects.items()):
         if kind != "PR" or url in claimed:
@@ -393,11 +394,13 @@ def watch_items(objects, claimed=()):
                     or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
                            for d in st.get("decisions") or []):
                 continue
+            last = st.get("last") if isinstance(st.get("last"), dict) else {}
             items.append({"id": f"{WATCH}:ready:{m[1]}/{m[2]}#{m[3]}", "ledger": WATCH, "dir": None, "kind": "ready",
                           "task": None, "lead": st.get("owner") or "", "at": r.get("at") or "", "pr": url,
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
-                          "sha": r["sha"], "diff": r.get("diff"), "t": {},
+                          "sha": r["sha"], "base": (last.get("base") or "") if last.get("sha") == r["sha"] else "",
+                          "diff": r.get("diff"), "t": {},
                           "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
                                                "state": "OPEN"})})
         except (KeyError, TypeError, AttributeError) as exc:
@@ -849,13 +852,15 @@ def in_ledger(ledger):
 
 def merge(item, method=None):
     """Merge a ready PR at the head the human saw, by method, else the repo's default merge method, read here with the
-    PR's base and head on GitHub: refused unless each is the item's (its base when it has one), since Restate's read
-    may predate a retarget or a push; cos merge-verified, which names method, reads them itself right before.
+    PR's base and head on GitHub: refused unless each is the item's, an item with no base included, since Restate's
+    read may predate a retarget or a push; cos merge-verified, which names method, reads them itself right before.
     Returns (merged, method or why not)."""
     m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
     if not m or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
     if method is None:
+        if not item.get("base"):
+            return False, "cannot check its base: none was read"
         ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={m[0]}", "-f", f"r={m[1]}", "-F", f"n={m[2]}",
                            "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
                            "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
@@ -866,8 +871,8 @@ def merge(item, method=None):
         except (ValueError, KeyError, TypeError, AttributeError):
             return False, (f"cannot read the repo's merge method and the PR's base and head: "
                            f"{(err or out).strip() or 'no output'}")
-        for what, was in (("base", item.get("base")), ("head", item["sha"])):
-            if was and now[what] != was:
+        for what, was in (("base", item["base"]), ("head", item["sha"])):
+            if now[what] != was:
                 return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
