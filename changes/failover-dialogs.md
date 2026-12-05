@@ -22,6 +22,7 @@ Each key goes only to the process its pane ran when the ask was filed, read agai
 A confirmation drawn with no cursor row gets no key and the human one pop-up to pick "Continue" in its pane, and a session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets, a lead only while its hold is unchanged and its conversation runs nowhere, clearing only the hold it read, and no resume path, a WAKE's included, resumes a held lead before then.
+`cos failover --dry-run` previews each pending session's next step by its ask, and each rebind and answer still to do, from `failover.json`.
 A capped asker is stopped and a fresh one opens beside its chief, on any harness, on the next account that is not capped, with no copy and no ask, its pid read again just before the signal, no move recorded when the signal fails, and moved only once `asker.json` records the fresh one running there;
 `cos revive --auto` opens a dead asker on such an account too.
 A lead that continues as a new conversation stays pending until Claude Code registers the copy's id,

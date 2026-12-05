@@ -925,6 +925,32 @@ def alert(recs, caps, waiting, dry):
         print("popped up: " + text)
 
 
+def preview(pending, rebinds, answers):
+    """What --dry-run says of the work failover.json holds, from it and each ask's ledger, with no pane read: each
+    pending session's next step by its ask, each rebind still to do and each answer still to send."""
+    for p in pending.values():
+        say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
+        choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
+        if choice == "copy":
+            say(f"would pick \"Copy to ... and continue\" and \"Continue\" in its pane, on the human's copy (ask "
+                f"#{p['n']}), and move it to {short(p['to'])} once it runs")
+        elif choice:
+            say(f"would pick \"Exit Claude Code\" in its pane, on the human's wait (ask #{p['n']}), and hold it until "
+                f"{short(p['src'])} resets, {when(p['at'])}")
+        elif p["n"] and open_ is False:
+            say(f"its ask #{p['n']} was closed with no decision of the human's, so cos would " +
+                ("ask no more" if p["refiled"] else "ask once more"))
+        elif p["n"]:
+            say(f"waits on the human's copy decision (ask #{p['n']})")
+        else:
+            say(f"pending on {short(p['to'])} since {when(p['since'])}; a pass reads its pane")
+    for r in rebinds.values():
+        print(f"{r['name']}: would have task {r['task']}" + ("" if r["took"] else " and its PR's wakes") +
+              f" follow it to {r['conv']}")
+    for a in answers:
+        print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {a['text']}")
+
+
 def main(argv):
     if argv not in ([], ["--auto"], ["--dry-run"]):
         print(USAGE, file=sys.stderr)
@@ -962,7 +988,9 @@ def main(argv):
                 crowd([g[0] for g in group], at, crowded, dry)
             elif to:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
-        if not dry:
+        if dry:
+            preview(pending, rebinds, answers)
+        else:
             failed += settle(pending, caps, rebinds, answers, save)
             follow(rebinds, save)
     return 1 if failed and argv != ["--auto"] else 0

@@ -155,6 +155,7 @@ A copy whose registry names the conversation it was copied from on the confirmin
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
+`--dry-run` with a lead whose copy the human approved and a rebind still waiting on its record says it would pick the copy rows and move the one, and have the other's task follow its new conversation, and sends no key, files no ask, calls no Restate and leaves `failover.json` as it was.
 Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked, its fresh asker recording itself in `asker.json` on the config it was opened on;
 Rex has every pane.
 Mid-turn it gets no signal and the pass says it waits;

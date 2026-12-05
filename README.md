@@ -1630,7 +1630,8 @@ It is pending in `failover.json` from just before its resume launches, so a pass
 A pane Rex cannot read, one that runs another Claude Code, or one that runs none yet decides nothing: its session stays pending, with no key, no hold and no answer to its ask.
 One still pending a day after its resume pops you up once, naming it, its ledger and its ask, and cos stops watching it.
 Claude Code may show its account-copy dialog there instead, `This session belongs to another account`, or its confirmation, `Copy this session to <login>?`: copying a session shares its conversation's history, including the files Claude read, with the new account, which is yours to decide.
-The pass then files one ask to you per ledger (`ledger ask - <text> --to human --as failover --key failover-copy:<hash of the sessions' ids and logins>`, options `wait` then `copy`, so the one `cos queue` recommends and Enter takes is `wait`),
+The pass then files one ask to you per ledger (`ledger ask - <text> --to human --as failover --key failover-copy:<hash of the sessions' ids and logins>`, options `wait` then `copy`, so the one `cos queue` recommends and Enter takes is `wait`;
+sessions on two ledgers make two asks in one pass, each put to you by its own ledger's asker),
 naming each session that showed it in that pass (a lead by name, task and PR, a chief as `<ledger> chief`) with its accounts,
 its reset and the login Claude Code would copy it to,
 saying that only choosing `copy` copies and that any other answer keeps them closed until their account resets,
@@ -1687,7 +1688,7 @@ A session stays on its new account after the old one resets: a move rebuilds its
 The two accounts are different organizations, so Claude Code drops the earlier thinking on resume ("Claude can't use thinking from another organization") and the first turn after a move rebuilds the cache.
 When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-failover off` (read each minute, so with no restart) or `COS_AUTO_FAILOVER=0` in its environment switches it off.
-`cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing.
+`cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing: each capped session's move, each pending session's next step by its ask (read from its ledger, its pane unread), each rebind still to do and each answer still to send.
 `<state root>/.sessions/failover.json` holds each capped account's reset,
 the cap records cos acted on (a copy's branch ends with the same record, so it counts for no account),
 the reset last popped up,

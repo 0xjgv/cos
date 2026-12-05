@@ -1567,6 +1567,21 @@ class Copy(World):
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
         self.assertEqual((len(self.rebound()), self.state_file()["rebind"]), (1, {}))
 
+    def test_dry_run_previews_an_approved_copy_and_a_rebind_from_the_record_and_does_neither(self):
+        sent = []
+        self.copied(self.restate(sent), rewritten=False)
+        self.with_reset(self.lead(2), uuid="cap-2")  # its own cap record, not the one lead-1 moved for
+        self.run_main("--auto")
+        self.decide("approve", "copy", n=42)
+        before = (self.state_file(), len(self.ledger_calls()), len(sent))
+        code, out = self.run_main("--dry-run")
+        self.assertEqual(code, 0)
+        self.assertIn("lead-2: would pick \"Copy to ... and continue\" and \"Continue\" in its pane, on the human's "
+                      "copy (ask #42), and move it to ~/.claude-work once it runs", out)
+        self.assertIn(f"lead-1: would have task t1 follow it to {self.NEW}", out)
+        self.assertEqual(self.now_on("lead-2").keys, [])
+        self.assertEqual((self.state_file(), len(self.ledger_calls()), len(sent)), before)
+
     def test_a_rebind_whose_task_closed_is_dropped(self):
         self.copied(self.restate([]), rewritten=False)
         self.tasks[0]["state"] = "done"

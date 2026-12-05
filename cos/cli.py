@@ -1072,7 +1072,8 @@ HELP = (
             "unless asker.json records another that runs: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
-            "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "
+            "`--dry-run` prints what it would do, the pending sessions' next steps by their asks and the rebinds and "
+            "answers left in its record included, and changes nothing; `--auto`, which `cos serve` runs each minute on "
             "every machine unless `cos machine --write --auto-failover off` or COS_AUTO_FAILOVER=0 in its "
             "environment, keeps its record in <state root>/.sessions/failover.json")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
