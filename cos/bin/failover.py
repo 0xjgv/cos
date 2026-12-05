@@ -269,6 +269,17 @@ def short(account):
     return account.replace(str(Path.home()), "~", 1)
 
 
+def logged_in(account):
+    """The login account is logged in as, read afresh from the field Claude Code keeps it in, oauthAccount.emailAddress
+    of its .claude.json (~/.claude.json for the default), and from no other; None when cos reads none there."""
+    path = Path.home() / ".claude.json" if account == "default" else Path(account) / ".claude.json"
+    try:
+        login = json.loads(path.read_text()).get("oauthAccount", {}).get("emailAddress")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return login if isinstance(login, str) else None
+
+
 def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
 
@@ -329,7 +340,7 @@ def same(pane, pid, start):
     return bool(start) and restart.foreground(pane) == pid and restart.alive(pid, start)
 
 
-def press(pane, name, choice, check, recipient=None):
+def press(pane, name, choice, check, recipient=None, account=None):
     """Answers DIALOGS[name], which the pane shows, with choice in one key sequence, all in this pass: in each dialog
     the key choice has there (keys), whatever row its cursor is on, or its cursor moved to the row choice picks there, a
     row at a time, then Enter; and on in the dialog that answer opens (leads), until one that opens none. Before each
@@ -337,8 +348,9 @@ def press(pane, name, choice, check, recipient=None):
     key from keys with or without a cursor row, for a pick with its cursor row drawn (2.1.337 draws its confirmation's
     500 ms after its rows) on the row the move before reached, read STEP_S apart for up to START_S, since Claude Code
     redraws late, a screen that cannot be read showing nothing; check() gives no reason against the key; a fresh read
-    still shows it, naming, for a copy, recipient as its login, the one the human was asked about. None once its last
-    key went, else why no further key went."""
+    still shows it, naming, for a copy, recipient as its login, the one the human was asked about; and, for a copy,
+    account, the one it goes to, is logged in as recipient too, read last (logged_in). None once its last key went, else
+    why no further key went."""
     want = name, None  # the dialog and cursor row the next key needs, None for any row
 
     def ready():  # the Menu the pane's screen ends with, while it is want
@@ -364,6 +376,9 @@ def press(pane, name, choice, check, recipient=None):
         if d.get("recipient") and menu.recipient != recipient:
             return (f"its {menu.name} dialog copies it to {menu.recipient}, not {recipient}, which the human was asked "
                     "about; no key")
+        if d.get("recipient") and (login := logged_in(account)) != recipient:
+            return (f"{short(account)} is logged in as {login or 'no one cos can read'}, not {recipient}, which the human "
+                    "was asked about; no key")
         if key:  # a character is typed (rex send), a longer name is a key's (rex send-key)
             (restart.rex_send if len(key) == 1 else restart.rex_key)(pane, key)
         elif menu.at == pick:
@@ -503,19 +518,22 @@ def ask(ledger, group):
     """Files the human's one copy decision on the pending sessions in group, (session id, record, its lead's PR or
     None), all in ledger: (its number, None), else (None, why). Its key covers exactly those sessions, each with the
     move it waits on (its accounts and the cap it moved for), the login it would be copied to and how many asks it had
-    before (retire), so filing it again while it is open finds it, and another move, a login that changed or an ask
-    that ended gets a new one."""
+    before (retire), so filing it again while it is open finds it, and another move, a login that changed or an ask that
+    ended gets a new one. Its text names, besides, the login each account it goes to is logged in as now (logged_in),
+    which a copy needs to match the login named when its keys go (press)."""
     named = []
     for _, p, url in group:
         where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", url)))
         named.append(p["name"] + (f" ({where})" if where else "") + f", from {short(p['src'])}, capped until "
-                     f"{when(p['at'])}, to {short(p['to'])}, which Claude Code would copy it to as {p['recipient']}")
+                     f"{when(p['at'])}, to {short(p['to'])}, which Claude Code would copy it to as {p['recipient']} "
+                     f"(logged in there as {logged_in(p['to']) or 'no one cos can read'})")
     text = ("cos failover: these sessions hit their Claude account's usage cap, and cos reopened them on another "
             "account, where Claude Code asks before it continues them: " + "; ".join(named) + ". Copying a session "
             "there shares its conversation's history, including the files Claude read, with that account. Only "
             "choosing copy copies them; any other answer, a bare approve or a reject included, keeps them closed "
             "until the account each left resets, and cos revive then resumes each there. copy covers exactly the "
-            "sessions named, each to the login named.")
+            "sessions named, each to the login named, and only while the account it goes to is logged in as that "
+            "login.")
     covers = sorted(f"{sid} {p['src']} {p['to']} {p['uuid']} {p['recipient']} {p['asks']}" for sid, p, _ in group)
     key = COPY_KEY + hashlib.sha256("\n".join(covers).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "human", "--as", "failover", "--json", "--key", key,
@@ -800,7 +818,7 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
         retire(p)
         save()  # before any key: a pass that dies from here on leaves no decision to act on twice
         if menu:
-            why = press(p["pane"], menu.name, choice, lambda: guard(sid, p), p["recipient"])
+            why = press(p["pane"], menu.name, choice, lambda: guard(sid, p), p["recipient"], p["to"])
             if why:  # it copied nothing and closed nothing: an earlier copy's pin and rebind stand
                 say(f"waits: {why}; ask #{p['spent']['n']}'s decision is spent, so cos asks the human again")
                 return None, False

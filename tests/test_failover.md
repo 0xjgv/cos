@@ -157,6 +157,14 @@ One whose ask is still open when its process resumes another conversation has th
 One whose process Claude Code on `~/.claude-work` does not register yet gets no ask, the pass saying so, and the pass after it registers files one; once that registration is gone again, the human's copy sends no key, the pass saying Claude Code registers no conversation for its process.
 A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names and that the decision is spent, and the next pass files ask #42 naming that login.
 One that names the login the ask named until its cursor reaches `Continue`, and another login only on the read right after the process check before that Enter, gets no Enter either: the login is checked on the last read before the key, and the pass says the decision is spent.
+The ask names, besides the login the dialog shows, the one `~/.claude-work`'s `.claude.json` is logged in as, in `oauthAccount.emailAddress`;
+a copy whose account logs in as another from the process check before `Continue`'s Enter on,
+every screen still naming the login asked about,
+gets no Enter: the pass says the account is logged in as the other login,
+not the one the human was asked about,
+and that the decision is spent,
+and the next pass files ask #42,
+which names the other as the login the account is logged in as.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.

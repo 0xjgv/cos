@@ -322,7 +322,7 @@ class World(unittest.TestCase):
         (self.home / ".claude").mkdir(parents=True)
         (self.home / ".claude.json").write_text("{}")
         Path(self.work).mkdir()
-        (Path(self.work) / ".claude.json").write_text("{}")
+        self.login("juan@corgea.com")  # the login the copy dialog's captures name
         (self.home / ".claude-old").mkdir()  # no .claude.json: no account
         self.state = self.tmp / "state"
         self.ledger = self.state / "cos-x"
@@ -395,6 +395,10 @@ class World(unittest.TestCase):
 
     def config(self, account):
         return self.home / ".claude" if account == "default" else Path(account)
+
+    def login(self, email):
+        """~/.claude-work's .claude.json logged in as email, in the field Claude Code keeps it in."""
+        (Path(self.work) / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": email}}))
 
     def lead(self, n, account="default", transcript="cap", name=None, pid=None):
         c = Claude(self, pid or 100 + n, n, account, name or f"lead-{n}", transcript=transcript)
@@ -2153,6 +2157,31 @@ class Copy(World):
         self.assertEqual((new.keys[-1], new.picked), (("key", "up"), ["Copy to juan@corgea.com and continue"]))
         self.assertIn("lead-1: waits: its confirm dialog copies it to other@corgea.com, not juan@corgea.com, which the "
                       "human was asked about; no key; ask #41's decision is spent, so cos asks the human again", out)
+
+    def test_a_copy_whose_account_logs_in_as_another_on_the_check_just_before_continue_gets_no_enter(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        (ask,) = self.ledger_calls()
+        self.assertIn("which Claude Code would copy it to as juan@corgea.com (logged in there as juan@corgea.com)",
+                      ask[3])
+        front = restart.front
+
+        def switched(pane):  # its account logs in as another from the process check before Continue's Enter on,
+            if new.dialog == "copy-confirm" and new.cursor == 0:  # every screen still naming the login asked about
+                self.login("other@corgea.com")
+            return front(pane)
+        self.decide("approve", "copy")
+        with mock.patch.object(restart, "front", switched):
+            _, out = self.run_main("--auto")
+        self.assertEqual((new.keys[-1], new.picked), (("key", "up"), ["Copy to juan@corgea.com and continue"]))
+        self.assertIn("lead-1: waits: ~/.claude-work is logged in as other@corgea.com, not juan@corgea.com, which the "
+                      "human was asked about; no key; ask #41's decision is spent, so cos asks the human again", out)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        again = [c for c in self.ledger_calls() if c[1] == "ask"][1]
+        self.assertIn("which Claude Code would copy it to as juan@corgea.com (logged in there as other@corgea.com)",
+                      again[3])
 
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
         c = self.chief()
