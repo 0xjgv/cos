@@ -2666,6 +2666,25 @@ class Copy(World):
                       "it copied, so cos waits for the copy's id", out)
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
+    def test_a_second_copy_made_by_hand_while_its_ledger_cannot_be_read_waits_for_its_own_id_too(self):
+        self.lag = True
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        self.run_main("--auto")  # it waits for the first copy's id
+        new.registered, new.sid = None, c.sid  # /resume of the one moved, in the same process: its copy dialog again
+        new.log = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")
+        with mock.patch.object(effects, "read_board", return_value=None):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its ledger cannot be read", out)
+        new.by_hand("Copy to", "Continue")  # the human copies it again in its pane
+        self.t += failover.SAME_S
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("so cos waits for the copy's id", out)
+
     def test_a_rebind_still_stale_a_day_after_the_move_pops_up_the_human_once_and_is_tried_on(self):
         self.copied(self.restate([]), rewritten=False)
         popped = len(self.popups)

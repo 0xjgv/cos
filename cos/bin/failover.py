@@ -774,6 +774,8 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
             mine = effects.lead_panes(t, effects.live_workers() or [])[1]
             p["pane"] = mine[0] if len(mine) == 1 else None
     got = landing(sid, p)
+    if got and got[0] == "dialog":  # a copy from it is a new one: SAME_S counts from that copy's own first run under
+        p["same"] = None  # the id it copied, its ledger read or not
     reg = ended(sid, p) if p["n"] else None  # its board read or not, so an unreadable one keeps no ask on it
     if reg and reg.get("status") in LIVE:  # past the dialog its ask covered: a later one gets an ask of its own
         retire(p, answers, f"it runs on {short(p['to'])}")
@@ -798,8 +800,6 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
-    if menu:  # a copy from it is a new one: SAME_S counts from that copy's own first run under the id it copied
-        p["same"] = None
     if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
         if p["n"]:  # the human was asked about another login: that ask covers it no more
             why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "
