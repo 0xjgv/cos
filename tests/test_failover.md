@@ -120,6 +120,7 @@ A confirmation that names another login than the copy row gets no Enter after th
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A chief whose reopen line brings nothing back within its 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
+A lead whose confirmation's heading wraps below a composer an earlier screen left, two rules and a prompt, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
 A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Enter on `Continue` and is moved.
 A wait on the confirmation, which a human opened by hand, sends Down and Enter on `Go Back`, then Up, Up and Enter on `Exit Claude Code`, and holds it.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.

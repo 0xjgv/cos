@@ -981,6 +981,21 @@ class Copy(World):
         self.assertEqual(([c[1] for c in self.ledger_calls()], new.keys), (["ask", "ask"], []))
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
+    def test_a_composer_left_above_a_confirmation_cos_cannot_read_is_not_moved(self):
+        self.on_resume = "copy-confirm"
+        c = self.lead(1)
+        resumed = self.resumed
+
+        def drawn():  # the confirmation's heading wraps, below the composer an earlier screen left
+            resumed()
+            new = self.now_on("lead-1")
+            new.heading, new.above = ["Copy this session to", "juan@corgea.com?"], [RULE, "❯\xa0", RULE]
+        self.resumed = drawn
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("lead-1: waits: its pane shows neither its prompt nor a dialog cos knows", out)
+        self.assertEqual((list(self.state_file()["pending"]), self.ledger_calls()), ([c.sid], []))
+
     def test_a_session_first_seen_on_its_confirmation_is_asked_about_and_continues_on_copy(self):
         self.on_resume = "copy-confirm"
         self.lead(1)
