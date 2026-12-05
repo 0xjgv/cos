@@ -343,7 +343,7 @@ class World(unittest.TestCase):
             name = argv[argv.index("--name") + 1]
             to = argv[argv.index("--env") + 1].split("=", 1)[1] or "default"
             old = next(c for c in self.claudes if c.name == name)
-            new = Claude(self, old.pid + 1000, int(old.sid[-12:]), to, name, transcript=None)
+            new = Claude(self, old.pid + 1000, int((old.registered or old.sid)[-12:]), to, name, transcript=None)
             self.assertTrue(new.log.exists(), "the move copied its transcript")
             new.dialog, new.listed = self.on_resume, not self.listed_late
             self.claudes[self.claudes.index(old)] = new
@@ -396,7 +396,7 @@ class Leads(World):
         self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertTrue(ledger[1][5].startswith("failover: default hit its usage cap"), ledger[1][5])
-        self.assertEqual(self.state_file()["moved"], {c.sid: [CAP, RESET]})
+        self.assertEqual(self.state_file()["moved"], {c.sid: [CAP, RESET, "default"]})
         self.assertEqual(self.state_file()["caps"], {"default": RESET})
         self.assertEqual(self.popups, [])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -547,6 +547,15 @@ class Leads(World):
         _, out = self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
         self.assertIn("cos close t1", out)
+
+    def test_a_fork_left_on_the_capped_account_with_the_cap_another_moved_for_still_moves(self):
+        self.lead(1)
+        self.lead(2).set("busy")  # its transcript ends with the same cap record, inherited
+        self.run_main("--auto")
+        self.claudes[1].set("idle")
+        _, out = self.run_main("--auto")
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1", "lead-2"])
+        self.assertIn("lead-2: moved from default to ~/.claude-work", out)
 
     def test_many_capped_at_once_each_move_once_to_the_same_account_across_two_passes(self):
         self.lead(1)
@@ -774,6 +783,28 @@ class Chiefs(World):
         self.assertEqual((c.keys, c.picked), ([], []))
         self.assertIn(f"cos-x chief: waits: its pane's foreground is not its Claude Code (pid {c.pid}); no key", out)
 
+    def test_a_chief_conversation_whose_other_pane_is_not_capped_still_moves_nowhere(self):
+        a = self.chief()
+        # The same conversation, joined in a second pane on ~/.claude-work, its transcript there not capped.
+        b = Claude(self, 110, 9, self.work, "chief", kind="chief", transcript="rate")
+        self.claudes.append(b)
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        rec["procs"].append(dict(rec["procs"][0], pid=110, pane=b.pane["block"], config=self.work))
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        before = sha(b.log)
+        _, out = self.run_main("--auto")
+        self.assertEqual((a.keys, b.keys, self.typed, sha(b.log)), ([], [], [], before))
+        self.assertIn("cos-x chief: waits: its conversation runs in 2 panes (block:109, block:110)", out)
+
+    def test_a_chief_found_through_its_ledger_and_a_link_to_it_runs_in_one_pane_and_moves(self):
+        self.chief()
+        (self.state / "cos-x-link").symlink_to(self.ledger)
+        with mock.patch.object(effects, "ledgers", lambda: (str(self.state), [str(self.ledger),
+                                                                              str(self.state / "cos-x-link")])):
+            _, out = self.run_main("--auto")
+        self.assertNotIn("panes", out)
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
     def test_a_chief_conversation_in_two_panes_moves_nowhere_and_pops_up_once(self):
         a = self.chief()
         b = Claude(self, 110, 9, "default", "chief", kind="chief", transcript=None)  # joined to the same conversation
@@ -897,7 +928,8 @@ class Copy(World):
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
         self.assertNotIn("moved", out)
         (ask,) = self.ledger_calls()
-        key = "failover-copy:" + hashlib.sha256(f"{c.sid} juan@corgea.com".encode()).hexdigest()[:16]
+        covers = f"{c.sid} default {self.work} {CAP} juan@corgea.com"  # its id, both accounts, its cap and login
+        key = "failover-copy:" + hashlib.sha256(covers.encode()).hexdigest()[:16]
         self.assertEqual(ask[:3] + ask[4:], ["ledger", "ask", "-", "--to", "human", "--as", "failover", "--json",
                                              "--key", key, "--option", failover.OPTIONS[0], "--option",
                                              failover.OPTIONS[1]])
@@ -930,6 +962,39 @@ class Copy(World):
         with (self.ledger / "events.jsonl").open("a") as f:
             answer = {"seq": 60 + n, "kind": "answer", "item": n, "text": "duplicate", "by": "driver"}
             f.write(json.dumps(answer) + "\n")
+
+    def test_a_resume_whose_reply_is_lost_stays_pending_and_is_asked_about_once_its_pane_shows(self):
+        c = self.lead(1)
+        self.listed_late = True
+
+        def lost(ledger, command, execute, owner=None, ignore=None):  # it launched, but rex-agents' reply timed out
+            self.place(ledger, command, execute, owner, ignore)
+            return False, "Command '[rex-agents resume ...]' timed out after 120 seconds"
+        with mock.patch.object(leadpane, "run", lost):
+            self.run_main("--auto")
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        self.now_on("lead-1").listed = True
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+
+    def test_a_session_pending_on_its_move_is_not_moved_again_until_that_resolves(self):
+        zed = self.home / ".claude-zed"  # a third account
+        zed.mkdir()
+        (zed / ".claude.json").write_text("{}")
+        self.lag = True
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.cursor = 2
+        new.choose()  # Copy to ..., then Continue, by hand: it runs under the id it was copied from
+        new.choose()
+        with (Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").open("a") as f:  # and hits a cap of its own
+            fresh = json.loads((FIX / "cap.jsonl").read_text().splitlines()[0])
+            f.write(json.dumps(dict(fresh, uuid="fresh-cap", sessionId=c.sid)) + "\n")
+        _, out = self.run_main("--auto")
+        self.assertEqual(len(self.calls("rex-agents")), 1, "no move to ~/.claude-zed while its move here is pending")
+        self.assertEqual((new.keys, self.state_file()["pending"][c.sid]["to"]), ([], self.work))
+        self.assertEqual(self.state_file()["caps"], {"default": RESET, self.work: RESET})
 
     def test_a_pass_that_dies_just_after_the_resume_leaves_the_lead_to_the_next_pass(self):
         c = self.lead(1)
@@ -1122,7 +1187,8 @@ class Copy(World):
         (ask,) = self.ledger_calls()
         self.assertIn("lead-1 (task t1), from default", ask[3])
         self.assertIn("lead-2 (task t2, https://github.com/o/r/pull/7), from default", ask[3])
-        both = hashlib.sha256("\n".join(sorted([f"{sid(1)} juan@corgea.com", f"{sid(2)} juan@corgea.com"])).encode())
+        both = hashlib.sha256("\n".join(sorted(f"{sid(n)} default {self.work} {CAP} juan@corgea.com"
+                                                for n in (1, 2))).encode())
         both = both.hexdigest()[:16]
         self.assertEqual(ask[ask.index("--key") + 1], f"failover-copy:{both}")
         for name in ("lead-1", "lead-2"):
@@ -1148,10 +1214,10 @@ class Copy(World):
             self.assertEqual(self.popups, [])
             record = json.loads((self.ledger / "asker.json").read_text())
             (self.ledger / "asker.json").write_text(json.dumps(dict(record, config=None)))
-            self.lead(2)
+            self.lead(2)  # its own move, and its own ask, #42
             self.run_main("--auto")
-        (text,) = self.popups
-        self.assertIn("its asker is capped too", text)
+        self.assertEqual([("(ask #41); its asker is capped too" in t, "(ask #42); its asker is capped too" in t)
+                          for t in self.popups], [(True, False), (False, True)])
 
     def test_a_session_the_human_copied_in_its_pane_is_moved_and_the_open_ask_answered(self):
         self.lead(1)

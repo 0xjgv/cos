@@ -15,36 +15,38 @@ asker's conversation holds only dialogs, so it is not resumed: once its status r
 beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker
 running on that account.
 
-A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on
-one at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no
-dialog, so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for
-limit to reset", and only while its pane's foreground is that session's process; no key on any other row, whose
-cursor cos never moves. Its idle window then starts over. A conversation that runs in more than one pane is not
-moved, and the human gets one pop-up per cap naming its panes (crowd).
+A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
+at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
+so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to
+reset", and only while its pane's foreground is that session's process; no key on any other row, whose cursor cos never
+moves. Its idle window then starts over. A capped conversation that runs in more than one pane, capped there or not, is
+not moved, and the human gets one pop-up per cap naming its panes (crowd); a ledger and a link to it are one. A session
+pending on a move (below) is not moved again until that move resolves.
 
-A session is pending from just before its resume launches until the Claude Code cos resumed there runs on its new
-account with its composer the last thing on its screen, its prompt between two rules and below them its footer alone (no
-blank line, no ❯ row), and only then moved: a block below the composer, a menu cos cannot read, keeps it pending. That
-Claude Code is pinned once: the first its pane runs after the resume, by pid and start, while its registry there names
-no other conversation. One whose pane then runs another is left alone once the human got one pop-up about it, never
-asked about. While Rex cannot read its pane, ps cannot read that process, another program is in front of it, or none
-runs yet, nothing is decided: it ended only once ps says so, since a shell in front is no proof. Where Claude Code shows
-its account-copy dialog instead ("This session belongs to another account"), or its confirmation, the pass files one ask
-to the human per ledger, naming every session it found so and the login Claude Code would copy each to, keyed
-failover-copy:<hash of their ids and logins>, its options wait and then copy (the first is the one cos queue
-recommends). While the ledger's asker is down, cannot be read or is capped, each pass pops up the human about an ask
-they have not decided, until one pop-up went. A later pass reads the human's own decision from the ledger: copy picks
-"Copy to ... and continue", then "Continue" on its confirmation, and the session is moved once it runs there; any other,
-a bare approve included, picks "Exit Claude Code" ("Go Back" first on the confirmation), and cos revive --auto resumes
-it on the account it left once that resets (held_until on a lead's task while it has the lead and owner it had at its
-move, held in a chief's chief.json while it names that conversation; none once either changed). An ask anyone else
-closed decides nothing: it is filed once more, then no more. Each key goes only to that pinned process (no ask while ps
-cannot read it), and only while the copy names the login the ask named: a session whose copy names another is asked
-about again. Before each key cos checks that process is its pane's foreground, then reads the screen, which must show
-that dialog with its cursor on a row, then sends the key, nothing in between; a key the human presses after that read
-and before cos's reaches the pane first, a race no screen read closes (known limit). "Change login" is never picked. A
-confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up, while its pane runs that
-process and it names the login asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy
+A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
+same), until the Claude Code cos resumed there runs on its new account with its composer the last thing on its screen,
+its prompt between two rules and below them its footer alone (no blank line, no ❯ row), and only then moved: a block
+below the composer, a menu cos cannot read, keeps it pending. That Claude Code is pinned once: the first its pane runs
+after the resume, by pid and start, while its registry there names no other conversation. One whose pane then runs
+another is left alone once the human got one pop-up about it, never asked about. While Rex cannot read its pane, ps
+cannot read that process, another program is in front of it, or none runs yet, nothing is decided: it ended only once ps
+says so, since a shell in front is no proof. Where Claude Code shows its account-copy dialog instead ("This session
+belongs to another account"), or its confirmation, the pass files one ask to the human per ledger, naming every session
+it found so and the login Claude Code would copy each to, keyed failover-copy:<hash of each one's id, the accounts it
+moves between, the uuid of the cap it moved for and its login>, its options wait and then copy (the first is the one cos
+queue recommends). While the ledger's asker is down, cannot be read or is capped, each pass pops up the human about an
+ask they have not decided, until one pop-up went. A later pass reads the human's own decision from the ledger: copy
+picks "Copy to ... and continue", then "Continue" on its confirmation, and the session is moved once it runs there; any
+other, a bare approve included, picks "Exit Claude Code" ("Go Back" first on the confirmation), and cos revive --auto
+resumes it on the account it left once that resets (held_until on a lead's task while it has the lead and owner it had
+at its move, held in a chief's chief.json while it names that conversation; none once either changed). An ask anyone
+else closed decides nothing: it is filed once more, then no more. Each key goes only to that pinned process (no ask
+while ps cannot read it), and only while the copy names the login the ask named: a session whose copy names another is
+asked about again. Before each key cos checks that process is its pane's foreground, then reads the screen, which must
+show that dialog with its cursor on a row, then sends the key, nothing in between; a key the human presses after that
+read and before cos's reaches the pane first, a race no screen read closes (known limit). "Change login" is never
+picked. A confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up, while its pane runs
+that process and it names the login asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy
 dialog a later pass answers with "Exit Claude Code". A session that runs there with no dialog (the human answered in its
 pane) is moved; one whose copy dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a
 step needs (account= on a move, held_until on a wait) that fails keeps the session pending, and the next pass tries
@@ -59,21 +61,21 @@ moved lead that a copy continues as a new conversation (another session id) has 
 the task's lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each
 pass tries what is left, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
-Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
-the cap record cos acted on, its resets_at]}, "alerted": the earliest reset last popped up, or null, "pending":
-{session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code cos pinned in its
-pane, null before), src and to (the accounts), at (the reset), uuid (the
-cap's), n (its ask, null before one), recipient (the login its copy dialog names, the one its ask names once filed,
-null before it showed), refiled (whether it was asked again after an ask closed with no decision), reached (whether
-the human got the pop-up about its ask), since (when it resumed there), told (whether the human got the pop-up to pick
-"Continue" by hand), lead and owner (a lead's task's at its move, which its hold needs), same (when a copied lead was
-first seen running under the id it was copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to
-send], "crowded": {session id: the reset of the cap whose pop-up about its panes went},
-"rebind": {the moved lead's session id before its move: {name, ledger, task, conv (claude-code:<the registry
-sessionId of the Claude Code its pane runs since>), since (when its move was confirmed), took (the PR whose wakes conv
-owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its
+Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
+cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
+"pending": {session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code cos pinned in
+its pane, null before), src and to (the accounts), at (the reset), uuid (the cap's), n (its ask, null before one),
+recipient (the login its copy dialog names, the one its ask names once filed, null before it showed), refiled (whether
+it was asked again after an ask closed with no decision), reached (whether the human got the pop-up about its ask),
+since (when it resumed there), told (whether the human got the pop-up to pick "Continue" by hand), lead and owner (a
+lead's task's at its move, which its hold needs), same (when a copied lead was first seen running under the id it was
+copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to send], "crowded": {session id: the reset of
+the cap whose pop-up about its panes went}, "rebind": {the moved lead's session id before its move: {name, ledger, task,
+conv (claude-code:<the registry sessionId of the Claude Code its pane runs since>), since (when its move was confirmed),
+took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its
 record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account can
-carry the same reset."""
+carry the same reset. One cos moved a session for counts again only on the account it hit, for another session there, a
+fork that shares its record (acted)."""
 import collections
 import fcntl
 import hashlib
@@ -362,8 +364,9 @@ def decided(ledger, n):
 
 def ask(ledger, group):
     """Files the human's one copy decision on the pending sessions in group, (session id, record, task or None), all
-    in ledger: (its number, None), else (None, why). Its key covers exactly those sessions and the login each would be
-    copied to, so filing it again while it is open finds it, and a login that changed gets a new one."""
+    in ledger: (its number, None), else (None, why). Its key covers exactly those sessions, each with the move it waits
+    on (its accounts and the cap it moved for) and the login it would be copied to, so filing it again while it is
+    open finds it, and another move or a login that changed gets a new one."""
     named = []
     for _, p, t in group:
         where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", t and effects.lead_pr(t)[0])))
@@ -375,7 +378,7 @@ def ask(ledger, group):
             "choosing copy copies them; any other answer, a bare approve or a reject included, keeps them closed "
             "until the account each left resets, and cos revive then resumes each there. copy covers exactly the "
             "sessions named, each to the login named.")
-    covers = sorted(f"{sid} {p['recipient']}" for sid, p, _ in group)
+    covers = sorted(f"{sid} {p['src']} {p['to']} {p['uuid']} {p['recipient']}" for sid, p, _ in group)
     key = COPY_KEY + hashlib.sha256("\n".join(covers).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "human", "--as", "failover", "--json", "--key", key,
                                *(a for o in OPTIONS for a in ("--option", o)), env=dict(os.environ, LEDGER_DIR=ledger),
@@ -684,11 +687,15 @@ def settle(pending, caps, rebinds, answers, save):
 
 def sessions(timeout=None):
     """Each lead, chief and asker here that runs Claude Code under an account, as {kind, name, pid, pane, ledger,
-    account, sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
+    account, sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers'). A
+    ledger and a link to it are one."""
     live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
-    ledgers = effects.ledgers()[1]
+    ledgers = {}
+    for ledger in effects.ledgers()[1]:
+        ledgers.setdefault(os.path.realpath(ledger), ledger)
+    ledgers = list(ledgers.values())
     found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
     found += [("chief", f"{Path(ledger).name} chief", s["pid"], s["pane"], ledger)
               for ledger in ledgers for s in restart.chief_sessions(ledger) if s["pane"]]
@@ -707,6 +714,14 @@ def sessions(timeout=None):
                         "sid": sid, "conv": f"claude-code:{sid}",
                         "transcript": restart.transcript(pid, str(home(account)))})
     return out
+
+
+def acted(moved, s, uuid):
+    """Whether the cap record uuid that s's transcript ends with is one cos moved a session for: s itself, or another
+    from another account than s's, since a copy's branch, a new conversation, ends with the cap it copied, which is not
+    its new account's. A session on the account the cap hit, a fork that shares its record, keeps it. A record that
+    names no account (one cos wrote before it kept the account) holds the cap everywhere."""
+    return any(m[0] == uuid and (sid == s["sid"] or m[2:] != [s["account"]]) for sid, m in moved.items())
 
 
 def accounts():
@@ -800,7 +815,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         if wait:
             say(f"waits: {wait}")
             return True
-    moved[s["sid"]] = [uuid, at]
+    moved[s["sid"]] = [uuid, at, s["account"]]
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
@@ -844,9 +859,10 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     p.update(ledger=ledger, task=t["id"], pane=None, lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
     if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
-        del pending[s["sid"]]
+        # It may have launched all the same (a reply lost to a timeout): it stays pending, so a later pass that finds
+        # its pane takes it on, and one still pending PENDING_S after is let go with a pop-up.
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
-        say(f"failed: {'; '.join(notes)}")
+        say(f"failed: {'; '.join(notes)}; it stays pending, so a later pass reads its pane if it came up")
         return False
     mine = effects.lead_panes(t, effects.live_workers() or [])[1]
     p["pane"] = mine[0] if len(mine) == 1 else None
@@ -884,7 +900,7 @@ def swap(s, at, uuid, to, moved, save, say):
     if not restart.alive(s["pid"], start):
         say("waits: its pid no longer runs the process asker.json records, or ps cannot read it")
         return True
-    moved[s["sid"]] = [uuid, at]
+    moved[s["sid"]] = [uuid, at, s["account"]]
     save()
     try:  # the pid checked again just before the signal: the save above may outlast the process
         if not restart.alive(s["pid"], start):
@@ -926,20 +942,20 @@ def landed(sid, p, pending, save):
     return True
 
 
-def crowd(group, at, crowded, dry):
-    """The capped sessions in group run one conversation in more than one pane, so none moves: each pane would resume
-    it on the next account. The human gets one pop-up per cap naming its panes; crowded keeps its reset once it went."""
-    blocks = ", ".join(s["pane"]["block"] for s in group)
-    for s in group:
-        print(f"{s['name']}: waits: its conversation runs in {len(group)} panes ({blocks}), and cos moves one that "
-              "runs in one")
-    text = (f"cos failover: {group[0]['name']} hit {short(group[0]['account'])}'s usage cap, resets {when(at)}, but "
-            f"its conversation runs in {len(group)} panes ({blocks}), so cos moves it nowhere: close all but one, and "
-            "its next pass moves it.")
+def crowd(s, panes, at, crowded, dry):
+    """The capped session s runs its conversation in panes, more than one, capped or not, so it does not move: each
+    pane would resume it on the next account, and its transcript there would overwrite another pane's. The human gets
+    one pop-up per cap naming its panes; crowded keeps its reset once it went."""
+    blocks = ", ".join(sorted(panes))
+    print(f"{s['name']}: waits: its conversation runs in {len(panes)} panes ({blocks}), and cos moves one that runs in "
+          "one")
+    text = (f"cos failover: {s['name']} hit {short(s['account'])}'s usage cap, resets {when(at)}, but its conversation "
+            f"runs in {len(panes)} panes ({blocks}), so cos moves it nowhere: close all but one, and its next pass "
+            "moves it.")
     if dry:
         print("would pop up: " + text)
-    elif crowded.get(group[0]["sid"]) != at and popup(text):
-        crowded[group[0]["sid"]] = at
+    elif crowded.get(s["sid"]) != at and popup(text):
+        crowded[s["sid"]] = at
 
 
 def alert(recs, caps, waiting, dry):
@@ -996,28 +1012,28 @@ def main(argv):
     with records as (recs, save):
         caps = recs["caps"] = {a: r for a, r in (recs.get("caps") or {}).items() if r > t}
         moved = recs["moved"] = {sid: m for sid, m in (recs.get("moved") or {}).items()
-                                 if isinstance(m, list) and len(m) == 2 and m[1] > t}
+                                 if isinstance(m, list) and len(m) in (2, 3) and m[1] > t}
         pending = recs["pending"] = recs.get("pending") or {}
         rebinds = recs["rebind"] = recs.get("rebind") or {}
         answers = recs["answers"] = recs.get("answers") or []
         crowded = recs["crowded"] = {sid: r for sid, r in (recs.get("crowded") or {}).items() if r > t}
-        # A cap cos acted on is known by its record's uuid wherever it shows: a copy's branch, a new conversation,
-        # ends with the cap it copied, which is not its new account's.
-        acted, capped = {m[0] for m in moved.values()}, collections.defaultdict(list)
+        panes, capped = collections.defaultdict(set), {}  # each conversation's panes; each capped one's cap
         for s in found:
+            panes[s["sid"]].add(s["pane"]["block"])
             got = last_limit(s["transcript"])
-            if got and got[0] == "cap" and got[1] and got[1] > t and got[2] not in acted:
+            if got and got[0] == "cap" and got[1] and got[1] > t and not acted(moved, s, got[2]):
                 caps[s["account"]] = max(caps.get(s["account"], 0), got[1])
-                capped[s["sid"]].append((s, got[1], got[2]))
-        stuck = [s for group in capped.values() for s, _, _ in group if target(s["account"], caps) is None]
+                capped.setdefault(s["sid"], (s, got[1], got[2]))
+        stuck = [s for s, _, _ in capped.values() if target(s["account"], caps) is None]
         if stuck:
             alert(recs, caps, len(stuck), dry)
-        for group in capped.values():
-            s, at, uuid = group[0]
+        for sid, (s, at, uuid) in capped.items():
             to = target(s["account"], caps)
-            if to and len(group) > 1:
-                crowd([g[0] for g in group], at, crowded, dry)
-            elif to:
+            if not to or sid in pending:  # one move at a time: the pending one resolves first
+                continue
+            if len(panes[sid]) > 1:
+                crowd(s, panes[sid], at, crowded, dry)
+            else:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
         if dry:
             preview(pending, rebinds, answers)
