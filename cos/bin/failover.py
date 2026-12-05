@@ -80,12 +80,14 @@ Code may register the conversation a copy branches into late; one that keeps tha
 task gets account=<to> only while it has the lead and owner it had at its move; one that changed hands since is moved
 with its task as it was. A moved lead whose registry names another conversation than the one moved (a copy continues as
 a new one), or whose rex-agents record names another than its registry, has its task follow the conversation it runs
-(rebind), made before account= is written, so a failed write holds it back no more: that conversation is read each pass
-from the registry of the process cos resumed, and nothing follows while it still names the one moved; then it takes the
-wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
-lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
-what is left, dropping a rebind whose task changed hands, its task read again just before any PR take, and REBIND_S
-after the move the human gets one pop-up naming the task and what is stale.
+(rebind), made before account= is written, so a failed write holds it back no more: that conversation is the first one
+other than the one moved that the registry of the process cos resumed names, read each pass and pinned then; nothing
+follows while it still names the one moved, and once it names another than the one pinned (a /resume in that process)
+the rebind stops, with no task write and no PR take, once the human got one pop-up; until then it takes the wakes of the
+PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's lead_conversation once its
+rex-agents record names it too; the conversation it left gets no decline. Each pass tries what is left, dropping a
+rebind whose task changed hands, its task read again just before any PR take, and REBIND_S after the move the human gets
+one pop-up naming the task and what is stale.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -100,11 +102,12 @@ the id it was copied from)}}, "answers": [{ledger, n, text}: an answer to an ask
 the reset of the cap whose pop-up about its panes went}, "clashed": {session id: the reset of the cap whose pop-up about
 the file its copy would overwrite, or the link it would follow, went}, "rebind": {the moved lead's session id before its
 move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), conv (claude-code:<the sessionId
-the registry of that process names, as the last pass read it>), since (when its move was confirmed), took (the PR whose
-wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its record's uuid, wherever
-it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account can carry the same reset. One
-cos moved a session for counts again only on the account it hit, for another session there, a fork that shares its
-record (acted); one whose record names no account counts again for every other session."""
+its copy continued in, pinned once the registry of that process named one past the one moved, the one moved before>),
+since (when its move was confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its
+pop-up)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a
+fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on the account it
+hit, for another session there, a fork that shares its record (acted); one whose record names no account counts again
+for every other session."""
 import collections
 import fcntl
 import hashlib
@@ -500,18 +503,30 @@ def finish(sid, p, reg, t, rebinds):
 
 
 def rebind(ledger, t, old, r, say):
-    """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its pane runs since it left
-    old, read each pass from the registry of the process cos resumed (r's pid and start) while it runs, and nothing
-    follows while that registry still names old. The PR its lead has (effects.lead_pr, recorded on its task or found
-    from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the task, read afresh
-    just before, has the lead and owner it had at the move, checked by reading the PR's owner back, and r["took"] keeps
-    that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then, once its
-    rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe only
-    later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it), so cos
-    close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None once done
-    or its task changed hands (and said), else why it waits."""
+    """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its copy continued in: the
+    first one other than old that the registry of the process cos resumed (r's pid and start) names while it runs, read
+    each pass and pinned then. Nothing follows while that registry still names old, and once it names another than the
+    one pinned (a /resume in that process) the rebind stops, with no task write and no PR take, once the human got one
+    pop-up about it. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch) goes first:
+    r["conv"] takes its wakes (PR.subscribe with take), only while the task, read afresh just before, has the lead and
+    owner it had at the move, checked by reading the PR's owner back, and r["took"] keeps that PR, so no later pass
+    reads it again; old gets no decline, its clean exit took it offline. Then, once its rex-agents record names
+    r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe only later), the task's
+    lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it), so cos close and cos
+    revive find it. Each step is tried each pass until done, neither waiting on the other. None once done, stopped or
+    its task changed hands (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
-    r["conv"] = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
+    seen = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
+    if r["conv"] == old:
+        r["conv"] = seen
+    elif seen != r["conv"]:
+        stop = f"its process runs {seen} now, not {r['conv']}, the conversation its copy continued in"
+        if not popup(f"cos failover: {r['name']} moved to another Claude account, and {stop}, so cos makes task "
+                     f"{r['task']} in {Path(ledger).name} follow neither: it sets no lead_conversation and takes no PR "
+                     "for it. Look at its pane."):
+            return f"{stop}, and the pop-up about it failed; the next pass tries again"
+        say(f"its task no longer follows it: {stop}")
+        return None
     new, why, url = r["conv"], [], r["took"]
     if new == old:
         return f"Claude Code still registers it as {old}, the conversation it ran before its move"

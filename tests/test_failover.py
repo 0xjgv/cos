@@ -2418,6 +2418,27 @@ class Copy(World):
         self.assertNotIn("follow it", out)
 
 
+    def test_a_rebind_whose_process_then_runs_another_conversation_writes_nothing_and_pops_up_once(self):
+        sent = []
+        self.copied(self.restate(sent), rewritten=False)  # PR 7's wakes went to the copy; its task waits on rex-agents
+        self.assertEqual(self.state_file()["rebind"][sid(1)]["took"], self.PR)
+        popped, other = len(self.popups), f"claude-code:{sid(77)}"
+        new = self.now_on("lead-1")
+        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+        self.assertEqual((len(sent), self.state_file()["rebind"]), (2, {}), "no take, and the rebind stops")
+        self.assertIn(f"lead-1: its task no longer follows it: its process runs {other} now, not {self.NEW}, the "
+                      "conversation its copy continued in", out)
+        (text,) = self.popups[popped:]
+        self.assertIn("task t1 in cos-x follow neither", text)
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups[popped:]), len(sent)), (1, 2))
+        self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+
+
 class Askers(World):
     """A ledger's asker on the capped default account, in its Rex pane beside a chief on ~/.claude-work: asker.json
     records its pid, its start, its conversation and that pane. SIGTERM ends it as Claude Code exits; asker.open_pane

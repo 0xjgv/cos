@@ -211,6 +211,14 @@ An `account=` the ledger refuses holds back neither the rebind nor its PR take, 
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
+A rebind whose PR take went to the copy and whose task waits on its rex-agents record,
+once its process runs another task's conversation that rex-agents then records,
+sets no `lead_conversation`,
+takes no PR and stops: the pass says its task no longer follows it,
+naming both conversations,
+the human gets one pop-up naming the task,
+and the pass after sets,
+takes and pops up nothing.
 Chained into `cos teammate host`'s close path (`deliver.closing`, with `cos close` a stub): before the move, a close from the PR's owner, the conversation the lead left, is refused while rex-agents names the copy's;
 after the human's copy and the rebind, the board applying what `identities.remember_worker` set, the PR's owner is the copy's conversation, and a close from it runs `cos close t1` in its ledger.
 `--dry-run` with a lead whose copy the human approved and a rebind still waiting on its record says it would pick the copy rows and move the one, and have the other's task follow its new conversation, and sends no key, files no ask, calls no Restate and leaves `failover.json` as it was.
