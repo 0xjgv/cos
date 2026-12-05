@@ -1678,6 +1678,25 @@ class Copy(World):
         self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
 
+    def test_an_approved_ask_whose_copy_the_human_made_while_its_branch_waits_on_a_prompt_copies_no_later_dialog(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane before the pass acts on #41
+        branch = new.sid
+        path = self.config(self.work) / "sessions" / f"{new.pid}.json"  # its first turn waits on a prompt not drawn yet
+        reg = dict(json.loads(path.read_text()), status="waiting", waitingFor="permission prompt")
+        path.write_text(json.dumps(reg))
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: waits: ask #41 covers it no more: its process runs another conversation, {branch}", out)
+        self.assertEqual((new.keys, self.state_file()["pending"][c.sid]["n"]), ([], None))
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
     def test_another_conversation_registered_mid_sequence_spends_the_decision_and_its_return_gets_a_new_ask(self):
         c = self.lead(1)
         self.run_main("--auto")

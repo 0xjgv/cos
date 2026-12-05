@@ -692,15 +692,17 @@ def step(sid, p, boards, asks, done, rebinds, save):
     once it waits no more, else (None, whether this pass failed a write it retries), having said why it waits. One on
     the copy dialog or its confirmation with no ask yet joins asks for settle to file, as (sid, p, its lead's PR or
     None), under (its ledger, None), once its PR reads (effects.lead_pr) and Claude Code there registers its process as
-    on that dialog (guard); one whose dialog names another login than its ask did, or whose process registers another
-    conversation on its copy dialog, leaves that ask, noted in done for tend to answer, and is asked about again. One
+    on that dialog (guard); one whose dialog names another login than its ask did leaves that ask, noted in done for
+    tend to answer, and is asked about again, and so does one whose pinned process registers another conversation (a
+    copy the human made in its pane, a /resume there), whatever its pane shows, that ask ended and saved at once. One
     whose ask was closed with no decision of the human's is asked about once more, in an ask of its own with the others
     of the ask closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the rest of its
     step goes on. The human's decision, read while its pane shows a dialog or no Claude Code, is spent, saved (save)
     before any key: on a dialog it drives one key sequence (press), this pass alone, and one that stops short leaves the
-    session to a new ask. An ask, decided or not, ends once its session runs past the dialog it covered, noted in done.
-    One whose pane runs another Claude Code than the one cos pinned there is left alone once the human got one pop-up
-    about it, never asked about. boards: each ledger's board, as this pass read it."""
+    session to a new ask. An ask, decided or not, ends once its session runs past the dialog it covered, noted in done
+    and saved before the move's writes. One whose pane runs another Claude Code than the one cos pinned there is left
+    alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this pass read
+    it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t = None
     if p["kind"] == "lead":
@@ -724,19 +726,22 @@ def step(sid, p, boards, asks, done, rebinds, save):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
-    if menu and DIALOGS[menu.name].get("recipient"):
-        conv = entry(p).get("sessionId")
-        if conv and conv != sid and p["n"]:  # /resume in that process: its ask, and a decision on it, covered sid alone
-            why = f"its process runs another conversation, {conv}"
-            say(f"waits: ask #{p['n']} covers it no more: {why}")
-            retire(p, done, f"the session changed: {why}")
-        if menu.recipient != p["recipient"]:
-            if p["n"]:  # the human was asked about another login: that ask covers it no more
-                why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the "
-                       "human again")
-                say(f"waits: {why}")
-                retire(p, done, why)
-            p["recipient"] = menu.recipient
+    conv = entry(p).get("sessionId") if p["n"] and p["start"] else None
+    if p["n"] and got and got[0] == "running":  # past the dialog its ask covered: a later one gets an ask of its own
+        retire(p, done, f"it runs on {short(p['to'])}")
+        save()  # before the move's writes: a pass that dies in them leaves its ask on no later dialog
+    elif conv and conv != sid:  # a copy made in its pane, or a /resume there: its ask, and its decision, were sid's
+        why = f"its process runs another conversation, {conv}"
+        say(f"waits: ask #{p['n']} covers it no more: {why}")
+        retire(p, done, f"the session changed: {why}")
+        save()  # whatever its pane shows now: a later opening of its copy dialog gets a new ask
+    if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
+        if p["n"]:  # the human was asked about another login: that ask covers it no more
+            why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "
+                   "again")
+            say(f"waits: {why}")
+            retire(p, done, why)
+        p["recipient"] = menu.recipient
     choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
     closed, again = bool(p["n"]) and choice is None and open_ is False, None  # closed by someone other than the human
     if closed and not p["refiled"]:
@@ -754,8 +759,6 @@ def step(sid, p, boards, asks, done, rebinds, save):
             return None, False
         got = restart.until(lambda: shows(sid, p, "running", "gone"), restart.START_S) or landing(sid, p)
         menu = got[1] if got and got[0] == "dialog" else None
-    if got and got[0] == "running" and p["n"]:  # past the dialog its ask covered: a later one gets an ask of its own
-        retire(p, done, f"it runs on {short(p['to'])}")
     spent = p["spent"] or {}
     if got and got[0] == "running" and p["kind"] == "lead" and p["recipient"] and got[1]["sessionId"] == sid:
         p["same"] = p["same"] or now()  # Claude Code may register the conversation a copy branches into late

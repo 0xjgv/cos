@@ -178,6 +178,10 @@ A decision is spent before its first key: a pass that dies at that key leaves `f
 On a copy approved while its pane still shows the confirmation on `Continue`, which the human already chose, and Claude Code registers the process waiting for a permission prompt, no key goes: the pass names that registration, and the next files no ask while it lasts.
 A copy approved, keyed and run whose `account=` the ledger refused, or whose Claude Code still registers the id it was copied from, sends no key once its process resumes the conversation moved onto its copy dialog again: the next pass files ask #42.
 So does an open ask about a session the human then copied in its pane, once its process reopens that dialog and the human approves the old ask.
+So does an approved ask whose copy the human made in the pane before the pass acted on it,
+while the branch's first turn waits on a permission prompt behind its old composer: that pass reads no running session,
+yet says the ask covers it no more and saves it ended,
+so once its process reopens the conversation moved onto its copy dialog the next pass sends no key and files ask #42.
 One whose process registers another conversation right after the first key of an approved copy gets that Down alone, the pass saying so and that the decision is spent; once it runs the conversation moved again, the next pass sends no key and files ask #42 under another key.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
