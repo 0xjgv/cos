@@ -2376,7 +2376,7 @@ class Copy(World):
             self.lead(1)
             self.run_main("--auto")  # its pop-up about ask #41 fails
             recs = self.state_file()
-            recs["answers"] = [{"ledger": str(self.ledger), "n": 7, "text": "cos failover: lead-0 runs."}]
+            recs["answers"] = [{"ledger": str(self.ledger), "n": 7, "did": ["lead-0 runs"]}]
             (self.state / ".sessions" / "failover.json").write_text(json.dumps(recs))
             with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None):
                 code, out = self.run_main("--dry-run")
@@ -2718,6 +2718,39 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
         self.assertEqual((len(sent), self.state_file()["rebind"]), (2, {}), "no take for it, and no rebind")
+
+    def test_a_pass_that_dies_once_it_saved_an_ask_s_end_has_saved_its_answer_and_branch_with_it(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.now_on("lead-1")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane, ask #41 still open
+        real = revive.records
+
+        @contextmanager
+        def dies(name):  # the pass dies right after the first save that ends ask #41
+            with real(name) as (recs, save):
+                def save_then_die():
+                    save()
+                    if recs["pending"][c.sid]["n"] is None:
+                        raise KeyboardInterrupt
+                yield recs, save_then_die
+        with mock.patch.object(revive, "records", dies), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        saved = self.state_file()
+        self.assertEqual((saved["pending"][c.sid]["conv"], {k: r["conv"] for k, r in saved["rebind"].items()}),
+                         (self.NEW, {c.sid: self.NEW}))
+        self.assertEqual([(a["ledger"], a["n"]) for a in saved["answers"]], [(str(self.ledger), 41)])
+        other = f"claude-code:{sid(77)}"
+        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+        self.assertEqual([a for a in sent if a[2] == "subscribe"], [], "no take for it")
+        (answer,) = [x for x in self.ledger_calls() if x[1] == "answer"]
+        self.assertEqual(answer[:3], ["ledger", "answer", "41"])
+        self.assertIn("lead-1: it runs on ~/.claude-work", answer[3])
 
     def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
         sent = []

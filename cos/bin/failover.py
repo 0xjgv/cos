@@ -480,13 +480,23 @@ def decided(ledger, n):
     return choice, not closed
 
 
-def retire(p, done=None, why=None):
+def retire(p, answers=None, why=None):
     """Ends what p's ask can do: no decision on it acts from now on, and the next ask about p is a new one, its key
     counting one more ask than this one's (ask()), so the ledger never gives this one's number back for it. why, given,
-    answers this one once none of its sessions waits on it (tend)."""
+    joins the answer cos owes this one (owe), in the same record, so a save that ends it keeps that answer too."""
     if why:
-        done.setdefault((p["ledger"], p["n"]), []).append(f"{p['name']}: {why}")
+        owe(answers, p["ledger"], p["n"], f"{p['name']}: {why}")
     p["n"], p["asks"] = None, p["asks"] + 1
+
+
+def owe(answers, ledger, n, did):
+    """Adds did, what cos did for a session ask #n in ledger covered, to the answer cos owes that ask, which tend sends
+    once none of its sessions waits on it."""
+    a = next((a for a in answers if (a["ledger"], a["n"]) == (ledger, n)), None)
+    if a:
+        a["did"].append(did)
+    else:
+        answers.append({"ledger": ledger, "n": n, "did": [did]})
 
 
 def ask(ledger, group):
@@ -538,24 +548,24 @@ def finish(sid, p, reg, t, rebinds, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
     has the lead and owner it had at its move gets, the first time since the human's last decision on it was spent,
     p["conv"] pinned to the conversation reg names and a rebind to it first (follow), in place of any an earlier copy
-    left, when that is another than sid or its rex-agents record names another, both saved (save) before any ledger
-    write, so no failed write below holds it back, and no retry of that write, nor a pass after one that died in it,
-    rebinds it to a conversation its process ran since; then account=<to>, written only while the task has them. One
-    whose task changed hands is moved with its task as it was. Its pane and registry are read again last (landing),
-    since the ledger work can outlast what they showed: moved only while it still runs there, and only then does a
-    lead's task get its failover: line, so a move says it once. (what cos did, whether a write failed) as step gives
-    it: what cos did once moved, else None, having said why it waits: the account write failed, or it no longer runs
-    there (its process reopened a dialog, say), and the next pass tries again."""
+    left, when that is another than sid or its rex-agents record names another. Both are saved (save), with an ask's end
+    step saw this pass, before any ledger write, so no failed write below holds them back, and no retry of that write,
+    nor a pass after one that died in it, rebinds it to a conversation its process ran since; then account=<to>, written
+    only while the task has them. One whose task changed hands is moved with its task as it was. Its pane and registry
+    are read again last (landing), since the ledger work can outlast what they showed: moved only while it still runs
+    there, and only then does a lead's task get its failover: line, so a move says it once. (what cos did, whether a
+    write failed) as step gives it: what cos did once moved, else None, having said why it waits: the account write
+    failed, or it no longer runs there (its process reopened a dialog, say), and the next pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
     env = dict(os.environ, LEDGER_DIR=p["ledger"])
+    if p["kind"] == "lead" and not gone and not p["conv"]:  # pinned once per decision: no retry below rebinds to a
+        conv = p["conv"] = f"claude-code:{reg['sessionId']}"  # conversation its process ran since
+        if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
+            rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
+    save()  # the pin with its rebind and an ask's end, before the first ledger write below
     if p["kind"] == "lead" and not gone:
-        if not p["conv"]:  # pinned once per decision: no retry below rebinds to a conversation its process ran since
-            conv = p["conv"] = f"claude-code:{reg['sessionId']}"
-            if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
-                rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
-            save()  # the pin with its rebind, before the first ledger write below
         ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
                                  f"owner={p['owner']}", f"account={p['to']}", env=env, timeout=20)
         if not ok:
@@ -714,46 +724,47 @@ def hold(sid, p):
     return None
 
 
-def step(sid, p, boards, asks, done, rebinds, save):
+def step(sid, p, boards, asks, answers, rebinds, save):
     """Takes the pending session sid, p, a step on (the module docstring's pending): (what cos did, whether that failed)
     once it waits no more, else (None, whether this pass failed a write it retries), having said why it waits. One on
     the copy dialog or its confirmation with no ask yet joins asks for settle to file, as (sid, p, its lead's PR or
     None), under (its ledger, None), once its PR reads (effects.lead_pr) and Claude Code there registers its process as
-    on that dialog (guard); one whose dialog names another login than its ask did leaves that ask, noted in done for
-    tend to answer, and is asked about again, and so does one whose pinned process registers another conversation (a
-    copy the human made in its pane, a /resume there), whatever its pane shows, that ask ended and saved at once. One
-    whose ask was closed with no decision of the human's is asked about once more, in an ask of its own with the others
-    of the ask closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the rest of its
-    step goes on. The human's decision, read while its pane shows a dialog or no Claude Code, is spent, saved (save)
-    before any key: on a dialog it drives one key sequence (press), this pass alone, and one that stops short leaves the
-    session to a new ask. An ask, decided or not, ends once its session runs past the dialog it covered, noted in done
-    and saved before the move's writes. One whose pane runs another Claude Code than the one cos pinned there is left
-    alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this pass read
-    it."""
+    on that dialog (guard); one whose dialog names another login than its ask did leaves that ask, the answer cos owes
+    it kept in answers, and is asked about again. An ask, decided or not, ends once the registry of its pinned process
+    says the dialog it covered is over (ended), whatever its pane shows and its board read or not: saved at once with
+    the answer cos owes it, or, on a pass that confirms the move, in the save that pins the conversation the move runs
+    in, before its first ledger write (finish). One whose ask was closed with no decision of the human's is asked about
+    once more, in an ask of its own with the others of the ask closed, under (its ledger, that ask's number); closed so
+    again, it is asked no more, and the rest of its step goes on. The human's decision, read while its pane shows a
+    dialog or no Claude Code, is spent, saved (save) before any key: on a dialog it drives one key sequence (press),
+    this pass alone, and one that stops short leaves the session to a new ask. One whose pane runs another Claude Code
+    than the one cos pinned there is left alone once the human got one pop-up about it, never asked about. boards: each
+    ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
-    reg = ended(sid, p) if p["n"] else None  # read before its board, so an unreadable one keeps no ask on it
+    t, read = None, True
+    if p["kind"] == "lead":
+        if p["ledger"] not in boards:
+            boards[p["ledger"]] = effects.read_board(dict(os.environ, LEDGER_DIR=p["ledger"]))
+        read = boards[p["ledger"]] is not None
+        t = next((x for x in boards[p["ledger"]]["tasks"] if x.get("id") == p["task"]), None) if read else None
+        if not p["pane"] and t:  # its pane was not listed yet when it resumed
+            mine = effects.lead_panes(t, effects.live_workers() or [])[1]
+            p["pane"] = mine[0] if len(mine) == 1 else None
+    got = landing(sid, p)
+    reg = ended(sid, p) if p["n"] else None  # its board read or not, so an unreadable one keeps no ask on it
     if reg and reg.get("status") in LIVE:  # past the dialog its ask covered: a later one gets an ask of its own
-        retire(p, done, f"it runs on {short(p['to'])}")
+        retire(p, answers, f"it runs on {short(p['to'])}")
     elif reg:  # a copy made in its pane, a /resume there, or a prompt: its ask, and its decision, were that dialog's
         why = (f"its process runs another conversation, {reg['sessionId']}" if reg["sessionId"] != sid else
                f"Claude Code on {short(p['to'])} registers it as " +
                " for ".join(filter(None, (reg.get("status"), reg.get("waitingFor")))))
         say(f"waits: ask #{p['n']} covers it no more: {why}")
-        retire(p, done, f"the session changed: {why}")
-    if reg:
+        retire(p, answers, f"the session changed: {why}")
+    if reg and not (read and got and got[0] == "running"):  # a move confirmed now saves it with its pin (finish)
         save()  # whatever its pane shows now: a later opening of its copy dialog gets a new ask
-    t = None
-    if p["kind"] == "lead":
-        if p["ledger"] not in boards:
-            boards[p["ledger"]] = effects.read_board(dict(os.environ, LEDGER_DIR=p["ledger"]))
-        if boards[p["ledger"]] is None:
-            say("waits: its ledger cannot be read")
-            return None, False
-        t = next((x for x in boards[p["ledger"]]["tasks"] if x.get("id") == p["task"]), None)
-        if not p["pane"] and t:  # its pane was not listed yet when it resumed
-            mine = effects.lead_panes(t, effects.live_workers() or [])[1]
-            p["pane"] = mine[0] if len(mine) == 1 else None
-    got = landing(sid, p)
+    if not read:
+        say("waits: its ledger cannot be read")
+        return None, False
     if got and got[0] == "other":
         if not popup(f"cos failover: {p['name']} in {Path(p['ledger']).name}: its pane {p['pane']['block']} runs "
                      f"another Claude Code (pid {got[1]}) than the one cos resumed there, so cos leaves it alone: it "
@@ -769,7 +780,7 @@ def step(sid, p, boards, asks, done, rebinds, save):
             why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "
                    "again")
             say(f"waits: {why}")
-            retire(p, done, why)
+            retire(p, answers, why)
         p["recipient"] = menu.recipient
     choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
     closed, again = bool(p["n"]) and choice is None and open_ is False, None  # closed by someone other than the human
@@ -792,6 +803,7 @@ def step(sid, p, boards, asks, done, rebinds, save):
     if got and got[0] == "running" and p["kind"] == "lead" and p["recipient"] and got[1]["sessionId"] == sid:
         p["same"] = p["same"] or now()  # Claude Code may register the conversation a copy branches into late
         if now() - p["same"] < SAME_S:
+            save()  # with an ask's end seen above
             say(f"waits: it runs on {short(p['to'])}, but Claude Code still registers it as the conversation it "
                 "copied, so cos waits for the copy's id")
             return None, False
@@ -834,16 +846,16 @@ def step(sid, p, boards, asks, done, rebinds, save):
     return None, False
 
 
-def settle(pending, rebinds, save):
+def settle(pending, rebinds, answers, save):
     """Takes each pending session a step on (step), and lets one still waiting PENDING_S after its resume go once the
     human got a pop-up about it, unless a write it needs failed this pass (account=, held_until): what cos owes on a
-    decision is kept until it is done. Then files one ask per ledger for those this pass found on the copy dialog
-    with none yet, and one per closed ask for those asked about once more, each lead's task read afresh just before:
-    one whose task changed hands since its move is dropped, asked nothing. (the number that failed, done: what cos
-    did for each ask, by (ledger, its number), for tend.)"""
-    boards, asks, done, failed = {}, {}, {}, 0
+    decision is kept until it is done. What cos did for one it lets go joins the answer it owes the ask on it (owe).
+    Then files one ask per ledger for those this pass found on the copy dialog with none yet, and one per closed ask for
+    those asked about once more, each lead's task read afresh just before: one whose task changed hands since its move
+    is dropped, asked nothing. The number that failed."""
+    boards, asks, failed = {}, {}, 0
     for sid, p in list(pending.items()):
-        did, bad = step(sid, p, boards, asks, done, rebinds, save)
+        did, bad = step(sid, p, boards, asks, answers, rebinds, save)
         failed += bad
         if not did and not bad and now() - p["since"] > PENDING_S:
             asked = f", on your copy decision (ask #{p['n']})" if p["n"] else ""
@@ -855,7 +867,8 @@ def settle(pending, rebinds, save):
                 did = f"{p['name']} still waited on {short(p['to'])} since {when(p['since'])}, so cos stopped watching it"
         if did:
             del pending[sid]
-            done.setdefault((p["ledger"], p["n"]), []).append(did)
+            if p["n"]:
+                owe(answers, p["ledger"], p["n"], did)
     for (ledger, _), group in asks.items():
         named = []
         for sid, p, url in group:
@@ -877,28 +890,25 @@ def settle(pending, rebinds, save):
             print(f"{p['name']}: " + (f"waits on the human's copy decision (ask #{n})" if n else
                                       f"waits: ledger ask failed: {why}"))
     save()
-    return failed, done
+    return failed
 
 
-def tend(pending, caps, answers, done, save):
+def tend(pending, caps, answers, save):
     """failover.json's own work, which reads no pane, so it runs while rex-agents cannot be read too: pops up the human
-    about each ask they have not decided while its ledger's asker does not reach them (reach), once it went; an ask
-    still open once none of the sessions it covers waits on it (done) joins answers, each sent and dropped once the
-    ledger takes it or it is closed."""
+    about each ask they have not decided while its ledger's asker does not reach them (reach), once it went; sends each
+    answer cos owes an ask once none of the sessions it covers waits on it, dropped once the ledger takes it or the ask
+    is closed (an ask the human decided is answered already, by ledger decide)."""
     for ledger, n in sorted({(p["ledger"], p["n"]) for p in pending.values() if p["n"] and not p["reached"]}):
         if decided(ledger, n) == (None, True) and reach(ledger, n, caps):
             for p in pending.values():
                 p["reached"] = p["reached"] or (p["ledger"], p["n"]) == (ledger, n)
-    # An ask the human decided is answered already (ledger decide); one still open is answered once none of the
-    # sessions it covers waits.
-    for (ledger, n), did in done.items():
-        if n and all((q["ledger"], q["n"]) != (ledger, n) for q in pending.values()) \
-                and all((a["ledger"], a["n"]) != (ledger, n) for a in answers):
-            answers.append({"ledger": ledger, "n": n, "text": "cos failover: " + "; ".join(did) + "."})
     save()
     for a in list(answers):
+        if any((q["ledger"], q["n"]) == (a["ledger"], a["n"]) for q in pending.values()):
+            continue
         open_ = decided(a["ledger"], a["n"])[1]
-        if open_ and not effects.run("ledger", "answer", str(a["n"]), a["text"], "--as", "failover",
+        text = "cos failover: " + "; ".join(a["did"]) + "."
+        if open_ and not effects.run("ledger", "answer", str(a["n"]), text, "--as", "failover",
                                      env=dict(os.environ, LEDGER_DIR=a["ledger"]), timeout=20)[0]:
             print(f"cos failover: ledger answer {a['n']} in {Path(a['ledger']).name} failed; the next pass tries again")
         elif open_ is not None:
@@ -1330,7 +1340,7 @@ def preview(pending, rebinds, answers):
         prs = "" if r["took"] else " and the wakes of any PR its lead has"
         print(f"{r['name']}: would have task {r['task']}{prs} follow it to {r['conv']}")
     for a in answers:
-        print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {a['text']}")
+        print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {'; '.join(a['did'])}")
 
 
 def main(argv):
@@ -1377,12 +1387,10 @@ def main(argv):
         if dry:
             preview(pending, rebinds, answers)
         else:
-            done = {}
             if found is not None:  # what reads a pane waits for rex-agents
-                bad, done = settle(pending, rebinds, save)
-                failed += bad
+                failed += settle(pending, rebinds, answers, save)
                 follow(rebinds, save)
-            tend(pending, caps, answers, done, save)
+            tend(pending, caps, answers, save)
     return 1 if found is None or failed and argv != ["--auto"] else 0
 
 
