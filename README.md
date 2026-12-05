@@ -1790,6 +1790,7 @@ Known gaps: a session resumed on an account whose `settings.json` lacks Rex's Se
 Known limits, each its trigger and what you see:
 
 - A frame Claude Code has not redrawn on your copy, its cursor really on `Exit Claude Code` or `Go Back`: the Enter picks that row, so the session closes until you revive it, or shows its copy dialog again and you get a new ask.
+- A key you press in the pane after cos's last read of your copy (Up from the Copy row, say): cos's Enter picks the row you moved to, `Change login` included, which opens Claude Code's login flow in that pane.
 - Another writer on the copy's files while it runs (a destination held open, replaced while cos compares it, a source rewritten in place, a link planted or swapped in): the moved session lacks the turns written meanwhile, or holds a file cos never compared.
 - A pass that dies between two saves on a grouped decision, or before it saved a change it saw: the ask stays on a session it no longer covers, and your copy on it can copy a later opening of a second member's dialog.
 - The usage-cap dialog's `1`, inferred from 2.1.337's numbered pickers and not observed there: if it takes no digit, its dialog stays and each pass says so; a frame of it left over a live prompt puts the `1` in the prompt, which holds the move until you clear it.
