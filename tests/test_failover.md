@@ -276,6 +276,7 @@ so once the process resumes another task's conversation,
 which rex-agents records,
 the pass that moves it takes no PR for that conversation and sets no `lead_conversation` to it.
 One whose Esc went, after a pass that filed the wait's ask died before reading the first copy's rebind, holds it, and that rebind stops: no `lead_conversation` is set to the first copy, which rex-agents names by then, after the hold.
+A second copy whose pass dies once its keys went, in its wait for the copy to run, takes the task and the PR's wakes to its own branch on the next pass, which sets `lead_conversation` to that branch alone.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.

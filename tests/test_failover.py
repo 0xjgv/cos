@@ -2945,6 +2945,36 @@ class Copy(World):
         self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
         self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW], "none for it")
 
+    def test_a_second_copy_whose_pass_dies_once_its_keys_went_takes_the_task_to_its_own_branch(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # ask #42
+        self.decide("approve", "copy", n=42)
+        real, went = failover.press, []
+
+        def pressed(*argv, **kwargs):
+            why = real(*argv, **kwargs)
+            went.append(why is None)
+            return why
+        until = restart.until
+
+        def dies(*argv, **kwargs):  # the pass dies once the copy's last key went, in its wait for the copy to run
+            if went and went[-1]:
+                raise KeyboardInterrupt
+            return until(*argv, **kwargs)
+        with mock.patch.object(failover, "press", pressed), mock.patch.object(restart, "until", dies), \
+                self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        second = f"claude-code:{new.sid}"
+        self.assertNotEqual(second, self.NEW)
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
+                          if a.startswith("lead_conversation=") and c[i - 1] != "--if"], [f"lead_conversation={second}"])
+
     def test_a_wait_whose_esc_went_stops_the_first_copy_s_rebind_so_nothing_moves_its_task_after_the_hold(self):
         c = self.wired(self.restate([]))
         self.reopened(c)
