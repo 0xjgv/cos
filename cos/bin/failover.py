@@ -2,18 +2,19 @@
 """cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
 the same conversation there, or waits on the one decision Claude Code needs from the human before it does.
 
-An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()),
-and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
-here), a chief (a ledger's chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assistant record of its transcript says whether its account is
-capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
-(accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its transcript
-copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's shell
-(restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move rebuilds
-its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An
-asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its
-`cos asker --wait` keeps a background shell for good) it gets SIGTERM, and a fresh asker opens on the next account
-beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker
-running on that account.
+An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()), and a session's account is the
+one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane here), a chief (a ledger's
+chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assistant record of its transcript says whether
+its account is capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is
+not capped (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its
+transcript copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's
+shell (restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move
+rebuilds its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An
+asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker
+--wait` keeps a background shell for good) it gets SIGTERM, only while asker.json still records the asker cos found (its
+pid, start and conversation) and that pid is still that process, and a fresh asker opens on the next account beside its
+chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that account
+and Claude Code there registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -686,9 +687,9 @@ def settle(pending, caps, rebinds, answers, save):
 
 
 def sessions(timeout=None):
-    """Each lead, chief and asker here that runs Claude Code under an account, as {kind, name, pid, pane, ledger,
-    account, sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers'). A
-    ledger and a link to it are one."""
+    """Each lead, chief and asker here that runs Claude Code under an account, as {kind, name, pid, start (its start as
+    chief.json or asker.json records it, None for a lead), pane, ledger, account, sid, conv, transcript}; None when
+    rex-agents cannot be read within timeout (effects.live_workers'). A ledger and a link to it are one."""
     live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
@@ -696,21 +697,22 @@ def sessions(timeout=None):
     for ledger in effects.ledgers()[1]:
         ledgers.setdefault(os.path.realpath(ledger), ledger)
     ledgers = list(ledgers.values())
-    found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
-    found += [("chief", f"{Path(ledger).name} chief", s["pid"], s["pane"], ledger)
+    found = [("lead", w["name"], restart.foreground(w), None, w, None) for w in live]
+    found += [("chief", f"{Path(ledger).name} chief", s["pid"], s["start"], s["pane"], ledger)
               for ledger in ledgers for s in restart.chief_sessions(ledger) if s["pane"]]
     for ledger in ledgers:
         block = (asker.recorded(ledger) or {}).get("pane")
         if block:  # Rex takes a block ID wherever a session goes, as chief.json's
-            found += [("asker", f"{Path(ledger).name} asker", proc["pid"], {"session": block, "block": block}, ledger)
-                      for proc in asker.live(ledger) or []]
+            found += [("asker", f"{Path(ledger).name} asker", proc["pid"], proc["start"],
+                       {"session": block, "block": block}, ledger) for proc in asker.live(ledger) or []]
     out = []
-    for kind, name, pid, pane, ledger in found:
+    for kind, name, pid, start, pane, ledger in found:
         regs = [(a, restart.registry(pid, str(home(a)))) for a in accounts()] if pid else []
         account, reg = next(((a, r) for a, r in regs if r), (None, None))
         if account:
             sid = reg["sessionId"]
-            out.append({"kind": kind, "name": name, "pid": pid, "pane": pane, "ledger": ledger, "account": account,
+            out.append({"kind": kind, "name": name, "pid": pid, "start": start, "pane": pane, "ledger": ledger,
+                        "account": account,
                         "sid": sid, "conv": f"claude-code:{sid}",
                         "transcript": restart.transcript(pid, str(home(account)))})
     return out
@@ -875,9 +877,11 @@ def swap(s, at, uuid, to, moved, save, say):
     """The capped asker s stops and a fresh one opens on the account to beside its chief (asker.open_pane): its
     conversation holds only dialogs, so it is neither copied nor asked about. Its status can stay shell for good (its
     `cos asker --wait` runs in the background), so no idle window and no /exit: SIGTERM, only while its registry reads
-    idle or shell (no turn, no hook and no dialog mid-way) and, just before, its pid still has the start asker.json
-    records. Its chief, on any harness, is found as cos revive --auto finds it (revive.chief_panes). Moved once
-    asker.json records a fresh asker that runs on to. False when it failed after the signal."""
+    idle or shell (no turn, no hook and no dialog mid-way) and, checked again just before, asker.json still records the
+    asker cos found (its pid, start and conversation, as discovery read them) and that pid is still that process. Its
+    chief, on any harness, is found as cos revive --auto finds it (revive.chief_panes). Moved once asker.json records a
+    fresh asker on to whose Claude Code registers its pid there with the conversation asker.json records. False when it
+    failed after the signal."""
     src, dst = short(s["account"]), short(to)
     chief, panes = revive.chief_panes(s["ledger"])
     try:
@@ -893,25 +897,34 @@ def swap(s, at, uuid, to, moved, save, say):
         say("waits: " + restart.BUSY.get(status, f"status {status!r} is neither idle nor shell"))
         return True
     rec, config = asker.recorded(s["ledger"]) or {}, None if to == "default" else to
-    start = next((p["start"] for p in rec.get("procs", []) if p["pid"] == s["pid"]), None)
+
+    def gone():  # why the asker cos found is not the one asker.json records or its pid runs now, else None
+        now_rec = asker.recorded(s["ledger"]) or {}
+        if now_rec.get("conv") != s["sid"] or not any((p["pid"], p["start"]) == (s["pid"], s["start"])
+                                                      for p in now_rec.get("procs", [])):
+            return f"asker.json no longer records the asker cos found, pid {s['pid']}"
+        return None if restart.alive(s["pid"], s["start"]) else \
+            f"pid {s['pid']} no longer runs the process asker.json records"
     cwd = rec.get("cwd") or chief.get("cwd") or str(Path.home())
     by_hand = f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(s['ledger'], config))}"
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to open one on {dst}"
-    if not restart.alive(s["pid"], start):
-        say("waits: its pid no longer runs the process asker.json records, or ps cannot read it")
+    why = gone()
+    if why:
+        say(f"waits: {why}")
         return True
     moved[s["sid"]] = [uuid, at, s["account"]]
     save()
-    try:  # the pid checked again just before the signal: the save above may outlast the process
-        if not restart.alive(s["pid"], start):
-            raise ProcessLookupError(f"pid {s['pid']} no longer runs the process asker.json records")
+    try:  # checked again just before the signal: the save above may outlast the process
+        why = gone()
+        if why:
+            raise ProcessLookupError(why)
         os.kill(s["pid"], signal.SIGTERM)
     except OSError as exc:
         del moved[s["sid"]]
         save()
         say(f"waits: no SIGTERM went: {exc}")
         return True
-    if not restart.until(lambda: not restart.alive(s["pid"], start), restart.EXIT_S):
+    if not restart.until(lambda: not restart.alive(s["pid"], s["start"]), restart.EXIT_S):
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
         return False
@@ -925,7 +938,11 @@ def swap(s, at, uuid, to, moved, save, say):
         say(f"stopped it (SIGTERM) on {src}, but asker.json records another asker that runs, so cos opened none on "
             f"{dst}")
         return True
-    fresh = lambda: (asker.recorded(s["ledger"]) or {}).get("config", False) == config and asker.live(s["ledger"])
+    def fresh():  # asker.json records an asker on to, and Claude Code there registers it with its conversation
+        now_rec = asker.recorded(s["ledger"]) or {}
+        return now_rec.get("config", False) == config and any(
+            (restart.registry(p["pid"], str(home(to))) or {}).get("sessionId") == now_rec.get("conv")
+            for p in asker.live(s["ledger"]) or [])
     if not restart.until(fresh, restart.START_S):
         popup(f"{stuck}, but no asker on {dst} recorded itself in asker.json within {restart.START_S} s of its pane "
               f"{block} opening; look at that pane. By hand: {by_hand}")

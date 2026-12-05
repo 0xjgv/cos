@@ -175,14 +175,18 @@ A rebind still waiting a day after the move pops up the human once, naming the t
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
 `--dry-run` with a lead whose copy the human approved and a rebind still waiting on its record says it would pick the copy rows and move the one, and have the other's task follow its new conversation, and sends no key, files no ask, calls no Restate and leaves `failover.json` as it was.
-Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked, its fresh asker recording itself in `asker.json` on the config it was opened on;
+Askers: a ledger's asker on the capped default account,
+in the Rex pane `asker.json` records beside a chief on `~/.claude-work`,
+with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked,
+its fresh asker recording itself in `asker.json` on the config it was opened on and registering its conversation with Claude Code there;
 Rex has every pane.
 Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
 One that outlives its SIGTERM for 30 s pops up the human, opens nothing, and fails the pass.
 One whose fresh asker `asker.open_pane` reports running already (another asker that `asker.json` records) is said to be stopped with none opened on `~/.claude-work`, never "moved" or a block `None`.
 One beside a Codex chief, whose process no Claude Code registry names, opens its fresh asker beside that chief's pane and is moved.
-One whose fresh asker never records itself, or records itself on the default account, is not said moved: the pass fails, saying no asker on `~/.claude-work` recorded itself within 30 s, and pops up the human.
+One whose fresh asker never records itself, records itself on the default account, or records itself but never registers with Claude Code there, is not said moved: the pass fails, saying no asker on `~/.claude-work` recorded itself within 30 s, and pops up the human.
+One another asker replaced after the pass found it, the same pid with another start and conversation in `asker.json`, gets no signal, records no move and opens nothing, the pass saying `asker.json` no longer records the asker it found.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.
