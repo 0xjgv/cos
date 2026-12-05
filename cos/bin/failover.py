@@ -34,11 +34,12 @@ they have not decided, until one pop-up went. A later pass reads the human's own
 other, a bare approve included, picks "Exit Claude Code" ("Go Back" first on the confirmation), and cos revive --auto
 resumes it on the account it left once that resets (held_until on a lead's task while it has the lead and owner it
 had at its move, held in a chief's chief.json while it names that conversation; none once either changed). An
-ask anyone else closed decides nothing: it is filed once more, then no more. Each key goes only once a fresh read
-shows that dialog with its cursor on a row, only to the process the human was asked about (the pid and start its pane
-ran when the ask was filed, checked again before each key; no ask while ps cannot read them), and only while the
-copy names the login the ask named: a session whose copy names another is asked about again. "Change login" is never
-picked. A confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up to pick "Continue"
+ask anyone else closed decides nothing: it is filed once more, then no more. Each key goes only to the process the
+human was asked about (the pid and start its pane ran when the ask was filed; no ask while ps cannot read them), and
+only while the copy names the login the ask named: a session whose copy names another is asked about again. Before
+each key cos checks that process is its pane's foreground, then reads the screen, which must show that dialog with
+its cursor on a row, then sends the key, nothing in between; a key the human presses after that read and before cos's
+reaches the pane first, a race no screen read closes (known limit). "Change login" is never picked. A confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up to pick "Continue"
 in its pane. A session that runs there with no dialog (the human answered in its pane) is moved; one whose copy
 dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move,
 held_until on a wait) that fails keeps the session pending, and the next pass tries again. One still pending
@@ -224,22 +225,26 @@ def same(pane, pid, start):
     return bool(start) and restart.foreground(pane) == pid and restart.alive(pid, start)
 
 
-def answer(pane, name, choice, check):
+def answer(pane, name, choice, check, recipient=None):
     """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), where
-    that dialog's moves allows, then Enter. Each key goes only once a fresh read shows that dialog with its cursor on
-    a row and check(that Menu) is None: the pane still runs the process cos read, and a copy still names the login the
-    human was asked about. None once Enter went, else why no further key went."""
+    that dialog's moves allows, then Enter. Before each key, in this order and with nothing after: check() is None
+    (the pane still runs the process cos read), then a fresh read shows that dialog with its cursor on a row and, for
+    a copy, recipient as its login, the one the human was asked about. None once Enter went, else why no further key
+    went."""
     d = DIALOGS[name]
     rows, want = list(d["rows"]), d["picks"].get(choice)
     if want is None:
         return f"cos picks nothing in its {name} dialog for {choice}; no key"
     for _ in range(2 * len(rows)):
+        why = check()
+        if why:
+            return why
         shown = dialog(pane)
         if not shown or shown.name != name:
             return f"its pane no longer shows its {name} dialog"
-        why = check(shown)
-        if why:
-            return why
+        if d.get("recipient") and shown.recipient != recipient:
+            return (f"its {name} dialog copies it to {shown.recipient}, not {recipient}, which the human was asked "
+                    "about; no key")
         if shown.at is None:
             return f"its {name} dialog shows no cursor row; no key"
         if shown.at == want:
@@ -252,14 +257,10 @@ def answer(pane, name, choice, check):
     return f"its {name} dialog's cursor did not reach its row in {2 * len(rows)} keys"
 
 
-def guard(p, shown):
-    """Why no key may go to p's pane while it shows shown, a Menu, else None: its pane runs another process than the
-    one p records, or a copy names another login than p's recipient, the one the human was asked about."""
+def guard(p):
+    """Why no key may go to p's pane, else None: its pane runs another process than the one p records."""
     if not same(p["pane"], p["pid"], p["start"]):
         return "its pane may run another process than the one the human was asked about; no key"
-    if DIALOGS[shown.name].get("recipient") and shown.recipient != p["recipient"]:
-        return (f"its {shown.name} dialog copies it to {shown.recipient}, not {p['recipient']}, which the human was "
-                "asked about; no key")
     return None
 
 
@@ -310,7 +311,7 @@ def drive(p, choice):
         got = landing(p)
         if not got or got[0] != "dialog":
             return None
-        why = answer(p["pane"], got[1].name, choice, lambda shown: guard(p, shown))
+        why = answer(p["pane"], got[1].name, choice, lambda: guard(p), p["recipient"])
         if why:
             return why
         restart.until(lambda: landing(p) != got, restart.START_S)
@@ -760,7 +761,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         return True
     shown = dialog(s["pane"])
     if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
-        why = answer(s["pane"], "usage-cap", "stop", lambda _: None if same(s["pane"], s["pid"], start) else
+        why = answer(s["pane"], "usage-cap", "stop", lambda: None if same(s["pane"], s["pid"], start) else
                      f"its pane's foreground is not its Claude Code (pid {s['pid']}); no key")
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True

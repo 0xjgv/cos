@@ -485,6 +485,21 @@ class Leads(World):
                           "cursor; no key", out)
         self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
 
+    def test_a_cursor_moved_while_cos_checks_its_process_gets_no_enter_on_add_funds(self):
+        c = self.lead(1)
+        c.dialog = "usage-cap-dialog"
+        read, front = [False], restart.front
+
+        def moved(pane):  # the human presses Down twice between a screen read and the next process check
+            if read[0]:
+                c.cursor, read[0] = 2, False
+            return front(pane)
+        with mock.patch.object(restart, "vt", lambda p: (read.__setitem__(0, True), c.screen())[1]), \
+                mock.patch.object(restart, "front", moved):
+            _, out = self.run_main("--auto")
+        self.assertNotIn("3. Add funds to continue with usage credits", c.picked)
+        self.assertNotIn("answered its usage-cap dialog", out)
+
     def test_an_earlier_usage_menu_above_its_copy_dialog_gets_no_enter(self):
         c = self.lead(1)
         c.dialog, c.cursor = "copy-dialog", 1  # on Change login
@@ -1161,6 +1176,23 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, new.picked), ([("key", "down")], []))
         self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
+
+    def test_a_cursor_moved_onto_change_login_while_cos_checks_its_process_gets_no_enter(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        read, front = [False], restart.front
+
+        def moved(pane):  # the human presses Up between the read showing its cursor on Copy and the next check
+            if read[0] and new.dialog == "copy-dialog":
+                new.cursor = 1
+            read[0] = False
+            return front(pane)
+        vt = lambda p: (read.__setitem__(0, new.dialog == "copy-dialog" and new.cursor == 2), new.screen())[1]
+        self.decide("approve", "copy")
+        with mock.patch.object(restart, "vt", vt), mock.patch.object(restart, "front", moved):
+            self.run_main("--auto")
+        self.assertNotIn("Change login", new.picked)
 
     def test_another_process_at_its_prompt_after_the_ask_is_not_moved(self):
         c = self.lead(1)

@@ -40,6 +40,7 @@ a lead the resume guard refuses (a merged PR) gets no key, and the pass prints w
 a lead whose pane shows the usage-cap dialog with its cursor on 1 gets Enter alone, which picks `1. Stop and wait for limit to reset`, and the pass says it answered it;
 it then waits out restart-stale's 120 s from that answer, and the pass after moves it;
 with the cursor on 2 or 3 it gets no key, and the pass names the cursor row and that cos never moves it;
+with its cursor moved to 3 after a screen read and before the next process check, it gets no Enter, since cos reads the screen again after that check, so nothing picks `Add funds`;
 with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key, so nothing picks `Change login`, and no answer is reported;
 with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, its cursor row and its login, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
@@ -108,6 +109,7 @@ With no asker recorded, the ask pops up the human naming the ledger and the ask 
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered with what cos did, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
 A pane whose Claude Code has another start than the one asked about gets no key.
 One whose pid runs another process from the first key on gets that Down alone and picks nothing, the pass saying its pane may run another process.
+One whose cursor the human moves onto `Change login` after the read that showed it on the Copy row and before the next process check gets no Enter there.
 Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid, and the session stays pending with its one ask.
 A copy dialog that names another login after the ask gets no key on the human's copy: the pass says so and files a new ask, #42, naming the new login under another key.
 A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names, and the next pass files ask #42.
