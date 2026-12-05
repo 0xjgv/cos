@@ -5,6 +5,9 @@ a model of each session's Rex pane (its prompt, `/exit`, and what Rex shows afte
 the ledger boards,
 the resume guard,
 the human's pop-up and the clock patched,
+ps giving each process's start,
+a test's later start for a pid another process took or for one behind a shell,
+and nothing for any other pid,
 and `rex-agents`,
 `ledger`,
 `rex` and `claude` stubs on PATH that log their arguments and whether `CLAUDE_CONFIG_DIR` was in their environment,
@@ -107,10 +110,11 @@ a wait on a task given to another lead since its move picks `Exit Claude Code`, 
 Two leads on the dialog in one pass share one ask, keyed by the hash of both ids and logins, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered with what cos did, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
-A pane whose Claude Code has another start than the one asked about gets no key.
+A pane whose Claude Code another replaced after the ask, with another start, conversation and login, gets no key and no second ask: the pass says it is left alone, the human gets one pop-up naming it, its ledger and its pane, it leaves `pending`, and the pass after pops up nothing.
+With the human's wait read and a shell in front of the Claude Code asked about, which still runs behind it, the pass says another program is in front of it, and with ps unread that ps cannot read whether it still runs, with no key and no hold either way; once ps says it ended, the pass holds it.
 One whose pid runs another process from the first key on gets that Down alone and picks nothing, the pass saying its pane may run another process.
 One whose cursor the human moves onto `Change login` after the read that showed it on the Copy row and before the next process check gets no Enter there.
-Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid, and the session stays pending with its one ask.
+Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid and says it is left alone, and its open ask is answered with that.
 A copy dialog that names another login after the ask gets no key on the human's copy: the pass says so and files a new ask, #42, naming the new login under another key.
 A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names, and the next pass files ask #42.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
@@ -127,7 +131,7 @@ The ask's options are `wait`, then `copy`, so the asker's question recommends `w
 a bare approve picks `Exit Claude Code`.
 With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
 A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
-A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process recorded with its ask, so once its pid runs another process the human's copy sends no key; one whose process ps cannot read when its pane is first listed gets no ask until it can.
+A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process pinned then, so once its pid runs another process the human's copy sends no key and it is left alone; one whose process ps cannot read when its pane is first listed gets no ask until it can.
 A confirmation drawn with its rows but no `❯` gets no key after the Copy row's Enter: the pass says it shows no cursor row, the human gets one pop-up naming the lead, its ledger and its pane and asking them to pick `Continue` there, and it stays pending;
 the next pass sends no key and pops up nothing;
 once the human picks `Continue` in its pane, the pass after moves it.

@@ -261,7 +261,9 @@ class World(unittest.TestCase):
             os.environ.pop(key, None)
         self.t = RESET - 3600.0
         self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
-        self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
+        # reused: pid -> the start of a later process that took it, or of one that runs behind another program in its
+        # pane; ps prints "" for any other pid no Claude Code here runs.
+        self.refused, self.reused = None, {}
         self.confirm_at = 0  # the row of the copy confirmation its cursor opens on: 0 Continue, 1 Go Back
         self.confirm_cursor = True  # whether the confirmation draws ❯ on its cursor row (its capture shows none)
         # The login each dialog names as the one a copy goes to (its capture's: juan@corgea.com).
@@ -286,7 +288,7 @@ class World(unittest.TestCase):
             mock.patch.object(restart, "rex_key", lambda p, key: pane(p).key(key)),
             mock.patch.object(identities, "lstart", lambda pid: next((c.start for c in self.claudes
                                                                   if c.pid == pid and c.state == "claude"),
-                                                                 self.reused.get(pid))),
+                                                                 self.reused.get(pid, ""))),
             mock.patch.object(effects, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
             mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [
                 c.pane for c in self.claudes if c.kind == "lead" and c.state != "gone" and c.listed]),
@@ -1152,15 +1154,43 @@ class Copy(World):
         # Its branch ends with the cap it copied, which marks no account capped and pops up no one.
         self.assertEqual((self.state_file()["caps"], self.popups[1:]), ({"default": RESET}, []))
 
-    def test_a_pane_that_runs_another_process_than_the_one_asked_about_gets_no_key(self):
+    def test_a_process_that_replaced_the_one_asked_about_is_left_alone_after_one_pop_up(self):
         self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
-        new.start = "a later start"
+        popped = len(self.popups)  # the asker's
+        # Another Claude Code in its pane: another start, another conversation, another login on its copy dialog.
+        new.start, new.sid, self.logins["copy-dialog"] = "a later start", sid(77), "other@corgea.com"
+        new.set("idle")
         self.decide("approve", "copy")
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
-        self.assertEqual(new.keys, [])
+        self.assertEqual((new.keys, new.picked), ([], []))
+        self.assertIn(f"lead-1: left alone: its pane runs another Claude Code (pid {new.pid}) than the one cos resumed",
+                      out)
+        self.assertEqual(([x[1] for x in self.ledger_calls()], self.state_file()["pending"]), (["ask"], {}),
+                         "no second ask about it")
+        (text,) = self.popups[popped:]
+        self.assertIn(f"lead-1 in cos-x: its pane {new.pane['block']} runs another Claude Code", text)
+        self.run_main("--auto")
+        self.assertEqual((new.keys, len(self.popups[popped:]), len(self.ledger_calls())), ([], 1, 1))
+
+    def test_a_shell_in_front_of_the_process_asked_about_is_no_exit_until_ps_says_it_ended(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "wait")
+        new.state, self.reused[new.pid] = "shell", new.start  # suspended: a shell in front, Claude Code behind it
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: another program is in front of the Claude Code cos resumed", out)
+        self.reused[new.pid] = None  # ps cannot be read
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: ps cannot read whether the Claude Code cos resumed still runs", out)
+        self.assertEqual((new.keys, self.ledger_calls()[1:], list(self.state_file()["pending"])), ([], [], [c.sid]),
+                         "no key, no hold")
+        self.reused[new.pid] = ""  # it ended
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+        self.assertEqual(self.state_file()["pending"], {})
 
     def test_a_process_that_replaces_the_one_asked_about_between_keys_gets_no_further_key(self):
         self.lead(1)
@@ -1194,16 +1224,18 @@ class Copy(World):
             self.run_main("--auto")
         self.assertNotIn("Change login", new.picked)
 
-    def test_another_process_at_its_prompt_after_the_ask_is_not_moved(self):
-        c = self.lead(1)
+    def test_another_process_at_its_prompt_after_the_ask_is_not_moved_but_left_alone(self):
+        self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
         new.dialog, new.start = None, "a later start"  # another Claude Code there, past the dialog
         _, out = self.run_main("--auto")
         self.assertNotIn("moved", out)
-        self.assertIn(f"lead-1: waits: its pane runs another Claude Code (pid {new.pid}) than the one cos resumed or "
-                      "asked the human about", out)
-        self.assertEqual((list(self.state_file()["pending"]), len(self.ledger_calls())), ([c.sid], 1))
+        self.assertIn(f"lead-1: left alone: its pane runs another Claude Code (pid {new.pid}) than the one cos resumed",
+                      out)
+        self.assertEqual((self.state_file()["pending"], [x[1] for x in self.ledger_calls()]), ({}, ["ask", "answer"]),
+                         "its open ask answered with what cos did")
+        self.assertIn("lead-1 left alone", self.ledger_calls()[1][3])
 
     def test_a_login_that_changes_after_the_ask_gets_no_key_and_a_new_ask_naming_it(self):
         self.lead(1)
@@ -1329,7 +1361,7 @@ class Copy(World):
         new.start = "a later start"  # its pid now runs another process
         self.decide("approve", "copy")
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about; no key",
+        self.assertIn(f"lead-1: left alone: its pane runs another Claude Code (pid {new.pid}) than the one cos resumed",
                       out)
         self.assertEqual((new.keys, new.picked), ([], []))
 
@@ -1340,8 +1372,7 @@ class Copy(World):
         new = self.now_on("lead-1")
         new.listed, new.start = True, None
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: cos cannot read which process its pane runs, so it asks the human nothing yet",
-                      out)
+        self.assertIn("lead-1: waits: ps cannot read the process its pane runs", out)
         self.assertEqual(self.ledger_calls(), [])
         new.start = "s"
         _, out = self.run_main("--auto")
