@@ -20,14 +20,20 @@ No gh call and no write. Ranked:
   1. prompt   a lead whose pane waits on a prompt (Rex program_status blocked), oldest first
   2. ask      an inbox item open for the human, oldest first
   3. ready    a PR ready to merge (approved or no review required, checks green, mergeable,
-              nothing open), oldest head first; one held by its after field (an open task whose PR
-              has not merged, or a name no task has) names it as after, and only a standing
-              approval approves it; one whose
+              nothing open), oldest head first, and, on a task with a check field, cos verify's
+              record at its head passing (verify.judge), its ask and its merge question's title ending
+              (removed in diff: <units>; <n> tests skipped) when that one read of it lists any, and its
+              ask alone with `verified on <default>@<base sha7>`, `, <n> behind` after it while the
+              worktree's origin/<default> is n > 0 commits past that base (verify.verified_on); one held
+              by its after field (an open task whose PR has not merged, or a name no task has) names it
+              as after, and only a standing approval approves it; one whose
               task's held field is its head (the chief sent it back) is marked held; a cos
               watch PR is listed while its PR object reads it ready and a cos watch subscriber has
               not declined it, as watch:ready:<o/r#n>
   4. stalled  an open PR, not ready, nothing for its lead to fix, no GitHub activity for
-              $COS_STALLED_MIN minutes (120), oldest activity first
+              $COS_STALLED_MIN minutes (120), oldest activity first; and at once a ready PR whose
+              task has a check field and no passing cos verify record at its head, as not
+              verified at <sha7>: <why>: <line>
   5. merging  an open PR with a live standing approval, its repo on the merge list beside its
               ledger (covering), ready or not, that cos merge-verified merges: its ready item, merging set to
               what cos merge-verified's latest note at its head says it waits on (waits on <why>),
@@ -133,6 +139,7 @@ import human
 import ingress
 import prstate
 import restart
+import verify
 from effects import read_json, run
 from identities import HARNESSES, owner_hash, worker_conversation
 
@@ -156,7 +163,8 @@ LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing ap
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
 WAITS = "standing-waits:"  # its note of what it waits on: standing-waits:<seq>@<sha7>: why
 WHEN_VERIFIED = (", to merge when verified: cos merges it at this head or one that only merges its base, once its "
-                 "checks, cos evidence and cos check pass there; a commit of your own ends the approval")
+                 "checks, cos evidence and the cos verify record of its check pass there; a commit of your own ends "
+                 "the approval")
 
 
 def lead_pane(t, live, reads, env=None):
@@ -359,12 +367,26 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if not gone and verdicts(t["id"], s["sha"], url, env, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
-            if merging or s.get("ready"):
+            # A ready PR reaches the human only once cos verify reproduced its check at that head; a merging one
+            # cos merge-verified gates itself.
+            checked = s.get("ready") and not merging and f.get("check")
+            unverified, r = verify.judge(s["sha"], f["check"]) if checked else (None, None)
+            if merging or s.get("ready") and unverified is None:
+                # What its record passed with that weakens a test, of the read that passed it, ends its ask and its
+                # title, which the merge question shows; the base it was verified on ends its ask alone, since how far
+                # behind it is changes as the base moves, and a question that changes is asked again.
+                notes = verify.notes(r) if r else []
+                on = verify.verified_on(r, f.get("worktree") or "") if r else None
+                noted = f" ({'; '.join(notes)})" if notes else ""
+                shown = f" ({'; '.join(notes + [on])})" if on else noted
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merging when verified: {merging}" if merging
-                    else f"merge {line}" + (f" after {after}" if after else ""), sha=s["sha"],
-                    held=held(f, s["sha"]), title=title, after=after,
+                    else f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
+                    held=held(f, s["sha"]), title=title + noted, after=after,
                     base=s.get("base") or "", repo=repo_of(url), merging=merging, lapsed=gone)
+            elif unverified is not None:
+                add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",
+                    sha=s["sha"], lapsed=gone)
             elif gone:
                 add("stalled", t["id"], t, s.get("updated_at"), f"not ready: {line}", sha=s["sha"], lapsed=gone)
             elif not s.get("flags") and updated is not None and time.time() - updated >= effects.STALLED_S:

@@ -46,8 +46,13 @@ and an id in two of the evidence's `rules`.
 It passes an UNASKED rule the evidence carries by its id, a `rules: <n> asked, <m> unasked` line then one `unasked: <id> (<decision>): <rule>` line each, the rule as the file words it, so a brief check that rewords a rule keeps its id's entry; and a file whose Rules hold `(none)`.
 A gated task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
 A task with no brief, no terms file or terms without `.cos/brief-check/` passes with `unverified: rules: <task>'s terms predate the rules list`, its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
-With a `check` field it refuses a PR head with no `cos check` log, a red log, a log for another command and a passing log whose `# sha:` header names another head, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line;
-a log `cos check` itself wrote passes, end to end.
+With a `check` field (each record it writes beside `<sha>.running`, the marker a run makes before its record) it refuses a PR head with no `cos verify` record under `COS_STATE`,
+a failed record (its first why),
+a record for another command,
+a passing record of another head copied to the head's name,
+and a run in progress at the head (`verify: <why>; run cos verify`),
+and passes a passing record at the head with a `verify: <cmd> passed at <sha7> (<record>)` line after the `ok` line;
+a record `cos verify` itself wrote passes, end to end, the base fetched from an `origin` added for that case alone.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.
 It refuses an evidence id not of the form `R<n>` (blank, lowercase), a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
 It refuses a file with more than one `## Rules` line, fenced under Writers or not.

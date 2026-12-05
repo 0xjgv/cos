@@ -1,6 +1,6 @@
 name: Test
 
-# Leads prove `make test` locally with `cos check` before each push (README's Local check), so Linux runs on demand:
+# Leads prove `make test` locally with `cos verify` before each push (README's Local check), so Linux runs on demand:
 # a pull request when it gets the `ci` label, any branch by hand, and main nightly when it moved since its last green run.
 on:
   pull_request:

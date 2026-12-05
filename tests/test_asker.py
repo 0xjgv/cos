@@ -32,7 +32,8 @@ class AskerTests(unittest.TestCase):
         self.script("claude", f"""#!{sys.executable}
 import json, os, sys
 keys = {sorted([*INHERITED, "LEDGER_DIR", "LEDGER_AS", "COS_ROLE"])!r}
-out = {{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}}, "pid": os.getpid(), "cwd": os.getcwd()}}
+out = {{"argv": sys.argv[1:], "env": {{k: os.environ.get(k) for k in keys}}, "pid": os.getpid(), "cwd": os.getcwd(),
+        "state": os.environ.get("COS_STATE")}}
 open({str(self.report)!r}, "w").write(json.dumps(out))
 if os.environ.get("STUB_HOLD"):
     print("ready", flush=True)
@@ -100,6 +101,21 @@ if os.environ.get("STUB_HOLD"):
             got = self.cos("asker", env=env)
             self.assertEqual(got.returncode, 0, got.stderr)
             self.assertEqual(self.recorded()["config"], want, env.get("CLAUDE_CONFIG_DIR"))
+
+    def test_the_askers_pane_command_hands_it_the_state_root_of_whoever_opens_it(self):
+        # Its opener, a chief or cos revive --auto, resolves its state root from XDG_STATE_HOME; the pane's shell would
+        # resolve another, where the cos verify records the chief's queue reads are not.
+        opener = {k: v for k, v in self.env.items() if k != "COS_STATE"}
+        opener["XDG_STATE_HOME"] = str(self.root / "xdg")
+        code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker; "
+                f"print(json.dumps(asker.command({str(self.ledger)!r}, None)))")
+        argv = json.loads(subprocess.run([sys.executable, "-c", code], env=opener, capture_output=True, text=True,
+                                         check=True).stdout)
+        self.script("cos", f'#!/bin/sh\nexec {sys.executable} -m cos.cli "$@"\n')
+        got = subprocess.run(argv, env=dict(self.env, COS_STATE=str(self.root / "pane")), cwd=self.root,
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        self.assertEqual(json.loads(self.report.read_text())["state"], str(self.root / "xdg/cos"))
 
     def test_a_second_asker_is_refused_while_the_first_runs_and_starts_once_it_exits(self):
         first = subprocess.Popen([*CLI, "asker"], env=dict(self.env, STUB_HOLD="1"), cwd=self.root,

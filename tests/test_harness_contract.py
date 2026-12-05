@@ -273,7 +273,7 @@ class Contract(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout) if done.stdout.strip() else None
 
-    def denied(self, kind, reply, reason="the human merges: cos queue"):
+    def denied(self, kind, reply, reason=claim.GATED_REASON):
         if kind == "antigravity":
             return reply == {"decision": "deny", "reason": reason}
         return reply == {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

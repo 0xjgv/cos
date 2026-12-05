@@ -2,6 +2,112 @@
 
 ## Unreleased
 
+## 0.18.0
+
+- The Stop hook refuses a stop that owes a WAKE again: #218's merge onto main dropped the `owner_hash` import that #236's per-session Stop lock calls, so every Stop hook raised `NameError` and printed nothing.
+  `cos claim-hook` still exits 0 when it raises, but now appends the traceback to `.sessions/hook.log`, so a hook that breaks this way leaves a trace.
+  A `PreToolUse` or `PostToolUse` for a tool with no command (Codex's hooks match every tool) returns quietly instead of raising `KeyError`.
+- A lead's `cos teammate ask` now records its wait in its own ledger while it runs (`$LEDGER_DIR/teammate-waits/<teammate>/`, locked for the ask's life, so a dead ask silences nothing); an ask with no `LEDGER_AS` or `LEDGER_DIR` records nothing.
+  For an hour from its start, `cos watchdog` neither nudges that lead nor files its missed wake for the chief, and `cos doctor --alert` files no stuck PR for it, so leads queued behind a teammate's long review no longer raise false alarms.
+  `cos board` shows the wait on the lead's row, `waiting on <teammate> since <HH:MM>Z (queue <n>)`, `<n>` the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each counted once, and a lead waiting with a hung pane is no longer under leads stuck.
+- `cos start` holds a new lead while this machine's 1-minute load is at or over `COS_LOAD_MAX` (3 by default) a core, as it holds one while `COS_QUEUE_MAX` PRs wait on the human.
+  Its refusal names the load and the cap and ends with the promise to file, `ledger request --promise --when 'load<N' -- 'held: <the rerun line>'`, N the cap times the cores, which `cos promises --auto` fires once the load drops below it.
+  The rerun line of either hold keeps a `COS_LOAD_MAX` or `COS_QUEUE_MAX` set for that start.
+  `--recover` skips the hold, and `--dry-run` reads no load.
+- `cos teammate ask` to a codex or agy teammate no longer refuses a repo that tracks its own codex hooks, `.codex/hooks.json` and `.codex/hooks/`, such as a Stop hook.
+  The `~/.codex` deny had been applied to repo paths as `.codex/**`, so every such repo was refused.
+  A file under `.codex/hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, which can hold a bearer token, and `history.jsonl`) stays refused.
+  A secret's name now matches in any case, so `AUTH.JSON` or `prod.PEM` is refused as a case-insensitive disk would open it, while an env template is exempt only by its exact name (`.env.example`, not `.env.EXAMPLE`) and never under a refused dir (`.env.d/.env.sample`, `.ssh/.env.example`).
+  The deny on your real `~/.codex` is unchanged.
+- The `Stop` hook ends within its 5 s budget in all: an ingress or admin request's timeout now bounds the whole request,
+  from connect to the reply's last byte,
+  not each socket read,
+  so a restate-server that answers a part at a time no longer holds the hook past Codex's 10 s hook cap (measured 16.2 s before).
+  A wake `Owner.stop` names to a hook that gave up waiting is named again at the next stop: the hook's `stops.jsonl` rows, written once it has printed the reason, are the record of what it named, and it sends their PRs and keys to `Owner.stop` as `{seen}`.
+  An earlier build's hook sends no body, and `Owner.stop` marks its wakes as before; a hook of this build against an orchestrator not yet updated gets HTTP 400, logs one `hook.log` line and lets the stop stand, so update the orchestrator first.
+  The durable test harness waits until every restate partition answers an admin query, not only for `/health`, which fixes `test_durable_poller.BaseTests` failing with "partition N doesn't exist on this node" on a loaded machine.
+- The `Stop` hook sets the `Owner.stop` socket timeout to 5 s minus its elapsed startup time, with a 10 ms minimum, not 1.5 s.
+  Under load the hook spent most of 1.5 s starting, gave up, and `Owner.stop` still marked the wake as named, so neither that stop nor the next was refused.
+  `test_durable_pr.StopGateTests` failed for the same reason under `make test`.
+- A suggestion box: `cos flag <repo> "<idea>" --idea --problem "<what you observed>" --evidence <path>` files an improvement idea for any repo as an item to `ideas` in its ledger, which rings no one, and refuses an idea with neither a problem nor evidence.
+  `cos distill` triages the box each run, an empty week and a failed session included: its session gives each idea a cause, recorded as an `idea` row in `outcomes.jsonl`;
+  ideas fold by ledger and cause, rank by their sources plus the tasks whose lessons share the cause, and the box asks the human about at most 3 rows a week in `cos queue`, none while it holds `COS_QUEUE_MAX` items.
+  Each ask's key names the ideas it covers, as many as fit it and the question `cos queue` shows whole, the new evidence first.
+  The human's answer is the decision `cos decide` records,
+  which follows each idea by its ledger,
+  sender and words through a change of its cause or evidence: a built or dropped row's ideas are told to their senders' ledgers once per decision and answered,
+  and a dropped idea filed again asks no one unless it brings a source or evidence path the human was not shown.
+  A run asks once about an idea, and an ask whose answer the ledger lost takes no second decision (`ledger decide --answer` refuses an item a decision already names): the triage gives the driver the decision and answers the ask.
+  The ranked backlog is `distill/<date>.suggestions.md`, written every run, and `cos distill --dry-run` prints the triage first, filing nothing.
+- A session that answers a WAKE with a push after its ack timer (`COS_ACK_MIN`) ran out no longer has that push offer it the WAKE again.
+  A push of another head than the missed wake's, from the session it was delivered to, as `cos claim-hook` sends it through the branch, clears `missed` and any offer of that wake to another subscriber.
+  A push `Branch.promote` carries does not answer a missed wake: it may predate the wake.
+- `cos teammate ask --thread`, `cos teammate tidy` and `cos teammates --report` skip a non-blank `requests.jsonl` line that holds no JSON object in UTF-8, such as a record a killed ask cut short, which `cos evidence` skips too.
+  Before, such a line made `--thread` raise, `tidy` exit 1 on every run until the line was removed, and `--report` drop that teammate, or every teammate on a `null` line.
+  `--report` counts those lines in a new `skipped` field on the teammate's row, so a damaged log is visible.
+- A chief's promise now fires itself: `ledger request --promise --when "<terms>"` (or `ledger set <req> when=`) holds it with its trigger,
+  a task or another ledger's task ended,
+  a PR merged or closed,
+  a UTC time passed,
+  `queue<N`,
+  `leads<N` or `load<N`,
+  and `cos promises --auto`,
+  a new `cos serve` loop on every machine,
+  files one `FIRED` item for the chief and rings it once every term holds,
+  so a chief restart loses nothing.
+  A request waiting on its trigger reads `held` under `cos` on `cos board`, and a blocked task's `wait_for` fires the same way once its task ends.
+  Each fire is one ledger write, `ledger fire`, which composes the item from the ledger as it writes and files it only while the setting the pass judged still arms the trigger and it is due.
+  Setting a request's `when` or a task's `wait_for` again, to the same terms too, arms it again and closes the task's FIRED item still open.
+  `cos machine --write --auto-promises off` or `COS_AUTO_PROMISES=0` switches the loop off.
+- A task the chief owns itself (`ledger new` with no `--lead`) no longer reads as a dead lead: `cos watchdog` files no "its lead has no live pane" item for its PR and words a missed wake with no lead,
+  `cos board` shows `worker=chief` and never `next: resume`,
+  `cos revive` skips it as `no lead: the chief owns it`,
+  `cos decide` tells the chief,
+  not a lead named after the task,
+  and `cos watches` and the `cos queue --serve` board show it as the chief's,
+  never gone.
+  `cos start` and `cos start --recover` on a task that names no lead now set `lead=<lead>`, so the lead they launch is supervised; on a task that names another lead they refuse.
+- Every lead is the poteto lead: `cos start` takes no `--profile` and refuses one, naming the change, and `cos profiles` and `cos terms --profile` are gone.
+  For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool); a lead is for work that ends in a PR.
+  The tester and humanlayer profiles are deleted, and the lead's terms move to `cos/agents/poteto/` under the heading `## Poteto lead`.
+  `--harness` with `--why`, the limits, `--requires`, `--check`, `--code-mode` and `--account` work as before.
+  A task no longer records `profile=`, and `cos retro` drops its `profile` column.
+  An old task's `profile` field (`tester`, `humanlayer`, `poteto`, `poteto-auto`, `lead`) is ignored: `cos start --recover`, `cos revive` and `cos terms --hook` treat it as the poteto lead with the same settings and terms;
+  a `poteto-sol` task that recorded no harness now relaunches on the default `claude:opus:medium`.
+  A relaunch of a `poteto-auto` task (`cos start --recover` after its conversation is lost) runs the lead's `bypassPermissions`, not that profile's `permission_mode: auto`; a resume keeps the mode it launched with.
+  `cos profile [--harness <spec>]` takes no name and opens the poteto lead.
+  `~/.config/cos/profiles/`, the human's `poteto-auto` among them, stays on disk untouched, but cos no longer reads it.
+- Your decisions reach you through the asker,
+  `cos asker`: a Claude Code session of its own per ledger,
+  on Sonnet with Remote Control on (named `<ledger> decisions`),
+  that asks each decision waiting on you,
+  an ask or a ready PR,
+  in Claude Code's question dialog,
+  one at a time and with no timeout,
+  so it shows on your phone too.
+  In Rex, `cos chief` opens it beside the chief, below the side pane, for a chief on any harness, unless the ledger's asker runs (`<ledger>/asker.json`); `cos asker` with `LEDGER_DIR` set starts it anywhere, and a second one is refused while the first runs.
+  While the chief runs in a Rex pane, `cos revive --auto` reopens the asker there once it is gone, a pane closed by hand included, with a lead's backoff and its pop-up after three reopens in an hour.
+  It loops on `cos asker --wait`, which blocks with no model turn until a decision waits that it has not asked and prints its question; its hooks let through only cos's questions, exactly as given, with no answers the model filled in, and record your answers as `cos decide` would.
+  An approve that merges (`cos decide`, `cos queue --next` and `--serve`, `cos side` and the asker) reads the PR's base and head on GitHub right before the merge,
+  with the merge method,
+  and records nothing when either is not the one cos read,
+  or when cos read no base at that head (a `cos watch` PR's base comes from its last read).
+  The chief no longer asks you anything: `cos chief` launches Claude Code with `AskUserQuestion` disallowed, so its turn, and every lead waiting on it, never waits on you, and your answer to its own task-less ask reaches it over Reason.
+  `cos chief`'s own options to Claude Code (that one, its settings and hooks, its terms) go before a `--` you pass, after which Claude Code reads no option.
+  `ledger decide --dialog` now records only from under the process `asker.json` records, not `chief.json`'s, and only while the asker's answer hook records that call; a tagged question in any other session is denied.
+  Gone with the chief's dialog: the decisions its prompt hook handed it, the hold while its leads waited on it, the `PermissionRequest` hook 0.16.0 added to close a dialog left unanswered after `COS_ASK_MIN` minutes, and `asks` in `chief.json`.
+  Gone too from 0.17.0: the chief's overdue questions (`COS_ASK_AFTER_MIN`), the doorbell beside a Claude Code chief (`COS_BELL_MIN`), `overdue` in `chief.json` and the `closes HH:MM` stamp on a chief's question;
+  `cos side` still lists every ledger's waiting decisions and marks one waiting 15 minutes or more.
+  The side pane decides whether or not an asker runs, so a dismissed or interrupted asker never leaves you without a way to decide.
+  A chief started before this build keeps its old hooks until its next `cos chief`: cos denies the questions it would ask, so its decisions wait for the asker; start one with `cos asker` meanwhile.
+  A chief dialog left open across the update records nothing when answered: answer or close open chief dialogs before updating, then restart the chief.
+  Stale sessions and Account failover do not move the asker; once it exits, `cos chief` and the reopen start it on the account it ran on, which `asker.json` records (with `CLAUDE_CONFIG_DIR` unset for the default account), whatever the chief's harness or the pane's shell sets.
+- You can approve a ready PR once, at the head you saw, to merge when verified: the decision dialog's `Merge when verified` option, `cos decide --standing <id>@<sha>` or `cos queue --serve`'s button.
+  cos then merges it by squash, with no further question, at a later head that only merges its base, once `cos check`, `cos evidence` with an independent review, resolved threads and mergeability all pass there again (`cos merge-verified`, run by `cos serve`);
+  any other commit or failed check hands the PR back to you in `cos queue` with its reason.
+  Only repos on this machine's merge list take one, and the list starts empty: you add a repo with `cos machine --write --merge-repos <owner>/<repo>`, which no agent may widen.
+  A Corgea repo, one whose owner or name is `corgea` in any case, is never listed nor merged this way.
+
 ## 0.17.0
 
 - `scripts/wake_triage.py` labels each review WAKE (review threads, PR comments or CHANGES_REQUESTED) from the woken session's own Claude Code transcript as change, answer or nothing.

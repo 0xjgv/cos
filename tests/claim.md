@@ -8,7 +8,12 @@ keyed `sub:<repo>:<branch>:<conv>:<sha>:<pushed>`;
 a lead's push (`LEDGER_DIR` and `LEDGER_AS` set) subscribes its conversation as any session's does;
 a second session's push sends its own;
 a push with `-c`, `-o` and a `HEAD:refs/heads/<branch>` refspec sends;
-a push on the line after a heredoc commit whose body holds an apostrophe sends, as does one on a later line of a `set -e` script, after a comment with an apostrophe, continued with a backslash-newline and piped to `tail`;
+a push on the line after a heredoc commit whose body holds an apostrophe sends,
+as does one on a later line of a `set -e` script,
+after a comment with an apostrophe,
+continued with a backslash-newline and piped to `tail`,
+and one after a commit whose `$(cat <<'DOC' ...)` message says `cd`,
+from the session's folder;
 and `git stash push`,
 a failed push after another session's push,
 a failed push of a new branch,
@@ -42,7 +47,13 @@ a reply owing nothing writing and printing nothing;
 a hanging call (30 s), and one answered a part every 4 s (16 s in all, no one socket read waiting 5 s), each ending the hook within 10 s (its budget is 5 s) with one `timed out` line and no row, and a refusing or unreachable restate-server one `hook.log` line each, with no output, no row and exit 0.
 Antigravity (agy) payloads (camelCase, `conversationId`, the command in `toolCall.args.CommandLine`): a `run_command` push subscribes `antigravity:<id>`, and one named by another tool sends nothing;
 a push from a `cwd` outside any repository (an agy chief's `<ledger>/agy`, where agy runs its commands) sends nothing, and one that `cd`s into the repository subscribes that worktree;
-`PreToolUse` prints `{"decision": "deny", "reason": "the human merges: cos queue"}` for `gh pr merge`, a `gh api` PUT to `pulls/<n>/merge`, `mergePullRequest` and the deploy scripts, and `{"decision": "allow"}` for anything else, a payload with no tool call included, sending nothing;
+`PreToolUse` prints `{"decision": "deny", "reason"}` for `gh pr merge`,
+with a reason that starts "the human merges: cos queue" and names the inert commands a command that only names a merge may run,
+a `gh api` PUT (`-X PUT`, `-XPUT` or `--method=put`) to `pulls/<n>/merge`,
+`mergePullRequest` and the deploy scripts,
+and `{"decision": "allow"}` for anything else,
+a payload with no tool call included,
+sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
 A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous`, and sends nothing;
@@ -52,10 +63,54 @@ The guard also denies a deploy or `all_wave_deployments.sh` after `cd x &&`,
 `;` or `(`,
 run by `python3.12`,
 `uv run --with x` or directly as `./scripts/deploy_web.py`,
-denies `gh pr merge` anywhere in the command (after variable assignments, leading blanks, `then`, `if`, `!`, `timeout`, inside `bash -c '...'`, after gh's `-R` or `--repo=`, a commit message that names it included),
-and lets `cat`,
-`git log --` and `echo` of the deploy names a `grep` of `mergePullRequest`,
-and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
+by a python's path (`/usr/bin/python3`),
+by a path holding a space (`python3 '/a b/deploy_x.py'`, run directly too),
+or inside `sh -c` or `eval`.
+It denies `gh pr merge` in a command that runs anything but an inert command: after assignments, leading blanks, `;`, `&&`, `||`, `then`, `if`, `!`, `timeout`, `sudo`, `nohup`, `env` or `xargs`, and as `find -exec`'s command.
+It denies it inside `bash -c`, `sh -c`, `eval`, `builtin eval`, `env -S`, `watch` or `ssh host`.
+It denies it after gh's flags (`-R`, `--repo=`, `--subject x`) or `pr`'s,
+across a continued line,
+in `gh pr comment --body`,
+and in a shell reading a pipe,
+a `<<<` string,
+`<(...)` or a heredoc,
+or `source` or `.` reading one,
+a quoted backslash-newline before it included (bash keeps it in quotes, so a later shell runs the next line).
+It denies it in a command substitution: bare,
+in double quotes,
+in backticks nested in backticks,
+in gh's arguments,
+as the program,
+one whose quoted or escaped `)` does not close it,
+one after a comment holding an apostrophe,
+one in a heredoc whose word is unquoted (single-quoted there too),
+one that spans lines (a `$(...)` or `<(...)`) while a heredoc waits for its body,
+which bash reads after the next newline in the heredoc's own substitution (a pattern kill there too),
+and the lines after a heredoc inside a multiline command substitution,
+past its terminator;
+and it lets a commit message heredoc in `$(...)` holding `1)`, an empty `<<''` word, or a heredoc in `<(...)` run;
+and `git commit --patch` or `--interactive`, and `rg` with `--pre` after a `--`.
+It denies a `mergePullRequest` mutation `gh api graphql` reads from a `<<<` string or a heredoc, an inert command made to run a program (`GIT_EDITOR='...' git commit`, `printf -v EDITOR`, `git grep -O`, `rg --pre`), and a merge followed by a comment of 1000 nested `$(`.
+It denies a merge after a `<<` in single or double quotes (beside a quoted lone `<<`, in a double quote across lines that closes before the merge, in bash's `$'...'`, in a command substitution, or in an unquoted heredoc's substitution) whose word ends a later line, a heredoc after it included.
+It denies a merge after a heredoc whose body ends at its whole word (`<<true:`, not `true`),
+on the line after a comment that ends in a backslash,
+in a command substitution past a `)` in a comment,
+and as the command a redirection follows when shlex lexes it with an operator (`(<ls gh pr merge 7)`, a line that starts `<ls`).
+It denies `git commit --edit`, `--ed` or `-em` and `git add` with `-e`, `--edit`, `-p`, `--patch`, `-i` or `--interactive`, which open an editor or a prompt, `git -C` or `-c` before a subcommand, `rg --pre=sh`, and a merge in an `if` or `while` body.
+It lets a command whose commands are all inert name the merge or a deploy: `cat`, `git log --` and `echo` of the deploy names, `git commit -m`, `grep` (of `mergePullRequest` and the `gh api` merge too), `rg`, `ledger say`, `ledger ask`, `echo` and `git log --pretty=%s | grep`.
+So too a command substitution or a `<<` in single quotes (`` ledger say x 'Document `gh pr merge 7` in the runbook' ``, `rg -F '$(gh pr merge 7)' tests`, `ledger say x 'Use <<EOF to document gh pr merge 7'`),
+`$(date)` in `ledger say`,
+and a quoted heredoc's body `cat` writes,
+a substitution there included.
+So too `git commit -F -` with an unquoted heredoc's body without a substitution and `git commit -m "$(cat <<'EOF' ...)"` as Claude Code writes a commit message.
+So too one command of each of `cd`, `git add`, `status`, `diff`, `log`, `show` and `blame`, `head`, `tail`, `wc`, `egrep`, `fgrep`, `ls`, `true` and `:`.
+So too `git --no-pager log` and `git -P log`,
+a `grep` whose pattern is `--pre`,
+and a `grep` in an `if` or `while` condition with an `echo` body,
+a `--` before `rg`'s or `git commit`'s files,
+a heredoc `cat` reads in a `( )` group,
+and backticks nested in a double-quoted backtick body with an escaped `"`.
+It lets a test script `bash` runs beside a `gh` that does not merge (`bash tests/claim.sh && gh pr checks 7`) and the human's `cos queue --next` and `cos decide` (which refuse inside an agent by themselves) run;
 a second agy conversation under the chief moves the first to `previous`, and a claude chief's record (no `harness: agy`) is left alone.
 The guard denies a pattern kill with its own reason,
 which names `kill -- -<pgid>` and says to run a pid lookup and a kill apart: `pkill` and `killall` by any path and flags,
@@ -83,16 +138,16 @@ a redirection between a kill's arguments (`kill -9 2>/dev/null -1`),
 `time`,
 `then`,
 `{`,
-`&&` or a leading redirection,
+`&&` or a leading redirection (on a later line too),
 inside `bash -c`,
 `bash -o pipefail -c`,
 `sh -c`,
 `eval` or `env -S`,
-on the line after a comment with an apostrophe,
+on the line after a comment with an apostrophe or one that ends in a backslash,
 before one (`pkill -f x  # it's done`),
 after a `#` inside a word (`a#b`, `$#`) or a quoted one (`'#1'`),
 after a quote that spans lines,
-after `echo "a <<END"` (a heredoc that never closes is none),
+after `echo "a <<END"` whether a line `END` follows or not (a `<<` in quotes opens no heredoc),
 and on a line that bash's `$'don\'t'` quoting keeps from lexing.
 It lets `kill 1234`,
 `kill -TERM 1234`,
