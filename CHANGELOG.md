@@ -4,6 +4,9 @@
 
 ## 0.18.0
 
+- The Stop hook refuses a stop that owes a WAKE again: #218's merge onto main dropped the `owner_hash` import that #236's per-session Stop lock calls, so every Stop hook raised `NameError` and printed nothing.
+  `cos claim-hook` still exits 0 when it raises, but now appends the traceback to `.sessions/hook.log`, so a hook that breaks this way leaves a trace.
+  A `PreToolUse` or `PostToolUse` for a tool with no command (Codex's hooks match every tool) returns quietly instead of raising `KeyError`.
 - A lead's `cos teammate ask` now records its wait in its own ledger while it runs (`$LEDGER_DIR/teammate-waits/<teammate>/`, locked for the ask's life, so a dead ask silences nothing); an ask with no `LEDGER_AS` or `LEDGER_DIR` records nothing.
   For an hour from its start, `cos watchdog` neither nudges that lead nor files its missed wake for the chief, and `cos doctor --alert` files no stuck PR for it, so leads queued behind a teammate's long review no longer raise false alarms.
   `cos board` shows the wait on the lead's row, `waiting on <teammate> since <HH:MM>Z (queue <n>)`, `<n>` the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each counted once, and a lead waiting with a hung pane is no longer under leads stuck.
