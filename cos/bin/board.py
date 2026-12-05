@@ -12,15 +12,16 @@ when Restate or Rex does not answer it prints only the requests, then one line, 
 open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
 exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
 section each. --delta prints, past the header lines and needs the human in full, only the rows that changed since this
-conversation's last --delta read, then a count of those left out, and writes its cursor (cursor()), the one write.
+conversation's last --delta read, then the ids no longer open and a count of the rows left out, and writes its cursor
+(cursor()), the one write.
 
 The Restate readers cos queue and cos watches share live here too.
 
 Runs under the system python3 (3.9); stdlib only.
 """
+import contextlib
 import json
 import os
-import re
 import shutil
 import sys
 import time
@@ -33,8 +34,6 @@ import prstate
 import waiting as teammate_waits  # board's waiting() is the human's
 
 USAGE = "usage: cos board [--live] [--all] [--delta]"
-# A relative age (prstate.ago's 3h, 12m) is masked where --delta compares a row: it changes at every read.
-AGE = re.compile(r"\b\d+[smhd]\b")
 
 
 def read():
@@ -105,11 +104,12 @@ class Delta:
     counted; every row the read reaches is kept for the next."""
 
     def __init__(self, path):
-        self.path, self.lines, self.same = path, {}, {"task": 0, "request": 0}
+        self.path, self.lines, self.same, self.reached = path, {}, {"task": 0, "request": 0}, set()
         try:
             got = json.loads(path.read_text())
             self.at, self.seen = float(got["at"]), dict(got["lines"])
-        except (OSError, ValueError, KeyError, TypeError):  # none yet: a conversation's first read prints it all
+            time.gmtime(self.at)  # an "at" the count line cannot print (1e308) is no cursor
+        except (OSError, OverflowError, ValueError, KeyError, TypeError):  # a conversation's first read prints it all
             self.at, self.seen = None, {}
 
     def keep(self, kind, group, found, always=False):
@@ -118,7 +118,7 @@ class Delta:
         out = []
         for key, line in found:
             if key is not None:
-                name, now = f"{kind}:{key}", f"{group}: {AGE.sub('', line)}"
+                name, now = f"{kind}:{key}", f"{group}: {line}"
                 self.lines[name] = now
                 if not always and self.seen.get(name) == now:
                     self.same[kind] += 1
@@ -127,11 +127,22 @@ class Delta:
         return out
 
     def close(self):
-        """The count of the rows left out, after a read with a cursor; then the cursor, written in one step."""
+        """After a read with a cursor, the ids it held that are no longer open, of each kind this read reached (not
+        a PR that ended, whose line said so), then the count of the rows left out; then the cursor, written in one
+        step once the output is out."""
         if self.at is not None:
+            since = time.strftime("%H:%MZ", time.gmtime(self.at))
+            gone = [name.split(":", 1)[1] for kind in ("task", "request") if kind in self.reached
+                    for name, line in self.seen.items() if name.startswith(f"{kind}:") and name not in self.lines
+                    and not str(line).startswith("ended: ")]
+            if gone:
+                print(f"no longer open since {since}: {', '.join(gone)}")
             tasks, asked = self.same["task"], self.same["request"]
-            print(f"{tasks} task{'s' * (tasks != 1)} and {asked} request{'s' * (asked != 1)} unchanged since "
-                  f"{time.strftime('%H:%MZ', time.gmtime(self.at))}")
+            print(f"{tasks} task{'s' * (tasks != 1)} and {asked} request{'s' * (asked != 1)} unchanged since {since}")
+        try:
+            sys.stdout.flush()
+        except OSError:  # no one read it (a closed pipe): the next read prints it again
+            return
         # shortcut: a conversation's cursor outlives it; prune board-cursor/ by age if the folder grows.
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
         try:
@@ -139,6 +150,8 @@ class Delta:
             tmp.write_text(json.dumps({"at": time.time(), "lines": self.lines}))
             os.replace(tmp, self.path)
         except OSError as exc:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
             print(f"cos board: --delta cursor not written: {exc}", file=sys.stderr)
 
 
@@ -148,6 +161,8 @@ def requests_lines(board, width, delta=None):
     id). [] when none is open. delta, a --delta read, leaves out each request it holds unchanged, and an owner with
     none left."""
     groups, lines = {}, []
+    if delta:
+        delta.reached.add("request")
     for r in board.get("requests") or []:
         if r["status"] not in ("done", "dropped"):
             groups.setdefault(", ".join(r["owner"]) or "-", []).append(r)
@@ -228,6 +243,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
     header, groups, recent = prstate.board_rows(prs, " ".join(up), rows, board.get("inbox"), activity, human,
                                                 merging(rows, prs, env))
     if delta:
+        delta.reached.add("task")
         groups = {name: delta.keep("task", name, found, always=name == "needs the human")
                   for name, found in groups.items()}
         recent = delta.keep("task", "ended", recent)
@@ -275,9 +291,11 @@ def main(argv):
         return 2
     live, every = "--live" in argv, "--all" in argv
     conv = identities.current() if "--delta" in argv else None
-    if conv is not None and not identities.conversation(conv):
-        print(f"cos board: --delta: no conversation id in this shell ({', '.join(identities.ID_ENV)}): the full "
-              "board, and no cursor written", file=sys.stderr)
+    # Two harnesses' ids (a session that inherited another's) name no one conversation: it could read another's cursor.
+    ids = [k for k in identities.ID_ENV if os.environ.get(k)]
+    if conv is not None and (len(ids) != 1 or not identities.conversation(conv)):
+        print(f"cos board: --delta: no single conversation id in this shell ({', '.join(identities.ID_ENV)}): the "
+              "full board, and no cursor written", file=sys.stderr)
         conv = None
     if every:
         root, found = effects.ledgers()

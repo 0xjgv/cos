@@ -168,6 +168,6 @@ on several,
 or on the line after a `$'don\'t'`,
 run.
 End to end, a fake session whose command line carries `cos check` and a fake `cos check` in its own process group both match `pgrep -f 'cos check'`; the guard denies `pkill -f 'cos check'`, and `kill -- -<pgid>`, the stop its reason names, ends the check while the session lives.
-A chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with `cos board --delta` and `ledger inbox`, and deletes its own `<LEDGER_DIR>/board-cursor/<hash>.json`, not another conversation's;
-a lead's (`COS_ROLE` unset or `lead`) and a plain session's print nothing and delete nothing;
+A Claude Code chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with plain `cos board` and `ledger inbox`, and leaves its `<LEDGER_DIR>/board-cursor/<hash>.json` in place;
+a lead's (`COS_ROLE` unset or `lead`), a plain session's and a Codex or agy chief's print nothing;
 none sends anything.

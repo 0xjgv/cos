@@ -530,8 +530,9 @@ HELP = (
             "no GitHub call and no write but --delta's cursor: each PR as its PR object last read it, in one admin "
             "SQL query, each lead's pane from Rex",
             "`--delta` prints the header lines and needs the human in full, then only the rows that changed since "
-            "this conversation's last --delta read and a count of those left out; it writes that conversation's "
-            "cursor, <ledger>/board-cursor/<hash>.json, and its first read prints the whole board",
+            "this conversation's last --delta read, the ids no longer open and a count of the rows left out; it "
+            "writes that conversation's cursor, <ledger>/board-cursor/<hash>.json, and its first read prints the "
+            "whole board, as does a read with no single conversation id in the shell, which writes none",
             "last, the ledger's open requests by owner (README's Requests), from the ledger alone, printed even when "
             "Restate or Rex does not answer",
             "exits 1 when the ledger read or Rex fails, or when Restate does not answer (one line, after the "

@@ -148,8 +148,7 @@ URL), branch and SHA it names, each with a few words on its state; each correcti
 conversation, in their words.
 Drop: brief text, the chief's terms and standing rules, memory notes, board and inbox listings, file contents, and \
 the output of any command the chief can run again (cos board, ledger inbox, cos pr, git, gh).
-End with one line: after this summary, run `cos board --delta` (it prints the full board) and `ledger inbox` before \
-you act."""
+End with one line: after this summary, run `cos board` and `ledger inbox` before you act."""
 
 
 def state_root():
@@ -897,12 +896,8 @@ def main(kind=None):
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
     if event == "PreCompact":
-        ledger = os.environ.get("LEDGER_DIR")
-        if os.environ.get("COS_ROLE") == "chief" and ledger and conversation(conv):
-            import board  # here: board imports effects, which imports this module
+        if kind == "claude-code" and os.environ.get("COS_ROLE") == "chief" and os.environ.get("LEDGER_DIR"):
             print(COMPACT)
-            # The summary drops the board: the next --delta read prints it whole.
-            board.cursor(ledger, conv).unlink(missing_ok=True)
         return
     if event == "UserPromptSubmit":
         note = requested(kind, conv, hook)

@@ -222,9 +222,8 @@ Every hook cos passes runs `cos claim-hook --harness <kind> || true`, but for a 
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
-They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming `cos board --delta` and `ledger inbox`.
-The hook also deletes that conversation's `cos board --delta` cursor, so the chief's first read after the summary prints the whole board.
-In any other session, a lead's included, it prints nothing; a Codex or agy chief gets no `PreCompact` hook.
+They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
+In any other session, a lead's included, and on any harness but Claude Code, it prints nothing; a Codex or agy chief gets no `PreCompact` hook.
 Claude Code attaches again, after each compaction, up to five files its Read tool opened, so the chief's terms have it read a brief with `cat`, and only when it judges that lead's DONE.
 Codex runs a hook with `zsh -c`,
 which reads `~/.zshenv` first,
@@ -968,11 +967,13 @@ A lead whose `cos teammate ask` started under an hour ago shows `waiting on <tea
 **Delta.** `cos board --delta` is a chief's wake read.
 It prints the header lines and needs the human in full, then only the other rows that are new or changed since this conversation's last `--delta` read, each under its group or owner heading.
 So a PR that merged or closed prints once, not for a day.
+A task or request the last read showed that is gone now (done, dropped, or ended with no PR) is named once, on one line: `no longer open since <HH:MM>Z: <id>, <id>`, tasks first; a read that could not reach a kind's rows (Restate or Rex down) names none of that kind.
 It ends with one line: `<n> tasks and <m> requests unchanged since <HH:MM>Z`.
-A row is unchanged when its group (a request's owner) and its line, with relative ages such as `3h` masked, are.
+A row is unchanged when its group (a request's owner) and its line are.
 Its one write is the conversation's cursor, `<ledger>/board-cursor/<hash of the conversation>.json`: every row the read reached, written in one step, so a row a read could not reach (Restate or Rex down) prints again at the next read; a cursor it cannot write costs one line on stderr.
-A conversation's first read, and its first after a compaction (a Claude Code chief's `PreCompact` hook deletes the cursor), prints the whole board.
-In a shell with no conversation id it prints the whole board, writes nothing and says why on stderr.
+It writes the cursor only once its output is out, so a read into a closed pipe keeps none.
+A conversation's first read prints the whole board; a chief's compaction summary keeps no board, so after one the chief reads plain `cos board`.
+In a shell with no single conversation id (none, or more than one harness's, as in a session that inherited another's) it prints the whole board, writes nothing and says why on stderr.
 Each conversation reads its own cursor, so one never hides a row from another; with `--all` it keeps one per ledger, and it composes with `--live`.
 
 **Every ledger.** `cos board --all` prints one section per ledger,

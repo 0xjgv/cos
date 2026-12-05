@@ -709,37 +709,38 @@ printf '{"hook_event_name": "SessionStart", "session_id": "c-4", "source": "clea
   LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief "$tmp/child/claude" -c 'python3 "$1/bin/claim.py"; true' _ "$root" >/dev/null 2>&1
 jq -e '.conv == "c-4"' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart under a wrapper chief: chief.json $(cat "$tmp/claude-ledger/chief.json")"
-# A chief's PreCompact prints the instructions for its compaction summary and drops its own cos board --delta cursor,
-# so its next read prints the whole board; another conversation's cursor stays. A lead's and a plain session's print
-# nothing and drop nothing.
-cursor() { printf '%s/pc-ledger/board-cursor/%s.json' "$tmp" "$(python3 -c 'import hashlib, sys
-print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' "claude-code:$1")"; }
-mkdir -p "$tmp/pc-ledger/board-cursor" && : >"$log"
+# A Claude Code chief's PreCompact prints the instructions for its compaction summary, and only prints: its
+# cos board --delta cursor stays. A lead's, a plain session's and a Codex or agy chief's print nothing.
+cursor=$tmp/pc-ledger/board-cursor/$(python3 -c 'import hashlib, sys
+print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:16])' claude-code:pc-1).json
+mkdir -p "${cursor%/*}" && echo '{}' >"$cursor" && : >"$log"
 precompact() {
-  local label=$1 out; shift
-  echo '{}' >"$(cursor pc-1)" && echo '{}' >"$(cursor pc-2)"
-  out=$(printf '{"hook_event_name": "PreCompact", "session_id": "pc-1", "transcript_path": "/t.jsonl", "cwd": "/w",
-                 "trigger": "auto", "custom_instructions": ""}' |
-          env "$@" python3 "$root/bin/claim.py" --harness claude-code 2>&1) || fail "$label: hook exited $?"
+  local label=$1 harness=$2 payload out; shift 2
+  payload='{"hook_event_name": "PreCompact", "session_id": "pc-1", "transcript_path": "/t.jsonl", "cwd": "/w",
+            "trigger": "auto", "custom_instructions": ""}'
+  [[ $harness != antigravity ]] || payload='{"hookEventName": "PreCompact", "conversationId": "pc-1", "cwd": "/w"}'
+  out=$(printf '%s' "$payload" | env "$@" python3 "$root/bin/claim.py" --harness "$harness" 2>&1) ||
+    fail "$label: hook exited $?"
   printf '%s' "$out"
 }
-out=$(precompact "chief PreCompact" LEDGER_DIR="$tmp/pc-ledger" COS_ROLE=chief)
+out=$(precompact "chief PreCompact" claude-code LEDGER_DIR="$tmp/pc-ledger" COS_ROLE=chief)
 [[ $out == "This is a cos chief's conversation. Write the summary as pointers;"* &&
    $out == *"Keep: each open ask for the human;"* && $out == *"Drop: brief text,"* &&
-   $out == *'run `cos board --delta` (it prints the full board) and `ledger inbox` before you act.' ]] ||
+   $out == *'run `cos board` and `ledger inbox` before you act.' ]] ||
   fail "chief PreCompact printed '$out'"
 (( ${#out} < 10000 )) || fail "chief PreCompact printed ${#out} characters, over Claude Code's 10,000"
-[[ ! -e $(cursor pc-1) && -e $(cursor pc-2) ]] || fail "chief PreCompact left $(ls "$tmp/pc-ledger/board-cursor")"
-for label in "a lead" "a lead with COS_ROLE=lead" "a plain session"; do
+for label in "a lead" "a lead with COS_ROLE=lead" "a plain session" "a Codex chief" "an agy chief"; do
   case $label in
-    "a lead") out=$(precompact "$label" -u COS_ROLE LEDGER_DIR="$tmp/pc-ledger" LEDGER_AS=pc-lead) ;;
+    "a lead") out=$(precompact "$label" claude-code -u COS_ROLE LEDGER_DIR="$tmp/pc-ledger" LEDGER_AS=pc-lead) ;;
     "a lead with COS_ROLE=lead")
-      out=$(precompact "$label" COS_ROLE=lead LEDGER_DIR="$tmp/pc-ledger" LEDGER_AS=pc-lead) ;;
-    *) out=$(precompact "$label" -u COS_ROLE -u LEDGER_DIR) ;;
+      out=$(precompact "$label" claude-code COS_ROLE=lead LEDGER_DIR="$tmp/pc-ledger" LEDGER_AS=pc-lead) ;;
+    "a plain session") out=$(precompact "$label" claude-code -u COS_ROLE -u LEDGER_DIR) ;;
+    "a Codex chief") out=$(precompact "$label" codex LEDGER_DIR="$tmp/pc-ledger" COS_ROLE=chief) ;;
+    *) out=$(precompact "$label" antigravity LEDGER_DIR="$tmp/pc-ledger" COS_ROLE=chief) ;;
   esac
   [[ -z $out ]] || fail "PreCompact in $label printed '$out'"
-  [[ -e $(cursor pc-1) ]] || fail "PreCompact in $label dropped the chief's cursor"
 done
+[[ -e $cursor ]] || fail "PreCompact dropped the chief's board cursor"
 [[ ! -s $log ]] || fail "PreCompact sent $(cat "$log")"
 kill "$ingress"; wait "$ingress" 2>/dev/null || true; ingress=
 echo "cos-claim: ok"
