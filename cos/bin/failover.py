@@ -282,26 +282,28 @@ def finish(p, reg, moved, t):
 
 
 def rebind(ledger, t):
-    """The moved lead's task t follows its session, which a copy continues as a new conversation: its
-    lead_conversation becomes the one its rex-agents record names (identities.remember_worker, as cos start records
-    it), so cos close and cos revive find it; then, for a task with a PR, that conversation takes the PR's wakes
-    (PR.subscribe with take) from the one it left (PR.decline). What it did or why it failed, None when the
-    conversation is the same."""
+    """The moved lead's task t follows its session, which a copy continues as a new conversation: for a task with a
+    PR, that conversation takes the PR's wakes (PR.subscribe with take) from the one it left (PR.decline), then the
+    task's lead_conversation becomes it (identities.remember_worker, as cos start records it), so cos close and cos
+    revive find it. In that order, since a pass that stops between them finishes the move again on the next, which
+    takes both steps only while the task still names the old conversation. What it did or why it failed, None when
+    the conversation is the same."""
     old, new = t["fields"].get("lead_conversation"), identities.task_worker(ledger, t)[0]
     if not new or new == old:
         return None
+    url, why = prstate.pr_key(t["fields"].get("pr")), None
+    if url:
+        try:
+            watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
+            if old:
+                ingress.send("PR", url, "decline", {"conv": old})
+        except ingress.Error as exc:
+            why = f"{url}'s wakes may still go to {old}: {exc}"
     if not identities.remember_worker(ledger, t):
-        return f"its task still names {old}: ledger set lead_conversation={new} failed"
-    url = prstate.pr_key(t["fields"].get("pr"))
-    if not url:
-        return f"its task follows it to {new}"
-    try:
-        watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
-        if old:
-            ingress.send("PR", url, "decline", {"conv": old})
-    except ingress.Error as exc:
-        return f"its task follows it to {new}, but {url}'s wakes may still go to {old}: {exc}"
-    return f"its task and {url}'s wakes follow it to {new}"
+        return f"its task still names {old}: ledger set lead_conversation={new} failed" + (f"; {why}" if why else "")
+    if why:
+        return f"its task follows it to {new}, but {why}"
+    return f"its task and {url}'s wakes follow it to {new}" if url else f"its task follows it to {new}"
 
 
 def hold(p):
