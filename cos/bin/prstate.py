@@ -441,14 +441,14 @@ def has_lead(t):
     return bool(t.get("lead"))
 
 
-def board(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
-    """The board after its header: prs maps a task to its PR's read (with task_url and checked_at), live names the
-    tasks whose lead has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines
-    for asks and answers waiting in the inbox, first under needs the human, and merging maps a task whose open PR cos
+def board_rows(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
+    """The board after its header, as render prints it: its header lines, {group: [(task, line)]} and the recent
+    [(task, line)]. prs maps a task to its PR's read (with task_url and checked_at), live names the tasks whose lead
+    has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines for asks and
+    answers waiting in the inbox, first under needs the human with no task, and merging maps a task whose open PR cos
     merge-verified merges to what it waits on, its next, under quiet."""
     live = f" {live} "
-    out = [inbox_line(inbox)]
-    groups = {"needs the human": list(human), "leads stuck": [], "leads working": [], "quiet": []}
+    groups = {"needs the human": [(None, h) for h in human], "leads stuck": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
         lead = t.get("lead") or t["id"]
         fields = t.get("fields") or {}
@@ -500,16 +500,22 @@ def board(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
         if state == "waiting_input" and not gone:
             group = "needs the human"
             line += f" prompt: {one_line(prompt) or '-'}"
-        groups[group].append(line)
+        groups[group].append((t["id"], line))
     open_ids = {r[0]["id"] for r in rows}
-    recent = [f"  {s.get('lead') or tid} {pr_link(s)} {s['state'].lower()}" for tid, s in sorted(prs.items())
+    recent = [(tid, f"{s.get('lead') or tid} {pr_link(s)} {s['state'].lower()}") for tid, s in sorted(prs.items())
               if tid not in open_ids and s.get("state") in ("MERGED", "CLOSED")
               and time.time() - (epoch(s.get("checked_at") or "") or 0) < SINCE_S]
-    for name, lines in groups.items():
-        if lines:
-            out += [f"{name}:"] + ["  " + line for line in lines]
+    return [inbox_line(inbox)], groups, recent
+
+
+def render(header, groups, recent):
+    """board_rows' board as printed: each group with a line, then the recent."""
+    out = list(header)
+    for name, found in groups.items():
+        if found:
+            out += [f"{name}:"] + ["  " + line for _, line in found]
     if recent:
-        out += ["since last look (24h):"] + recent
+        out += ["merged or closed in the last 24h:"] + ["  " + line for _, line in recent]
     return "\n".join(out)
 
 

@@ -89,7 +89,8 @@ class Board(unittest.TestCase):
         stub(bin_, "rex-agents", f'echo "rex-agents $*" >>{t}/calls; cat {t}/workers.json')
         stub(bin_, "rex", f'echo "rex $*" >>{t}/calls; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         self.env = {k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID")}
+            "LEDGER_DIR", "LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID",
+            "ANTIGRAVITY_CONVERSATION_ID")}
         self.env.update(PATH=f"{bin_}:{os.environ['PATH']}", COS_STATE=str(t / "state"), XDG_STATE_HOME=str(t / "xdg"),
                         COS_RESTATE_ADMIN=f"http://127.0.0.1:{self.admin.server_port}", COLUMNS="80")
         self.ledger = self.make("cos-x", [
@@ -132,9 +133,9 @@ class Board(unittest.TestCase):
             (self.tmp / f"b-{n}.status").write_text(json.dumps({"records": [
                 {"state": state, "msg": msg, "updated_at": iso(ago_s)}]}))
 
-    def cos(self, *args, env=None):
+    def cos(self, *args, env=None, stdout=subprocess.PIPE):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({list(args)!r}))"
-        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+        return subprocess.run([sys.executable, "-c", code], stdout=stdout, stderr=subprocess.PIPE, text=True,
                               env=dict(self.env, **(env or {})))
 
     def on_a_terminal(self, *args, env=None):
@@ -170,7 +171,7 @@ class Board(unittest.TestCase):
     def test_the_board_from_restate_and_rex_with_no_gh_call(self):
         self.restate()
         before = self.files()
-        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
+        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger), "CLAUDE_CODE_SESSION_ID": "c-1"})
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(got.stdout.splitlines(), [
             "restate: oldest PR read 2m ago; e never read",
@@ -192,13 +193,14 @@ class Board(unittest.TestCase):
             "quiet:",
             "  d - active no PR worker=gone (no rex pane) next: resume",
             f"  e - active {URL.format(5)} (not read yet) worker=gone (no rex pane) next: resume",
-            "since last look (24h):",
+            "merged or closed in the last 24h:",
             f"  f [#6 PR 6]({URL.format(6)}) merged",
         ])
         self.assertEqual(len(self.admin.seen), 1, "one admin query")
         self.assertTrue(self.admin.seen[0].startswith("SELECT "))
         self.assertEqual(self.gh_calls(), [], "no gh call")
-        self.assertEqual(self.files(), before, "nothing written")
+        # Nothing written, from a conversation's shell too: only --delta keeps a cursor.
+        self.assertEqual((self.files(), (self.ledger / "board-cursor").exists()), (before, False))
 
     def test_a_lead_waiting_on_a_teammate_shows_its_wait_and_is_not_stuck(self):
         # g's pane reads hung: it sits in a `cos teammate ask` of the reviewer, behind cos-y/z's.
@@ -435,7 +437,12 @@ class Board(unittest.TestCase):
         self.assertEqual([c.split(" -f query=")[0][:12] for c in calls if c.startswith("api graphql")], ["api graphql "])
         self.assertIn("rex-agents status --all", calls)
         self.assertEqual(self.files(), before, "nothing written")
-        # With Restate down it still prints the board, says what it left out, and exits 1.
+        # --delta reads GitHub too: a second read with nothing changed leaves out all but needs the human.
+        self.delta("c-1", "--live")
+        since = self.since("c-1")
+        again = self.delta("c-1", "--live").stdout.splitlines()
+        self.assertEqual((again[:2], again[-1]), (lines[:2], f"8 tasks and 0 requests unchanged since {since}"))
+        self.assertEqual(again[2:-1], lines[lines.index("needs the human:"):lines.index("quiet:")])
         self.admin.shutdown()
         self.admin.server_close()
         down = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
@@ -444,10 +451,191 @@ class Board(unittest.TestCase):
         self.assertNotIn(" merged", down.stdout)
         self.assertRegex(down.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
 
+    def delta(self, conv, *args, ledger=None):
+        """cos board --delta from conversation conv's shell."""
+        return self.cos("board", "--delta", *args,
+                        env={"LEDGER_DIR": str(ledger or self.ledger), "CLAUDE_CODE_SESSION_ID": conv})
+
+    def plain(self, ledger=None):
+        return self.cos("board", env={"LEDGER_DIR": str(ledger or self.ledger)}).stdout.splitlines()
+
+    def cursor(self, conv, ledger=None):
+        """Where conv's --delta reads of ledger keep their cursor."""
+        key = hashlib.sha256(f"claude-code:{conv}".encode()).hexdigest()[:16]
+        return (ledger or self.ledger) / "board-cursor" / f"{key}.json"
+
+    def since(self, conv, ledger=None):
+        """The count line's time: conv's last --delta read of ledger, from its cursor."""
+        return time.strftime("%H:%MZ", time.gmtime(json.loads(self.cursor(conv, ledger).read_text())["at"]))
+
+    def test_delta_prints_needs_the_human_and_the_rows_that_changed_since_the_conversations_last_read(self):
+        self.restate()
+        fix = self.run_ledger("request", "--", "Fix the login page")["task"]
+        self.run_ledger("set", "a", f"request={fix}")
+        self.run_ledger("request", "--", "Write the docs")
+        # A conversation's first read is the whole board.
+        board = self.plain()
+        first = self.delta("c-1")
+        self.assertEqual((first.returncode, first.stdout.splitlines(), first.stderr), (0, board, ""))
+        # Nothing changed: the header lines, needs the human in full, then how many rows it left out.
+        needs, since = board[:board.index("leads stuck:")], self.since("c-1")
+        second = self.delta("c-1")
+        self.assertEqual((second.returncode, second.stderr), (0, ""))
+        self.assertEqual(second.stdout.splitlines(), needs + [f"8 tasks and 2 requests unchanged since {since}"])
+        # a's PR got a review thread and a request came in: only those rows, each under its group or owner.
+        self.admin.rows += rows("PR", URL.format(1), last=last(1, read_s=120, ci="FAILURE", review="REVIEW_REQUIRED",
+                                                               threads=("t-1",)))
+        new = self.run_ledger("request", "--", "Rename the flag")["task"]
+        board, since = self.plain(), self.since("c-1")
+        third = self.delta("c-1")
+        self.assertEqual(third.stdout.splitlines(), board[:board.index("leads stuck:")] + [
+            "leads working:",
+            f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=FAILURE review=REVIEW_REQUIRED threads=1 worker=working "
+            "next: lead fixing ci-failed+review-threads",
+            "requests:", "  chief:", f"    {new} pending Rename the flag",
+            f"7 tasks and 2 requests unchanged since {since}"])
+
+    def test_delta_prints_an_ended_pr_once_and_no_other_conversations_cursor_hides_a_row(self):
+        self.restate()
+        self.delta("c-1")
+        # m's PR merged and its task is done: it leaves leads working for the ended PRs, at the next read only.
+        self.admin.rows += rows("PR", URL.format(7), last=last(7, state="MERGED"))
+        self.run_ledger("set", "m", "state=done")
+        board, since = self.plain(), self.since("c-1")
+        needs = board[:board.index("leads stuck:")]
+        self.assertEqual(self.delta("c-1").stdout.splitlines(), needs + [
+            "merged or closed in the last 24h:", f"  m [#7 PR 7]({URL.format(7)}) merged",
+            f"7 tasks and 0 requests unchanged since {since}"])
+        # Another conversation's first read is the whole board, and leaves c-1's cursor as it was.
+        self.assertEqual(self.delta("c-2").stdout.splitlines(), board)
+        since = self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines(),
+                         needs + [f"8 tasks and 0 requests unchanged since {since}"])
+
+    def test_delta_names_once_what_is_no_longer_open(self):
+        self.restate()
+        docs = self.run_ledger("request", "--", "Write the docs")["task"]
+        self.run_ledger("request", "--", "Rename the flag")
+        self.delta("c-1")
+        # d (no PR) and the docs request are done, and m's PR merged: d and the docs leave the board, named once; m
+        # prints under the ended PRs instead.
+        for task in ("d", docs, "m"):
+            self.run_ledger("set", task, "state=done")
+        self.admin.rows += rows("PR", URL.format(7), last=last(7, state="MERGED"))
+        board, since = self.plain(), self.since("c-1")
+        needs = board[:board.index("leads stuck:")]
+        self.assertEqual(self.delta("c-1").stdout.splitlines(), needs + [
+            "merged or closed in the last 24h:", f"  m [#7 PR 7]({URL.format(7)}) merged",
+            f"no longer open: d, {docs}", f"6 tasks and 1 request unchanged since {since}"])
+        since = self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines(),
+                         needs + [f"7 tasks and 1 request unchanged since {since}"])
+        # A day on, f's merge leaves the board: its line said so when it ended, so it is not named again.
+        self.admin.rows += rows("PR", URL.format(6), last=dict(last(6, state="MERGED"),
+                                                               read_at=iso(prstate.SINCE_S + 60)))
+        since = self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines(),
+                         needs + [f"6 tasks and 1 request unchanged since {since}"])
+
+    def test_delta_prints_a_row_whose_branch_or_title_changed_only_in_a_number_and_unit(self):
+        # A row compares as printed: a branch or title that changed only in a 10m or a 30d prints.
+        self.restate()
+        self.run_ledger("set", "d", "branch=cache/10m")
+        logs = self.run_ledger("request", "--", "Keep logs 30d")["task"]
+        self.delta("c-1")
+        self.run_ledger("set", "d", "branch=cache/20m")
+        self.run_ledger("set", logs, "title=Keep logs 7d")
+        board, since = self.plain(), self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines(), board[:board.index("leads stuck:")] + [
+            "quiet:", "  d cache/20m active no PR worker=gone (no rex pane) next: resume",
+            "requests:", "  chief:", f"    {logs} pending Keep logs 7d",
+            f"7 tasks and 0 requests unchanged since {since}"])
+
+    def test_delta_keeps_no_cursor_for_output_no_one_read_and_takes_one_it_cannot_read_for_none(self):
+        self.restate()
+        # Its stdout a pipe whose reader is gone: no cursor, so the next read prints the whole board.
+        r, w = os.pipe()
+        os.close(r)
+        try:
+            self.cos("board", "--delta", env={"LEDGER_DIR": str(self.ledger), "CLAUDE_CODE_SESSION_ID": "c-1"},
+                     stdout=w)
+        finally:
+            os.close(w)
+        self.assertFalse(self.cursor("c-1").parent.exists())
+        # A cursor whose time it cannot print is none: the whole board, then a cursor the next read uses.
+        self.cursor("c-1").parent.mkdir()
+        self.cursor("c-1").write_text('{"at": 1e308, "lines": {}}')
+        got = self.delta("c-1")
+        self.assertEqual((got.returncode, got.stdout.splitlines(), got.stderr), (0, self.plain(), ""))
+        since = self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines()[-1], f"8 tasks and 0 requests unchanged since {since}")
+        # Nor is one whose lines are not text keyed by text.
+        self.cursor("c-1").write_text('{"at": 1, "lines": [[1, "old"]]}')
+        self.assertEqual(self.delta("c-1").stdout.splitlines(), self.plain())
+
+    def test_delta_prints_again_the_rows_a_read_could_not_reach(self):
+        self.restate()
+        self.run_ledger("request", "--", "Write the docs")
+        self.delta("c-1")
+        # Rex does not answer: the requests (unchanged), the count, and no task kept.
+        workers = (self.tmp / "workers.json").read_text()
+        (self.tmp / "workers.json").unlink()
+        since = self.since("c-1")
+        down = self.delta("c-1")
+        self.assertEqual((down.returncode, down.stdout.splitlines()),
+                         (1, [f"0 tasks and 1 request unchanged since {since}"]))
+        # d ends while Rex is down: the read after it still names d, and prints every open task's row again (f's
+        # ended PR, which the first read showed, stays left out).
+        self.run_ledger("set", "d", "state=done")
+        (self.tmp / "workers.json").write_text(workers)
+        board, since = self.plain(), self.since("c-1")
+        self.assertEqual(self.delta("c-1").stdout.splitlines(),
+                         board[:board.index("merged or closed in the last 24h:")] + [
+                             f"no longer open: d", f"1 task and 1 request unchanged since {since}"])
+
+    def test_delta_keeps_a_cursor_per_ledger_and_prints_the_whole_board_when_it_keeps_none(self):
+        self.restate()
+        other = self.make("cos-y", [("z", {})])
+        # No conversation in the shell: the whole board, one line on why, and no cursor.
+        none = self.cos("board", "--delta", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((none.returncode, none.stdout.splitlines()), (0, self.plain()))
+        why = ("cos board: --delta: no single conversation id in this shell (CODEX_THREAD_ID, CLAUDE_CODE_SESSION_ID, "
+               "ANTIGRAVITY_CONVERSATION_ID): the full board, and no cursor written\n")
+        self.assertEqual(none.stderr, why)
+        self.assertFalse((self.ledger / "board-cursor").exists())
+        # A session that inherited another harness's id names no one conversation: the same.
+        two = self.cos("board", "--delta", env={"LEDGER_DIR": str(self.ledger), "CLAUDE_CODE_SESSION_ID": "c-1",
+                                                "CODEX_THREAD_ID": "t-1"})
+        self.assertEqual((two.returncode, two.stdout.splitlines(), two.stderr), (0, self.plain(), why))
+        self.assertFalse((self.ledger / "board-cursor").exists())
+        # --all: a cursor in each ledger, each section with its own count.
+        self.delta("c-1", "--all")
+        since = self.since("c-1"), self.since("c-1", other)
+        got = self.delta("c-1", "--all")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        x, y = got.stdout.split("== cos-y")
+        self.assertEqual(x.splitlines()[-2], f"8 tasks and 0 requests unchanged since {since[0]}")
+        self.assertEqual(y.splitlines()[1:], ["restate: oldest PR read never", "inbox: empty",
+                                              f"1 task and 0 requests unchanged since {since[1]}"])
+        # A cursor it cannot write: the board still prints, with one line on why.
+        broken = self.make("cos-w", [("w", {})])
+        (broken / "board-cursor").write_text("")
+        got = self.delta("c-1", ledger=broken)
+        self.assertEqual((got.returncode, got.stdout.splitlines()), (0, self.plain(broken)))
+        self.assertRegex(got.stderr, r"\Acos board: --delta cursor not written: [^\n]*board-cursor[^\n]*\n\Z")
+        # One it cannot put in place (a folder where the cursor goes): the same, and no temp file left behind.
+        blocked = self.make("cos-v", [("v", {})])
+        cursor = self.cursor("c-1", blocked)
+        cursor.mkdir(parents=True)
+        got = self.delta("c-1", ledger=blocked)
+        self.assertEqual((got.returncode, got.stdout.splitlines()), (0, self.plain(blocked)))
+        self.assertRegex(got.stderr, r"\Acos board: --delta cursor not written: [^\n]*\n\Z")
+        self.assertEqual(list(cursor.parent.iterdir()), [cursor])
+
     def test_bad_usage_and_no_ledger_dir(self):
         for args in (("board", "--now"), ("board", "--all", "--all"), ("board", "x")):
             got = self.cos(*args, env={"LEDGER_DIR": str(self.ledger)})
-            self.assertEqual((got.returncode, got.stderr), (2, "usage: cos board [--live] [--all]\n"), args)
+            self.assertEqual((got.returncode, got.stderr), (2, "usage: cos board [--live] [--all] [--delta]\n"), args)
         got = self.cos("board")
         self.assertEqual((got.returncode, got.stderr), (
             2, "cos board: LEDGER_DIR is not set; run it from the chief's shell, or pass --all\n"))

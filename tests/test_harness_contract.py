@@ -32,8 +32,9 @@ IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAV
             "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
 # The events whose hooks cos itself passes to a chief, per harness: all it reads, but agy has no SessionEnd and no
-# UserPromptSubmit, whose part its PreInvocation plays.
-CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
+# UserPromptSubmit, whose part its PreInvocation plays, and only Claude Code's chief gets PreCompact.
+CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd",
+                                "PreCompact"},
                 "codex": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
                 "antigravity": {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}}
 # The event each harness sends per human prompt, and its turn key there (tests/fixtures/hooks/<kind>/<event>.json).

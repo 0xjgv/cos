@@ -21,9 +21,9 @@ KINDS = {h["cli"]: kind for kind, h in HARNESSES.items()}
 # Concise output style, Codex's model_reasoning_effort and model_verbosity, agy's model and its verbosity setting.
 CODEX_MODEL = "gpt-6.2-astra"
 CODEX_CONFIG = {"model_reasoning_effort": "xhigh", "model_verbosity": "low"}
-# The events cos's hook reads, passed to every chief per session. Where the user's own Claude Code settings run it
-# too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a prompt is filed
-# once.
+# The events cos's hook reads, passed to every chief per session (a Claude Code chief's PreCompact too). Where the
+# user's own Claude Code settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a
+# wake is owed once, a prompt is filed once.
 CHIEF_HOOKS = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd")
 # The variables a Codex chief's tool shells get beside the core ones, which the user's shell_environment_policy may
 # keep to: the ledger, the role, the Rex pane and cos's own settings.
@@ -625,6 +625,8 @@ def launch(args):
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
+        # Claude Code takes a PreCompact hook's stdout as instructions for the summary: cos's keeps ids, drops payloads.
+        settings["hooks"]["PreCompact"] = [{"hooks": [hook]}]
         env["COS_TERMS"] = digest(prompt)
         # No dialog of its own: one would hold its turn, and every lead waiting on it, until the human answers. The
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the

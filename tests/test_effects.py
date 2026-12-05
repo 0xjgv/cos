@@ -234,7 +234,8 @@ class PrState(unittest.TestCase):
         self.assertEqual(blocked["checks"]["blocked"], [{"name": "scan", "url": "https://x/job/1", "why": "billing"}])
         self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
         task = {"id": "t1", "state": "review", "lead": "t1", "fields": {"pr": "https://x/pull/1", "branch": "b"}}
-        board = prstate.board({"t1": dict(blocked, url="https://x/pull/1")}, "t1", [(task, None, None, None)])
+        board = prstate.render(*prstate.board_rows({"t1": dict(blocked, url="https://x/pull/1")}, "t1",
+                                                          [(task, None, None, None)]))
         self.assertIn(" ci=BLOCKED (CI blocked: billing) review=APPROVED ", board)
         both = prstate.derive(node(**rollup(scan, unit)))
         self.assertEqual((both["flags"], both["checks"]["rollup"], [c["name"] for c in both["checks"]["failed"]]),

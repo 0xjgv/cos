@@ -104,7 +104,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief; with `--idea`, an improvement idea in its [suggestion box](#suggestion-box), which rings no one |
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
-| `cos board [--live] [--all]` | The board: each PR as Restate last read it, each lead's pane, the open requests |
+| `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note` | Records your decision on a queue item, then acts on it |
@@ -198,7 +198,7 @@ and `tests/test_harness_contract.py` runs the contract over it against stub CLIs
 | Terms | `--append-system-prompt` | `-c developer_instructions=…` | the `cos-chief` agent |
 | Model, effort, verbosity | `opus`, `--effort xhigh`, the `Concise` output style | `gpt-6.2-astra`, `model_reasoning_effort="xhigh"`, `model_verbosity="low"` | `gemini-4-neon-xhigh`, `verbosity: low` |
 | Permission prompts | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
-| cos's hooks on a chief | every event, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
+| cos's hooks on a chief | every event, `PreCompact` too, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
 | The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt |
 | Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
 | Clean exit (`cos revive`, wake hand-off) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
@@ -220,6 +220,11 @@ Each harness gets `cos/agents/cos.md` (a lead `cos/agents/lead.md`) after its pr
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see; a Codex chief's tool shells also get `LEDGER_*`, `COS_*` and `REX_*` through `shell_environment_policy.set`, since a `shell_environment_policy.inherit = "core"` would drop them.
 Every hook cos passes runs `cos claim-hook --harness <kind> || true`, but for a Claude Code chief's or lead's second `SessionStart` hook, `cos terms --hook || true` (see Terms reload);
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
+A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
+They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
+They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
+In any other session, a lead's included, and on any harness but Claude Code, it prints nothing; a Codex or agy chief gets no `PreCompact` hook.
+Claude Code attaches again, after each compaction, up to five files its Read tool opened, so the chief's terms have it read a brief with `cat`, and only when it judges that lead's DONE.
 Codex runs a hook with `zsh -c`,
 which reads `~/.zshenv` first,
 so a `PATH` set there could pick another `cos`: a Codex chief's hook runs `PATH=<the launch's PATH> cos claim-hook --harness codex || true`,
@@ -971,10 +976,27 @@ its first line gives the oldest PR read, then each open task whose PR was never 
 It groups each open task under needs the human (ready to merge, held by `after=`, or waiting on review with the head's age, or a lead waiting on a prompt, its row ending `prompt: <text>`),
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
 leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, read failed, or a PR that ended, `next: close`),
-then since last look: PRs that merged or closed in the last 24 hours.
+then the PRs merged or closed in the last 24 hours.
 A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
 `<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
 `cos board --live` reads GitHub now, and writes nothing.
+
+**Delta.** `cos board --delta` is a chief's wake read.
+It prints the header lines and needs the human in full, then only the other rows that are new or changed since this conversation's last `--delta` read, each under its group or owner heading.
+So a PR that merged or closed prints once, not for a day.
+A task or request the last read showed that is gone now (done, dropped, or ended with no PR) is named once, on one line: `no longer open: <id>, <id>`, tasks first; a read that could not reach a kind's rows (Restate or Rex down) names none of that kind.
+It ends with one line: `<n> tasks and <m> requests unchanged since <HH:MM>Z`.
+A row is unchanged when its group (a request's owner) and its line are.
+Its one write is the conversation's cursor,
+`<ledger>/board-cursor/<hash of the conversation>.json`: every row the read reached,
+written in one step,
+and the ids of a kind it could not reach (Restate or Rex down) marked unread,
+so each of those rows prints again at the next read and one that closed meanwhile is still named;
+a cursor it cannot write costs one line on stderr.
+It writes the cursor only once its output is out, so a read into a closed pipe keeps none.
+A conversation's first read prints the whole board; a chief's compaction summary keeps no board, so after one the chief reads plain `cos board`.
+In a shell with no single conversation id (none, or more than one harness's, as in a session that inherited another's) it prints the whole board, writes nothing and says why on stderr.
+Each conversation reads its own cursor, so one never hides a row from another; with `--all` it keeps one per ledger, and it composes with `--live`.
 
 **Every ledger.** `cos board --all` prints one section per ledger,
 a directory with `events.jsonl`,
@@ -1197,6 +1219,7 @@ It reads the hook's `hook_event_name`,
 never stores the command,
 prints nothing but a resumed session's missed packets,
 in block mode a `Stop` decision,
+a chief's `PreCompact` instructions (see Harnesses),
 and on `PreToolUse` the guard's refusal (a merge, a deploy or a pattern kill),
 and exits 0 on every error;
 when restate-server fails it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error) to `<state root>/.sessions/hook.log`.
