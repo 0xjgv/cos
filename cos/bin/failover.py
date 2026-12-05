@@ -19,19 +19,20 @@ pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
-so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to
-reset", and only while its pane's foreground is that session's process and Claude Code registers that process with the
-conversation cos found, waiting for no permission prompt, which Enter would approve behind a stale frame of that dialog;
-no key on any other row, whose cursor cos never moves. Its idle window then starts over. A capped conversation that runs
-in more than one pane, capped there or not, is not moved, and the human gets one pop-up per cap naming its panes
-(notice); a ledger and a link to it are one. Nor is a lead or chief whose copy would overwrite a file in the next
-account, its transcript or one in the directory of the same name beside it (a file of that name is no part of it, never
-copied), that holds what the original does not, not being its first bytes as an earlier copy is, or whose transcript,
-that directory or anything in it is a link, which cos never follows, or whose transcript is gone or no regular file
-(plan, checked before /exit and again by the copy): the human gets one pop-up per cap naming the file or the link. The
-copy writes each file beside its place and puts it there only while that place is as the check found it: an absent one
-still absent, one there still the size it was and the original's first bytes; one that is the original byte for byte is
-left as it is (put). A session pending on a move (below) is not moved again until that move resolves.
+so no key. A capped pane on Claude Code's usage-cap dialog gets the key 1 alone, which picks "1. Stop and wait for limit
+to reset" whatever row its cursor is on, with no Enter, and only while its pane's foreground is that session's process
+and Claude Code registers that process with the conversation cos found, waiting for no permission prompt, which a key
+would answer behind a stale frame of that dialog; cos never moves that cursor. Its idle window then starts over; a
+dialog still showing START_S later gets no further key that pass. A capped conversation that runs in more than one pane,
+capped there or not, is not moved, and the human gets one pop-up per cap naming its panes (notice); a ledger and a link
+to it are one. Nor is a lead or chief whose copy would overwrite a file in the next account, its transcript or one in
+the directory of the same name beside it (a file of that name is no part of it, never copied), that holds what the
+original does not, not being its first bytes as an earlier copy is, or whose transcript, that directory or anything in
+it is a link, which cos never follows, or whose transcript is gone or no regular file (plan, checked before /exit and
+again by the copy): the human gets one pop-up per cap naming the file or the link. The copy writes each file beside its
+place and puts it there only while that place is as the check found it: an absent one still absent, one there still the
+size it was and the original's first bytes; one that is the original byte for byte is left as it is (put). A session
+pending on a move (below) is not moved again until that move resolves.
 
 A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
 same), until the Claude Code cos resumed there runs on its new account, its registry there idle, busy or shell (LIVE),
@@ -106,7 +107,9 @@ account's projects/, or a source file swapped for a link after plan, is followed
 leave an ask on a session it no longer covers: a retirement it saw (another conversation registered, a login changed)
 not saved yet, or a grouped decision spent on its first member, just before that one's keys, and still attached to the
 others, so it can drive a later opening of a second member's dialog (after the human copied it by hand and its
-conversation reopened, say).
+conversation reopened, say). The usage cap's 1 is inferred, not observed: Claude Code 2.1.337's numbered pickers took a
+digit so in a probe pane, and no probe reached that dialog; a frame of it Claude Code has left, over its prompt, puts
+that 1 in the prompt, which holds the move until the human clears it.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -160,34 +163,35 @@ USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
 # The dialogs Claude Code shows in a session's pane that cos answers, each read only as the menu its screen ends with
-# (dialog()). head: its heading; rows: every row it draws, in screen order; each text exact past its indent (Claude
-# Code 2.1.337 indents a dialog 2 columns, a row off its cursor 4) or a (prefix, suffix) pair around a part that
-# varies; picks: the row cos picks for each answer it gives; moves: whether cos moves its cursor (a row at a time) to
-# that row; leads: the dialog Enter on a row opens, for each row whose Enter opens one (Claude Code 2.1.337 reopens its
-# copy dialog on Go Back with its cursor on Exit Claude Code), Enter on any other closing the dialog; recipient: what
-# names the login a copy goes to, its heading or one of its rows. A row no answer names is never picked, and the usage
-# cap's cursor never moves, so its 3, which spends money, is never reached: its cursor must already be on 1.
+# (dialog()). head: its heading; rows: every row it draws, in screen order; each text exact past its indent (Claude Code
+# 2.1.337 indents a dialog 2 columns, a row off its cursor 4) or a (prefix, suffix) pair around a part that varies;
+# keys: for each answer cos gives by one key, whatever row the cursor is on, that key: the usage cap's 1, since a digit
+# picks the row it numbers at once, with no Enter (seen on Claude Code 2.1.337's numbered pickers in a probe pane;
+# inferred for the usage cap, which numbers its rows alike); picks: for each other answer, the row it picks, the cursor
+# moved there a row at a time, then Enter; leads: the dialog an answer opens, for each that opens one (Claude Code
+# 2.1.337 reopens its copy dialog on Go Back with its cursor on Exit Claude Code), any other closing the dialog;
+# recipient: what names the login a copy goes to, its heading or one of its rows. A row no answer names is never picked:
+# the usage cap's 3, which spends money, whatever its cursor is on.
 DIALOGS = {
     "usage-cap": {"head": "What do you want to do?",
                   "rows": {"stop": "1. Stop and wait for limit to reset",
                            "later": ("2. Wait here, then continue automatically at ", ""),
                            "funds": "3. Add funds to continue with usage credits"},
-                  "picks": {"stop": "stop"}, "moves": False, "leads": {}},
+                  "keys": {"stop": "1"}, "picks": {}, "leads": {}},
     "copy": {"head": "This session belongs to another account",
              "rows": {"exit": "Exit Claude Code", "login": "Change login", "copy": ("Copy to ", " and continue")},
-             "picks": {"copy": "copy", "wait": "exit"}, "moves": True, "leads": {"copy": "confirm"},
-             "recipient": "copy"},
+             "keys": {}, "picks": {"copy": "copy", "wait": "exit"}, "leads": {"copy": "confirm"}, "recipient": "copy"},
     "confirm": {"head": ("Copy this session to ", "?"), "rows": {"continue": "Continue", "back": "Go Back"},
-                "picks": {"copy": "continue", "wait": "back"}, "moves": True, "leads": {"back": "copy"},
+                "keys": {}, "picks": {"copy": "continue", "wait": "back"}, "leads": {"wait": "copy"},
                 "recipient": "head"},
 }
 # What may follow a dialog's rows, besides blank lines: the copy dialog's footer (its Esc exits Claude Code), and the
 # others'.
 FOOTERS = ("Enter to confirm · Esc to exit", "Enter to confirm · Esc to cancel")
 BODY = 6  # the most lines between a dialog's heading and its first row: its body, wrapped
-# A dialog as dialog() reads it: its DIALOGS name, the row its cursor is on (None while no row shows ❯), that row as
-# drawn ("" for none), and the login it copies to (None for the usage cap).
-Menu = collections.namedtuple("Menu", "name at cursor recipient")
+# A dialog as dialog() reads it: its DIALOGS name, the row its cursor is on (None while no row shows ❯), and the login
+# it copies to (None for the usage cap).
+Menu = collections.namedtuple("Menu", "name at recipient")
 COPY_KEY = "failover-copy:"  # the key prefix of the human's copy decision, then a hash of the sessions it covers
 # wait first: cos queue, cos side and the asker recommend an ask's first option, and Enter takes it.
 OPTIONS = ["wait: close them; each resumes on the account it left once that resets",
@@ -279,7 +283,7 @@ def dialog(pane):
             continue
         where = d.get("recipient")
         recipient = fit(d["head"], above[head]) if where == "head" else middles[names.index(where)] if where else None
-        return Menu(name, names[cursors[0]] if cursors else None, rows[cursors[0]] if cursors else "", recipient)
+        return Menu(name, names[cursors[0]] if cursors else None, recipient)
     return None
 
 
@@ -312,23 +316,26 @@ def same(pane, pid, start):
 
 def press(pane, name, choice, check, recipient=None):
     """Answers DIALOGS[name], which the pane shows, with choice in one key sequence, all in this pass: in each dialog
-    its cursor moves to the row choice picks, a row at a time where that dialog's moves allows, then Enter, and on in
-    the dialog that Enter opens (leads), until an Enter that opens none. Before each key, in this order and with nothing
-    after: a read shows what the key before led to, that dialog with its cursor on the next row or the dialog its Enter
-    opens with a cursor row drawn (for the first key, name with a cursor row), read STEP_S apart for up to START_S,
-    since Claude Code redraws late and 2.1.337 draws its confirmation's cursor row 500 ms after its rows, a screen that
-    cannot be read showing nothing; check() gives no reason against the key; a fresh read still shows it, naming, for a
-    copy, recipient as its login, the one the human was asked about. None once its last Enter went, else why no further
-    key went."""
+    the key choice has there (keys), whatever row its cursor is on, or its cursor moved to the row choice picks there, a
+    row at a time, then Enter; and on in the dialog that answer opens (leads), until one that opens none. Before each
+    key, in this order and with nothing after: a read shows the dialog the key goes to as the key before left it, for a
+    key from keys with or without a cursor row, for a pick with its cursor row drawn (2.1.337 draws its confirmation's
+    500 ms after its rows) on the row the move before reached, read STEP_S apart for up to START_S, since Claude Code
+    redraws late, a screen that cannot be read showing nothing; check() gives no reason against the key; a fresh read
+    still shows it, naming, for a copy, recipient as its login, the one the human was asked about. None once its last
+    key went, else why no further key went."""
     want = name, None  # the dialog and cursor row the next key needs, None for any row
 
     def ready():  # the Menu the pane's screen ends with, while it is want
         got = dialog(pane)
-        return got if got and got.at and got.name == want[0] and want[1] in (None, got.at) else None
+        if not got or got.name != want[0]:
+            return None
+        return got if choice in DIALOGS[got.name]["keys"] or got.at and want[1] in (None, got.at) else None
     while True:
         if not restart.until(ready, restart.START_S):
-            return (f"its pane does not show its {want[0]} dialog with its cursor on "
-                    f"{f'its {want[1]} row' if want[1] else 'a row'} within {restart.START_S} s; no further key")
+            row = ("" if choice in DIALOGS[want[0]]["keys"] else
+                   f" with its cursor on its {want[1]} row" if want[1] else " with its cursor on a row")
+            return f"its pane does not show its {want[0]} dialog{row} within {restart.START_S} s; no further key"
         why = check()
         if why:
             return f"{why}; no key"
@@ -336,24 +343,25 @@ def press(pane, name, choice, check, recipient=None):
         if not menu:
             return f"its pane no longer shows its {want[0]} dialog as it did; no key"
         d = DIALOGS[menu.name]
-        rows, pick = list(d["rows"]), d["picks"].get(choice)
-        if pick is None:
+        rows, key, pick = list(d["rows"]), d["keys"].get(choice), d["picks"].get(choice)
+        if key is None and pick is None:
             return f"cos picks nothing in its {menu.name} dialog for {choice}; no key"
         if d.get("recipient") and menu.recipient != recipient:
             return (f"its {menu.name} dialog copies it to {menu.recipient}, not {recipient}, which the human was asked "
                     "about; no key")
-        if menu.at == pick:
+        if key:  # a character is typed (rex send), a longer name is a key's (rex send-key)
+            (restart.rex_send if len(key) == 1 else restart.rex_key)(pane, key)
+        elif menu.at == pick:
             restart.rex_key(pane, "enter")
-            if pick not in d["leads"]:
-                return None
-            want = d["leads"][pick], None
-        elif not d["moves"]:
-            return f"its {menu.name} dialog's cursor row reads {menu.cursor!r}, and cos never moves that cursor; no key"
         else:
             at = rows.index(menu.at)
             to = at + (1 if rows.index(pick) > at else -1)
             restart.rex_key(pane, "down" if to > at else "up")
             want = menu.name, rows[to]
+            continue
+        if choice not in d["leads"]:
+            return None
+        want = d["leads"][choice], None
 
 
 def entry(p):
@@ -1008,16 +1016,16 @@ def registered(s):
 
 
 def stoppable(s, start):
-    """None while Enter may answer the usage-cap dialog in the pane of s: its process, by start, is its pane's
-    foreground, and Claude Code registers it with s's conversation, waiting for no permission prompt, which Enter would
-    approve behind a stale frame of that dialog (no probe says what Claude Code registers on it); else why not."""
+    """None while the usage-cap dialog in the pane of s may take its 1: its process, by start, is its pane's foreground,
+    and Claude Code registers it with s's conversation, waiting for no permission prompt, which a key would answer
+    behind a stale frame of that dialog (no probe says what Claude Code registers on it); else why not."""
     if not same(s["pane"], s["pid"], start):
         return f"its pane's foreground is not its Claude Code (pid {s['pid']})"
     reg, why = registered(s)
     if why:
         return why
     if reg.get("waitingFor") == "permission prompt":
-        return "Claude Code registers its process as waiting for a permission prompt, which Enter would answer"
+        return "Claude Code registers its process as waiting for a permission prompt, which a key would answer"
     return None
 
 
@@ -1077,6 +1085,9 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     shown = dialog(s["pane"])
     if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
         why = press(s["pane"], "usage-cap", "stop", lambda: stoppable(s, start))
+        if not why and not restart.until(lambda: getattr(dialog(s["pane"]), "name", None) != "usage-cap",
+                                         restart.START_S):
+            why = f"its usage-cap dialog still shows {restart.START_S} s after its 1; no further key"
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
     if s["kind"] == "asker":

@@ -139,14 +139,13 @@ class LastLimit(unittest.TestCase):
 class Dialogs(unittest.TestCase):
     # Each capture in tests/failover/, as the Menu dialog() reads it: the 2026-12-05 ones, and the whole screens
     # Claude Code 2.1.337 drew in a probe pane, its rows indented and its footer below them.
-    CAPTURES = {"usage-cap-dialog.2026-12-05": ("usage-cap", "stop", "❯ 1. Stop and wait for limit to reset", None),
-                "copy-dialog.2026-12-05": ("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"),
-                "copy-confirm.2026-12-05": ("confirm", None, "", "juan@corgea.com"),
-                "copy-dialog.probe-2.1.337": ("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"),
-                "copy-dialog-on-copy.probe-2.1.337": ("copy", "copy", "❯ Copy to juan@corgea.com and continue",
-                                                      "juan@corgea.com"),
-                "copy-confirm-unarmed.probe-2.1.337": ("confirm", None, "", "juan@corgea.com"),
-                "copy-confirm.probe-2.1.337": ("confirm", "back", "❯ Go Back", "juan@corgea.com")}
+    CAPTURES = {"usage-cap-dialog.2026-12-05": ("usage-cap", "stop", None),
+                "copy-dialog.2026-12-05": ("copy", "exit", "juan@corgea.com"),
+                "copy-confirm.2026-12-05": ("confirm", None, "juan@corgea.com"),
+                "copy-dialog.probe-2.1.337": ("copy", "exit", "juan@corgea.com"),
+                "copy-dialog-on-copy.probe-2.1.337": ("copy", "copy", "juan@corgea.com"),
+                "copy-confirm-unarmed.probe-2.1.337": ("confirm", None, "juan@corgea.com"),
+                "copy-confirm.probe-2.1.337": ("confirm", "back", "juan@corgea.com")}
 
     def test_each_real_capture_reads_as_its_dialog_its_cursor_row_and_its_login(self):
         for name, want in self.CAPTURES.items():
@@ -241,16 +240,23 @@ class Claude:
                                  "    Continuing automatically at 2:34pm · Esc to cancel"]) + "\n"
 
     def send(self, text):
+        """Typed text: on the usage-cap dialog, a digit picks the row it numbers at once, wherever the cursor is, and
+        one that numbers no row does nothing, as Claude Code 2.1.337's numbered pickers took digits in a probe pane;
+        else it goes to the prompt, or the shell."""
         self.keys.append(("send", text))
-        if self.state == "claude":
+        if self.dialog == "usage-cap-dialog":
+            if text.isdigit() and 1 <= int(text) <= len(self.rows()):
+                self.choose(int(text) - 1)
+        elif self.state == "claude":
             self.composer += text
         else:
             self.shell += text
 
-    def choose(self):
-        """What Enter on its dialog's cursor row does: a row cos must never pick is only recorded."""
+    def choose(self, row=None):
+        """What picking its dialog's row (its cursor row by default, as Enter picks) does: a row cos must never pick is
+        only recorded."""
         lines, _, _, pad, rows = self.layout()
-        picked = lines[rows[self.cursor]][len(pad) + 2:]
+        picked = lines[rows[self.cursor if row is None else row]][len(pad) + 2:]
         self.picked.append(picked)
         if picked == "1. Stop and wait for limit to reset":  # its prompt is back, and its idle time starts over
             self.dialog, self.idle_s = None, 0
@@ -630,11 +636,11 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
 
-    def test_a_lead_on_its_usage_cap_dialog_gets_enter_on_1_then_moves_once_idle_again(self):
+    def test_a_lead_on_its_usage_cap_dialog_gets_1_alone_then_moves_once_idle_again(self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("key", "enter")], ["1. Stop and wait for limit to reset"]))
+        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
         self.assertIn("lead-1: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
         self.assertEqual((self.calls("rex-agents"), self.state_file()["moved"]), ([], {}))
         self.t += restart.IDLE_S - 1
@@ -645,18 +651,17 @@ class Leads(World):
         self.assertEqual(c.keys[1:], [("send", "/exit"), ("key", "enter")])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
-    def test_a_usage_cap_dialog_whose_cursor_is_off_1_gets_no_key(self):
-        c = self.lead(1)
-        c.dialog = "usage-cap-dialog"
-        for at, row in ((1, "2. Wait here, then continue automatically at Dec 10 at 10am"),
-                        (2, "3. Add funds to continue with usage credits")):
-            c.cursor = at
-            _, out = self.run_main("--auto")
-            self.assertIn(f"lead-1: waits: its usage-cap dialog's cursor row reads '❯ {row}', and cos never moves that "
-                          "cursor; no key", out)
-        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
+    def test_a_usage_cap_dialog_whose_cursor_is_on_2_or_3_gets_1_alone_and_never_add_funds(self):
+        for at in (1, 2):
+            with self.subTest(cursor=at):
+                c = self.lead(at)
+                c.dialog, c.cursor = "usage-cap-dialog", at
+                _, out = self.run_main("--auto")
+                self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
+                self.assertIn(f"lead-{at}: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.assertEqual(self.calls("rex-agents"), [])
 
-    def test_a_cursor_moved_while_cos_checks_its_process_gets_no_enter_on_add_funds(self):
+    def test_a_cursor_moved_to_add_funds_while_cos_checks_its_process_still_gets_1_alone(self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"
         read, front = [False], restart.front
@@ -668,10 +673,19 @@ class Leads(World):
         with mock.patch.object(restart, "vt", lambda p: (read.__setitem__(0, True), c.screen())[1]), \
                 mock.patch.object(restart, "front", moved):
             _, out = self.run_main("--auto")
-        self.assertNotIn("3. Add funds to continue with usage credits", c.picked)
-        self.assertNotIn("answered its usage-cap dialog", out)
+        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
+        self.assertIn("lead-1: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
 
-    def test_a_usage_cap_frame_gets_no_enter_while_its_process_registers_a_permission_prompt_or_another_conversation(
+    def test_a_usage_cap_dialog_still_shown_after_its_1_gets_no_further_key(self):
+        c = self.lead(1)
+        c.dialog, c.cursor = "usage-cap-dialog", 2
+        c.send = lambda text: c.keys.append(("send", text))  # a frame Claude Code does not redraw
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([("send", "1")], [], []))
+        self.assertIn(f"lead-1: waits: its usage-cap dialog still shows {restart.START_S} s after its 1; no further "
+                      "key", out)
+
+    def test_a_usage_cap_frame_gets_no_key_while_its_process_registers_a_permission_prompt_or_another_conversation(
             self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"  # a frame its pane still shows after Claude Code moved on to a permission prompt
@@ -681,7 +695,7 @@ class Leads(World):
         _, out = self.run_main("--auto")
         self.assertEqual((c.keys, c.picked), ([], []))
         self.assertIn("lead-1: waits: Claude Code registers its process as waiting for a permission prompt, which "
-                      "Enter would answer; no key", out)
+                      "a key would answer; no key", out)
         c.set("idle")
         vt = restart.vt
 
@@ -730,8 +744,7 @@ class Leads(World):
     def test_only_a_complete_menu_the_screen_ends_with_is_read_and_one_with_two_cursors_is_none(self):
         c = self.lead(1)
         c.dialog = "copy-dialog"
-        self.assertEqual(failover.dialog(c.pane),
-                         failover.Menu("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"))
+        self.assertEqual(failover.dialog(c.pane), failover.Menu("copy", "exit", "juan@corgea.com"))
         screen = c.screen
         c.screen = lambda: screen().replace("  Change login", "❯ Change login")
         self.assertIsNone(failover.dialog(c.pane), "two cursor rows")
@@ -980,11 +993,11 @@ class Chiefs(World):
         self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--settings", settings,
                                                             "--permission-mode", "plan", "--resume", c.sid])
 
-    def test_a_chief_on_its_usage_cap_dialog_gets_enter_on_1_then_moves_once_idle_again(self):
+    def test_a_chief_on_its_usage_cap_dialog_gets_1_alone_then_moves_once_idle_again(self):
         c = self.chief()
         c.dialog = "usage-cap-dialog"
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("key", "enter")], ["1. Stop and wait for limit to reset"]))
+        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
         self.assertIn("cos-x chief: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
         self.t += restart.IDLE_S
         _, out = self.run_main("--auto")
@@ -1001,7 +1014,7 @@ class Chiefs(World):
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
-    def test_a_chief_whose_pane_has_another_program_in_front_gets_no_enter_on_its_usage_cap_dialog(self):
+    def test_a_chief_whose_pane_has_another_program_in_front_gets_no_key_on_its_usage_cap_dialog(self):
         c = self.chief()
         c.dialog = "usage-cap-dialog"
         with mock.patch.object(restart, "front", lambda p: (True, 999)):

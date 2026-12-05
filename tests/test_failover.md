@@ -19,6 +19,7 @@ and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
 the pane model draws a dialog as its capture shows it, with `❯` and a space on its cursor row at the dialog's indent, moves that row on Down and Up, and records each row Enter picks;
+on the usage-cap dialog a typed digit picks the row it numbers at once, wherever the cursor is, and one that numbers no row does nothing, as Claude Code 2.1.337's numbered pickers took digits in a probe pane;
 when the test says so, it draws other lines above the dialog (an earlier menu), its heading wrapped, or another login than the capture's in the copy row or the confirmation.
 It also holds the whole screens Claude Code 2.1.337 drew in a probe pane resumed on a transcript another account owns, verbatim, each dialog indented 2 columns (a row off its cursor 4) above its footer.
 They are the copy dialog on `Exit Claude Code` (`copy-dialog.probe-2.1.337.txt`) and on its Copy row (`copy-dialog-on-copy.probe-2.1.337.txt`), then its confirmation just opened, with no cursor row (`copy-confirm-unarmed.probe-2.1.337.txt`), and armed on `Go Back` (`copy-confirm.probe-2.1.337.txt`).
@@ -53,11 +54,12 @@ a lead whose registry says idle but not since when waits;
 a human's text in its prompt keeps it where it is;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
-a lead whose pane shows the usage-cap dialog with its cursor on 1 gets Enter alone, which picks `1. Stop and wait for limit to reset`, and the pass says it answered it;
+a lead whose pane shows the usage-cap dialog gets the key 1 alone, no Enter, which picks `1. Stop and wait for limit to reset`, and the pass says it answered it;
 it then waits out restart-stale's 120 s from that answer, and the pass after moves it;
-with the cursor on 2 or 3 it gets no key, and the pass names the cursor row and that cos never moves it;
-with its cursor moved to 3 after a screen read and before the next process check, it gets no Enter, since cos reads the screen again after that check, so nothing picks `Add funds`;
-with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no Enter, and the pass names that registration;
+with the cursor on 2 or 3 it gets 1 alone just the same, which picks row 1, so nothing picks `Add funds`;
+so does one whose cursor the human moves to 3 after a screen read and before the next process check;
+one whose dialog still shows 30 s after its 1 (a frame Claude Code does not redraw) gets no further key, no `/exit` and no resume, and the pass says so;
+with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
 a lead whose process registers another conversation once cos read its pane gets no `/exit`, no resume and no move recorded, the pass naming that conversation;
 with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key, so nothing picks `Change login`, and no answer is reported;
 with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key, so nothing picks `Add funds`;
@@ -84,9 +86,9 @@ then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PR
 with its transcript copied,
 no `rex-agents` and no pop-up;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
-a chief on its usage-cap dialog gets Enter on 1 alone, and moves once idle 120 s after it;
+a chief on its usage-cap dialog gets the key 1 alone, and moves once idle 120 s after it;
 a chief whose footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
-a chief whose pane has another program in front gets no Enter on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
+a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 a chief whose process registers another conversation after cos's idle check gets no `/exit` from `restart.reopen_chief`, which checks it before each key, nothing typed and no move recorded;
 one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no key in either, and its transcript there stays as it was;
 once the human closes the second pane on the pop-up naming both, a transcript there that holds a turn the original lacks still gets no key and stays as it was, and the pass says so and pops up the human naming both files;
