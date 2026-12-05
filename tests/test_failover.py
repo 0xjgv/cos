@@ -524,6 +524,47 @@ class Leads(World):
         (text,) = self.popups
         self.assertIn(f"{there} holds what {c.log} does not", text)
 
+    def test_a_turn_written_there_while_the_copy_runs_is_kept_and_the_copy_stops(self):
+        c = self.lead(1)
+        side = c.log.with_suffix("") / "subagents" / "agent-1.jsonl"
+        side.parent.mkdir(parents=True)
+        side.write_text('{"type": "assistant", "uuid": "a"}\n{"type": "assistant", "uuid": "b"}\n')
+        there = Path(self.work) / "projects" / SLUG / c.sid / "subagents" / "agent-1.jsonl"
+        there.parent.mkdir(parents=True)
+        there.write_text('{"type": "assistant", "uuid": "a"}\n')  # an earlier copy: the original's first bytes
+        turn, copyfile = '{"type": "user", "uuid": "only-there"}\n', shutil.copyfile
+
+        def writes(src, dst, **kwargs):  # another writer appends a turn there while cos copies the transcript
+            if Path(src) == c.log:
+                with there.open("a") as f:
+                    f.write(turn)
+            return copyfile(src, dst, **kwargs)
+        with mock.patch.object(shutil, "copyfile", writes):
+            _, out = self.run_main("--auto")
+        self.assertEqual((there.read_text(), self.calls("rex-agents")), ('{"type": "assistant", "uuid": "a"}\n' + turn,
+                                                                          []))
+        self.assertIn(f"lead-1: failed: {there} changed since cos compared it with {side}", out)
+        (text,) = self.popups
+        self.assertIn(f"{there} changed since cos compared it with {side}", text)
+
+    def test_a_linked_directory_beside_the_transcript_gets_no_exit_and_one_pop_up_naming_it(self):
+        c = self.lead(1)
+        archive = self.tmp / "archive"
+        archive.mkdir()
+        (archive / "agent-1.jsonl").write_text('{"type": "assistant", "uuid": "a"}\n')
+        link = c.log.with_suffix("") / "subagents"
+        link.parent.mkdir()
+        link.symlink_to(archive)
+        there = Path(self.work) / "projects" / SLUG / c.sid / "subagents" / "agent-1.jsonl"
+        there.parent.mkdir(parents=True)
+        there.write_text('{"type": "assistant", "uuid": "only-there"}\n')
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents"), there.read_text()),
+                         ([], [], '{"type": "assistant", "uuid": "only-there"}\n'))
+        self.assertIn(f"lead-1: waits: {link} is a link, which cos never follows", out)
+        (text,) = self.popups
+        self.assertIn(f"{link} is a link, which cos never follows, so cos moves it nowhere", text)
+
     def test_a_lead_that_is_not_idle_waits_for_a_later_pass(self):
         c = self.lead(1)
         c.set("busy")
@@ -761,13 +802,13 @@ class Leads(World):
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
-        real = shutil.copy
+        real = shutil.copyfile
 
-        def full(src, dst):
+        def full(src, dst, **kwargs):
             if a.sid in str(src):
                 raise OSError(28, "No space left on device")
-            return real(src, dst)
-        with mock.patch.object(failover.shutil, "copy", full):
+            return real(src, dst, **kwargs)
+        with mock.patch.object(shutil, "copyfile", full):
             code, out = self.run_main()
         self.assertEqual(code, 1, out)
         self.assertIn("lead-1: failed: copying its transcript", out)
@@ -992,7 +1033,7 @@ class Chiefs(World):
 
     def test_a_chief_whose_transcript_copy_fails_pops_up_the_line_to_reopen_it_and_nothing_is_typed(self):
         c = self.chief()
-        with mock.patch.object(failover.shutil, "copy", mock.Mock(side_effect=OSError(28, "No space left on device"))):
+        with mock.patch.object(shutil, "copyfile", mock.Mock(side_effect=OSError(28, "No space left on device"))):
             code, out = self.run_main()
         self.assertEqual(code, 1, out)
         self.assertEqual((self.typed, c.state), ([], "shell"))

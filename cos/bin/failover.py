@@ -23,9 +23,12 @@ reset", and only while its pane's foreground is that session's process; no key o
 moves. Its idle window then starts over. A capped conversation that runs in more than one pane, capped there or not, is
 not moved, and the human gets one pop-up per cap naming its panes (notice); a ledger and a link to it are one. Nor is a
 lead or chief whose copy would overwrite a file in the next account, its transcript or one in the directory of the same
-name beside it, that holds what the original does not, not being its first bytes as an earlier copy is (clash, checked
-before /exit and again by the copy): the human gets one pop-up per cap naming both files. A session pending on a move
-(below) is not moved again until that move resolves.
+name beside it, that holds what the original does not, not being its first bytes as an earlier copy is, or whose
+transcript, that directory or anything in it is a link, which cos never follows (plan, checked before /exit and again by
+the copy): the human gets one pop-up per cap naming the file or the link. The copy writes each file beside its place and
+puts it there only while that place is as the check found it: an absent one still absent, one there still the size it
+was and the original's first bytes; one that is the original byte for byte is left as it is (put). A session pending on
+a move (below) is not moved again until that move resolves.
 
 A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
 same), until the Claude Code cos resumed there runs on its new account with its composer the last thing on its screen,
@@ -89,14 +92,14 @@ it was asked again after an ask closed with no decision), reached (whether the h
 since (when it resumed there), lead and owner (a lead's task's at its move, which its hold, its account= and its rebind
 need), same (when a copied lead was first seen running under the id it was copied from)}}, "answers": [{ledger, n,
 text}: an answer to an ask still to send], "crowded": {session id: the reset of the cap whose pop-up about its panes
-went}, "clashed": {session id: the reset of the cap whose pop-up about the file its copy would overwrite went},
-"rebind": {the moved lead's session id before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its
-pending entry's), conv (claude-code:<the sessionId the registry of that process names, as the last pass read it>), since
-(when its move was confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its
-pop-up)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a
-fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on the account it
-hit, for another session there, a fork that shares its record (acted); one whose record names no account counts again
-for every other session."""
+went}, "clashed": {session id: the reset of the cap whose pop-up about the file its copy would overwrite, or the link it
+would follow, went}, "rebind": {the moved lead's session id before its move: {kind, name, ledger, task, lead, owner, to,
+pid and start (its pending entry's), conv (claude-code:<the sessionId the registry of that process names, as the last
+pass read it>), since (when its move was confirmed), took (the PR whose wakes conv owns, null before), told (whether the
+human got its pop-up)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it
+copied, and a fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on
+the account it hit, for another session there, a fork that shares its record (acted); one whose record names no account
+counts again for every other session."""
 import collections
 import fcntl
 import hashlib
@@ -106,6 +109,7 @@ import shlex
 import shutil
 import signal
 import sys
+import tempfile
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -864,37 +868,69 @@ def prefix(dst, src):
     return True
 
 
-def clash(transcript, to):
-    """Why copying the transcript into the account to would destroy history there, else None: a file the copy would
-    overwrite, the transcript there or one in the directory of the same name beside it, holds what the original does
-    not (it is not the original's first bytes, as an earlier copy is), or cannot be read."""
-    dest, side = home(to) / "projects" / transcript.parent.name, transcript.with_suffix("")
-    pairs = [(transcript, dest / transcript.name)]
-    pairs += [(f, dest / transcript.stem / f.relative_to(side)) for f in side.rglob("*") if f.is_file()]
-    for src, dst in pairs:
+def plan(transcript, to):
+    """What copying the transcript into the account to writes, under the same project directory: ([(each file, the
+    path its copy takes there, that path's size now, None while absent)], None), the transcript first, then each file
+    in the directory of the same name beside it; else (None, why not): the transcript, that directory or anything in it
+    is a link, which cos never follows, or a file there holds what the original does not (it is not the original's
+    first bytes, as an earlier copy is) or cannot be compared with it."""
+    side = transcript.with_suffix("")
+    found = [transcript, side, *(side.rglob("*") if side.is_dir() and not side.is_symlink() else ())]
+    link = next((f for f in found if f.is_symlink()), None)
+    if link:
+        return None, f"{link} is a link, which cos never follows"
+    out = []
+    for src in (f for f in found if f.is_file()):
+        dst = home(to) / "projects" / transcript.parent.name / src.relative_to(transcript.parent)
         try:
-            if dst.exists() and not prefix(dst, src):
-                return f"{dst} holds what {src} does not"
+            size = dst.stat().st_size if dst.exists() else None
+            if size is not None and not prefix(dst, src):
+                return None, f"{dst} holds what {src} does not"
         except OSError as exc:
-            return f"{dst} cannot be compared with {src} ({exc})"
-    return None
+            return None, f"{dst} cannot be compared with {src} ({exc})"
+        out.append((src, dst, size))
+    return out, None
 
 
 def copy(transcript, to):
-    """The transcript, and the directory of the same name beside it if any, copied into the account to under the same
-    project directory, private as the original, unless that would destroy history there (clash); the original stays as
-    it is. None, or why it failed and what to do."""
-    why = clash(transcript, to)
+    """The transcript, and each file in the directory of the same name beside it, copied into the account to as plan
+    says, private as the original, which stays as it is: each written to a temporary file beside the path its copy
+    takes, then put there (put). None, or why it failed and what to do."""
+    pairs, why = plan(transcript, to)
     if why:
         return f"{why}, so cos copies nothing over it"
-    dest = home(to) / "projects" / transcript.parent.name
     try:
-        dest.mkdir(parents=True, exist_ok=True)
-        shutil.copy(transcript, dest / transcript.name)
-        if transcript.with_suffix("").is_dir():
-            shutil.copytree(transcript.with_suffix(""), dest / transcript.stem, dirs_exist_ok=True)
+        for src, dst, size in pairs:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(prefix=f".{dst.name}.", dir=dst.parent)
+            os.close(fd)
+            try:
+                shutil.copyfile(src, tmp)
+                shutil.copymode(src, tmp)
+                why = put(Path(tmp), src, dst, size)
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+            if why:
+                return f"{why}, so cos leaves it as it is"
     except OSError as exc:
         return f"copying its transcript there failed ({exc}); copy {transcript} into {home(to) / 'projects'}/ first"
+    return None
+
+
+def put(tmp, src, dst, size):
+    """tmp, a copy of src, put at dst only while dst is as plan found it (size, None for absent): one absent then is
+    linked into place, which fails once anything is there; one there replaces it only while it has that size and is
+    still src's first bytes, and none goes when it is src byte for byte. None, or why tmp did not go."""
+    if size is None:
+        try:
+            os.link(tmp, dst)
+        except FileExistsError:
+            return f"{dst} was written since cos compared it with {src}"
+        return None
+    if dst.stat().st_size != size or not prefix(dst, src):
+        return f"{dst} changed since cos compared it with {src}"
+    if size < src.stat().st_size:
+        os.replace(tmp, dst)  # shortcut: a write to dst after the check above is lost; no lock excludes Claude Code
     return None
 
 
@@ -1193,9 +1229,9 @@ def main(argv):
             if len(panes[sid]) > 1:  # each pane would resume it there, its transcript overwriting another pane's
                 notice(s, at, f"its conversation runs in {len(panes[sid])} panes ({', '.join(sorted(panes[sid]))})",
                        "close all but one", crowded, dry)
-            elif s["kind"] != "asker" and (why := clash(s["transcript"], to)):  # checked before /exit, and by copy()
-                notice(s, at, why, "copying it there would overwrite that; set that copy aside to keep it", clashed,
-                       dry)
+            elif s["kind"] != "asker" and (why := plan(s["transcript"], to)[1]):  # before /exit, and by copy()
+                notice(s, at, why, "set that file aside, or put what that link names in its place, to keep it",
+                       clashed, dry)
             else:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
         if dry:

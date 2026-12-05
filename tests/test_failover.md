@@ -43,6 +43,8 @@ the copy leaves the original byte-identical, takes the directory of the same nam
 a copy over a file there that holds what the original lacks, one in the directory beside its transcript, gets no `/exit` and no resume, leaves that file as it was, and pops up the human once per cap naming both files, the pass saying it waits;
 once that file is set aside it moves, overwriting the earlier copy of its transcript there, which held the original's first bytes;
 a file written there while it exits, after that check, is not overwritten either: the pass fails, naming both, with no resume and one pop-up;
+a turn another writer appends there while cos copies the transcript, to a file in that directory that held the original's first bytes, is kept: the copy stops, the pass fails naming that file as changed since cos compared it, with no resume and one pop-up;
+a directory beside the transcript that is a link to another one gets no `/exit` and no resume, leaves the file there it would have overwritten as it was, and pops up the human naming the link, the pass saying it waits;
 a busy lead gets no key and no record, and moves at a later pass once idle;
 a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
