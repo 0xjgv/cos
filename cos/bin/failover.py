@@ -95,6 +95,19 @@ at once, and becomes the task's lead_conversation once its rex-agents record nam
 no decline. Each pass tries what is left, dropping a rebind whose task changed hands, its task read again just before
 any PR take, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
+Known limits. A frame Claude Code has not redrawn can show a cursor row its dialog has left, one the human moved before
+the pass or the last one an earlier sequence drew: one Enter then picks the row the cursor is on, Continue on a wait
+(copying the history) or Go Back on a copy, while the registry rightly says its dialog is open, since no read tells that
+frame from a fresh one. The copy assumes nothing else writes the files it copies or replaces while it runs, since Claude
+Code takes no lock cos can hold: a writer that holds a destination file open keeps writing to the file put replaced,
+losing its later turns; a destination replaced while prefix() reads it loses what it then held; a source rewritten in
+place while it is staged can put bytes prefix() never compared; and a link planted on a destination path under the next
+account's projects/, or a source file swapped for a link after plan, is followed. A pass that dies between two saves can
+leave an ask on a session it no longer covers: a retirement it saw (another conversation registered, a login changed)
+not saved yet, or a grouped decision spent on its first member, just before that one's keys, and still attached to the
+others, so it can drive a later opening of a second member's dialog (after the human copied it by hand and its
+conversation reopened, say).
+
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
 "pending": {session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code cos pinned in

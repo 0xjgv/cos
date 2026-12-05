@@ -1045,17 +1045,21 @@ HELP = (
             "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
             "a dialog is read only as the complete menu its pane's screen ends with, one ❯ at most (an earlier menu "
             "above it or a wrapped heading reads as none); a capped session on Claude Code's usage-cap dialog gets "
-            "Enter only with its cursor on `1. Stop and wait for limit to reset` and its own process in front, then "
-            "waits out the idle window; any other row gets no key and the pass says why",
+            "Enter only with its cursor on `1. Stop and wait for limit to reset`, its own process in front and "
+            "registered with the conversation cos found, waiting for no permission prompt, then waits out the idle "
+            "window; any other row or registration gets no key and the pass says why; /exit goes only while that "
+            "process still registers that conversation",
             "a conversation in more than one pane, counted across every session found, is not moved, with one pop-up "
             "per cap naming its panes; nor is a lead or chief whose copy would overwrite a file there that holds what "
             "the original lacks (an earlier copy, its first bytes, is overwritten), or whose transcript or the "
-            "directory beside it holds a link, which cos never follows: no /exit, and one pop-up per cap naming the "
+            "directory beside it holds a link, which cos never follows, or whose transcript is gone or no regular "
+            "file (a file named as that directory is never copied): no /exit, and one pop-up per cap naming the "
             "file or link; the copy puts each file in place only while that place is as its check found it (absent, or "
             "the same size and still the original's first bytes), so a file written there meanwhile stops it",
             "a session is pending from just before its resume launches until the Claude Code cos pinned in its pane "
-            "(the first after the resume, by pid and start) runs there, its registry not waiting for a dialog open, "
-            "with its prompt the last thing on screen, below it only its footer, each line blank or indented, and is "
+            "(the first after the resume, by pid and start) runs there, its registry idle, busy or shell, never "
+            "waiting, with its prompt the last thing on screen, below it only its footer, each line blank or "
+            "indented, read so again after the ledger writes the move, and is "
             "not moved again meanwhile; a pane Rex or ps cannot read, or that runs none yet or a shell in front of "
             "that process, decides nothing, and one that runs another Claude Code is left alone after one pop-up; on "
             "Claude Code's account-copy dialog or its confirmation it waits on one ask to the human per ledger (key "
@@ -1080,13 +1084,16 @@ HELP = (
             "one then running on its new account is still moved, its ask ending there; `Change login` is never picked",
             "a failed ledger set of account= or held_until keeps the session pending for the next pass, past its day "
             "too (moved is said only once account= is set, written only while the task has the lead and owner of its "
-            "move), and an answer to an ask the ledger refused is sent again each pass",
+            "move, and a read after it still finds the session running there), and an answer to an ask the ledger "
+            "refused is sent again each pass",
             "a confirmation with no cursor row yet (Claude Code 2.1.337 draws it 500 ms after the rows) is read again, "
             "half a second apart, up to 30 s; a session still pending a day after its resume pops you up once and cos "
             "stops watching it",
             "a copied lead is moved once its pane's Claude Code registers the copy's id (or keeps the old one 2 "
             "minutes); whenever the id it registers differs from the one moved or its rex-agents record's, that "
-            "conversation, the first the pinned process registers past the one moved, pinned then (another registered "
+            "conversation, the first the pinned process registers past the one moved, pinned then (its rebind set up "
+            "once, at the first confirmed move, so no retry of account= sets one up for a conversation run since; "
+            "another registered "
             "later stops it, with no write, no take and one pop-up), takes the wakes of the PR its lead has, recorded "
             "or found from its branch, at once (PR.subscribe with take, its owner read back; no PR.decline), and its "
             "task's lead_conversation once its rex-agents record names it; each pass retries what is left, and a day "
@@ -1103,7 +1110,10 @@ HELP = (
             "answers left in its record included, and changes nothing; while rex-agents cannot be read a pass reads no "
             "pane but still pops up about asks and sends the answers it keeps; `--auto`, which `cos serve` runs each "
             "minute on every machine unless `cos machine --write --auto-failover off` or COS_AUTO_FAILOVER=0 in its "
-            "environment, keeps its record in <state root>/.sessions/failover.json")),
+            "environment, keeps its record in <state root>/.sessions/failover.json",
+            "known limits: a frame Claude Code has not redrawn can steer one Enter to the row its cursor really is "
+            "on; the copy assumes no other writer touches its files, nor plants a link, while it runs; a pass that "
+            "dies between saves can leave an ask, or a grouped decision, on a session it no longer covers")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "

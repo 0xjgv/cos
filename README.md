@@ -1448,7 +1448,12 @@ A session launched with a flag `/restart` cannot carry over (`--append-system-pr
 The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
 A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt, but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
-It gets `/exit` only while its own process is its pane's foreground: a chief suspended under another program, another Claude Code say, gets no key.
+It gets `/exit` only while its own process is its pane's foreground and registers the conversation the pass found,
+checked before each key: a chief suspended under another program,
+another Claude Code say,
+gets no key,
+nor does one a `/resume` switched to another conversation,
+which `/exit` would end in place of the one the line resumes.
 cos types `/exit`,
 waits for its process to end and its pane to show its shell,
 then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` on the default account),
@@ -1643,23 +1648,35 @@ A signal that fails, or an asker replaced or a pid that runs another process by 
 one that outlives the signal for 30 s, a pane Rex does not open, or a fresh asker that does not record itself on that account, or that Claude Code there does not register, in time pops you up, and while `asker.json` records another asker that still runs, cos opens none and says so.
 An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/.claude.json`) or each `~/.claude-*` directory holding a `.claude.json`, such as `~/.claude-work`; `CLAUDE_CONFIG_DIR=~/.claude` is another, unconfigured account, so cos never sets it.
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
-At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
+At a safe point,
+idle 2 minutes with an empty prompt as in Stale sessions,
+cos types `/exit` (each key only while Claude Code still registers the session's process with the conversation cos found, so a `/resume` there since gets none),
+then copies the transcript,
+and the directory of the same name beside it,
+into the next account that is not capped,
+under the same project directory;
+the original stays as it was.
 A lead or chief whose copy would overwrite a file there that holds what the original does not,
-its transcript or one in that directory (one that is the original's first bytes, as an earlier copy is, is overwritten),
+its transcript or one in that directory (one that is the original's first bytes, as an earlier copy is, is overwritten; a file named as that directory is no part of the conversation and is never copied),
 or whose transcript,
 that directory or anything in it is a link,
 which cos never follows,
+or whose transcript is gone or not a regular file,
 is not moved: it gets no `/exit`,
 and you get one pop-up per cap naming the file or the link.
 cos checks again just before it copies,
 then writes each file beside its place and puts it there only while that place is as the check found it: one absent is linked in only while still absent,
 one there is replaced only while it keeps its size and is still the original's first bytes,
 and one that is the original byte for byte is left as it is.
-So a file written or grown there meanwhile is never overwritten: the copy stops and you get a pop-up; a write in the instant between that last check and the replace is the one gap, since Claude Code takes no lock cos can hold.
+So a file written or grown there meanwhile is never overwritten: the copy stops and you get a pop-up; the known limits at the end of this section say where a concurrent writer still wins, since Claude Code takes no lock cos can hold.
 cos reads a dialog only as the menu its pane's screen ends with: its heading, then each of its rows, with `❯` on one at most and nothing after them but its footer, each line read past its indent.
 The copy dialog below ends with `Enter to confirm · Esc to exit`, and cos never sends Esc, which exits Claude Code there; the others end with `Enter to confirm · Esc to cancel`.
 An earlier menu above it, a heading that wrapped, a row missing or a second `❯` reads as no dialog, so it gets no key.
-A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) with its cursor on `1. Stop and wait for limit to reset` gets Enter alone, which picks that row, while its pane's foreground is still that session's process, and the pass says so;
+A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) with its cursor on `1. Stop and wait for limit to reset` gets Enter alone,
+which picks that row,
+while its pane's foreground is still that session's process and Claude Code registers it with the conversation cos found,
+not waiting for a permission prompt (Enter would approve one behind a stale frame of the dialog),
+and the pass says so;
 its idle 2 minutes count from then, so a later pass moves it.
 With the cursor on any other row it gets no key and the pass names that row: cos never moves that dialog's cursor, so it never picks `3. Add funds`.
 A conversation that runs in more than one pane (a chief joined from two, its panes counted across every session the pass finds, a ledger and a link to it as one),
@@ -1668,11 +1685,14 @@ is not moved: each pane would resume it,
 so you get one pop-up per cap naming its panes,
 and once all but one are closed a pass moves it.
 A resumed session is moved only once the Claude Code cos resumed runs on its new account,
-its registry there not waiting for a dialog open,
+its registry there idle,
+busy or shell,
+never waiting (on a dialog or a prompt, whatever an older frame shows),
 with its prompt the last thing on its screen,
 read from its pane for up to 30 s: below it only its footer,
 each line blank or indented as Claude Code draws it,
-so a shell's echo or a menu's heading below a prompt an earlier screen left keeps it pending.
+so a shell's echo or a menu's heading below a prompt an earlier screen left keeps it pending;
+cos reads its pane and registry so once more after it writes the move to the ledger, right before it says moved, so a dialog its process reopened meanwhile keeps it pending, and the next pass asks about it.
 That Claude Code is the first one its pane runs after the resume, pinned by its pid and start, and only while Claude Code under the new account registers no other conversation for it; ps must read it to pin it.
 It is pending in `failover.json` from just before its resume launches, so a pass that dies after the launch, a resume whose reply is lost, or a chief that comes back after its 30 s, leaves it to a later pass, and each pass reads its pane again;
 a session pending so is not moved again until that resolves.
@@ -1703,7 +1723,12 @@ cos presses nothing on a confirmation with no cursor row; it reads it again, eve
 Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes, then is moved as is.
 A lead's task then follows that conversation, the first session id other than the one moved that the pinned Claude Code registers under the new account, read each pass and pinned then, nothing following while it still names the conversation moved;
 once that process registers another than the pinned one (a `/resume` there), the rebind stops, with no task write and no PR take, and you get one pop-up;
-it does so whenever that id differs from the one moved or from the one its rex-agents record names, set up before `account=` is written, so a failed write holds it back no more.
+it does so whenever that id differs from the one moved or from the one its rex-agents record names,
+set up once,
+when the move is first confirmed,
+for the conversation registered then,
+before `account=` is written,
+so a failed write holds it back no more and a retry of that write never sets one up for a conversation the process ran since.
 For the PR its lead has (recorded on its task, else the one GitHub has from its branch, `effects.lead_pr`),
 that conversation takes the PR's wakes at once (`PR.subscribe` with `take`, which applies to a session the PR lists already),
 read back from the PR's owner (`PR.get`),
@@ -1734,7 +1759,7 @@ so a dialog its process shows later gets a new ask,
 one whose copy dialog showed and whose pane then runs no Claude Code is left alone,
 and an ask still open once none of its sessions waits is answered with what cos did,
 the answer kept in `failover.json` and sent again each pass until the ledger takes it.
-A `ledger set` a step needs that fails, `account=` on a move or `held_until=` on a wait, keeps the session pending, so the next pass tries it again; the pass says moved only once `account=` is set.
+A `ledger set` a step needs that fails, `account=` on a move or `held_until=` on a wait, keeps the session pending, so the next pass tries it again; the pass says moved only once `account=` is set and a read after it still finds the session running there.
 `account=` is written only while the task has the lead and owner it had at the move: a task given to another lead meanwhile is said moved, its task left as it was, with no take and no rebind.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
 A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
@@ -1760,6 +1785,19 @@ the answers still to send,
 and the caps you were popped up about,
 for a conversation's panes or for a file its copy would overwrite.
 Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
+Known limits: a frame Claude Code has not redrawn can show a cursor row its dialog has left (one you moved before the pass, or the last one an earlier sequence drew),
+so one Enter can pick the row the cursor is really on,
+`Continue` on a wait or `Go Back` on a copy,
+while the registry rightly says the dialog is open.
+The copy assumes nothing else writes its files while it runs: a writer holding a destination file open loses the turns it writes after the replace,
+a destination replaced while cos compares it loses its new contents,
+a source rewritten in place while it is staged can put bytes cos never compared,
+and a link planted on a destination path under the next account's `projects/`,
+or a source file swapped for a link after the check,
+is followed.
+A pass that dies between two saves can leave an ask on a session it no longer covers: a change cos saw (another conversation, another login) not saved yet,
+or a grouped decision spent on its first member and still attached to the others,
+which can then drive a later opening of a second member's dialog.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.
