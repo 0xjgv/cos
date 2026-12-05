@@ -130,6 +130,10 @@ One whose pid runs another process from the first key on gets that Down alone an
 One whose cursor the human moves onto `Change login` after the read that showed it on the Copy row and before the next process check gets no Enter there.
 Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid and says it is left alone, and its open ask is answered with that.
 A copy dialog that names another login after the ask gets no key on the human's copy: the pass says so and files a new ask, #42, naming the new login under another key.
+One whose process resumes another conversation after the ask, with the same pid, start, pane and login, on that one's copy dialog, gets no key on the human's copy: the pass says ask #41 covers it no more and that Claude Code registers its process as that conversation, so it asks nothing;
+once it runs the conversation moved again, the pass sends no key and files ask #42.
+One whose ask is still open when its process resumes another conversation has that ask answered that the session changed, with no key.
+One whose process Claude Code on `~/.claude-work` does not register yet gets no ask, the pass saying so, and the pass after it registers files one; once that registration is gone again, the human's copy sends no key, the pass saying Claude Code registers no conversation for its process.
 A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names, and the next pass files ask #42.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.

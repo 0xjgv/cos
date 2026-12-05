@@ -448,7 +448,7 @@ class Leads(World):
         there.unlink()  # the human sets it aside
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
-        self.assertEqual(sha(moved / f"{c.sid}.jsonl"), sha(c.log), "the earlier copy, which it only extends, overwritten")
+        self.assertEqual(sha(moved / f"{c.sid}.jsonl"), sha(c.log), "its earlier copy, its first bytes, replaced")
 
     def test_a_file_written_there_between_the_check_and_the_copy_is_not_overwritten(self):
         c = self.lead(1)
@@ -461,7 +461,8 @@ class Leads(World):
             there.write_text('{"type": "user", "uuid": "only-there"}\n')
         c.key = key
         _, out = self.run_main("--auto")
-        self.assertEqual((there.read_text(), self.calls("rex-agents")), ('{"type": "user", "uuid": "only-there"}\n', []))
+        self.assertEqual((there.read_text(), self.calls("rex-agents")),
+                         ('{"type": "user", "uuid": "only-there"}\n', []))
         self.assertIn(f"lead-1: failed: {there} holds what {c.log} does not", out)
         (text,) = self.popups
         self.assertIn(f"{there} holds what {c.log} does not", text)
@@ -1383,6 +1384,60 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, new.picked), ([("key", "down")], []))
         self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
+
+    def test_an_approval_its_process_resumed_another_conversation_for_sends_no_key_and_its_return_is_asked_again(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.sid = sid(77)  # /resume in the same process: same pid, start, pane and login, on that one's copy dialog
+        new.set("idle")
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], []))
+        self.assertIn(f"lead-1: waits: ask #41 covers it no more: its process runs another conversation, {sid(77)}",
+                      out)
+        self.assertIn(f"lead-1: waits: Claude Code on ~/.claude-work registers its process as {sid(77)}, not {c.sid}, "
+                      "the conversation moved, so cos asks the human nothing yet", out)
+        new.sid = sid(1)  # back on the conversation moved, on its copy dialog
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [], "the approval of ask #41 is spent")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_an_open_ask_whose_process_resumed_another_conversation_is_answered_that_the_session_changed(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.sid = sid(77)
+        new.set("idle")
+        self.run_main("--auto")
+        answer = self.ledger_calls()[-1]
+        self.assertEqual(answer[:3] + answer[4:], ["ledger", "answer", "41", "--as", "failover"])
+        self.assertIn(f"lead-1: the session changed: its process runs another conversation, {sid(77)}", answer[3])
+        self.assertEqual(new.keys, [])
+
+    def test_a_copy_dialog_whose_process_claude_code_does_not_register_gets_no_ask_and_no_key(self):
+        self.lead(1)
+        resumed = self.resumed
+
+        def unregistered():  # Claude Code on ~/.claude-work registers the process it resumed only later
+            resumed()
+            (self.config(self.work) / "sessions" / f"{self.now_on('lead-1').pid}.json").unlink()
+        self.resumed = unregistered
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers no conversation for its process, so cos "
+                      "asks the human nothing yet", out)
+        self.assertEqual(self.ledger_calls(), [])
+        new = self.now_on("lead-1")
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        (self.config(self.work) / "sessions" / f"{new.pid}.json").unlink()
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], []))
+        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers no conversation for its process; no key",
+                      out)
 
     def test_a_cursor_moved_onto_change_login_while_cos_checks_its_process_gets_no_enter(self):
         self.lead(1)

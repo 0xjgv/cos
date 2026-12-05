@@ -48,22 +48,25 @@ chief.json while it names that conversation; none once either changed). An ask a
 sessions are asked about once more, in an ask of their own, then no more, which stops only the asking: one that then
 runs on its new account is still moved. A lead whose PR cannot be read is asked about once it can, so its ask names the
 PR, and only while its task, read afresh just before the ask, has the lead and owner it had at its move: one whose task
-changed hands is dropped, asked nothing. Each key goes only to that pinned process (no ask while ps cannot read it), and
-only while the copy names the login the ask named: a session whose copy names another is asked about again. Before each
-key cos checks that process is its pane's foreground, then reads the screen, which must show that dialog with its cursor
-on a row, then sends the key, nothing in between; a key the human presses after that read and before cos's reaches the
-pane first, a race no screen read closes (known limit). "Change login" is never picked. A confirmation drawn with its
-rows but no cursor row gets no key, and the human one pop-up, while its pane runs that process and it names the login
-asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy dialog a later pass answers with
-"Exit Claude Code". A session that runs there with no dialog (the human answered in its pane) is moved; one whose copy
-dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move,
-held_until on a wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S
-after its resume is let go once the human got one pop-up naming it, its ledger and its ask, unless a write it needs
-(account=, held_until) failed that pass: what cos owes on a decision is kept until it is done. An ask still open once
-none of its sessions waits on it is answered with what cos did, kept until the ledger takes the answer, and dropped
-unsent once a session waits on that ask again (the ledger gives an open ask's number again for its key). While
-rex-agents cannot be read, no pane is read, but those answers, the pop-ups about asks and --dry-run's preview still run
-from this record (tend).
+changed hands is dropped, asked nothing. Each key goes only to that pinned process (no ask while ps cannot read it),
+only while Claude Code on the new account registers it with the conversation moved, which its copy dialog shows before
+any branch (no ask while it registers none or another), and only while the copy names the login the ask named: a session
+whose copy names another is asked about again, and one whose process resumes another conversation on its copy dialog
+leaves its ask and any decision on it (answered "the session changed"), asked about again once it runs the one moved.
+Before each key cos checks that process is its pane's foreground and what it registers, then reads the screen, which
+must show that dialog with its cursor on a row, then sends the key, nothing in between; a key the human presses after
+that read and before cos's reaches the pane first, a race no screen read closes (known limit). "Change login" is never
+picked. A confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up, while its pane runs
+that process and it names the login asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy
+dialog a later pass answers with "Exit Claude Code". A session that runs there with no dialog (the human answered in its
+pane) is moved; one whose copy dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a
+step needs (account= on a move, held_until on a wait) that fails keeps the session pending, and the next pass tries
+again. One still pending PENDING_S after its resume is let go once the human got one pop-up naming it, its ledger and
+its ask, unless a write it needs (account=, held_until) failed that pass: what cos owes on a decision is kept until it
+is done. An ask still open once none of its sessions waits on it is answered with what cos did, kept until the ledger
+takes the answer, and dropped unsent once a session waits on that ask again (the ledger gives an open ask's number again
+for its key). While rex-agents cannot be read, no pane is read, but those answers, the pop-ups about asks and
+--dry-run's preview still run from this record (tend).
 
 A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since Claude
 Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A moved lead's
@@ -266,9 +269,9 @@ def same(pane, pid, start):
 
 
 def answer(pane, name, choice, check, recipient=None):
-    """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), where
-    that dialog's moves allows, then Enter. Before each key, in this order and with nothing after: check() is None
-    (the pane still runs the process cos read), then a fresh read shows that dialog with its cursor on a row and, for
+    """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), where that
+    dialog's moves allows, then Enter. Before each key, in this order and with nothing after: check() gives no reason
+    against it (another process in the pane, say), then a fresh read shows that dialog with its cursor on a row and, for
     a copy, recipient as its login, the one the human was asked about. None once Enter went, else why no further key
     went."""
     d = DIALOGS[name]
@@ -278,7 +281,7 @@ def answer(pane, name, choice, check, recipient=None):
     for _ in range(2 * len(rows)):
         why = check()
         if why:
-            return why
+            return f"{why}; no key"
         shown = dialog(pane)
         if not shown or shown.name != name:
             return f"its pane no longer shows its {name} dialog"
@@ -297,10 +300,21 @@ def answer(pane, name, choice, check, recipient=None):
     return f"its {name} dialog's cursor did not reach its row in {2 * len(rows)} keys"
 
 
-def guard(p):
-    """Why no key may go to p's pane, else None: its pane runs another process than the one p records."""
+def registered(p):
+    """The conversation Claude Code on p["to"] registers p's pinned process with, or None."""
+    return (restart.registry(p["pid"], str(home(p["to"]))) or {}).get("sessionId")
+
+
+def guard(sid, p):
+    """Why no key may go to p's pane, nor an ask about it be filed, else None: its pane runs another process than the
+    one p records, or Claude Code on p["to"] registers that process with no conversation or another than sid, the one
+    moved, which its copy dialog shows before any branch."""
     if not same(p["pane"], p["pid"], p["start"]):
-        return "its pane may run another process than the one the human was asked about; no key"
+        return "its pane may run another process than the one the human was asked about"
+    conv, where = registered(p), f"Claude Code on {short(p['to'])}"
+    if conv != sid:
+        return (f"{where} registers its process as {conv}, not {sid}, the conversation moved" if conv else
+                f"{where} registers no conversation for its process")
     return None
 
 
@@ -360,7 +374,7 @@ def drive(sid, p, choice):
         got = landing(sid, p)
         if not got or got[0] != "dialog":
             return None
-        why = answer(p["pane"], got[1].name, choice, lambda: guard(p), p["recipient"])
+        why = answer(p["pane"], got[1].name, choice, lambda: guard(sid, p), p["recipient"])
         if why:
             return why
         restart.until(lambda: landing(sid, p) != got, restart.START_S)
@@ -586,15 +600,16 @@ def hold(sid, p):
 
 
 def step(sid, p, boards, asks, done, rebinds):
-    """Takes the pending session sid, p, a step on (the module docstring's pending): (what cos did, whether that
-    failed) once it waits no more, else (None, whether this pass failed a write it retries), having said why it waits.
-    One on the copy dialog or its confirmation with no ask yet joins asks for settle to file, as (sid, p, its lead's
-    PR or None), under (its ledger, None), once its PR reads (effects.lead_pr); one whose dialog names another login
-    than its ask did leaves that ask, noted in done for settle to answer, and is asked about again. One whose ask was
-    closed with no decision of the human's is asked about once more, in an ask of its own with the others of the ask
-    closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the rest of its step goes
-    on. One whose pane runs another Claude Code than the one cos pinned there is left alone once the human got one
-    pop-up about it, never asked about. boards: each ledger's board, as this pass read it."""
+    """Takes the pending session sid, p, a step on (the module docstring's pending): (what cos did, whether that failed)
+    once it waits no more, else (None, whether this pass failed a write it retries), having said why it waits. One on
+    the copy dialog or its confirmation with no ask yet joins asks for settle to file, as (sid, p, its lead's PR or
+    None), under (its ledger, None), once its PR reads (effects.lead_pr) and Claude Code there registers its process
+    with sid (guard); one whose dialog names another login than its ask did, or whose process registers another
+    conversation on its copy dialog, leaves that ask, noted in done for tend to answer, and is asked about again. One
+    whose ask was closed with no decision of the human's is asked about once more, in an ask of its own with the others
+    of the ask closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the rest of its
+    step goes on. One whose pane runs another Claude Code than the one cos pinned there is left alone once the human got
+    one pop-up about it, never asked about. boards: each ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t = None
     if p["kind"] == "lead":
@@ -618,6 +633,12 @@ def step(sid, p, boards, asks, done, rebinds):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
+    conv = registered(p) if menu and DIALOGS[menu.name].get("recipient") else None
+    if conv and conv != sid and p["n"]:  # /resume in that process: its ask, and a decision on it, covered sid alone
+        why = f"its process runs another conversation, {conv}"
+        say(f"waits: ask #{p['n']} covers it no more: {why}")
+        done.setdefault((p["ledger"], p["n"]), []).append(f"{p['name']}: the session changed: {why}")
+        p["n"] = None
     if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
         if p["n"]:  # the human was asked about another login: that ask covers it no more
             why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "
@@ -635,7 +656,7 @@ def step(sid, p, boards, asks, done, rebinds):
         why = drive(sid, p, choice)
         # A confirmation with no cursor drawn: the human picks the row by hand, told so once, only while its pane runs
         # the process they were asked about and it copies to the login they were asked about.
-        shown = None if not why or p["told"] or guard(p) else dialog(p["pane"])
+        shown = None if not why or p["told"] or guard(sid, p) else dialog(p["pane"])
         if shown and shown.name == "confirm" and shown.at is None and shown.recipient == p["recipient"]:
             row, then = ("Continue", "") if choice == "copy" else ("Go Back", "; cos then picks \"Exit Claude Code\"")
             p["told"] = popup(f"cos failover: {p['name']} in {Path(p['ledger']).name} waits on Claude Code's copy "
@@ -677,9 +698,10 @@ def step(sid, p, boards, asks, done, rebinds):
     elif got and got[0] == "unread":
         say(f"waits: {got[1]}")
     elif menu and menu.name in ("copy", "confirm") and not p["n"]:
-        url, state = effects.lead_pr(t) if t else (None, "NONE")
-        if not url and state is None:
-            say("waits: its PR cannot be read, so cos asks the human nothing yet")
+        why = guard(sid, p)
+        url, state = (None, "NONE") if why or not t else effects.lead_pr(t)
+        if why or not url and state is None:
+            say(f"waits: {why or 'its PR cannot be read'}, so cos asks the human nothing yet")
         else:
             asks.setdefault((p["ledger"], again), []).append((sid, p, url))
     elif closed:
@@ -918,7 +940,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     shown = dialog(s["pane"])
     if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
         why = answer(s["pane"], "usage-cap", "stop", lambda: None if same(s["pane"], s["pid"], start) else
-                     f"its pane's foreground is not its Claude Code (pid {s['pid']}); no key")
+                     f"its pane's foreground is not its Claude Code (pid {s['pid']})")
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
     if s["kind"] == "asker":
