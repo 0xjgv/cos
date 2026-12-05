@@ -19,6 +19,15 @@ a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
+a ready PR whose task has a `check` field listed stalled at once as `not verified at <sha7>: <why>: <line>` while `cos verify` has no record at its head (each record written beside the marker a run makes first),
+a failed one (its first why, or `failed` when that is empty),
+one for another command,
+or a run in progress there though the record there passed;
+ready once a passing record is there, its ask and its merge question's title ending `(removed in diff: <units>; <n> tests skipped)` when the record lists removed units and skipped tests;
+in this process, with the record read first as such a pass and then as a failure with neither, the ready item's ask still ends with them, both taken from the one read that passed it;
+a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
+with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
+a ready PR whose task has no check field ready as before;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;

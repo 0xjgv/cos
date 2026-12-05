@@ -268,6 +268,118 @@ class Queue(unittest.TestCase):
         self.assertTrue(question["question"].startswith("Merge #1 [review waived: doc-only: a README line] PR 1? "),
                         question["question"])
 
+    def test_a_ready_pr_whose_task_has_a_check_is_stalled_until_cos_verify_passes_at_its_head(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+
+        def items():
+            return {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i["task"] in ("r", "g") and i["kind"] in ("ready", "stalled")}
+
+        def rows():
+            return {k: i["ask"] for k, i in items().items()}
+
+        sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        # g has no check: ready as before.
+        self.assertEqual(rows(), {"cos-x:stalled:r": f"not verified at 1111111: no record: {line}",
+                                  "cos-x:ready:g": "merge #2 PR 2 (review APPROVED, checks SUCCESS)"})
+        verify = self.tmp / "state/verify"
+        verify.mkdir()
+        (verify / f"{sha}.running").touch()  # the marker a run makes before its record
+        record = {"sha": sha, "command": "make test", "exit": 2, "verdict": "fail", "why": ["not run or failed: a.sh"],
+                  "units": {"removed": []}}
+        passed = dict(record, exit=0, verdict="pass", why=[])
+        (verify / f"{sha}.json").write_text(json.dumps(record))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: not run or failed: a.sh: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(record, why=[""])))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: failed: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, command="make ci")))
+        self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: for another command: {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(passed))
+        self.assertEqual(rows()["cos-x:ready:r"], f"merge {line}")
+        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units={"removed": ["test_b.B2", "c.sh"]},
+                                                            skipped=2)))
+        notes = "(removed in diff: test_b.B2, c.sh; 2 tests skipped)"
+        r = items()["cos-x:ready:r"]
+        self.assertEqual(r["ask"], f"merge {line} {notes}")
+        # The merge question the human answers shows them too.
+        question, = review_queue.questions([r])
+        self.assertTrue(question["question"].startswith(f"Merge #1 PR 1 {notes}? "), question["question"])
+        # A run at its head in progress: still stalled, saying so, though the record there passed.
+        with (verify / f"{sha}.running").open("w") as held:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual(rows()["cos-x:stalled:r"], f"not verified at 1111111: running: {line}")
+
+    def test_a_ready_prs_notes_are_of_the_read_of_its_record_that_passed_it(self):
+        # In this process: the record at r's head, which passed with a unit removed and 2 tests skipped, is replaced
+        # by a failed one with neither right after its first read.
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        import verify
+        self.append(kind="set", task="r", fields={"check": "make test"})
+        (self.tmp / "state/verify").mkdir(parents=True)
+        (self.tmp / "state/verify" / f"{'1' * 40}.running").touch()  # the marker a run makes before its record
+        passed = {"sha": "1" * 40, "command": "make test", "exit": 0, "verdict": "pass", "why": [],
+                  "units": {"removed": ["test_b.B2"]}, "skipped": 2}
+        reads = [passed]
+
+        def read(sha):
+            return reads.pop(0) if reads else dict(passed, exit=2, verdict="fail", why=["the check exited 2"],
+                                                   units=None, skipped=None)
+
+        with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(verify, "read", read):
+            items = review_queue.queue()[0]
+        self.assertEqual(next(i["ask"] for i in items if i["id"] == "cos-x:ready:r"), "merge #1 PR 1 (review "
+                         "APPROVED, checks SUCCESS) (removed in diff: test_b.B2; 2 tests skipped)")
+
+    def test_a_ready_prs_row_names_the_base_it_was_verified_on_and_how_far_its_origin_moved_since(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        # r's worktree: a repo whose origin/main is 2 commits past the base cos verify merged r's head onto.
+        wt = self.tmp / "wt"
+        wt.mkdir()
+
+        def git(*args):
+            return subprocess.run(["git", "-C", str(wt), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                                   "commit.gpgsign=false", *args], check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        git("init", "-q")
+        for n in range(3):
+            git("commit", "-q", "--allow-empty", "-m", str(n))
+        base = git("rev-parse", "HEAD~2")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        sha, line = "1" * 40, "#1 PR 1 (review APPROVED, checks SUCCESS)"
+        self.append(kind="set", task="r", fields={"check": "make test", "worktree": str(wt)})
+        verify = self.tmp / "state/verify"
+        verify.mkdir()
+        (verify / f"{sha}.running").touch()  # the marker a run makes before its record
+        passed = {"sha": sha, "command": "make test", "exit": 0, "verdict": "pass", "why": [],
+                  "units": {"removed": ["c.sh"]}, "skipped": 2, "base": base, "default_branch": "main"}
+        (verify / f"{sha}.json").write_text(json.dumps(passed))
+
+        def ready():
+            return next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:r")
+
+        r = ready()
+        self.assertEqual(r["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped; "
+                                   f"verified on main@{base[:7]}, 2 behind)")
+        # The merge question keeps the notes that weaken a test, not how far behind, which moves as origin does.
+        question, = review_queue.questions([r])
+        self.assertTrue(question["question"].startswith("Merge #1 PR 1 (removed in diff: c.sh; 2 tests skipped)? "),
+                        question["question"])
+        (verify / f"{sha}.json").write_text(json.dumps(dict(passed, units=None, skipped=None)))
+        git("update-ref", "refs/remotes/origin/main", base)
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        # A worktree git cannot read counts nothing behind.
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.append(kind="set", task="r", fields={"worktree": str(self.tmp / "gone")})
+        self.assertEqual(ready()["ask"], f"merge {line} (verified on main@{base[:7]})")
+        # A record that names no default branch, from before cos verify merged a head onto its base, names none.
+        (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
+        self.assertEqual(ready()["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped)")
+
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
         self.watch(watched(4), watched(2), watched(7))
@@ -740,7 +852,8 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), [
             "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
             "approve, to merge when verified: cos merges it at this head or one that only merges its base, once its "
-            "checks, cos evidence and cos check pass there; a commit of your own ends the approval"])
+            "checks, cos evidence and the cos verify record of its check pass there; a commit of your own ends the "
+            "approval"])
         merging = {i["id"] for i in json.loads(self.cos("queue", "--json").stdout) if i.get("merging")}
         self.assertEqual(merging, {"cos-x:ready:h", "cos-x:ready:r"})
         # Lapsed, h is back; once r's PR reads merged, it is after nothing.

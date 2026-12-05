@@ -34,6 +34,11 @@ and evidence at a 7-character or a 6-character SHA of the head fails (`sha: evid
 It judges an answer at an earlier head against the base it is given, not GitHub's `baseRefOid`: the answer at the change kept through a merge of main against that main, and refused against main's commit that edits the changed line.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 No task, two tasks, `--strict` with no head, PR, base or task, a head or base that is not 40 hex digits, or another flag before the task prints the usage line, `cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>`.
-With a `check` field it refuses a PR head with no `cos check` log, a red log, a log for another command and a passing log whose `# sha:` header names another head, and passes a green log at the head with a `check: <cmd> passed at <sha7> in <s>s` line after the `ok` line;
-a log `cos check` itself wrote passes, end to end.
+With a `check` field (each record it writes beside `<sha>.running`, the marker a run makes before its record) it refuses a PR head with no `cos verify` record under `COS_STATE`,
+a failed record (its first why),
+a record for another command,
+a passing record of another head copied to the head's name,
+and a run in progress at the head (`verify: <why>; run cos verify`),
+and passes a passing record at the head with a `verify: <cmd> passed at <sha7> (<record>)` line after the `ok` line;
+a record `cos verify` itself wrote passes, end to end, the base fetched from an `origin` added for that case alone.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.

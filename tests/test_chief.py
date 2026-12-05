@@ -215,6 +215,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
         ledger = str((self.root / "ledger").resolve())
         env = dict(self.env, REX_BLOCK="block:chief")
+        # The chief's state root, under its HOME: the asker reads the cos verify records there, whatever its pane's.
+        state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
         self.side_tab()
         args = self.launched(self.cli("chief", "--report", env=env))
         side, asker = self.rex_calls("split")
@@ -233,7 +235,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                          [str(self.root.resolve()), "cos-asker:ledger"])
         # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
         self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
-                                                     f"LEDGER_DIR={ledger}", "cos", "asker"])
+                                                     state, f"LEDGER_DIR={ledger}", "cos", "asker"])
         # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
         self.side_tab()
         bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
@@ -242,8 +244,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
                          ["block:chief", "--split=right", "--ratio", "33"])
         # With none, the default account: one the pane's shell sets is unset.
-        self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"LEDGER_DIR={ledger}",
-                                                     "cos", "asker"])
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", state,
+                                                     f"LEDGER_DIR={ledger}", "cos", "asker"])
         # cos chief's own --no-side goes; the one after `--` is claude's, and stays.
         self.assertEqual((args.count("--no-side"), args[args.index("--"):]), (1, ["--", "--no-side"]))
         # Outside Rex, or --help first: no pane.
@@ -262,6 +264,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
     def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
         # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
         ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
+        state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
         (self.root / "ledger").mkdir()
         personal = dict(self.env, CLAUDE_CONFIG_DIR=str(self.root / "personal-account"))
         for config, env in ((str(work), [f"CLAUDE_CONFIG_DIR={work}"]), (None, ["-u", "CLAUDE_CONFIG_DIR"])):
@@ -270,7 +273,8 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                     {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", "config": config}))
                 self.launched(self.cli("chief", "--report", "--fresh", env=personal))
                 asker = self.splits()[-1]
-                self.assertEqual(asker[asker.index("--"):], ["--", "env", *env, f"LEDGER_DIR={ledger}", "cos", "asker"])
+                self.assertEqual(asker[asker.index("--"):],
+                                 ["--", "env", *env, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
 
     def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
