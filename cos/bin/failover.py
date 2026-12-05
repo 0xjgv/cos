@@ -128,11 +128,12 @@ USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
 # The dialogs Claude Code shows in a session's pane that cos answers, each read only as the menu its screen ends with
-# (dialog()). head: its heading; rows: every row it draws, in screen order; each text exact or a (prefix, suffix) pair
-# around a part that varies; picks: the row cos picks for each answer it gives; moves: whether cos moves its cursor
-# (a row at a time) to that row; recipient: what names the login a copy goes to, its heading or one of its rows. A row
-# no answer names is never picked, and the usage cap's cursor never moves, so its 3, which spends money, is never
-# reached: its cursor must already be on 1.
+# (dialog()). head: its heading; rows: every row it draws, in screen order; each text exact past its indent (Claude
+# Code 2.1.337 indents a dialog 2 columns, a row off its cursor 4) or a (prefix, suffix) pair around a part that
+# varies; picks: the row cos picks for each answer it gives; moves: whether cos moves its cursor (a row at a time) to
+# that row; recipient: what names the login a copy goes to, its heading or one of its rows. A row no answer names is
+# never picked, and the usage cap's cursor never moves, so its 3, which spends money, is never reached: its cursor must
+# already be on 1.
 DIALOGS = {
     "usage-cap": {"head": "What do you want to do?",
                   "rows": {"stop": "1. Stop and wait for limit to reset",
@@ -145,7 +146,9 @@ DIALOGS = {
     "confirm": {"head": ("Copy this session to ", "?"), "rows": {"continue": "Continue", "back": "Go Back"},
                 "picks": {"copy": "continue", "wait": "back"}, "moves": True, "recipient": "head"},
 }
-FOOTERS = ("Enter to confirm · Esc to cancel",)  # what may follow a dialog's rows, besides blank lines
+# What may follow a dialog's rows, besides blank lines: the copy dialog's footer (its Esc exits Claude Code), and the
+# others'.
+FOOTERS = ("Enter to confirm · Esc to exit", "Enter to confirm · Esc to cancel")
 BODY = 6  # the most lines between a dialog's heading and its first row: its body, wrapped
 # A dialog as dialog() reads it: its DIALOGS name, the row its cursor is on (None while no row shows ❯), that row as
 # drawn ("" for none), and the login it copies to (None for the usage cap).
@@ -216,11 +219,11 @@ def when(at):
 
 
 def dialog(pane):
-    """The DIALOGS menu the pane's screen ends with, as a Menu, read without its dim runs (restart.undim) and with each
-    no-break space a space: past blank lines and its footer, the last lines are each of its rows, in order, with ❯ on
-    one at most, and its heading stands at most BODY lines above them, with no ❯ and no footer between. None while
-    the screen ends with no such menu: none shows, the one at its end is incomplete or ambiguous, or its heading
-    wrapped; a menu higher up, an earlier one, is never read."""
+    """The DIALOGS menu the pane's screen ends with, as a Menu, read without its dim runs (restart.undim), each line
+    past its indent and each no-break space a space: past blank lines and its footer, the last lines are each of its
+    rows, in order, with ❯ on one at most, and its heading stands at most BODY lines above them, with no ❯ and no
+    footer between. None while the screen ends with no such menu: none shows, the one at its end is incomplete or
+    ambiguous, or its heading wrapped; a menu higher up, an earlier one, is never read."""
     lines = [x.strip() for x in restart.undim(restart.vt(pane)).replace("\xa0", " ").splitlines()]
     while lines and (not lines[-1] or lines[-1] in FOOTERS):
         lines.pop()

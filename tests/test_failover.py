@@ -130,6 +130,25 @@ class LastLimit(unittest.TestCase):
         self.assertIsNone(failover.last_limit(path))
 
 
+class Dialogs(unittest.TestCase):
+    # Each capture in tests/failover/, as the Menu dialog() reads it: the 2026-12-05 ones, and the whole screens
+    # Claude Code 2.1.337 drew in a probe pane, its rows indented and its footer below them.
+    CAPTURES = {"usage-cap-dialog.2026-12-05": ("usage-cap", "stop", "❯ 1. Stop and wait for limit to reset", None),
+                "copy-dialog.2026-12-05": ("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"),
+                "copy-confirm.2026-12-05": ("confirm", None, "", "juan@corgea.com"),
+                "copy-dialog.probe-2.1.337": ("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"),
+                "copy-dialog-on-copy.probe-2.1.337": ("copy", "copy", "❯ Copy to juan@corgea.com and continue",
+                                                      "juan@corgea.com"),
+                "copy-confirm-unarmed.probe-2.1.337": ("confirm", None, "", "juan@corgea.com"),
+                "copy-confirm.probe-2.1.337": ("confirm", "back", "❯ Go Back", "juan@corgea.com")}
+
+    def test_each_real_capture_reads_as_its_dialog_its_cursor_row_and_its_login(self):
+        for name, want in self.CAPTURES.items():
+            text = (FIX / f"{name}.txt").read_text()
+            with self.subTest(name), mock.patch.object(restart, "vt", lambda pane: text):
+                self.assertEqual(failover.dialog({"block": "block:1"}), failover.Menu(*want))
+
+
 class Claude:
     """One Claude Code process in a Rex pane: its registry entry under its account, its transcript, its screen, and
     what /exit does to its pane (a lead's closes, as Rex closes a rex-agents worker's; a chief's shows its shell)."""

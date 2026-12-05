@@ -1,0 +1,24 @@
+
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 · Claude Ultra
+ ▝▝   ▝▝   /private/tmp/claude-503/s/697351851528/scratchpad/probe-cwd
+
+
+❯ probe
+
+
+
+
+
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  This session belongs to another account
+
+  Started as    another account
+  Logged in as  juan@corgea.com
+
+  ❯ Exit Claude Code
+    Change login
+    Copy to juan@corgea.com and continue
+
+
+  Enter to confirm · Esc to exit

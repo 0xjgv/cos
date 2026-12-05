@@ -20,6 +20,8 @@ its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
 the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks;
 when the test says so, it draws other lines above the dialog (an earlier menu), its heading wrapped, or another login than the capture's in the copy row or the confirmation.
+It also holds the whole screens Claude Code 2.1.337 drew in a probe pane resumed on a transcript another account owns, verbatim, each dialog indented 2 columns (a row off its cursor 4) above its footer.
+They are the copy dialog on `Exit Claude Code` (`copy-dialog.probe-2.1.337.txt`) and on its Copy row (`copy-dialog-on-copy.probe-2.1.337.txt`), then its confirmation just opened, with no cursor row (`copy-confirm-unarmed.probe-2.1.337.txt`), and armed on `Go Back` (`copy-confirm.probe-2.1.337.txt`).
 When the test says so,
 the confirmation draws no `❯` on its cursor row,
 as its capture shows,
@@ -35,6 +37,8 @@ the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
 a normal reply, a metadata record and no record are none.
 The transcript scan: each real transcript reads as its error past the metadata records after it; a later normal reply clears the cap; no transcript, a missing file or an unreadable line is none.
+Dialogs: each capture reads as its dialog, its cursor row and its login.
+So do the probe's copy dialogs above their `Enter to confirm · Esc to exit` footer, and its confirmation with no cursor row while unarmed, as the 2026-12-05 one.
 Leads: a capped idle lead gets `/exit`, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
 then `ledger set <task> --if lead=<its lead> --if owner=<its owner> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
