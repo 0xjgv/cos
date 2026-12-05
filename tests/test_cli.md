@@ -105,6 +105,7 @@ past the bound it is one `stuck:<hash of the PR and head>` problem naming the fl
 once the task's lead is cleared (the chief's own), it names no pane and tells the chief what to do on the PR, not to revive a lead;
 a PR past its bound is no problem while its lead's `cos teammate ask` (held by the test) is under an hour old, and is filed once it is older, while the PR of the task named like that lead (task `ana`, the chief's own, beside task `login`, led by `ana`) is filed at once;
 the lag's item answered, a run with Restate's admin down only a `restate admin` problem, `poller-lag` kept in `.doctor-alerted.json`, so the lag still standing once the admin answers files no second item;
+two open PRs of one GitHub owner (one of them in two tasks) reading CI blocked for billing are one `ci-blocked:<owner>` problem naming the count and the first PR, popped up once over two runs, no chief's item, printed by plain `cos doctor` too, and cleared once the PRs read green;
 an item filed under the state root `LEDGER_DIR` names, the one its ledgers were read from, even with `COS_STATE` elsewhere;
 an unwritable state root (`chmod 555`) printing the problem and popping it up, with one `no lock` line first on stderr and no traceback;
 only `.doctor-alerted.json` and its lock written, no `gh`, `launchctl`, `rex-agents` or `codex` call),

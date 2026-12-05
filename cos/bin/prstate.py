@@ -19,8 +19,8 @@ FRAGMENT = """fragment pr on PullRequest{
   reviews(last:5){nodes{id author{__typename login} state body url submittedAt}}
   reviewThreads(first:100){nodes{id isResolved path line originalLine comments(first:1){nodes{author{login} body url}}
     replies: comments(last:5){nodes{id author{login} body}}}}
-  commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){nodes{
-    ... on CheckRun{name status conclusion detailsUrl} ... on StatusContext{context state targetUrl}}}}}}}}"""
+  commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount nodes{
+    ... on CheckRun{name status conclusion detailsUrl annotations(first:2){nodes{message}}} ... on StatusContext{context state targetUrl}}}}}}}}"""
 # A branch's open PRs are read only far enough to match one to a push (watches.find_pr): at the full fragment
 # ten of them cost 21 points a read.
 HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
@@ -28,6 +28,11 @@ HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
 # raise it if a ledger holds many more open PRs per owner.
 CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+# A job GitHub Actions never started for the account's billing reads FAILURE with this as its only annotation. It is
+# the account owner's to fix, not the lead's: the PR reads CI BLOCKED, gated as one with no checks (no_checks), and
+# clears itself once a job runs. The annotations cost one point of the read's three per PR.
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased")
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
 STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
@@ -70,17 +75,23 @@ def derive(pr):
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
-    passed, failed, pending = 0, [], []
+    passed, failed, pending, blocked = 0, [], [], []
     for c in ((rollup.get("contexts") or {}).get("nodes") or []):
         name = c.get("name") or c.get("context") or "?"
         result = c.get("conclusion") or c.get("state")
-        if result in FAILED:
+        notes = (c.get("annotations") or {}).get("nodes") or [] if result == "FAILURE" else []
+        if len(notes) == 1 and str((notes[0] or {}).get("message") or "").startswith(BILLING):
+            blocked.append({"name": name, "url": c.get("detailsUrl") or "", "why": "billing"})
+        elif result in FAILED:
             failed.append({"name": name, "url": c.get("detailsUrl") or c.get("targetUrl") or ""})
         elif result in PENDING or ("status" in c and c.get("status") != "COMPLETED") or not result:
             pending.append(name)
         else:
             passed += 1
     ci = (rollup.get("state") or "SUCCESS") if rollup else "NONE"
+    unread = ((rollup.get("contexts") or {}).get("totalCount") or 0) > passed + len(failed) + len(pending) + len(blocked)
+    if ci in ("FAILURE", "ERROR") and blocked and not failed and not unread:
+        ci = "PENDING" if pending else "BLOCKED"
     if ci in ("FAILURE", "ERROR") and not failed:
         failed.append({"name": "checks failed", "url": ""})
     threads = []
@@ -124,7 +135,7 @@ def derive(pr):
          "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
          "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
          "rerequest": rerequest if pr.get("state") == "OPEN" else [],
-         "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending},
+         "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending, "blocked": blocked},
          "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
          "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
          "diff": diff(pr)}
@@ -180,10 +191,18 @@ def settle(s, green):
         s["next"] = "CI running"
     elif ci == "NONE" and not green:
         s["next"] = "no checks yet"
+    elif ci == "BLOCKED" and not green:
+        s["next"] = blocked(s)
     elif s["ready"]:
         s["next"] = "human merges"
     else:
         s["next"] = "waiting on review"
+
+
+def blocked(s):
+    """"CI blocked: <why>" for s's checks GitHub never started, else ""."""
+    why = sorted({c.get("why") or "?" for c in (s.get("checks") or {}).get("blocked") or []})
+    return f"CI blocked: {', '.join(why)}" if why else ""
 
 
 def first_line(text):
@@ -306,9 +325,10 @@ def owner_marks(state, url):
 
 
 def no_checks(s, prev, now):
-    """A PR with no checks counts as green NO_CHECKS_S after its head was first read with none; prev is the
-    last read of it, now the read's time. Sets no_checks_since, kept while the head stays."""
-    if (s.get("checks") or {}).get("rollup") != "NONE":
+    """A PR with no checks, or only checks GitHub never started (BLOCKED), counts as green NO_CHECKS_S after its head
+    was first read so; prev is the last read of it, now the read's time. Sets no_checks_since, kept while the head
+    stays."""
+    if (s.get("checks") or {}).get("rollup") not in ("NONE", "BLOCKED"):
         return
     s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or \
         time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
@@ -474,7 +494,8 @@ def board(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
-            line = (f"{head} {pr_link(s)} ci={s['checks']['rollup']} review={s['review']} "
+            ci = s["checks"]["rollup"] + (f" ({blocked(s)})" if blocked(s) else "")
+            line = (f"{head} {pr_link(s)} ci={ci} review={s['review']} "
                     f"threads={len(s['threads'])} worker={worker} next: {nxt}")
         if state == "waiting_input" and not gone:
             group = "needs the human"
@@ -501,7 +522,10 @@ def show(s, task):
     checks = f"checks: {c['pass']} pass, {len(c['failed'])} fail"
     if c["failed"]:
         checks += f" ({', '.join(f['name'] for f in c['failed'])})"
-    lines.append(checks + f", {len(c['pending'])} pending")
+    checks += f", {len(c['pending'])} pending"
+    if blocked(s):
+        checks += f" · {blocked(s)} ({', '.join(b['name'] for b in c['blocked'])})"
+    lines.append(checks)
     review = f"review: {s['review']}"
     if s["requested"]:
         review += f" · requested: {', '.join(s['requested'])}"
