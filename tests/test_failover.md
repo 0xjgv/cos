@@ -75,6 +75,7 @@ with its transcript copied,
 no `rex-agents` and no pop-up;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief on its usage-cap dialog gets Enter on 1 alone, and moves once idle 120 s after it;
+a chief whose footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
 a chief whose pane has another program in front gets no Enter on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no key in either, and its transcript there stays as it was;
 a chief found through its ledger and through a link to it runs in one pane and moves;
@@ -130,6 +131,7 @@ A pass that dies just after the resume launches leaves the lead pending, so the 
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
 A chief whose reopen line brings nothing back within its 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
+A chief whose new Claude Code draws nothing for 5 s below the composer the old one left and the shell's echo of its reopen line is not moved: once its copy dialog shows, the pass asks the human about it and it stays pending.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.

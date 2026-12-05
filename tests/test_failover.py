@@ -786,6 +786,16 @@ class Chiefs(World):
         self.assertEqual(len(self.typed), 1)
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
+    def test_a_chief_whose_footer_is_its_status_line_and_its_mode_moves(self):
+        c = self.chief()
+        real = c.screen  # restart's footer: a status line, then the mode, each indented as Claude Code draws them
+        c.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n    Continuing automatically "
+                                          "at 2:34pm · Esc to cancel", "  Haiku 5.5 (low) cos [feat/x] 5306168  "
+                                          "personal\n  -- INSERT -- ⏵⏵ bypass permissions on")
+        self.assertIn(f"{RULE}\n  Haiku 5.5", c.screen())
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
     def test_a_chief_whose_pane_has_another_program_in_front_gets_no_enter_on_its_usage_cap_dialog(self):
         c = self.chief()
         c.dialog = "usage-cap-dialog"
@@ -1038,6 +1048,22 @@ class Copy(World):
         c.set("idle")
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+
+    def test_a_chief_whose_claude_code_draws_nothing_yet_below_the_old_composer_and_its_echoed_line_is_not_moved(self):
+        c = self.chief()
+        old, real, drawn = c.screen(), c.screen, []
+
+        def screen():  # its new Claude Code runs, and for 5 s draws nothing below what the old one and the shell left
+            if c.state != "claude" or not self.typed:
+                return real()
+            if not drawn:
+                drawn.append(self.t + 5)
+            return old + "% " + self.typed[-1] + "\n" if self.t < drawn[0] else real()
+        c.screen = screen
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)
