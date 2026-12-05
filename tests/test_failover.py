@@ -181,12 +181,16 @@ class Claude:
         self.set(status="idle")
 
     def set(self, status):
+        """Its registry entry with status, or, while either copy dialog shows, REGISTRY with its pid and conversation,
+        as Claude Code 2.1.337 writes it."""
         self.status = status
         reg = {"pid": self.pid, "sessionId": self.registered or self.sid, "name": self.name, "version": "2.1.334",
                "status": status,
                "statusUpdatedAt": int((self.w.t - self.idle_s) * 1000), "kind": "interactive"}
         if self.rc:
             reg["bridgeSessionId"] = "session_01abc"
+        if self.dialog in ("copy-dialog", "copy-confirm"):
+            reg = dict(REGISTRY, pid=self.pid, sessionId=self.registered or self.sid)
         path = self.w.config(self.account) / "sessions" / f"{self.pid}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(reg))
@@ -212,8 +216,7 @@ class Claude:
         self.dialog, self.cursor = dialog, int(dialog == "copy-confirm")
         self.arms = self.w.t + self.w.arm_s if dialog == "copy-confirm" else 0
         if dialog in ("copy-dialog", "copy-confirm"):
-            path = self.w.config(self.account) / "sessions" / f"{self.pid}.json"
-            path.write_text(json.dumps(dict(REGISTRY, pid=self.pid, sessionId=self.registered or self.sid)))
+            self.set(self.status)
 
     def by_hand(self, *rows):
         """The human picks each row that starts with one of rows, in turn: its cursor there, then Enter."""
@@ -1106,7 +1109,7 @@ class Copy(World):
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
         self.assertNotIn("moved", out)
         (ask,) = self.ledger_calls()
-        covers = f"{c.sid} default {self.work} {CAP} juan@corgea.com"  # its id, both accounts, its cap and login
+        covers = f"{c.sid} default {self.work} {CAP} juan@corgea.com 0"  # its id, accounts, cap, login, asks before
         key = "failover-copy:" + hashlib.sha256(covers.encode()).hexdigest()[:16]
         self.assertEqual(ask[:3] + ask[4:], ["ledger", "ask", "-", "--to", "human", "--as", "failover", "--json",
                                              "--key", key, "--option", failover.OPTIONS[0], "--option",
@@ -1188,19 +1191,24 @@ class Copy(World):
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
-    def test_a_confirmation_still_unarmed_after_its_reads_gets_no_key_nor_pop_up_and_its_keys_next_pass(self):
+    def test_a_confirmation_still_unarmed_after_start_s_ends_the_sequence_and_only_a_new_ask_confirms_it(self):
         c = self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
         popped = len(self.popups)  # the asker's
-        self.arm_s = 60
+        self.arm_s = 2 * restart.START_S
         self.decide("approve", "copy")
-        _, out = self.run_main("--auto")
+        _, first = self.run_main("--auto")
         self.assertEqual(new.keys, [("key", "down"), ("key", "down"), ("key", "enter")])
         self.assertEqual((self.popups[popped:], list(self.state_file()["pending"])), ([], [c.sid]))
-        self.assertIn(f"lead-1: waits: its confirm dialog shows no cursor row after {failover.ARM_READS} reads; no "
-                      "key", out)
         self.t = new.arms
+        _, out = self.run_main("--auto")
+        self.assertEqual(len(new.keys), 3, "armed now, and no key: its decision is spent")
+        self.assertIn(f"lead-1: waits: its pane does not show its confirm dialog with its cursor on a row within "
+                      f"{restart.START_S} s; no further key; ask #41's decision is spent, so cos asks the human again",
+                      first)
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        self.decide("approve", "copy", n=42)
         _, out = self.run_main("--auto")
         self.assertEqual(new.keys[3:], [("key", "up"), ("key", "enter")])
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
@@ -1352,35 +1360,173 @@ class Copy(World):
         self.assertIn(f"held_until={RESET}", self.ledger_calls()[-1])
         self.assertNotIn(c.sid, self.state_file()["pending"])
 
-    def test_a_screen_read_before_claude_code_redraws_after_enter_gets_no_key(self):
+    def test_a_frame_still_unredrawn_after_enter_ends_the_sequence_and_the_next_pass_presses_nothing_on_it(self):
         """Claude Code redraws its pane some time after Enter, and until then a read gives the screen Enter went to:
-        here past START_S after the Enter on the Copy row, then a STEP_S after the Enter on Continue. No key goes while
-        a read gives that screen; the pass that outwaits START_S sends nothing more, and the next one carries on."""
+        here for longer than two passes' START_S after the Enter on the Copy row. No key goes while a read gives that
+        screen; the pass that outwaits START_S sends nothing more and spends the decision; the next, the screen still
+        the one Enter went to, presses nothing and asks again; the human's copy on that ask then confirms."""
         self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
         self.decide("approve", "copy")
-        lags, drawn, sent = [restart.START_S + 5, restart.STEP_S], {"screen": "", "at": self.t}, []
+        drawn, sent = {"screen": "", "at": self.t}, []
 
         def read(pane):
             return drawn["screen"] if self.t < drawn["at"] else new.screen()
 
         def key(pane, name):
             sent.append((name, self.t < drawn["at"]))
-            if name == "enter":
-                drawn.update(screen=new.screen(), at=self.t + lags.pop(0))
+            if name == "enter" and not drawn["screen"]:
+                drawn.update(screen=new.screen(), at=self.t + 2 * restart.START_S + 5)
             new.key(name)
         with mock.patch.object(restart, "vt", read), mock.patch.object(restart, "screen", read), \
                 mock.patch.object(restart, "rex_key", key):
-            _, out = self.run_main("--auto")
+            _, first = self.run_main("--auto")
             self.assertEqual(sent, [("down", False), ("down", False), ("enter", False)])
-            self.assertIn("lead-1: waits: its copy dialog still shows its cursor on its copy row", out)
-            self.assertNotIn("moved", out)
-            self.t = drawn["at"]
             _, out = self.run_main("--auto")
-        self.assertEqual(sent[3:], [("up", False), ("enter", False)], "a key on a fresh read only")
+            self.assertLess(self.t, drawn["at"], "the frame Enter went to, still")
+            self.assertEqual(len(sent), 3)
+            self.assertIn(f"lead-1: waits: its pane does not show its confirm dialog with its cursor on a row within "
+                          f"{restart.START_S} s; no further key", first)
+            self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+            self.t = drawn["at"]
+            self.decide("approve", "copy", n=42)
+            _, out = self.run_main("--auto")
+        self.assertEqual(sent[3:], [("up", False), ("enter", False)])
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_stale_frame_after_enter_gets_no_key_through_a_check_that_cannot_read_the_pane(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        drawn, front, sent = {"screen": "", "at": self.t, "unread": False}, restart.front, []
+
+        def read(pane):  # the frame Enter went to, for 5 s after the Enter on the Copy row
+            return drawn["screen"] if self.t < drawn["at"] else new.screen()
+
+        def foreground(pane):  # the first check after that Enter cannot read the pane
+            if drawn["unread"]:
+                drawn["unread"] = False
+                return False, None
+            return front(pane)
+
+        def key(pane, name):
+            sent.append((name, self.t < drawn["at"]))
+            if name == "enter" and not drawn["screen"]:
+                drawn.update(screen=new.screen(), at=self.t + 5, unread=True)
+            new.key(name)
+        with mock.patch.object(restart, "vt", read), mock.patch.object(restart, "screen", read), \
+                mock.patch.object(restart, "front", foreground), mock.patch.object(restart, "rex_key", key):
+            self.run_main("--auto")
+        self.assertEqual([name for name, stale in sent if stale], [], "no key while the frame Enter went to shows")
+        self.assertNotIn("Go Back", new.picked)
+
+    def test_a_decision_is_spent_before_its_first_key_so_a_pass_that_dies_there_leaves_none_to_act_on(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+
+        def dies(pane, name):
+            raise KeyboardInterrupt
+        with mock.patch.object(restart, "rex_key", dies), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        self.assertEqual((self.state_file()["pending"][c.sid]["n"], new.keys), (None, []))
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [], "no key on the decision the dead pass spent")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        first, again = [x for x in self.ledger_calls() if x[1] == "ask"]
+        self.assertNotEqual(first[first.index("--key") + 1], again[again.index("--key") + 1])
+
+    def test_a_copy_sends_no_key_while_claude_code_registers_a_permission_prompt_behind_a_stale_confirmation(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.by_hand("Copy to")
+        self.t, new.cursor = new.arms, 0  # the human chose Continue; the pane still shows that frame
+        reg = dict(REGISTRY, pid=new.pid, sessionId=c.sid, waitingFor="permission prompt")
+        (self.config(self.work) / "sessions" / f"{new.pid}.json").write_text(json.dumps(reg))
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue"]))
+        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers its process as waiting for permission "
+                      "prompt, not waiting for its dialog; no key", out)
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, [x[1] for x in self.ledger_calls()]), ([], ["ask"]))
+        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers its process as waiting for permission "
+                      "prompt, not waiting for its dialog, so cos asks the human nothing yet", out)
+
+    def test_a_spent_copy_whose_account_write_failed_confirms_no_second_copy_once_its_process_reopens_the_first(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        os.environ["STUB_FAIL"] = "account="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn(f"lead-1: waits: it runs on ~/.claude-work, but ledger set account={self.work} failed", out)
+        keys = list(new.keys)
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), (keys, ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_a_spent_copy_registered_late_confirms_no_second_copy_once_its_process_reopens_the_first(self):
+        self.lag = True
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("Claude Code still registers it as the conversation it copied", out)
+        keys = list(new.keys)
+        new.registered, new.sid, new.log = None, c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")  # /resume of the conversation moved, in the same process: its copy dialog again
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), (keys, ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_an_open_ask_whose_session_ran_past_its_dialog_drives_no_copy_on_a_later_one(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane, ask #41 still open
+        os.environ["STUB_FAIL"] = "account="
+        self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        self.decide("approve", "copy")  # on ask #41, which asked about the copy the human made already
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_another_conversation_registered_mid_sequence_spends_the_decision_and_its_return_gets_a_new_ask(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        real = new.key
+
+        def key(name):  # /resume in the same process right after the first key: it registers another conversation
+            real(name)
+            new.registered = sid(77)
+            new.set(new.status)
+        new.key = key
+        self.decide("approve", "copy")
+        _, first = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([("key", "down")], []))
+        new.key, new.registered = real, None  # back on the conversation moved, on its copy dialog
+        new.set(new.status)
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [("key", "down")], "the decision on ask #41 is spent")
+        self.assertIn(f"lead-1: waits: Claude Code on ~/.claude-work registers its process as {sid(77)}, not {c.sid}, "
+                      "the conversation moved; no key; ask #41's decision is spent", first)
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        first, again = [x for x in self.ledger_calls() if x[1] == "ask"]
+        self.assertNotEqual(first[first.index("--key") + 1], again[again.index("--key") + 1])
 
     def test_a_hold_the_ledger_refuses_keeps_it_pending_and_the_next_pass_writes_it(self):
         c = self.lead(1)
@@ -1481,7 +1627,7 @@ class Copy(World):
         (ask,) = self.ledger_calls()
         self.assertIn("lead-1 (task t1), from default", ask[3])
         self.assertIn("lead-2 (task t2, https://github.com/o/r/pull/7), from default", ask[3])
-        both = hashlib.sha256("\n".join(sorted(f"{sid(n)} default {self.work} {CAP} juan@corgea.com"
+        both = hashlib.sha256("\n".join(sorted(f"{sid(n)} default {self.work} {CAP} juan@corgea.com 0"
                                                 for n in (1, 2))).encode())
         both = both.hexdigest()[:16]
         self.assertEqual(ask[ask.index("--key") + 1], f"failover-copy:{both}")
@@ -1522,7 +1668,7 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         answer = self.ledger_calls()[-1]
         self.assertEqual(answer[:3] + answer[4:], ["ledger", "answer", "41", "--as", "failover"])
-        self.assertIn("lead-1 runs on ~/.claude-work", answer[3])
+        self.assertIn("lead-1: it runs on ~/.claude-work", answer[3])
         self.assertEqual(new.keys, [])
         # Its branch ends with the cap it copied, which marks no account capped and pops up no one.
         self.assertEqual((self.state_file()["caps"], self.popups[1:]), ({"default": RESET}, []))
@@ -1598,6 +1744,9 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertEqual(new.keys, [], "the approval of ask #41 is spent")
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        first, again = [x for x in self.ledger_calls() if x[1] == "ask"]
+        self.assertNotEqual(first[first.index("--key") + 1], again[again.index("--key") + 1],
+                            "a new item: the ledger never hands back #41, whose question still reads as before")
 
     def test_an_open_ask_whose_process_resumed_another_conversation_is_answered_that_the_session_changed(self):
         self.lead(1)
@@ -1688,12 +1837,12 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"])
         self.assertIn("lead-1: waits: its confirm dialog copies it to other@corgea.com, not juan@corgea.com, which the "
-                      "human was asked about; no key", out)
+                      "human was asked about; no key; ask #41's decision is spent, so cos asks the human again", out)
         _, out = self.run_main("--auto")
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"])
-        self.assertIn("lead-1: waits: Claude Code would now copy it to other@corgea.com, not juan@corgea.com, so cos "
-                      "asks the human again", out)
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        again = [c for c in self.ledger_calls() if c[1] == "ask"][1]
+        self.assertIn("which Claude Code would copy it to as other@corgea.com", again[3])
 
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
         c = self.chief()
@@ -1838,17 +1987,6 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
         self.assertEqual(self.state_file()["pending"], {})
-
-    def test_a_queued_answer_to_an_ask_a_session_waits_on_again_is_not_sent(self):
-        c = self.lead(1)
-        self.run_main("--auto")
-        recs = self.state_file()
-        recs["answers"] = [{"ledger": str(self.ledger), "n": 41, "text": "cos failover: an earlier login's ask."}]
-        (self.state / ".sessions" / "failover.json").write_text(json.dumps(recs))
-        _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
-        self.assertEqual(([x[1] for x in self.ledger_calls()], self.state_file()["answers"]), (["ask"], []))
-        self.assertEqual(self.state_file()["pending"][c.sid]["n"], 41)
 
     def test_a_copy_the_human_makes_after_cos_asks_no_more_is_still_moved(self):
         c = self.lead(1)

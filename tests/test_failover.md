@@ -98,7 +98,7 @@ a chief whose pane shows no shell after `/exit` gets nothing typed, and the huma
 Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
 The pane model draws each probe screen byte for byte: the copy dialog on `Exit Claude Code` and on its Copy row, the confirmation just opened and then armed on `Go Back`, and after `Go Back` the copy dialog on `Exit Claude Code` again, which Claude Code's capture after it is too.
 On those screens a copy gets Down on `Exit Claude Code`, Down, Enter on the Copy row, no key on the unarmed confirmation, then Up on `Go Back` and Enter, and moves, the ask filed on the probe's registry entry with the process's pid and the conversation moved.
-A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<the hash of its id, both accounts, its cap's uuid and its login> --option wait:... --option copy:...`,
+A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<the hash of its id, both accounts, its cap's uuid, its login and the asks it had before, none> --option wait:... --option copy:...`,
 the text naming it,
 its task,
 both accounts,
@@ -126,9 +126,9 @@ picking `Exit Claude Code`,
 says it closed and resumes on `default` at its reset,
 and sets `held_until=<reset>` and `account=default` on its task while it still has the lead and owner it had at its move (`--if lead=lead-1 --if owner=<owner>`);
 a wait on a task given to another lead since its move picks `Exit Claude Code`, sets nothing, and says it holds nothing.
-Two leads on the dialog in one pass share one ask, keyed by the hash of both ids, accounts, caps and logins, that names each with its task and the one's PR, and an approve moves both.
+Two leads on the dialog in one pass share one ask, keyed by the hash of both ids, accounts, caps, logins and asks before, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
-A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered with what cos did, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
+A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered that it runs there, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
 A pane whose Claude Code another replaced after the ask, with another start, conversation and login, gets no key and no second ask: the pass says it is left alone, the human gets one pop-up naming it, its ledger and its pane, it leaves `pending`, and the pass after pops up nothing.
 With the human's wait read and a shell in front of the Claude Code asked about, which still runs behind it, the pass says another program is in front of it, and with ps unread that ps cannot read whether it still runs, with no key and no hold either way; once ps says it ended, the pass holds it.
 One whose pid runs another process from the first key on gets that Down alone and picks nothing, the pass saying its pane may run another process.
@@ -136,10 +136,10 @@ One whose cursor the human moves onto `Change login` after the read that showed 
 Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid and says it is left alone, and its open ask is answered with that.
 A copy dialog that names another login after the ask gets no key on the human's copy: the pass says so and files a new ask, #42, naming the new login under another key.
 One whose process resumes another conversation after the ask, with the same pid, start, pane and login, on that one's copy dialog, gets no key on the human's copy: the pass says ask #41 covers it no more and that Claude Code registers its process as that conversation, so it asks nothing;
-once it runs the conversation moved again, the pass sends no key and files ask #42.
+once it runs the conversation moved again, the pass sends no key and files ask #42 under another key than #41's, so a ledger that hands an open ask's number back for its key never gives #41 back.
 One whose ask is still open when its process resumes another conversation has that ask answered that the session changed, with no key.
 One whose process Claude Code on `~/.claude-work` does not register yet gets no ask, the pass saying so, and the pass after it registers files one; once that registration is gone again, the human's copy sends no key, the pass saying Claude Code registers no conversation for its process.
-A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names, and the next pass files ask #42.
+A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names and that the decision is spent, and the next pass files ask #42 naming that login.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
@@ -155,15 +155,19 @@ A lead first seen on the confirmation is asked about, naming the login its headi
 A wait on the confirmation, which a human opened by hand, reads it unarmed first with no key, then sends Enter on `Go Back` on the probe's armed screen and Enter on `Exit Claude Code` on its copy dialog, and holds it.
 When Claude Code redraws its pane only some time after Enter,
 every read until then giving the screen Enter went to,
-no key goes on such a read: a redraw that takes longer than `restart.START_S` after the Enter on the Copy row leaves that pass with no further key,
-saying its copy dialog still shows its cursor on its copy row,
-and not moved;
-the next pass, on the redrawn confirmation, sends Up and Enter on `Continue`, waits out its redraw, and moves it.
+no key goes on such a read: a redraw that takes longer than two passes' `restart.START_S` after the Enter on the Copy row leaves that pass with no further key,
+saying its pane does not show the confirmation with a cursor row;
+the next pass, the screen still the one Enter went to, sends no key and files ask #42, and the human's copy on it, once the confirmation is drawn, gets Up and Enter on `Continue` and moves it.
+With that screen shown for 5 s after the Enter on the Copy row and the first process check after it unable to read the pane, no key goes while that screen shows, so nothing picks `Go Back`.
+A decision is spent before its first key: a pass that dies at that key leaves `failover.json` with no ask on it, and the next pass sends no key and files ask #42 under another key.
+On a copy approved while its pane still shows the confirmation on `Continue`, which the human already chose, and Claude Code registers the process waiting for a permission prompt, no key goes: the pass names that registration, and the next files no ask while it lasts.
+A copy approved, keyed and run whose `account=` the ledger refused, or whose Claude Code still registers the id it was copied from, sends no key once its process resumes the conversation moved onto its copy dialog again: the next pass files ask #42.
+So does an open ask about a session the human then copied in its pane, once its process reopens that dialog and the human approves the old ask.
+One whose process registers another conversation right after the first key of an approved copy gets that Down alone, the pass saying so and that the decision is spent; once it runs the conversation moved again, the next pass sends no key and files ask #42 under another key.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.
 An answer to its ask the ledger refuses is kept in `failover.json` and sent again on the next pass, which drops it.
-A queued answer to an ask a pending session waits on again, as the ledger gives an open ask's number again for its key, is dropped unsent.
 While `rex-agents` cannot be read the pass fails, but the pop-up about an ask that failed goes again, a queued answer is sent, and `--dry-run` previews the pending lead and the queued answer.
 A pop-up about the ask that fails is tried again the next pass, and the one after pops up nothing.
 An asker running on `~/.claude-work` when the ask is filed pops up no one; once it exits, the next pass pops up the human once.
@@ -172,7 +176,8 @@ a bare approve picks `Exit Claude Code`.
 With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
 A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
 A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process pinned then, so once its pid runs another process the human's copy sends no key and it is left alone; one whose process ps cannot read when its pane is first listed gets no ask until it can.
-A confirmation still drawn with no `❯` after `failover.ARM_READS` reads gets no key after the Copy row's Enter: the pass says it shows no cursor row, nothing pops up, and it stays pending; once it shows its cursor, the next pass sends Up and Enter on `Continue` and moves it.
+A confirmation still drawn with no `❯` `restart.START_S` after the Copy row's Enter gets no further key: the pass says its pane does not show it with a cursor row and that the decision is spent, nothing pops up, and it stays pending;
+once it shows its cursor, the next pass sends no key and files ask #42, and the human's copy on that gets Up and Enter on `Continue` and moves it.
 A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
