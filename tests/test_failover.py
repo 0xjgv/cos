@@ -487,6 +487,32 @@ class Leads(World):
         self.assertTrue(side.exists(), "copied, never moved")
         self.assertEqual((moved / f"{c.sid}.jsonl").stat().st_mode & 0o777, 0o600, "as private as the original")
 
+    def test_a_file_named_as_its_conversation_beside_the_transcript_is_never_copied(self):
+        c = self.lead(1)
+        c.log.with_suffix("").write_text('{"type": "user", "uuid": "saved-elsewhere"}\n')  # a file, not its directory
+        _, out = self.run_main("--auto")
+        moved = Path(self.work) / "projects" / SLUG
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual((sha(moved / f"{c.sid}.jsonl"), (moved / c.sid).exists()), (sha(c.log), False))
+
+    def test_a_transcript_gone_once_the_lead_exits_resumes_nothing_on_an_earlier_copy_there(self):
+        c = self.lead(1)
+        there, earlier = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl", c.log.read_bytes()[:154]
+        there.parent.mkdir(parents=True)
+        there.write_bytes(earlier)  # an earlier copy: the original's first bytes
+        real = c.key
+
+        def key(name):  # its transcript is archived as it exits
+            real(name)
+            if c.state != "claude" and c.log.exists():
+                c.log.rename(c.log.with_name("archived.jsonl"))
+        c.key = key
+        _, out = self.run_main("--auto")
+        self.assertEqual((self.calls("rex-agents"), there.read_bytes()), ([], earlier))
+        self.assertIn(f"lead-1: failed: its transcript {c.log} is not a regular file, so cos copies nothing", out)
+        (text,) = self.popups
+        self.assertIn(f"its transcript {c.log} is not a regular file", text)
+
     def test_a_copy_over_a_file_holding_what_the_original_lacks_gets_no_exit_and_one_pop_up_naming_both(self):
         c = self.lead(1)
         side = c.log.with_suffix("") / "subagents" / "agent-1.jsonl"

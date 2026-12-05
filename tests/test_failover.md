@@ -40,6 +40,8 @@ Leads: a capped idle lead gets `/exit`, its transcript is copied to the next acc
 then `ledger set <task> --if lead=<its lead> --if owner=<its owner> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
+a file of that name beside the transcript, not a directory, is never copied, and the lead moves;
+a transcript archived as the lead exits, with an earlier copy of its first bytes there, gets no resume: the pass fails, saying it is not a regular file, the earlier copy stays as it was, and the human gets one pop-up saying so;
 a copy over a file there that holds what the original lacks, one in the directory beside its transcript, gets no `/exit` and no resume, leaves that file as it was, and pops up the human once per cap naming both files, the pass saying it waits;
 once that file is set aside it moves, overwriting the earlier copy of its transcript there, which held the original's first bytes;
 a file written there while it exits, after that check, is not overwritten either: the pass fails, naming both, with no resume and one pop-up;
