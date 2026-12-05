@@ -69,8 +69,8 @@ a new one), or whose rex-agents record names another than its registry, has its 
 from the registry of the process cos resumed, and nothing follows while it still names the one moved; then it takes the
 wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
 lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
-what is left, before any PR take drops a rebind whose task changed hands, and REBIND_S after the move the human gets one
-pop-up naming the task and what is stale.
+what is left, dropping first, before any PR take, a rebind whose task changed hands, and REBIND_S after the move the
+human gets one pop-up naming the task and what is stale.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -78,15 +78,16 @@ cap record cos acted on, its resets_at, the account it hit]}, "alerted": the ear
 its pane, null before), src and to (the accounts), at (the reset), uuid (the cap's), n (its ask, null before one),
 recipient (the login its copy dialog names, the one its ask names once filed, null before it showed), refiled (whether
 it was asked again after an ask closed with no decision), reached (whether the human got the pop-up about its ask),
-since (when it resumed there), told (whether the human got the pop-up to pick "Continue" by hand), lead and owner (a
-lead's task's at its move, which its hold needs), same (when a copied lead was first seen running under the id it was
-copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to send], "crowded": {session id: the reset of
-the cap whose pop-up about its panes went}, "rebind": {the moved lead's session id before its move: {kind, name, ledger,
-task, lead, owner, to, pid and start (its pending entry's), conv (claude-code:<the sessionId the registry of that
-process names, as the last pass read it>), since (when its move was confirmed), took (the PR whose wakes conv owns, null
-before), told (whether the human got its pop-up)}}}. A cap is known by its record's uuid, wherever it shows: a copy's
-branch ends with the cap it copied, and a fresh cap on the new account can carry the same reset. One cos moved a session
-for counts again only on the account it hit, for another session there, a fork that shares its record (acted)."""
+since (when it resumed there), told (whether the human got the pop-up to pick a confirmation's row by hand), lead and
+owner (a lead's task's at its move, which its hold, its account= and its rebind need), same (when a copied lead was
+first seen running under the id it was copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to
+send], "crowded": {session id: the reset of the cap whose pop-up about its panes went}, "rebind": {the moved lead's
+session id before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), conv
+(claude-code:<the sessionId the registry of that process names, as the last pass read it>), since (when its move was
+confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known
+by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account
+can carry the same reset. One cos moved a session for counts again only on the account it hit, for another session
+there, a fork that shares its record (acted)."""
 import collections
 import fcntl
 import hashlib
@@ -295,15 +296,14 @@ def guard(p):
 
 
 def landing(sid, p):
-    """What the pane of p, the session sid moved to p["to"], shows, by the process cos pins there: the first Claude
-    Code its pane runs after its resume, its pid and start set here once, while its registry under p["to"] names no
-    other conversation than sid (Claude Code may write it late). The process comes first, then the screen:
-    ("dialog", its Menu) while that process is its pane's foreground and one of DIALOGS shows; ("running", its
-    registry) while it runs under p["to"] with its composer at the screen's end (composer()); ("other", a pid) while another Claude Code is its
-    pane's foreground, or one runs another conversation before any was pinned; ("gone", None) once ps says the
-    pinned process ended, or, with none pinned yet, while no Claude Code is in front; ("unread", why) while Rex
-    cannot read its pane, ps cannot read that process, or another program is in front of it; else None (a screen cos
-    does not know)."""
+    """What the pane of p, the session sid moved to p["to"], shows, by the process cos pins there: the first Claude Code
+    its pane runs after its resume, its pid and start set here once, while its registry under p["to"] names no other
+    conversation than sid (Claude Code may write it late). The process comes first, then the screen: ("dialog", its
+    Menu) while that process is its pane's foreground and one of DIALOGS shows; ("running", its registry) while it runs
+    under p["to"] with its composer at the screen's end (composer()); ("other", a pid) while another Claude Code is its
+    pane's foreground, or one runs another conversation before any was pinned; ("gone", None) once ps says the pinned
+    process ended, or, with none pinned yet, while no Claude Code is in front; ("unread", why) while Rex cannot read its
+    pane, ps cannot read that process, or another program is in front of it; else None (a screen cos does not know)."""
     if not p["pane"]:
         return None
     read, pid = restart.front(p["pane"])
@@ -448,13 +448,13 @@ def finish(sid, p, reg, t, rebinds):
 def rebind(ledger, t, old, r, say):
     """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its pane runs since it left
     old, read each pass from the registry of the process cos resumed (r's pid and start) while it runs, and nothing
-    follows while that registry still names old. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch)
-    goes first: r["conv"] takes its wakes (PR.subscribe with take), checked by reading the PR's owner back, and
-    r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then,
-    once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe
-    only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it),
-    so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None
-    once done (and said), else why it waits."""
+    follows while that registry still names old. The PR its lead has (effects.lead_pr, recorded on its task or found
+    from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), checked by reading the PR's owner
+    back, and r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it
+    offline. Then, once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the
+    conversation, maybe only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos
+    start records it), so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on
+    the other. None once done (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
     r["conv"] = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
     new, why, url = r["conv"], [], r["took"]

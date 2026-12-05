@@ -1036,45 +1036,56 @@ HELP = (
             "(README's Account failover)",
             "an account is the default (no CLAUDE_CONFIG_DIR) or each ~/.claude-* directory holding .claude.json; a "
             "session is capped when its transcript's last reply is Claude Code's usage-limit error, never a 429 or 529",
-            "at a safe point (idle, its prompt empty) it types /exit, copies the transcript to the next account that is "
-            "not capped, and resumes the same conversation there: a lead with `rex-agents resume --env "
+            "at a safe point (idle, its prompt empty) it types /exit, copies the transcript to the next account that "
+            "is not capped, and resumes the same conversation there: a lead with `rex-agents resume --env "
             "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
             "a dialog is read only as the complete menu its pane's screen ends with, one ❯ at most (an earlier menu "
             "above it or a wrapped heading reads as none); a capped session on Claude Code's usage-cap dialog gets "
             "Enter only with its cursor on `1. Stop and wait for limit to reset` and its own process in front, then "
             "waits out the idle window; any other row gets no key and the pass says why",
-            "a conversation in more than one pane is not moved, with one pop-up per cap naming its panes",
-            "a session is pending from just before its resume launches until the process cos resumed runs there with "
-            "its prompt showing, and a pane Rex cannot read, or that runs another Claude Code or none yet, decides "
-            "nothing; on Claude Code's account-copy dialog or its confirmation it waits on one ask to the human per "
-            "ledger (key failover-copy:<hash>, options wait then copy, so the recommended one is wait), with a pop-up "
-            "each pass, until one went, while the asker is down, cannot be read or is capped: copy picks `Copy to "
-            "... and continue` and `Continue` for exactly the sessions and logins named, each key only to the "
-            "process asked about, read again before each, a login changed since gets a new ask; any other decision "
-            "of the human's (a bare approve too) `Exit Claude Code`, `Go Back` first on the confirmation, and `cos "
-            "revive --auto` resumes it on the account it left at its reset (a lead's held_until, written only while "
-            "its task has the lead and owner of its move, a chief's chief.json held, only while that names its "
-            "conversation; no resume path resumes it earlier); an ask anyone else closed is filed once more and acts "
-            "on nothing; `Change login` is never picked",
-            "a failed ledger set of account= or held_until keeps the session pending for the next pass (moved is said "
-            "only once account= is set), and an answer to an ask the ledger refused is sent again each pass",
-            "a confirmation drawn with no cursor row gets no key and you one pop-up to pick `Continue` in its pane "
+            "a conversation in more than one pane, counted across every session found, is not moved, with one "
+            "pop-up per cap naming its panes",
+            "a session is pending from just before its resume launches until the Claude Code cos pinned in its pane "
+            "(the first after the resume, by pid and start) runs there with its prompt the last thing on screen, and "
+            "is not moved again meanwhile; a pane Rex or ps cannot read, or that runs none yet or a shell in front of "
+            "that process, decides nothing, and one that runs another Claude Code is left alone after one pop-up; on "
+            "Claude Code's account-copy dialog or its confirmation it waits on one ask to the human per ledger, once a "
+            "lead's PR can be read (key failover-copy:<hash>, options wait then copy, so the recommended one is wait), "
+            "with a pop-up each pass, until one went, while the asker is down, cannot be read or is capped: copy picks "
+            "`Copy to ... and continue` and `Continue` for exactly the sessions, moves and logins named, each key only "
+            "to the pinned process, checked in front, then the screen read, then the key (a key the human presses "
+            "after that read reaches first), a login changed since gets a new ask; any other decision of the human's "
+            "(a bare approve too) `Exit Claude Code`, `Go Back` first on the confirmation, and `cos revive --auto` "
+            "resumes it on the account it left at its reset (a lead's held_until, written only while its task has the "
+            "lead and owner of its move, a chief's chief.json held, only while that names its conversation; no resume "
+            "path resumes it earlier, and a new lead or owner drops the hold); an ask anyone else closed is filed once "
+            "more for its sessions alone and acts on nothing, and one then running on its new account is still moved; "
+            "`Change login` is never picked",
+            "a failed ledger set of account= or held_until keeps the session pending for the next pass, past its day "
+            "too (moved is said only once account= is set, written only while the task has the lead and owner of "
+            "its move), and an answer to an ask the ledger refused is sent again each pass, dropped once a session "
+            "waits on that ask again",
+            "a confirmation drawn with no cursor row gets no key and you one pop-up, while its pane runs the pinned "
+            "process and it names the login asked about, to pick `Continue` in its pane, or `Go Back` on a wait "
             "(how Claude Code draws that cursor is unverified); a session still pending a day after its resume pops "
             "you up once and cos stops watching it",
             "a copied lead is moved once its pane's Claude Code registers the copy's id (or keeps the old one 2 "
-            "minutes); that conversation takes the wakes of the PR its lead has, recorded or found from its branch, at "
-            "once (PR.subscribe with take, its owner read back; no PR.decline), and its task's lead_conversation once "
-            "its rex-agents record names it; each pass retries what is left, and a day after the move pops you up "
-            "once if it is stale",
-            "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
-            "read again just before the signal (a failed signal records no move), and a fresh one opens beside its "
-            "chief (on any harness) on the next account, said moved once asker.json records it running there, "
+            "minutes); whenever the id it registers differs from the one moved or its rex-agents record's, that "
+            "conversation, read each pass from the pinned process's registry, takes the wakes of the PR its lead has, "
+            "recorded or found from its branch, at once (PR.subscribe with take, its owner read back; no PR.decline), "
+            "and its task's lead_conversation once its rex-agents record names it; each pass retries what is left, and "
+            "a day after the move pops you up once if it is stale; a task given to another lead drops it",
+            "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM only while asker.json "
+            "still records the asker found, its pid, start and conversation, read again just before the signal (a "
+            "failed signal records no move), and a fresh one opens beside its chief (on any harness) on the next "
+            "account, said moved once asker.json records it there and Claude Code there registers it, "
             "unless asker.json records another that runs: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do, the pending sessions' next steps by their asks and the rebinds and "
-            "answers left in its record included, and changes nothing; `--auto`, which `cos serve` runs each minute on "
-            "every machine unless `cos machine --write --auto-failover off` or COS_AUTO_FAILOVER=0 in its "
+            "answers left in its record included, and changes nothing; while rex-agents cannot be read a pass reads no "
+            "pane but still pops up about asks and sends the answers it keeps; `--auto`, which `cos serve` runs each "
+            "minute on every machine unless `cos machine --write --auto-failover off` or COS_AUTO_FAILOVER=0 in its "
             "environment, keeps its record in <state root>/.sessions/failover.json")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (

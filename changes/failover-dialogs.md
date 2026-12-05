@@ -15,17 +15,44 @@ and on a later pass chooses "Copy to … and continue" then "Continue" on the hu
 or "Exit Claude Code" on any other decision of the human's,
 a bare approve included,
 holding the session until its account resets;
-an ask anyone else closes is filed once more and acts on nothing.
-A failed `account=` or `held_until` write keeps the session pending for the next pass, and a failed answer to an ask is sent again.
-A conversation that runs in more than one pane is not moved, and the human gets one pop-up per cap naming its panes; a copy's branch, ending with the cap it copied, marks no account capped.
-Each key goes only to the process its pane ran when the ask was filed, read again before each key, and only while the dialog names the login the ask named, which a new ask covers once it changes; a pane Rex cannot read, or one another process runs, decides nothing.
-A confirmation drawn with no cursor row gets no key and the human one pop-up to pick "Continue" in its pane, and a session still pending a day after its resume gets one pop-up and is let go.
+an ask anyone else closes is filed once more, for its sessions alone, and acts on nothing, and a session that then runs on its new account is still moved.
+The ask waits until a lead's PR can be read, so it names the PR, and its key covers each session's accounts and cap, so a later move gets a new ask; a session pending on a move is not moved again until that resolves, a resume whose reply is lost included.
+A failed `account=` or `held_until` write keeps the session pending for the next pass, past its day too, and a failed answer to an ask is sent again, dropped once a session waits on that ask again.
+`account=` is written only while the task has the lead and owner it had at the move.
+A conversation that runs in more than one pane, counted across every session found, is not moved, and the human gets one pop-up per cap naming its panes; a copy's branch, ending with the cap it copied, marks no account capped, while a fork left on the capped account keeps its cap.
+Each key goes only to the Claude Code cos pinned in its pane after the resume,
+checked in front,
+then the screen read,
+then the key,
+with nothing in between (a key the human presses after that read reaches first),
+and only while the dialog names the login the ask named,
+which a new ask covers once it changes.
+A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
+A session is moved only once its prompt is the last thing on its screen.
+A confirmation drawn with no cursor row gets no key and the human one pop-up, while it runs that process and names the login asked about, to pick "Continue" in its pane, or "Go Back" on a wait, and a session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
-`cos revive --auto` resumes either on the account it left once that account resets, a lead only while its hold is unchanged and its conversation runs nowhere, clearing only the hold it read, and no resume path, a WAKE's included, resumes a held lead before then.
-`cos failover --dry-run` previews each pending session's next step by its ask, and each rebind and answer still to do, from `failover.json`.
-A capped asker is stopped and a fresh one opens beside its chief, on any harness, on the next account that is not capped, with no copy and no ask, its pid read again just before the signal, no move recorded when the signal fails, and moved only once `asker.json` records the fresh one running there;
+`cos revive --auto` resumes either on the account it left once that account resets,
+a lead only while its hold is unchanged and its conversation runs nowhere,
+clearing only the hold it read while the task keeps its lead,
+owner and account,
+and no resume path,
+a WAKE's or one by name with no conversation known included,
+resumes a held lead before then;
+a new lead or owner drops the hold.
+`cos failover --dry-run` previews each pending session's next step by its ask, and each rebind and answer still to do, from `failover.json`, and while `rex-agents status` fails a pass still pops up about asks and sends the answers it keeps.
+A capped asker is stopped and a fresh one opens beside its chief,
+on any harness,
+on the next account that is not capped,
+with no copy and no ask,
+only while `asker.json` still records the asker found (its pid, start and conversation, read again just before the signal),
+no move recorded when the signal fails,
+and moved only once `asker.json` records the fresh one there and Claude Code there registers it;
 `cos revive --auto` opens a dead asker on such an account too.
-A lead that continues as a new conversation stays pending until Claude Code registers the copy's id,
+A lead that continues as a new conversation stays pending until Claude Code registers the copy's id, or 2 minutes;
+its task follows the conversation the pinned process registers,
+read each pass,
+whenever that differs from the one moved or the rex-agents record's,
+set up before `account=` and dropped once the task changes hands,
 then takes the wakes of the PR its lead has,
 recorded or found from its branch,
 at once,

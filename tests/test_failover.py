@@ -1980,8 +1980,8 @@ class Askers(World):
             self.opened.append((ledger, block, cwd, config))
             if self.launches:
                 self.reused[301], on = "s", config if self.fresh_on == "asked" else self.fresh_on
-                (self.ledger / "asker.json").write_text(json.dumps({
-                    "procs": [{"pid": 301, "start": "s"}], "conv": "q2", "pane": "block:new", "cwd": cwd, "config": on}))
+                (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 301, "start": "s"}], "conv": "q2",
+                                                                    "pane": "block:new", "cwd": cwd, "config": on}))
                 if self.registers:
                     reg = self.config(on or "default") / "sessions" / "301.json"
                     reg.write_text(json.dumps({"pid": 301, "sessionId": "q2", "status": "idle"}))
