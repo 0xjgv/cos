@@ -34,15 +34,20 @@ CAP = "1ff4a0d0-bbcc-4fd1-a469-512232134bc4"  # its uuid
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 SLUG = "-tmp-proj"
 RULE = "─" * 80
-# Logs each call, and whether CLAUDE_CONFIG_DIR was in its environment at all; `ledger ask` prints the item it filed.
+# Logs each call, and whether CLAUDE_CONFIG_DIR was in its environment at all; `ledger ask` prints the item it filed,
+# #41 for the first and one more for each after it.
 STUB = """#!/usr/bin/env python3
 import json, os, sys
+try:
+    asked = sum(json.loads(line)["argv"][:2] == ["ledger", "ask"] for line in open(os.environ["STUB_LOG"]))
+except OSError:
+    asked = 0
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"argv": [os.path.basename(sys.argv[0]), *sys.argv[1:]],
                         "config": os.environ.get("CLAUDE_CONFIG_DIR"), "ledger": os.environ.get("LEDGER_DIR"),
                         "as": os.environ.get("CLAUDE_CODE_SESSION_ID")}) + "\\n")
 if sys.argv[1:2] == ["ask"]:
-    print(json.dumps({"seq": 41, "kind": "ask"}))
+    print(json.dumps({"seq": 41 + asked, "kind": "ask"}))
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
@@ -132,8 +137,10 @@ class Claude:
         self.idle_s, self.rc = 600, False  # how long its status has held; whether Remote Control is connected
         self.state = "claude"  # claude, shell, gone, or frozen (exited, its pane open with no shell)
         self.start = "s"  # its start as ps prints it
-        # The DIALOGS entry its pane shows over its prompt, the option row its ❯ is on, and each row Enter picked.
+        # The DIALOGS entry its pane shows over its prompt, the option row its ❯ is on, and each row Enter picked;
+        # the lines drawn above that dialog (an earlier one's, say), and its heading as drawn (None: as captured).
         self.dialog, self.cursor, self.picked = None, 0, []
+        self.above, self.heading = [], None
         self.listed = True  # whether rex-agents lists its pane
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": identities.owner_hash(CHIEF), "session": "session:s", "block": f"block:{pid}"}
@@ -163,8 +170,10 @@ class Claude:
         said = ["❯ hi", "  ⎿  You've hit your 5-hour limit · resets 2:34pm (Europe/Madrid)"]
         if self.dialog:
             at = self.rows()[self.cursor] if self.dialog != "copy-confirm" or self.w.confirm_cursor else None
-            return "\n".join(said + [("❯\xa0" if i == at else "  ") + line[2:] if i in self.rows() else line
-                                     for i, line in enumerate(DIALOGS[self.dialog])]) + "\n"
+            lines = [("❯\xa0" if i == at else "  ") + line[2:] if i in self.rows() else line
+                     for i, line in enumerate(DIALOGS[self.dialog])]
+            lines = (self.heading or lines[:1]) + lines[1:]
+            return "\n".join(said + self.above + lines).replace("juan@corgea.com", self.w.logins[self.dialog]) + "\n"
         return "\n".join(said + [RULE, "❯\xa0" + self.composer, RULE, "  ⚠ Usage limit reached · limit resets 2:34pm",
                                  "    Continuing automatically at 2:34pm · Esc to cancel"]) + "\n"
 
@@ -248,6 +257,8 @@ class World(unittest.TestCase):
         self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
         self.confirm_at = 0  # the row of the copy confirmation its cursor opens on: 0 Continue, 1 Go Back
         self.confirm_cursor = True  # whether the confirmation draws ❯ on its cursor row (its capture shows none)
+        # The login each dialog names as the one a copy goes to (its capture's: juan@corgea.com).
+        self.logins = {name: "juan@corgea.com" for name in DIALOGS}
         self.listed_late = False  # whether rex-agents lists a resumed lead's pane only once the test says so
         self.on_resume = None  # the dialog a session shows once it comes back on its new account
         self.unread = False  # whether every Rex read of a pane fails
@@ -457,9 +468,41 @@ class Leads(World):
                         (2, "3. Add funds to continue with usage credits")):
             c.cursor = at
             _, out = self.run_main("--auto")
-            self.assertIn(f"lead-1: waits: its usage-cap dialog's cursor row reads '❯ {row}', no row cos picks from; "
-                          "no key", out)
+            self.assertIn(f"lead-1: waits: its usage-cap dialog's cursor row reads '❯ {row}', and cos never moves that "
+                          "cursor; no key", out)
         self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
+
+    def test_an_earlier_usage_menu_above_its_copy_dialog_gets_no_enter(self):
+        c = self.lead(1)
+        c.dialog, c.cursor = "copy-dialog", 1  # on Change login
+        c.above = ["❯ 1. Stop and wait for limit to reset" if line.startswith("❯") else line
+                   for line in DIALOGS["usage-cap-dialog"]]
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
+        self.assertNotIn("answered its usage-cap dialog", out)
+
+    def test_a_wrapped_usage_heading_below_an_earlier_menu_gets_no_key(self):
+        c = self.lead(1)
+        c.dialog, c.cursor = "usage-cap-dialog", 2  # on Add funds
+        c.above = list(DIALOGS["usage-cap-dialog"])  # an earlier menu, its cursor drawn on 1
+        c.heading = ["What do you want", "to do?"]
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([], []))
+        self.assertNotIn("answered its usage-cap dialog", out)
+
+    def test_only_a_complete_menu_the_screen_ends_with_is_read_and_one_with_two_cursors_is_none(self):
+        c = self.lead(1)
+        c.dialog = "copy-dialog"
+        self.assertEqual(failover.dialog(c.pane), failover.Menu("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"))
+        screen = c.screen
+        c.screen = lambda: screen().replace("  Change login", "❯ Change login")
+        self.assertIsNone(failover.dialog(c.pane), "two cursor rows")
+        c.screen = lambda: screen() + "something else\n"
+        self.assertIsNone(failover.dialog(c.pane), "more after its rows")
+        c.screen = lambda: screen().replace("  Change login\n", "")
+        self.assertIsNone(failover.dialog(c.pane), "a row missing")
+        c.screen = lambda: screen().replace("This session belongs to another account", "This session belongs")
+        self.assertIsNone(failover.dialog(c.pane), "its heading wrapped")
 
     def test_transient_errors_move_nothing(self):
         a, b = self.lead(1, transcript="rate"), self.lead(2, transcript="overloaded")
@@ -669,6 +712,14 @@ class Chiefs(World):
         self.assertEqual(len(self.typed), 1)
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
+    def test_a_chief_whose_pane_has_another_program_in_front_gets_no_enter_on_its_usage_cap_dialog(self):
+        c = self.chief()
+        c.dialog = "usage-cap-dialog"
+        with mock.patch.object(restart, "front", lambda p: (True, 999)):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([], []))
+        self.assertIn(f"cos-x chief: waits: its pane's foreground is not its Claude Code (pid {c.pid}); no key", out)
+
     def test_a_chief_whose_human_is_typing_is_not_moved(self):
         c = self.chief()
         c.composer = "a reply half written"
@@ -777,12 +828,12 @@ class Copy(World):
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
         self.assertNotIn("moved", out)
         (ask,) = self.ledger_calls()
-        key = "failover-copy:" + hashlib.sha256(c.sid.encode()).hexdigest()[:16]
+        key = "failover-copy:" + hashlib.sha256(f"{c.sid} juan@corgea.com".encode()).hexdigest()[:16]
         self.assertEqual(ask[:3] + ask[4:], ["ledger", "ask", "-", "--to", "human", "--as", "failover", "--json",
                                              "--key", key, "--option", failover.OPTIONS[0], "--option",
                                              failover.OPTIONS[1]])
         self.assertIn("lead-1 (task t1), from default, capped until ", ask[3])
-        self.assertIn("to ~/.claude-work", ask[3])
+        self.assertIn("to ~/.claude-work, which Claude Code would copy it to as juan@corgea.com", ask[3])
         self.assertIn("including the files Claude read", ask[3])
         self.assertEqual((new.keys, new.picked, self.state_file()["pending"][c.sid]["n"]), ([], [], 41))
         _, out = self.run_main("--auto")
@@ -827,7 +878,8 @@ class Copy(World):
         (ask,) = self.ledger_calls()
         self.assertIn("lead-1 (task t1), from default", ask[3])
         self.assertIn("lead-2 (task t2, https://github.com/o/r/pull/7), from default", ask[3])
-        both = hashlib.sha256("\n".join(sorted([sid(1), sid(2)])).encode()).hexdigest()[:16]
+        both = hashlib.sha256("\n".join(sorted([f"{sid(1)} juan@corgea.com", f"{sid(2)} juan@corgea.com"])).encode())
+        both = both.hexdigest()[:16]
         self.assertEqual(ask[ask.index("--key") + 1], f"failover-copy:{both}")
         for name in ("lead-1", "lead-2"):
             self.assertIn(f"{name}: waits on the human's copy decision (ask #41)", out)
@@ -880,6 +932,62 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
         self.assertEqual(new.keys, [])
+
+    def test_a_process_that_replaces_the_one_asked_about_between_keys_gets_no_further_key(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        real = new.key
+
+        def key(name):  # its pid runs another process from the first key on
+            real(name)
+            new.start = "a later start"
+        new.key = key
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([("key", "down")], []))
+        self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
+
+    def test_another_process_at_its_prompt_after_the_ask_is_not_moved(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.dialog, new.start = None, "a later start"  # another Claude Code there, past the dialog
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: its pane runs another Claude Code (pid {new.pid}) than the one cos resumed or "
+                      "asked the human about", out)
+        self.assertEqual((list(self.state_file()["pending"]), len(self.ledger_calls())), ([c.sid], 1))
+
+    def test_a_login_that_changes_after_the_ask_gets_no_key_and_a_new_ask_naming_it(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.logins["copy-dialog"] = "other@corgea.com"
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], []))
+        self.assertIn("lead-1: waits: Claude Code would now copy it to other@corgea.com, not juan@corgea.com, so cos "
+                      "asks the human again", out)
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        first, again = [c for c in self.ledger_calls() if c[1] == "ask"]
+        self.assertIn("which Claude Code would copy it to as other@corgea.com", again[3])
+        self.assertNotEqual(first[first.index("--key") + 1], again[again.index("--key") + 1])
+
+    def test_a_confirmation_naming_another_login_than_its_copy_row_gets_no_enter(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.logins["copy-confirm"] = "other@corgea.com"
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"])
+        self.assertIn("lead-1: waits: its confirm dialog copies it to other@corgea.com, not juan@corgea.com, which the "
+                      "human was asked about; no key", out)
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"])
+        self.assertIn("lead-1: waits: Claude Code would now copy it to other@corgea.com, not juan@corgea.com, so cos "
+                      "asks the human again", out)
 
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
         c = self.chief()
@@ -1176,11 +1284,10 @@ class Askers(World):
         (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 300, "start": "s"}], "conv": "q",
                                                             "pane": "block:300", "cwd": "/repo", "config": None}))
         self.signals, self.opened, self.exits = [], [], True
-        real = os.kill
 
         def kill(pid, sig):
             if pid != 300:
-                return real(pid, sig)
+                raise AssertionError(f"os.kill({pid}, {sig}): no process here but the asker's, pid 300, may be signalled")
             self.signals.append(sig)
             if self.exits:
                 (self.config("default") / "sessions" / "300.json").unlink()
@@ -1207,6 +1314,32 @@ class Askers(World):
         self.assertEqual((self.calls("ledger"), self.calls("rex-agents"), self.popups), ([], [], []), "no ask")
         self.assertFalse((Path(self.work) / "projects").exists(), "no transcript copied")
         self.assertEqual(self.state_file()["pending"], {})
+
+    def test_one_whose_pid_another_process_takes_while_its_move_is_saved_gets_no_signal(self):
+        self.asker.set("shell")
+        real = revive.os.replace
+
+        def replace(src, dst):  # the asker exits and its pid is reused while failover.json is written
+            real(src, dst)
+            if Path(dst).name == "failover.json" and self.asker.sid in json.loads(Path(dst).read_text())["moved"]:
+                self.asker.start = "a later start"
+        with mock.patch.object(revive.os, "replace", replace):
+            code, out = self.run_main("--auto")
+        self.assertEqual((code, self.signals, self.opened), (0, [], []))
+        self.assertIn("cos-x asker: waits: no SIGTERM went: pid 300 no longer runs the process asker.json records", out)
+        self.assertNotIn("moved", out)
+        self.assertEqual(self.state_file()["moved"], {})
+
+    def test_one_whose_signal_fails_is_not_recorded_moved(self):
+        self.asker.set("shell")
+
+        def gone(pid, sig):
+            raise ProcessLookupError(3, "No such process")
+        with mock.patch.object(os, "kill", gone):
+            code, out = self.run_main("--auto")
+        self.assertEqual((code, self.opened, self.state_file()["moved"]), (0, [], {}))
+        self.assertIn("cos-x asker: waits: no SIGTERM went: [Errno 3] No such process", out)
+        self.assertNotIn("moved", out)
 
     def test_one_that_outlives_its_sigterm_pops_up_the_human_and_opens_nothing(self):
         self.exits = False

@@ -15,11 +15,12 @@ each error record verbatim,
 and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
-the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks.
+the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks;
+when the test says so, it draws other lines above the dialog (an earlier menu), its heading wrapped, or another login than the capture's in the copy row or the confirmation.
 When the test says so, the confirmation draws no `❯` on its cursor row, as its capture shows, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), and `rex-agents` lists a resumed lead's pane only from a later pass.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
-`ledger ask` prints the item it filed, #41.
+`ledger ask` prints the item it filed, #41 for the first and one more for each after it.
 Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
 the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
@@ -37,7 +38,10 @@ the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
 a lead whose pane shows the usage-cap dialog with its cursor on 1 gets Enter alone, which picks `1. Stop and wait for limit to reset`, and the pass says it answered it;
 it then waits out restart-stale's 120 s from that answer, and the pass after moves it;
-with the cursor on 2 or 3 it gets no key, and the pass names the cursor row;
+with the cursor on 2 or 3 it gets no key, and the pass names the cursor row and that cos never moves it;
+with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key, so nothing picks `Change login`, and no answer is reported;
+with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key, so nothing picks `Add funds`;
+a copy dialog at the screen's end reads as its name, its cursor row and its login, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
 three capped at once, one busy, each move once to the same account across two passes, while the two moved first read their copied cap and it counts for neither account;
 with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
 a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;
@@ -58,6 +62,7 @@ with its transcript copied,
 no `rex-agents` and no pop-up;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief on its usage-cap dialog gets Enter on 1 alone, and moves once idle 120 s after it;
+a chief whose pane has another program in front gets no Enter on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 a chief whose human has text in its prompt gets no key;
 a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
 a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;
@@ -67,10 +72,11 @@ a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.
 Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
-A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<its id's hash> --option copy:... --option wait:...`,
+A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<the hash of its id and login> --option wait:... --option copy:...`,
 the text naming it,
 its task,
 both accounts,
+the login Claude Code would copy it to,
 the reset and that copying shares the files Claude read,
 says it waits on that ask,
 and records the ask's number;
@@ -87,10 +93,14 @@ since the decision closed the ask,
 and pops up no one but about the asker;
 its copy is a new conversation whose transcript still ends with the cap it left, which counts for no account on the pass after.
 On a `wait` with its cursor on `Change login`, the pass sends Up and Enter, picking `Exit Claude Code`, says it closed and resumes on `default` at its reset, and sets `held_until=<reset>` and `account=default` on its task.
-Two leads on the dialog in one pass share one ask, keyed by both ids' hash, that names each with its task and the one's PR, and an approve moves both.
+Two leads on the dialog in one pass share one ask, keyed by the hash of both ids and logins, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, and its ask, still open, is answered with what cos did.
 A pane whose Claude Code has another start than the one asked about gets no key.
+One whose pid runs another process from the first key on gets that Down alone and picks nothing, the pass saying its pane may run another process.
+Another Claude Code at its prompt in the pane after the ask is not moved: the pass names its pid, and the session stays pending with its one ask.
+A copy dialog that names another login after the ask gets no key on the human's copy: the pass says so and files a new ask, #42, naming the new login under another key.
+A confirmation that names another login than the copy row gets no Enter after the copy row's: the pass says which login it names, and the next pass asks the human again.
 The ask's options are `wait`, then `copy`, so the asker's question recommends `wait` and nothing marks `copy`, and its text says that only choosing `copy` copies and that any other answer, a bare approve or a reject included, keeps them closed until the account each left resets;
 a bare approve picks `Exit Claude Code`.
 With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
@@ -122,3 +132,6 @@ Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
 One that outlives its SIGTERM for 30 s pops up the human, opens nothing, and fails the pass.
 One whose fresh asker `asker.open_pane` reports running already (another asker that `asker.json` records) is said to be stopped with none opened on `~/.claude-work`, never "moved" or a block `None`.
+One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
+One whose SIGTERM fails (no such process) records no move and opens nothing.
+The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.

@@ -14,18 +14,25 @@ asker's conversation holds only dialogs, so it is not resumed: once its status r
 `cos asker --wait` keeps a background shell for good) it gets SIGTERM, and a fresh asker opens on the next account
 beside its chief (swap).
 
-A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to reset",
-and no key on any other row (DIALOGS); its idle window then starts over. A resumed session is pending until it runs on
-its new account with its prompt showing, and only then moved; while Rex cannot read its pane, nothing is decided.
+A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on
+one at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no
+dialog, so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for
+limit to reset", and only while its pane's foreground is that session's process; no key on any other row, whose
+cursor cos never moves. Its idle window then starts over. A resumed session is pending until the Claude Code cos
+resumed there (the one the human was asked about, once asked) runs on its new account with its prompt showing, and
+only then moved; while Rex cannot read its pane, or another process runs there, nothing is decided.
 Where Claude Code shows its account-copy dialog instead ("This session belongs to another account"), the pass files
-one ask to the human per ledger, naming every session it found so, keyed failover-copy:<hash of their ids>, its
+one ask to the human per ledger, naming every session it found so and the login Claude Code would copy each to,
+keyed failover-copy:<hash of their ids and logins>, its
 options wait and then copy (the first is the one cos queue recommends), and pops up the human too while the ledger's
 asker is down, cannot be read or is capped. A later pass reads the human's decision from the ledger: copy picks
 "Copy to ... and continue", then "Continue" on its confirmation, and the session is moved once it runs there; any
 other, a bare approve included, picks "Exit Claude Code", and cos revive --auto resumes it on the account it left
 once that resets (held_until on a lead's task, held in a chief's chief.json). Each key goes only once a fresh read
-shows that dialog with its cursor on a row DIALOGS names, and only to the process the human was asked about (the pid
-and start its pane ran when the ask was filed; no ask while ps cannot read them); "Change login" is never picked. A
+shows that dialog with its cursor on a row, only to the process the human was asked about (the pid and start its pane
+ran when the ask was filed, checked again before each key; no ask while ps cannot read them), and only while the
+copy names the login the ask named: a session whose copy names another is asked about again, its old ask answered
+once none of its sessions waits on it. "Change login" is never picked. A
 confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up to pick "Continue" in its
 pane. A session that runs there with no dialog (the human answered in its pane) is moved; one whose pane runs no
 Claude Code is left alone. One still pending PENDING_S after its resume is let go once the human got one pop-up
@@ -39,11 +46,13 @@ Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at},
 the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null, "pending":
 {session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code its pane ran when its
 ask was filed, before that the last pass read, null for none), src and to (the accounts), at (the reset), uuid (the
-cap's), n (its ask, null before one), since (when it resumed there), told (whether the human got the pop-up to pick
-"Continue" by hand)}},
+cap's), n (its ask, null before one), recipient (the login its copy dialog names, the one its ask names once filed,
+null before it showed), since (when it resumed there), told (whether the human got the pop-up to pick "Continue" by
+hand)}},
 "rebind": {the moved lead's session id before its move: {name, ledger, task, conv (claude-code:<the registry
 sessionId of the Claude Code its pane runs since>), since (when its move was confirmed)}}}: the uuid, since a fresh cap
 on the new account can carry the same reset as the copied one."""
+import collections
 import fcntl
 import hashlib
 import json
@@ -73,20 +82,29 @@ from revive import now, popup
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
-# The dialogs Claude Code shows in a session's pane that cos answers. shows: the lines that tell it, the first its
-# heading (its cursor row is the first ❯ row below the last line that reads it); rows: the rows cos knows, in screen
-# order, each its exact text or a (prefix, suffix) pair; picks: the row cos picks for each answer it gives. A row no
-# answer names is never picked, and the cursor moves only between the rows named, so the usage cap's 3, which spends
-# money, is never reached: its cursor must already be on 1.
+# The dialogs Claude Code shows in a session's pane that cos answers, each read only as the menu its screen ends with
+# (dialog()). head: its heading; rows: every row it draws, in screen order; each text exact or a (prefix, suffix) pair
+# around a part that varies; picks: the row cos picks for each answer it gives; moves: whether cos moves its cursor
+# (a row at a time) to that row; recipient: what names the login a copy goes to, its heading or one of its rows. A row
+# no answer names is never picked, and the usage cap's cursor never moves, so its 3, which spends money, is never
+# reached: its cursor must already be on 1.
 DIALOGS = {
-    "usage-cap": {"shows": ("What do you want to do?", "Stop and wait for limit to reset"),
-                  "rows": {"stop": "1. Stop and wait for limit to reset"}, "picks": {"stop": "stop"}},
-    "copy": {"shows": ("This session belongs to another account",),
+    "usage-cap": {"head": "What do you want to do?",
+                  "rows": {"stop": "1. Stop and wait for limit to reset",
+                           "later": ("2. Wait here, then continue automatically at ", ""),
+                           "funds": "3. Add funds to continue with usage credits"},
+                  "picks": {"stop": "stop"}, "moves": False},
+    "copy": {"head": "This session belongs to another account",
              "rows": {"exit": "Exit Claude Code", "login": "Change login", "copy": ("Copy to ", " and continue")},
-             "picks": {"copy": "copy", "wait": "exit"}},
-    "confirm": {"shows": ("Copy this session to",), "rows": {"continue": "Continue", "back": "Go Back"},
-                "picks": {"copy": "continue"}},
+             "picks": {"copy": "copy", "wait": "exit"}, "moves": True, "recipient": "copy"},
+    "confirm": {"head": ("Copy this session to ", "?"), "rows": {"continue": "Continue", "back": "Go Back"},
+                "picks": {"copy": "continue"}, "moves": True, "recipient": "head"},
 }
+FOOTERS = ("Enter to confirm · Esc to cancel",)  # what may follow a dialog's rows, besides blank lines
+BODY = 6  # the most lines between a dialog's heading and its first row: its body, wrapped
+# A dialog as dialog() reads it: its DIALOGS name, the row its cursor is on (None while no row shows ❯), that row as
+# drawn ("" for none), and the login it copies to (None for the usage cap).
+Menu = collections.namedtuple("Menu", "name at cursor recipient")
 COPY_KEY = "failover-copy:"  # the key prefix of the human's copy decision, then a hash of the sessions it covers
 # wait first: cos queue, cos side and the asker recommend an ask's first option, and Enter takes it.
 OPTIONS = ["wait: close them; each resumes on the account it left once that resets",
@@ -150,65 +168,96 @@ def when(at):
 
 
 def dialog(pane):
-    """(name, cursor row, rows) of the DIALOGS entry the pane shows, read without its dim runs (restart.undim) and with
-    each no-break space a space: its cursor row stripped ("" when none shows), and the names of its rows that show as
-    lines of their own with no cursor, in screen order; None when it shows none."""
-    lines = restart.undim(restart.vt(pane)).replace("\xa0", " ").splitlines()
+    """The DIALOGS menu the pane's screen ends with, as a Menu, read without its dim runs (restart.undim) and with each
+    no-break space a space: past blank lines and its footer, the last lines are each of its rows, in order, with ❯ on
+    one at most, and its heading stands at most BODY lines above them, with no ❯ and no footer between. None while
+    the screen ends with no such menu: none shows, the one at its end is incomplete or ambiguous, or its heading
+    wrapped; a menu higher up, an earlier one, is never read."""
+    lines = [x.strip() for x in restart.undim(restart.vt(pane)).replace("\xa0", " ").splitlines()]
+    while lines and (not lines[-1] or lines[-1] in FOOTERS):
+        lines.pop()
+    mark = restart.PROMPT + " "
     for name, d in DIALOGS.items():
-        head = max((i for i, line in enumerate(lines) if d["shows"][0] in line), default=None)
-        if head is not None and all(any(sign in line for line in lines[head:]) for sign in d["shows"][1:]):
-            below = [x.strip() for x in lines[head + 1:]]
-            return (name, next((x for x in below if x.startswith(restart.PROMPT)), ""),
-                    tuple(filter(None, (named(name, x) for x in below))))
+        names = list(d["rows"])
+        if len(lines) <= len(names):
+            continue
+        rows, above = lines[-len(names):], lines[-len(names) - 1::-1][:BODY + 1]
+        cursors = [i for i, x in enumerate(rows) if x.startswith(mark)]
+        middles = [fit(d["rows"][r], x[len(mark):] if i in cursors else x) for i, (r, x) in enumerate(zip(names, rows))]
+        head = next((i for i, x in enumerate(above) if fit(d["head"], x) is not None), None)
+        if None in middles or len(cursors) > 1 or head is None \
+                or any(x.startswith(restart.PROMPT) or x in FOOTERS for x in above[:head]):
+            continue
+        where = d.get("recipient")
+        recipient = fit(d["head"], above[head]) if where == "head" else middles[names.index(where)] if where else None
+        return Menu(name, names[cursors[0]] if cursors else None, rows[cursors[0]] if cursors else "", recipient)
     return None
 
 
-def named(name, text):
-    """The name of DIALOGS[name]'s row that text reads exactly, else None."""
-    return next((r for r, want in DIALOGS[name]["rows"].items() if (
-        text == want if isinstance(want, str) else text.startswith(want[0]) and text.endswith(want[1]))), None)
+def fit(want, text):
+    """The part of text that varies where want, a DIALOGS text, has one, "" where text is want exactly, else None."""
+    if isinstance(want, str):
+        return "" if text == want else None
+    head, tail = want
+    middle = text[len(head):len(text) - len(tail)] if text.startswith(head) and text.endswith(tail) else ""
+    return middle or None
 
 
-def row(name, cursor):
-    """The name of DIALOGS[name]'s row that the cursor row reads exactly (❯, a space, the row), else None."""
-    mark = restart.PROMPT + " "
-    return named(name, cursor[len(mark):]) if cursor.startswith(mark) else None
+def same(pane, pid, start):
+    """Whether the pane's foreground is pid and pid is still the process that started at start."""
+    return bool(start) and restart.foreground(pane) == pid and restart.alive(pid, start)
 
 
-def answer(pane, name, choice):
-    """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), then
-    Enter, each key only once a fresh read shows that dialog with its cursor on a row named there. None once Enter
-    went, else why no further key went."""
-    rows, want = list(DIALOGS[name]["rows"]), DIALOGS[name]["picks"].get(choice)
+def answer(pane, name, choice, check):
+    """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), where
+    that dialog's moves allows, then Enter. Each key goes only once a fresh read shows that dialog with its cursor on
+    a row and check(that Menu) is None: the pane still runs the process cos read, and a copy still names the login the
+    human was asked about. None once Enter went, else why no further key went."""
+    d = DIALOGS[name]
+    rows, want = list(d["rows"]), d["picks"].get(choice)
     if want is None:
         return f"cos picks nothing in its {name} dialog for {choice}; no key"
     for _ in range(2 * len(rows)):
         shown = dialog(pane)
-        if not shown or shown[0] != name:
+        if not shown or shown.name != name:
             return f"its pane no longer shows its {name} dialog"
-        if not shown[1]:
+        why = check(shown)
+        if why:
+            return why
+        if shown.at is None:
             return f"its {name} dialog shows no cursor row; no key"
-        at = row(name, shown[1])
-        if at is None:
-            return f"its {name} dialog's cursor row reads {shown[1]!r}, no row cos picks from; no key"
-        if at == want:
+        if shown.at == want:
             restart.rex_key(pane, "enter")
             return None
-        restart.rex_key(pane, "down" if rows.index(want) > rows.index(at) else "up")
+        if not d["moves"]:
+            return f"its {name} dialog's cursor row reads {shown.cursor!r}, and cos never moves that cursor; no key"
+        restart.rex_key(pane, "down" if rows.index(want) > rows.index(shown.at) else "up")
         restart.sleep(restart.STEP_S)
     return f"its {name} dialog's cursor did not reach its row in {2 * len(rows)} keys"
 
 
+def guard(p, shown):
+    """Why no key may go to p's pane while it shows shown, a Menu, else None: its pane runs another process than the
+    one p records, or a copy names another login than p's recipient, the one the human was asked about."""
+    if not same(p["pane"], p["pid"], p["start"]):
+        return "its pane may run another process than the one the human was asked about; no key"
+    if DIALOGS[shown.name].get("recipient") and shown.recipient != p["recipient"]:
+        return (f"its {shown.name} dialog copies it to {shown.recipient}, not {p['recipient']}, which the human was "
+                "asked about; no key")
+    return None
+
+
 def landing(p):
-    """What the pane of p, a session moved to p["to"], shows: ("dialog", name) while one of DIALOGS does, ("running",
-    its registry) once a Claude Code there runs under that account with its prompt showing, ("gone", None) while no
-    Claude Code is its pane's foreground, ("unread", None) while Rex cannot read its pane, else None (one starting, or
-    on a dialog cos does not know)."""
+    """What the pane of p, a session moved to p["to"], shows: ("dialog", its Menu) while one of DIALOGS does,
+    ("running", its registry) once the Claude Code p records (its pid and start) runs there under that account with
+    its prompt showing, ("other", its pid) while another Claude Code is its pane's foreground, ("gone", None) while
+    none is, ("unread", None) while Rex cannot read its pane, else None (one starting, or on a dialog cos does not
+    know)."""
     if not p["pane"]:
         return None
     shown = dialog(p["pane"])
     if shown:
-        return "dialog", shown[0]
+        return "dialog", shown
     read, pid = restart.front(p["pane"])
     if not read:  # no decision, unless rex-agents lists a lead's pane no more: Rex closed it with its process
         live = effects.live_workers() if p["kind"] == "lead" else None
@@ -216,24 +265,36 @@ def landing(p):
             return "unread", None
     if pid is None:
         return "gone", None
+    if pid != p["pid"] or not restart.alive(pid, p["start"]):
+        return "other", pid
     reg = restart.registry(pid, str(home(p["to"])))
     return ("running", reg) if reg and restart.prompt_line(restart.screen(p["pane"])) is not None else None
 
 
+def observe(p):
+    """landing(p), p's pid and start read again from its pane first while it has no ask: an ask is about the process
+    its pane runs when it is filed, and before one, about whatever cos resumed there."""
+    if p["pane"] and not p["n"]:
+        p["pid"] = restart.foreground(p["pane"])
+        p["start"] = p["pid"] and identities.lstart(p["pid"]) or None
+    return landing(p)
+
+
 def shows(p, *states):
-    """landing(p) when its state is one of states, else None."""
-    got = landing(p)
+    """observe(p) when its state is one of states, else None."""
+    got = observe(p)
     return got if got and got[0] in states else None
 
 
 def drive(p, choice):
     """Answers each dialog p's pane shows with choice, the copy dialog and then its confirmation, waiting after each
-    Enter for the screen to change: None once one shows no more, else why no further key went."""
+    Enter for the screen to change, each key guarded (guard()): None once one shows no more, else why no further key
+    went."""
     for _ in range(len(DIALOGS)):
         got = landing(p)
         if not got or got[0] != "dialog":
             return None
-        why = answer(p["pane"], got[1], choice)
+        why = answer(p["pane"], got[1].name, choice, lambda shown: guard(p, shown))
         if why:
             return why
         restart.until(lambda: landing(p) != got, restart.START_S)
@@ -259,19 +320,21 @@ def decided(ledger, n):
 
 def ask(ledger, group):
     """Files the human's one copy decision on the pending sessions in group, (session id, record, task or None), all
-    in ledger: (its number, None), else (None, why). Its key covers exactly those sessions, so filing it again while
-    it is open finds it."""
+    in ledger: (its number, None), else (None, why). Its key covers exactly those sessions and the login each would be
+    copied to, so filing it again while it is open finds it, and a login that changed gets a new one."""
     named = []
     for _, p, t in group:
         where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", ((t or {}).get("fields") or {}).get("pr"))))
-        named.append(p["name"] + (f" ({where})" if where else "")
-                     + f", from {short(p['src'])}, capped until {when(p['at'])}, to {short(p['to'])}")
+        named.append(p["name"] + (f" ({where})" if where else "") + f", from {short(p['src'])}, capped until "
+                     f"{when(p['at'])}, to {short(p['to'])}, which Claude Code would copy it to as {p['recipient']}")
     text = ("cos failover: these sessions hit their Claude account's usage cap and cos moved them to another account, "
             "where Claude Code asks before it continues them: " + "; ".join(named) + ". Copying a session there shares "
             "its conversation's history, including the files Claude read, with that account. Only choosing copy "
             "copies them; any other answer, a bare approve or a reject included, keeps them closed until the account "
-            "each left resets, and cos revive then resumes each there. copy covers exactly the sessions named.")
-    key = COPY_KEY + hashlib.sha256("\n".join(sorted(sid for sid, _, _ in group)).encode()).hexdigest()[:16]
+            "each left resets, and cos revive then resumes each there. copy covers exactly the sessions named, each "
+            "to the login named.")
+    covers = sorted(f"{sid} {p['recipient']}" for sid, p, _ in group)
+    key = COPY_KEY + hashlib.sha256("\n".join(covers).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "human", "--as", "failover", "--json", "--key", key,
                                *(a for o in OPTIONS for a in ("--option", o)), env=dict(os.environ, LEDGER_DIR=ledger),
                                timeout=20)
@@ -390,10 +453,12 @@ def hold(p):
     return None
 
 
-def step(sid, p, boards, asks, moved, rebinds):
+def step(sid, p, boards, asks, done, moved, rebinds):
     """Takes the pending session sid, p, a step on (the module docstring's pending): (what cos did, whether that
     failed) once it waits no more, else (None, False), having said why it waits. One on the copy dialog with no ask yet
-    joins asks, under its ledger, for settle to file. boards: each ledger's board, as this pass read it."""
+    joins asks, under its ledger, for settle to file; one whose copy dialog names another login than its ask did
+    leaves that ask, noted in done for settle to answer, and is asked about again. boards: each ledger's board, as this
+    pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t = None
     if p["kind"] == "lead":
@@ -406,19 +471,23 @@ def step(sid, p, boards, asks, moved, rebinds):
         if not p["pane"] and t:  # its pane was not listed yet when it resumed
             mine = effects.lead_panes(t, effects.live_workers() or [])[1]
             p["pane"] = mine[0] if len(mine) == 1 else None
-    if p["pane"] and not p["n"]:  # the process its ask will be about: the one its pane runs when it is filed
-        p["pid"] = restart.foreground(p["pane"])
-        p["start"] = p["pid"] and identities.lstart(p["pid"]) or None
-    got = landing(p)
+    got = observe(p)
+    menu = got[1] if got and got[0] == "dialog" else None
+    if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
+        if p["n"]:  # the human was asked about another login: that ask covers it no more
+            why = f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human again"
+            say(f"waits: {why}")
+            done.setdefault((p["ledger"], p["n"]), []).append(f"{p['name']}: {why}")
+            p["n"] = None
+            got = observe(p)  # the process the new ask is about
+            menu = got[1] if got and got[0] == "dialog" else None
+        p["recipient"] = menu.recipient if menu else p["recipient"]
     choice = decided(p["ledger"], p["n"])[0] if p["n"] else None
-    if choice and got and got[0] == "dialog":
-        if not p["start"] or restart.foreground(p["pane"]) != p["pid"] or not restart.alive(p["pid"], p["start"]):
-            say("waits: its pane may run another process than the one the human was asked about; no key")
-            return None, False
+    if choice and menu:
         why = drive(p, choice)
         if why:
-            bare = ("confirm", "", tuple(DIALOGS["confirm"]["rows"]))  # its rows as drawn, with no ❯ on either
-            if choice == "copy" and not p["told"] and dialog(p["pane"]) == bare:
+            shown = dialog(p["pane"])
+            if choice == "copy" and not p["told"] and shown and shown.name == "confirm" and shown.at is None:
                 p["told"] = popup(f"cos failover: {p['name']} in {Path(p['ledger']).name} waits on Claude Code's copy "
                                   f"confirmation in pane {p['pane']['block']}: you chose copy (ask #{p['n']}), but cos "
                                   f"cannot see its cursor there, so it pressed no key. To copy it, pick \"Continue\" "
@@ -442,14 +511,18 @@ def step(sid, p, boards, asks, moved, rebinds):
         return f"{p['name']} closed in its pane, nothing copied", False
     if got and got[0] == "unread":
         say("waits: Rex cannot read its pane")
-    elif got == ("dialog", "copy") and not p["n"] and p["start"]:
+    elif got and got[0] == "other":
+        say(f"waits: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed or asked the human "
+            "about" if p["start"] else "waits: cos cannot read which process its pane runs")
+    elif menu and menu.name == "copy" and not p["n"] and p["start"]:
         asks.setdefault(p["ledger"], []).append((sid, p, t))
-    elif got == ("dialog", "copy") and not p["n"]:
+    elif menu and menu.name == "copy" and not p["n"]:
         say("waits: cos cannot read which process its pane runs, so it asks the human nothing yet")
     elif p["n"] and not choice:
         say(f"waits on the human's copy decision (ask #{p['n']})")
     else:
-        say("waits: its pane shows " + (f"its {got[1]} dialog" if got else "neither its prompt nor a dialog cos knows"))
+        say("waits: its pane shows " + (f"its {menu.name} dialog" if menu else
+                                        "neither its prompt nor a dialog cos knows"))
     return None, False
 
 
@@ -459,7 +532,7 @@ def settle(pending, moved, caps, rebinds, save):
     yet. The number that failed."""
     boards, asks, done, failed = {}, {}, {}, 0
     for sid, p in list(pending.items()):
-        did, bad = step(sid, p, boards, asks, moved, rebinds)
+        did, bad = step(sid, p, boards, asks, done, moved, rebinds)
         failed += bad
         if not did and now() - p["since"] > PENDING_S:
             asked = f", on your copy decision (ask #{p['n']})" if p["n"] else ""
@@ -594,9 +667,14 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         # What reopen runs, as its owner, before leadpane places it.
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
                               *revive.resume_argv(t, text, config)])
+    start = identities.lstart(s["pid"]) or None  # read before any key, so a pid reused after it reads as another
+    if start is None:
+        say("waits: ps cannot read its process")
+        return True
     shown = dialog(s["pane"])
-    if shown and shown[0] == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
-        why = answer(s["pane"], "usage-cap", "stop")
+    if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
+        why = answer(s["pane"], "usage-cap", "stop", lambda _: None if same(s["pane"], s["pid"], start) else
+                     f"its pane's foreground is not its Claude Code (pid {s['pid']}); no key")
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
     if s["kind"] == "asker":
@@ -606,15 +684,12 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         if wait:
             say(f"waits: {wait}")
             return True
-    start = identities.lstart(s["pid"]) or None  # read before /exit, so a pid reused after it reads as exited
-    if start is None:
-        say("waits: ps cannot read its process")
-        return True
     moved[s["sid"]] = [uuid, at]
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
-         "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "told": False}
+         "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "recipient": None,
+         "told": False}
     if s["kind"] == "chief":
         ok, why, entered = restart.reopen_chief(dict(s, start=start, config=str(home(s["account"]))), text, stuck,
                                                 config=str(home(to)), after=lambda: copy(s["transcript"], to),
@@ -680,7 +755,15 @@ def swap(s, at, uuid, to, moved, save, say):
         return True
     moved[s["sid"]] = [uuid, at]
     save()
-    os.kill(s["pid"], signal.SIGTERM)
+    try:  # the pid checked again just before the signal: the save above may outlast the process
+        if not restart.alive(s["pid"], start):
+            raise ProcessLookupError(f"pid {s['pid']} no longer runs the process asker.json records")
+        os.kill(s["pid"], signal.SIGTERM)
+    except OSError as exc:
+        del moved[s["sid"]]
+        save()
+        say(f"waits: no SIGTERM went: {exc}")
+        return True
     if not restart.until(lambda: not restart.alive(s["pid"], start), restart.EXIT_S):
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
