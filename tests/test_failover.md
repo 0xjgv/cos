@@ -130,12 +130,18 @@ A resume whose reply is lost leaves the lead pending, and the pass that first fi
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
 A chief whose reopen line brings nothing back within its 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
+One the human copies by hand in its pane after that is still moved, and leaves `pending`.
+A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.
+A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads, the next pass files the ask, naming the PR.
 A lead whose confirmation's heading wraps below a composer an earlier screen left, two rules and a prompt, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
 A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Enter on `Continue` and is moved.
 A wait on the confirmation, which a human opened by hand, sends Down and Enter on `Go Back`, then Up, Up and Enter on `Exit Claude Code`, and holds it.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
+So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.
 An answer to its ask the ledger refuses is kept in `failover.json` and sent again on the next pass, which drops it.
+A queued answer to an ask a pending session waits on again, as the ledger gives an open ask's number again for its key, is dropped unsent.
+While `rex-agents` cannot be read the pass fails, but the pop-up about an ask that failed goes again, a queued answer is sent, and `--dry-run` previews the pending lead and the queued answer.
 A pop-up about the ask that fails is tried again the next pass, and the one after pops up nothing.
 An asker running on `~/.claude-work` when the ask is filed pops up no one; once it exits, the next pass pops up the human once.
 The ask's options are `wait`, then `copy`, so the asker's question recommends `wait` and nothing marks `copy`, and its text says that only choosing `copy` copies and that any other answer, a bare approve or a reject included, keeps them closed until the account each left resets;

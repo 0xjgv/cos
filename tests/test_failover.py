@@ -1538,6 +1538,91 @@ class Copy(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups[popped:]), len(self.ledger_calls()), new.keys), (1, 2, []))
 
+    def test_a_hold_that_fails_after_the_day_is_kept_and_written_on_the_next_pass(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        popped = len(self.popups)  # the asker's
+        self.t = self.state_file()["pending"][c.sid]["since"] + failover.PENDING_S + 1
+        self.decide("approve", "wait")
+        os.environ["STUB_FAIL"] = "held_until="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn("lead-1: waits: it closed on the human's choice to wait (ask #41), but ledger set failed", out)
+        self.assertEqual((list(self.state_file()["pending"]), self.popups[popped:]), ([c.sid], []))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_queued_answer_to_an_ask_a_session_waits_on_again_is_not_sent(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        recs = self.state_file()
+        recs["answers"] = [{"ledger": str(self.ledger), "n": 41, "text": "cos failover: an earlier login's ask."}]
+        (self.state / ".sessions" / "failover.json").write_text(json.dumps(recs))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(([x[1] for x in self.ledger_calls()], self.state_file()["answers"]), (["ask"], []))
+        self.assertEqual(self.state_file()["pending"][c.sid]["n"], 41)
+
+    def test_a_copy_the_human_makes_after_cos_asks_no_more_is_still_moved(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.close(41)
+        self.run_main("--auto")
+        self.close(42)
+        _, out = self.run_main("--auto")
+        self.assertIn("so cos asks no more", out)
+        new = self.now_on("lead-1")
+        new.cursor = 2
+        new.choose()  # Copy to ..., then Continue, by hand
+        new.choose()
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertNotIn(c.sid, self.state_file()["pending"])
+
+    def test_a_refile_names_only_the_sessions_of_the_ask_that_was_closed(self):
+        self.lead(1)
+        self.run_main("--auto")
+        self.close(41)
+        self.with_reset(self.lead(2), uuid="cap-2")  # another lead hits the cap, and the dialog, in the same pass
+        _, out = self.run_main("--auto")
+        first, again, other = [c for c in self.ledger_calls() if c[1] == "ask"]
+        self.assertIn("lead-1 (task t1)", again[3])
+        self.assertNotIn("lead-2", again[3])
+        self.assertIn("lead-2 (task t2)", other[3])
+        self.assertNotIn("lead-1", other[3])
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        self.assertIn("lead-2: waits on the human's copy decision (ask #43)", out)
+
+    def test_a_pr_that_cannot_be_read_holds_back_the_ask_until_it_can(self):
+        self.lead(1)
+        self.prs["t1"] = (None, None)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its PR cannot be read, so cos asks the human nothing yet", out)
+        self.assertEqual(self.ledger_calls(), [])
+        self.prs["t1"] = (self.PR, "OPEN")
+        _, out = self.run_main("--auto")
+        (ask,) = self.ledger_calls()
+        self.assertIn(f"lead-1 (task t1, {self.PR}), from default", ask[3])
+
+    def test_saved_state_work_runs_while_rex_agents_cannot_be_read(self):
+        tries = []
+        with mock.patch.object(failover, "popup", lambda text: (tries.append(text), len(tries) > 1)[1]):
+            self.lead(1)
+            self.run_main("--auto")  # its pop-up about ask #41 fails
+            recs = self.state_file()
+            recs["answers"] = [{"ledger": str(self.ledger), "n": 7, "text": "cos failover: lead-0 runs."}]
+            (self.state / ".sessions" / "failover.json").write_text(json.dumps(recs))
+            with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None):
+                code, out = self.run_main("--dry-run")
+                self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+                self.assertIn("would answer ask #7 in cos-x", out)
+                code, out = self.run_main("--auto")
+        self.assertEqual(code, 1)
+        self.assertEqual(len(tries), 2, "the pop-up about ask #41 went again")
+        self.assertIn(["ledger", "answer", "7", "cos failover: lead-0 runs.", "--as", "failover"], self.ledger_calls())
+        self.assertEqual(self.state_file()["answers"], [])
+
     def test_an_asker_ps_cannot_read_is_named_so_in_the_pop_up(self):
         (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 777, "start": "a"}], "conv": "q",
                                                             "pane": None, "cwd": "/repo", "config": self.work}))
@@ -1698,8 +1783,12 @@ class Copy(World):
         self.assertEqual([a[:3] for a in sent], [("PR", self.PR, "subscribe"), ("PR", self.PR, "get")])
 
     def test_a_pr_that_cannot_be_read_keeps_the_rebind_while_the_task_follows(self):
-        self.prs["t1"] = (None, None)
-        out = self.copied(self.restate([]), recorded=False)
+        self.wired(self.restate([]), recorded=False)
+        self.worker(sid(501))
+        self.prs["t1"] = (None, None)  # GitHub cannot be read once the human decided
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its PR cannot be read", out)
         self.assertEqual((len(self.rebound()), list(self.state_file()["rebind"])), (1, [sid(1)]))
 
