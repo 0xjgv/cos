@@ -2,6 +2,109 @@
 
 ## Unreleased
 
+## 0.19.0
+
+- A behaviour rule a lead invents no longer reaches the human's merge looking like the spec.
+  The lead's brief check writes `.cos/brief-check/<head>.md`: each rule the diff adds or changes with the brief or ticket line that asks for it, or `UNASKED`, then every writer of a changed field or state transition, and the inputs to each path that deletes or overwrites data.
+  `cos evidence` fails while that file is missing at the PR head,
+  names another head,
+  lacks a section header,
+  is not UTF-8,
+  holds a second Rules heading,
+  opens with another or follows Rules with one other than Writers,
+  holds no Rules line,
+  a malformed one (an `asked by` must quote a line) or one id on two,
+  and while an UNASKED rule's id is missing from the evidence's new `rules` list (`{id, rule, decision}`, each id once, the decision `asked <item>`, `assumption` or `removed`),
+  or marked `removed` while the head's brief check still names it;
+  on a pass it prints `rules: <n> asked, <m> unasked` and each unasked rule.
+  `cos evidence --strict`, as `cos merge-verified` runs it, holds a gated lead to the same file, so a standing approval lapses at a head without one.
+  The asker's merge question for a ready PR adds `Adds N rules the ticket did not ask for: ...`, from the UNASKED rules of the brief check at its head, each cut to 80 characters with `…`;
+  when the lead's terms ask for brief checks (the same gate as `cos evidence`) but none names that head, it says that no brief check names this head's rules.
+  The lead terms change on every ledger: the brief check's prompt asks for the file, its Rules from the PR's whole diff at every head and each `asked by` quoting the brief, the ticket or a decision of the chief or the human, never the lead's own words;
+  the evidence carries `rules`, the PR body lists them and follows each change, and the question to `reviewer` carries the brief's text and asks for unasked rules, writers and deleting paths.
+  The packaged `reviewer` role ends an answer to a question that carries a brief or ticket with those three lists; a reviewer teammate made before this release keeps its own `PROFILE.md`, so add the line from `cos/agents/teammates/reviewer.md` to it or make it anew.
+  A lead started before this release keeps a terms file without the rules list, so `cos evidence` prints `unverified: rules: <task>'s terms predate the rules list` for it, whatever its evidence's `rules` hold, and does not fail until `cos start --recover` writes its terms anew;
+  a restart, or a `cos revive` that resumes the lead's conversation, keeps the old file.
+- `cos verify [<task>]` runs a task's `check` on its worktree's HEAD merged onto the tip of origin's default branch, which it fetches as the base, in a clean worktree of the installed cos's own.
+  It records the verdict at that HEAD in `<state root>/verify/<sha>.json` (its output in `<sha>.<attempt>.log`, which only that record names, so no rerun writes over it).
+  The record names the head (`sha`), the tip (`base`, `default_branch`), `merge_base` and the commit the check ran on (`merged`).
+  That commit is the base's tip when it holds the head already,
+  the head when the head holds the tip,
+  else the head merged into the tip as GitHub merges a PR into its base,
+  from `git merge-tree --write-tree <tip> <head>`,
+  which reads the tip's `.gitattributes`,
+  not the lead's checkout's,
+  and `git commit-tree`,
+  the tip its first parent,
+  with a fixed author and committer dated a second after the newer parent's committer date and no signature;
+  a head that passes alone but fails merged onto the tip fails, and one whose merge conflicts fails with no check run (`conflicts with <default>@<sha7>: <paths>`).
+  No git command of its own, nor `ledger show`, nor the check, sees the caller's repository-local git variables (git's own list, `git rev-parse --local-env-vars`) or `GIT_NAMESPACE`, replace objects and the lead's sparse checkout are off, and its fetch writes no `FETCH_HEAD`.
+  When the base's tip has a `scripts/test.py` that takes `--list` (the new `scripts/test.py --list [--root <dir>]`, which prints each unit's name, runs nothing and writes no bytecode),
+  that runner,
+  run from the tip's checkout,
+  names the units the head must run before the check runs,
+  those of the merge-base's tree: a unit with no `ok` line,
+  a unit gone while the head's diff from the merge-base leaves its file alone,
+  and the tip's does too or the tip still lists it,
+  no unit run,
+  or a tree the runner cannot list fails the head,
+  and a unit whose file the diff changes or deletes passes as removed in diff;
+  it lists the merged tree in a checkout of its own, not the check's, and the tip's own tree;
+  a runner that predates `--list` (it exits 2 on argparse's `unrecognized arguments: --list`), or none, leaves the exit alone to judge.
+  A check that exits non-zero, moves HEAD, changes a tracked file or leaves a checkout whose HEAD or status git cannot read or cannot start on fails it too.
+  `cos evidence` reads that record at the PR head in place of `.cos/check/<head>.log` (`verify: <cmd> passed at <sha7> (<record>)`, else `verify: <why>; run cos verify`),
+  and so does `cos merge-verified`,
+  which waits on no record or a run in progress,
+  read by itself or on `cos evidence`'s verify line,
+  and lapses on a failed one or one of another command.
+  A record passes only while no run at its SHA is in progress,
+  read under a shared lock on its marker that no run can take meanwhile (a SHA with no marker, which a run makes before its record, reads `no record`),
+  and only when it is a pass throughout (verdict `pass`, exit 0, no why, no unit not run or dropped; an empty why reads `failed`).
+  `cos queue` lists a ready PR whose task has a `check` field and no passing record at its head as stalled, `not verified at <sha7>: <why>`, so the chief never asks it;
+  a passing record's removed units and the tests it skipped (summed over every runner the check ran), from the read that passed it, end the row's ask and the merge question's title as `(removed in diff: <units>; <n> tests skipped)`.
+  The row's ask alone then ends with `verified on <default>@<sha7>`, the record's tip, and `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it.
+  `cos chief` and `cos revive --auto` open the asker's pane with their own state root as `COS_STATE`, so the asker reads the `cos verify` records the chief's queue does.
+  `cos check` still writes `.cos/check/<sha>.log` for development and the canary; nothing reads it as evidence.
+  The canary reruns a failed unit alone up to 3 times, and `cos doctor` calls it a defect only when all 3 failed; a record from before, with one rerun, is unknown until `rm <state root>/.canary/result.json` reruns the pass.
+  This changes the lead terms on every ledger: a lead runs `cos verify` in place of `cos check` before each push.
+  Rollout: after the deploy, the chief runs `cos verify <task>` once for each open PR's task, or every ready PR in every ledger drops to stalled at once;
+  a PR that forked before `--list` landed is audited by main's runner all the same;
+  `cos verify <task>` verifies the lead worktree's HEAD and refuses a dirty worktree, so the chief's run covers a PR whose worktree is clean at its PR head, and for any other the lead runs it.
+  Open risks: a head whose runner prints fake `ok` lines passes (the diff shows it);
+  the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;
+  the base is fetched from origin as the lead's repo config names it;
+  the base is origin's default branch, so a stacked PR is audited against it;
+  a repo with no `origin/HEAD` is audited against origin's `main`, and refused when origin has none;
+  a remote whose default branch changed since the clone cached `origin/HEAD` is audited against the old one while it still exists;
+  two forks that share a head SHA share its record, so a pass under one's base runner passes the other's PR too, and with different checks each run replaces the other's record;
+  a SIGKILLed run leaves its worktrees under `<state root>/verify/work/` and its check's process group running, which a rerun at that SHA does not wait for, and records and their logs are never pruned, a replaced record's log included;
+  a base tip whose `scripts/test.py` is not cos's runner and does not refuse `--list` as argparse does lists whatever it prints, or fails to list, so every head fails;
+  the base tip's runner names the units for every open head, so a change on main to how it names them fails each head whose own runner still names them the old way until that head merges main;
+  a check that leaves a process in the background is judged on the output written by the time the check itself exits, and what that process writes later lands in the log unjudged, so `ok` lines it prints late fail the head;
+  a replace ref in the lead's repo reaches a unit that runs git itself, since `scripts/test.py` passes a unit only `PATH`, `LANG`, `LC_ALL` and `TMPDIR`;
+  a check that reapplies sparse checkout in the verification worktree narrows it again, since that worktree inherits the lead's `core.sparseCheckout`;
+  a check that needs a git config the caller passes in `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` (`git -c`) runs without it;
+  the merge onto the tip reads the lead repo's `info/attributes` and global attributes file beside the tip's `.gitattributes`, and runs any merge driver the lead's repo configures;
+  a chief and `cos revive --auto` on one machine with different `COS_STATE` roots open the asker on different roots, so an asker the revive reopens reads the records under the revive service's root, not the chief's (both default to the same root);
+  a record stays a pass once the tip moves on, so a head verified on an older tip shows only as `n behind`, counted against the lead clone's last fetch of origin;
+  and a lead on another machine writes its record there, not where `cos queue` reads it, so its PR stays stalled.
+- A check GitHub Actions never started because the account's payments failed or its spending limit is reached now reads `BLOCKED`,
+  not failed: it sets no `ci-failed` flag and sends no WAKE,
+  `cos queue` treats the PR as one with no checks once its grace passes (ready, or for a task with a `check` field once `cos verify` passes at its head),
+  `cos board` and `cos pr` show `CI blocked: billing`,
+  and `cos doctor --alert` pops the human up once per GitHub owner (`ci-blocked:<owner>`) where each PR was a stuck-PR item for its chief.
+  A real failure beside it still wakes the lead, and a check that runs again gates as before.
+  The poller's read asks each check run for its first annotation: the same one GraphQL call per 20 PRs, 3 points per PR instead of 2.
+- Asks to one teammate now run at once, up to 4 per machine, where each used to wait out the whole run before it.
+  Each run works on its own copy of the teammate's `memory/` in its slot's `runs/<i>/` of its state folder, and when it ends, answered or not, what it changed merges back into `memory/` under `run.lock`, with `git merge-file --union` when another run changed the same note meanwhile.
+  A killed `cos teammate ask` leaves its slot to its harness until that ends; the next run to start then empties its dir, the killed run's notes unsaved.
+  A claude teammate's own settings can no longer grant it an `Edit` of `memory/` itself.
+  The teammate prompts name its memory directory, the copy its run gives it, rather than `memory/`.
+  A claude teammate whose `memory/`, or its run's copy, has a glob character (`*?[]\`) in its path refuses the ask with `rename it`, since a permission rule naming that path would match another.
+- `cos claim-hook`'s guard still refuses a command whose text names `gh pr merge`, a `gh api` merge or a deploy, but now lets it run when each command in it is inert: `grep`, `rg`, `ledger`, `cat`, `echo`, `git commit`, `git log` and a few more, with no variable assignment or wrapper before it.
+  So a commit message, a grep or a ledger note that names a merge is no longer refused, and the refusal lists the inert commands, so an agent can run the one that names it alone.
+  It now also refuses `gh pr -R o/r merge` and other `pr` flags before `merge`, a `gh pr merge` split by a line continuation, a `mergePullRequest` mutation in a heredoc, `/usr/bin/python3 deploy_web.py`, a deploy script whose path holds a space, and a deploy inside `sh -c '...'` or after `eval`.
+
 ## 0.18.0
 
 - The Stop hook refuses a stop that owes a WAKE again: #218's merge onto main dropped the `owner_hash` import that #236's per-session Stop lock calls, so every Stop hook raised `NameError` and printed nothing.
