@@ -71,6 +71,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   leads included,
   and re-request reviewers on real PRs.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the canary, the Poller's lag, a stuck PR) as inbox items with `cos flag`.
+  `cos board --delta` writes one file, its conversation's cursor under the ledger dir (`<ledger>/board-cursor/<hash>.json`), and nothing else.
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,

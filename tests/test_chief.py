@@ -623,12 +623,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         result = self.cli("chief", "--report")
         args = self.launched(result)
         # cos's hook on every event it reads, the tool events on Bash only: the asker, not the chief, asks the human.
-        # And cos terms on SessionStart, which points it at changed terms after a restart or compaction.
+        # And cos terms on SessionStart, which points it at changed terms after a restart or compaction. PreCompact's
+        # hook steers the compaction summary.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}
         reload = {"type": "command", "command": "cos terms --hook || true", "timeout": 30}
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
-            **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd")},
+            **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd", "PreCompact")},
             "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])

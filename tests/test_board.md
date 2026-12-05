@@ -11,7 +11,7 @@ a wait shown on the task its lead runs (task `login`, led by `ana`, whose ask it
 the inbox line,
 the open asks for the human and the undelivered answers (not an earlier build's heartbeat item) under needs the human (count, oldest, `cos queue --next`),
 with no open task too,
-a done task's merge in the last 24h,
+a done task's merge in the last 24h under `merged or closed in the last 24h:`,
 the oldest PR read on its first line,
 then each open task whose PR was never read (an earlier build's lifecycle-only read counts as none, unless it found the PR merged or closed) or not in two polls (`<task> never read`, `<task> not read <age>`),
 no mark from a session's `Owner` holding a wake on the same PR,
@@ -19,7 +19,8 @@ a PR with a live standing approval,
 its repo on the merge list (`machine.json`'s `merge_repos`),
 under quiet with `next: merging when verified: waits on <why>` from its `standing-waits:` note at its head,
 one `SELECT`,
-no `gh` call and no write;
+no `gh` call and no write,
+from a conversation's shell too (no `board-cursor` folder);
 `--all` (a section per ledger from one query, `no open tasks`, `no ledgers under`);
 an unreachable admin API one line and exit 1 (with `--all`, each ledger's heading);
 the open requests last (`board.requests_lines`: an owner line per owner,
@@ -34,5 +35,14 @@ cut to the terminal's width on the human's terminal and never through a pipe or 
 from the ledger alone: with Restate or Rex down they still print,
 before the one line (with Rex down, under `rex-agents`' exit status and stderr) and exit 1,
 and with Restate down no Rex call;
-`--live` (one GraphQL call, Rex's panes, an ended task still from Restate, nothing written; with Restate down the board, one line and exit 1);
+`--live` (one GraphQL call, Rex's panes, an ended task still from Restate, nothing written; with `--delta` a second read with nothing changed only its header lines, needs the human and the count; with Restate down the board, one line and exit 1);
+`--delta` from a conversation's shell (`CLAUDE_CODE_SESSION_ID`): its first read the whole board, as plain `cos board` prints it;
+a read with nothing changed the header lines, needs the human in full and `<n> tasks and <m> requests unchanged since <HH:MM>Z`, the time its cursor (`<ledger>/board-cursor/<hash>.json`) recorded;
+a task whose PR changed and a new request, each under its group or owner heading;
+a task whose PR merged once under `merged or closed in the last 24h:`, then counted;
+another conversation's first read the whole board, leaving the first conversation's cursor as it was;
+with Rex down the requests and the count, exit 1 and no task kept, so the next read prints every task row again;
+`--all` a cursor and a count per ledger;
+no conversation id the whole board, one stderr line and no cursor;
+a cursor it cannot write (`board-cursor` a file) the whole board, one stderr line and exit 0;
 bad usage and no `LEDGER_DIR` refused.
