@@ -1311,6 +1311,36 @@ class Copy(World):
         self.assertIn(f"held_until={RESET}", self.ledger_calls()[-1])
         self.assertNotIn(c.sid, self.state_file()["pending"])
 
+    def test_a_screen_read_before_claude_code_redraws_after_enter_gets_no_key(self):
+        """Claude Code redraws its pane some time after Enter, and until then a read gives the screen Enter went to:
+        here past START_S after the Enter on the Copy row, then a STEP_S after the Enter on Continue. No key goes while
+        a read gives that screen; the pass that outwaits START_S sends nothing more, and the next one carries on."""
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        lags, drawn, sent = [restart.START_S + 5, restart.STEP_S], {"screen": "", "at": self.t}, []
+
+        def read(pane):
+            return drawn["screen"] if self.t < drawn["at"] else new.screen()
+
+        def key(pane, name):
+            sent.append((name, self.t < drawn["at"]))
+            if name == "enter":
+                drawn.update(screen=new.screen(), at=self.t + lags.pop(0))
+            new.key(name)
+        with mock.patch.object(restart, "vt", read), mock.patch.object(restart, "screen", read), \
+                mock.patch.object(restart, "rex_key", key):
+            _, out = self.run_main("--auto")
+            self.assertEqual(sent, [("down", False), ("down", False), ("enter", False)])
+            self.assertIn("lead-1: waits: its copy dialog still shows its cursor on its copy row", out)
+            self.assertNotIn("moved", out)
+            self.t = drawn["at"]
+            _, out = self.run_main("--auto")
+        self.assertEqual(sent[3:], [("up", False), ("enter", False)], "a key on a fresh read only")
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
     def test_a_hold_the_ledger_refuses_keeps_it_pending_and_the_next_pass_writes_it(self):
         c = self.lead(1)
         self.run_main("--auto")

@@ -29,6 +29,7 @@ then the key,
 with nothing in between (a key the human presses after that read reaches first),
 and only while the dialog names the login the ask named,
 which a new ask covers once it changes,
+after each Enter only once a read no longer shows the dialog's cursor on the row Enter went to (Claude Code redraws late; none for 30 s ends that pass's keys),
 and while Claude Code there registers that process with the conversation moved: another conversation resumed in that process voids the ask and any decision on it,
 answered that the session changed.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.

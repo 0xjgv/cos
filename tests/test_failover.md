@@ -151,6 +151,12 @@ One whose task the chief gives, with another PR, to another lead while that PR i
 A lead whose unarmed confirmation has its heading wrap below a composer an earlier screen left is not moved, its top border starting its line: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
 A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Up from `Go Back` and Enter on `Continue` and is moved.
 A wait on the confirmation, which a human opened by hand, reads it unarmed first with no key, then sends Enter on `Go Back` on the probe's armed screen and Enter on `Exit Claude Code` on its copy dialog, and holds it.
+When Claude Code redraws its pane only some time after Enter,
+every read until then giving the screen Enter went to,
+no key goes on such a read: a redraw that takes longer than `restart.START_S` after the Enter on the Copy row leaves that pass with no further key,
+saying its copy dialog still shows its cursor on its copy row,
+and not moved;
+the next pass, on the redrawn confirmation, sends Up and Enter on `Continue`, waits out its redraw, and moves it.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.

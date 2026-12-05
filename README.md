@@ -1692,6 +1692,7 @@ then the key,
 with nothing in between (a key you press after that read reaches the pane first: a known limit),
 and only while the copy row and the confirmation name the login the ask named;
 cos never picks `Change login`.
+After each Enter it reads the pane again until it no longer shows the dialog's cursor on the row Enter went to, since Claude Code redraws late, and only then reads and answers again; still there after 30 s, that pass sends no further key.
 A session whose dialog names another login by then gets no key and a new ask naming that one, and its old ask is answered once none of its sessions waits on it.
 One whose process resumes another conversation on its copy dialog gets no key either: its ask, and your decision on it, no longer count, the ask is answered that the session changed while still open, and a new ask is filed once that process runs the conversation moved again.
 A session that runs on its new account with no dialog (you answered in its pane) is moved,

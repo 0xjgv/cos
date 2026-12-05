@@ -380,17 +380,26 @@ def shows(sid, p, *states):
 
 
 def drive(sid, p, choice):
-    """Answers each dialog p's pane shows with choice, the copy dialog and then its confirmation, waiting after each
-    Enter for the screen to change, each key guarded (guard()): None once one shows no more, else why no further key
-    went."""
+    """Answers each dialog p's pane shows with choice, the copy dialog and then its confirmation, each key guarded
+    (guard()). A read before Claude Code redraws after an Enter still shows the row Enter went to, so after each Enter
+    the pane is read again, STEP_S apart, until it no longer shows that dialog's cursor on that row, and only then read
+    and answered again; still there after START_S, no further key goes. None once one shows no more, else why no
+    further key went."""
     for _ in range(len(DIALOGS)):
         got = landing(sid, p)
         if not got or got[0] != "dialog":
             return None
-        why = answer(p["pane"], got[1].name, choice, lambda: guard(sid, p), p["recipient"])
+        name = got[1].name
+        why = answer(p["pane"], name, choice, lambda: guard(sid, p), p["recipient"])
         if why:
             return why
-        restart.until(lambda: landing(sid, p) != got, restart.START_S)
+        row = DIALOGS[name]["picks"][choice]
+
+        def redrawn():
+            shown = landing(sid, p)
+            return not shown or shown[0] != "dialog" or shown[1][:2] != (name, row)
+        if not restart.until(redrawn, restart.START_S):
+            return f"its {name} dialog still shows its cursor on its {row} row {restart.START_S} s after Enter there"
     return None
 
 
