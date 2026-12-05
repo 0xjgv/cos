@@ -92,8 +92,8 @@ if os.environ.get("STUB_HOLD"):
         self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"hooks": {
             "PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}],
             "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]},
-            "skipDangerousModePermissionPrompt": True, "autoMemoryEnabled": False,
-            "enabledPlugins": {"cc-plugin-easel@builtin": False}})
+            "skipDangerousModePermissionPrompt": True, "agentPushNotifEnabled": True, "advisorModel": "off",
+            "autoMemoryEnabled": False, "enabledPlugins": {"cc-plugin-easel@builtin": False}})
         self.assertEqual(env, {**{k: None for k in INHERITED}, "LEDGER_DIR": str(self.ledger), "LEDGER_AS": "driver",
                                "COS_ROLE": "asker"})
         # exec keeps the pid: the record names claude's own process, which ledger decide --dialog looks for.
