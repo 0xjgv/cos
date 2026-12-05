@@ -1625,8 +1625,8 @@ class Copy(World):
         self.decide("approve", "copy")
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue"]))
-        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers its process as waiting for permission "
-                      "prompt, not waiting for its dialog; no key", out)
+        self.assertIn("lead-1: waits: ask #41 covers it no more: Claude Code on ~/.claude-work registers it as waiting "
+                      "for permission prompt", out)
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, [x[1] for x in self.ledger_calls()]), ([], ["ask"]))
         self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers its process as waiting for permission "
@@ -1693,6 +1693,42 @@ class Copy(World):
         self.assertEqual((new.keys, self.state_file()["pending"][c.sid]["n"]), ([], None))
         new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
         new.show("copy-dialog")  # in the same process: its copy dialog again
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_an_approved_ask_whose_copy_the_human_made_while_its_board_cannot_be_read_copies_no_later_dialog(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane before the pass acts on #41
+        with mock.patch.object(effects, "read_board", lambda env=None: None):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its ledger cannot be read", out)
+        self.assertEqual((new.keys, self.state_file()["pending"][c.sid]["n"]), ([], None))
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_an_approved_ask_whose_copy_the_human_made_registers_its_id_on_a_permission_prompt_copies_no_later_one(self):
+        self.lag = True  # its branch registers the id it was copied from, for now
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane before the pass acts on #41
+        path = self.config(self.work) / "sessions" / f"{new.pid}.json"  # its first turn waits on a permission prompt
+        path.write_text(json.dumps(dict(json.loads(path.read_text()), status="waiting", waitingFor="permission prompt")))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: ask #41 covers it no more: Claude Code on ~/.claude-work registers it as waiting "
+                      "for permission prompt", out)
+        self.assertEqual((new.keys, self.state_file()["pending"][c.sid]["n"]), ([], None))
+        new.registered, new.sid = None, c.sid  # /resume of the one moved, in the same process: its copy dialog again
+        new.log = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)

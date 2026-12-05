@@ -179,13 +179,20 @@ saying its pane does not show the confirmation with a cursor row;
 the next pass, the screen still the one Enter went to, sends no key and files ask #42, and the human's copy on it, once the confirmation is drawn, gets Up and Enter on `Continue` and moves it.
 With that screen shown for 5 s after the Enter on the Copy row and the first process check after it unable to read the pane, no key goes while that screen shows, so nothing picks `Go Back`.
 A decision is spent before its first key: a pass that dies at that key leaves `failover.json` with no ask on it, and the next pass sends no key and files ask #42 under another key.
-On a copy approved while its pane still shows the confirmation on `Continue`, which the human already chose, and Claude Code registers the process waiting for a permission prompt, no key goes: the pass names that registration, and the next files no ask while it lasts.
+On a copy approved while its pane still shows the confirmation on `Continue`,
+which the human already chose,
+and Claude Code registers the process waiting for a permission prompt,
+no key goes: the pass says the ask covers it no more,
+naming that registration,
+and the next files no ask while it lasts.
 A copy approved, keyed and run whose `account=` the ledger refused, or whose Claude Code still registers the id it was copied from, sends no key once its process resumes the conversation moved onto its copy dialog again: the next pass files ask #42.
 So does an open ask about a session the human then copied in its pane, once its process reopens that dialog and the human approves the old ask.
 So does an approved ask whose copy the human made in the pane before the pass acted on it,
 while the branch's first turn waits on a permission prompt behind its old composer: that pass reads no running session,
 yet says the ask covers it no more and saves it ended,
 so once its process reopens the conversation moved onto its copy dialog the next pass sends no key and files ask #42.
+So does one whose copy the human made while the pass cannot read its board: that pass says it waits on its ledger, yet saves the ask ended.
+So does one whose copy the human made while its branch still registers the id it was copied from, waiting for a permission prompt: the pass says the ask covers it no more, naming that registration, and saves it ended.
 One whose process registers another conversation right after the first key of an approved copy gets that Down alone, the pass saying so and that the decision is spent; once it runs the conversation moved again, the next pass sends no key and files ask #42 under another key.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.

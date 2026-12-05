@@ -212,6 +212,9 @@ SAME_S = 120  # how long a copied lead may run under the id it was copied from b
 PENDING_S = 24 * 3600  # how long after its resume a session stays pending before the human is popped up
 # What a moved lead's rebind keeps of its pending entry: who it is and the process cos resumed for it.
 KEPT = ("kind", "name", "ledger", "task", "lead", "owner", "to", "pid", "start")
+# How Claude Code 2.1.337 registers a process on its copy dialog or its confirmation, (status, waitingFor), with the
+# conversation moved, which those show before any branch (tests/failover/registry-dialog.probe-2.1.337.json).
+OPEN = ("waiting", "dialog open")
 # The registry statuses of a Claude Code whose composer is live: idle, mid-turn, or with a background shell; waiting is
 # on a dialog or a prompt, whatever an older frame of the screen still shows.
 LIVE = ("idle", "busy", "shell")
@@ -383,10 +386,9 @@ def entry(p):
 
 def guard(sid, p):
     """Why no key may go to p's pane, nor an ask about it be filed, else None: its pane runs another process than the
-    one p records, or Claude Code on p["to"] registers that process otherwise than as 2.1.337 registers one on its copy
-    dialog or its confirmation (tests/failover/registry-dialog.probe-2.1.337.json): with sid, the conversation moved,
-    which those show before any branch, its status waiting, for a dialog open. One waiting for a permission prompt, say,
-    has left the dialog, whatever a stale screen still shows."""
+    one p records, or Claude Code on p["to"] registers that process otherwise than as on its copy dialog or its
+    confirmation: with sid, the conversation moved, and OPEN. One waiting for a permission prompt, say, has left the
+    dialog, whatever a stale screen still shows."""
     if not same(p["pane"], p["pid"], p["start"]):
         return "its pane may run another process than the one the human was asked about"
     reg, where = entry(p), f"Claude Code on {short(p['to'])}"
@@ -394,9 +396,21 @@ def guard(sid, p):
     if conv != sid:
         return (f"{where} registers its process as {conv}, not {sid}, the conversation moved" if conv else
                 f"{where} registers no conversation for its process")
-    if (reg.get("status"), reg.get("waitingFor")) != ("waiting", "dialog open"):
+    if (reg.get("status"), reg.get("waitingFor")) != OPEN:
         state = " for ".join(filter(None, (reg.get("status"), reg.get("waitingFor"))))
         return f"{where} registers its process as {state}, not waiting for its dialog"
+    return None
+
+
+def ended(sid, p):
+    """Claude Code's registry entry under p["to"] for p's pinned process when it says the copy dialog p's ask covers is
+    over, else None: read while that pid is still the process pinned (a pid another took says nothing), it names another
+    conversation than sid, or sid otherwise than as on that dialog (OPEN): idle, busy, or waiting on anything else, a
+    permission prompt say. It reads no pane and no board."""
+    reg = entry(p)
+    if reg and restart.alive(p["pid"], p["start"]) and \
+            (reg["sessionId"], reg.get("status"), reg.get("waitingFor")) != (sid, *OPEN):
+        return reg
     return None
 
 
@@ -717,6 +731,17 @@ def step(sid, p, boards, asks, done, rebinds, save):
     alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this pass read
     it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
+    reg = ended(sid, p) if p["n"] else None  # read before its board, so an unreadable one keeps no ask on it
+    if reg and reg.get("status") in LIVE:  # past the dialog its ask covered: a later one gets an ask of its own
+        retire(p, done, f"it runs on {short(p['to'])}")
+    elif reg:  # a copy made in its pane, a /resume there, or a prompt: its ask, and its decision, were that dialog's
+        why = (f"its process runs another conversation, {reg['sessionId']}" if reg["sessionId"] != sid else
+               f"Claude Code on {short(p['to'])} registers it as " +
+               " for ".join(filter(None, (reg.get("status"), reg.get("waitingFor")))))
+        say(f"waits: ask #{p['n']} covers it no more: {why}")
+        retire(p, done, f"the session changed: {why}")
+    if reg:
+        save()  # whatever its pane shows now: a later opening of its copy dialog gets a new ask
     t = None
     if p["kind"] == "lead":
         if p["ledger"] not in boards:
@@ -739,16 +764,6 @@ def step(sid, p, boards, asks, done, rebinds, save):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
-    # Its registry counts only while its pid is still the process pinned: a pid another took says nothing about it.
-    conv = entry(p).get("sessionId") if p["n"] and restart.alive(p["pid"], p["start"]) else None
-    if p["n"] and got and got[0] == "running":  # past the dialog its ask covered: a later one gets an ask of its own
-        retire(p, done, f"it runs on {short(p['to'])}")
-        save()  # before the move's writes: a pass that dies in them leaves its ask on no later dialog
-    elif conv and conv != sid:  # a copy made in its pane, or a /resume there: its ask, and its decision, were sid's
-        why = f"its process runs another conversation, {conv}"
-        say(f"waits: ask #{p['n']} covers it no more: {why}")
-        retire(p, done, f"the session changed: {why}")
-        save()  # whatever its pane shows now: a later opening of its copy dialog gets a new ask
     if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
         if p["n"]:  # the human was asked about another login: that ask covers it no more
             why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "
