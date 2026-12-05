@@ -31,49 +31,49 @@ was and the original's first bytes; one that is the original byte for byte is le
 a move (below) is not moved again until that move resolves.
 
 A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
-same), until the Claude Code cos resumed there runs on its new account with its composer the last thing on its screen,
-its prompt between two rules and below them its footer alone (each line blank or indented, as Claude Code draws it, none
-a ❯ row), and only then moved: a line below the composer that starts at the line's start (a shell's echo, a menu's
-heading) keeps it pending. That Claude Code is pinned once: the first its pane runs after the resume, by pid and start,
-while its registry there names no other conversation. One whose pane then runs another is left alone once the human got
-one pop-up about it, never asked about. While Rex cannot read its pane, ps cannot read that process, another program is
-in front of it, or none runs yet, nothing is decided: it ended only once ps says so, since a shell in front is no proof.
-Where Claude Code shows its account-copy dialog instead ("This session belongs to another account"), or its
-confirmation, the pass files one ask to the human per ledger, naming every session it found so and the login Claude Code
-would copy each to, keyed failover-copy:<hash of each one's id, the accounts it moves between, the uuid of the cap it
-moved for, its login and how many asks it had before>, its options wait and then copy (the first is the one cos queue
-recommends). While the ledger's asker is down, cannot be read or is capped, each pass pops up the human about an ask
-they have not decided, until one pop-up went. A later pass reads the human's own decision from the ledger and spends it,
-saved before its first key: it drives one key sequence, in that pass, and no later pass acts on it again. copy picks
-"Copy to ... and continue", then "Continue" on its confirmation (Up from "Go Back", where Claude Code opens it), and the
-session is moved once it runs there; any other, a bare approve included, picks "Exit Claude Code" ("Go Back" first on
-the confirmation), and cos revive --auto resumes it on the account it left once that resets (held_until on a lead's task
-while it has the lead and owner it had at its move, held in a chief's chief.json while it names that conversation; none
-once either changed). An ask anyone else closed decides nothing: its sessions are asked about once more, in an ask of
-their own, then no more, which stops only the asking: one that then runs on its new account is still moved. A lead whose
-PR cannot be read is asked about once it can, so its ask names the PR, and only while its task, read afresh just before
-the ask, has the lead and owner it had at its move: one whose task changed hands is dropped, asked nothing. Each key
-goes only to that pinned process (no ask while ps cannot read it), only while Claude Code on the new account registers
-it as 2.1.337 does on its copy dialog and its confirmation, with the conversation moved, which those show before any
-branch, waiting for a dialog open (no ask while it registers otherwise: a permission prompt behind a stale screen, say),
-and only while the copy names the login the ask named: a session whose copy names another is asked about again, and one
-whose process resumes another conversation on its copy dialog leaves its ask and any decision on it (answered "the
-session changed"), asked about again once it runs the one moved. Before each key cos reads the pane until it shows what
-the key before led to, the cursor on the next row or the dialog an Enter opens with its cursor row drawn (Claude Code
-redraws late, and 2.1.337 draws the confirmation's cursor row 500 ms after its rows), STEP_S apart for up to START_S, a
-screen it cannot read showing nothing; then checks that process is its pane's foreground and what it registers, then
-reads the screen again, which must still show it, then sends the key, nothing in between; a key the human presses after
-that read and before cos's reaches the pane first, a race no screen read closes (known limit). "Change login" is never
-picked. A sequence that stops short, a check failing or the pane not showing in time what a key led to, sends no further
-key, its decision spent all the same: the session gets a new ask, under a new key, or is moved once it runs there. A
-session that runs there with no dialog (the human answered in its pane) is moved, its ask ending; one whose copy dialog
-showed and whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move,
-held_until on a wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S
-after its resume is let go once the human got one pop-up naming it, its ledger and its ask, unless a write it needs
-(account=, held_until) failed that pass: what cos owes on a decision is kept until it is done. An ask still open once
-none of its sessions waits on it is answered with what cos did, kept until the ledger takes the answer. While rex-agents
-cannot be read, no pane is read, but those answers, the pop-ups about asks and --dry-run's preview still run from this
-record (tend).
+same), until the Claude Code cos resumed there runs on its new account, its registry there waiting for no dialog open,
+with its composer the last thing on its screen, its prompt between two rules and below them its footer alone (each line
+blank or indented, as Claude Code draws it, none a ❯ row), and only then moved: a line below the composer that starts at
+the line's start (a shell's echo, a menu's heading) keeps it pending. That Claude Code is pinned once: the first its
+pane runs after the resume, by pid and start, while its registry there names no other conversation. One whose pane then
+runs another is left alone once the human got one pop-up about it, never asked about. While Rex cannot read its pane, ps
+cannot read that process, another program is in front of it, or none runs yet, nothing is decided: it ended only once ps
+says so, since a shell in front is no proof. Where Claude Code shows its account-copy dialog instead ("This session
+belongs to another account"), or its confirmation, the pass files one ask to the human per ledger, naming every session
+it found so and the login Claude Code would copy each to, keyed failover-copy:<hash of each one's id, the accounts it
+moves between, the uuid of the cap it moved for, its login and how many asks it had before>, its options wait and then
+copy (the first is the one cos queue recommends). While the ledger's asker is down, cannot be read or is capped, each
+pass pops up the human about an ask they have not decided, until one pop-up went. A later pass reads the human's own
+decision from the ledger and spends it, saved before its first key: it drives one key sequence, in that pass, and no
+later pass acts on it again. copy picks "Copy to ... and continue", then "Continue" on its confirmation (Up from "Go
+Back", where Claude Code opens it), and the session is moved once it runs there; any other, a bare approve included,
+picks "Exit Claude Code" ("Go Back" first on the confirmation), and cos revive --auto resumes it on the account it left
+once that resets (held_until on a lead's task while it has the lead and owner it had at its move, held in a chief's
+chief.json while it names that conversation; none once either changed). An ask anyone else closed decides nothing: its
+sessions are asked about once more, in an ask of their own, then no more, which stops only the asking: one that then
+runs on its new account is still moved. A lead whose PR cannot be read is asked about once it can, so its ask names the
+PR, and only while its task, read afresh just before the ask, has the lead and owner it had at its move: one whose task
+changed hands is dropped, asked nothing. Each key goes only to that pinned process (no ask while ps cannot read it),
+only while Claude Code on the new account registers it as 2.1.337 does on its copy dialog and its confirmation, with the
+conversation moved, which those show before any branch, waiting for a dialog open (no ask while it registers otherwise:
+a permission prompt behind a stale screen, say), and only while the copy names the login the ask named: a session whose
+copy names another is asked about again, and one whose process resumes another conversation on its copy dialog leaves
+its ask and any decision on it (answered "the session changed"), asked about again once it runs the one moved. Before
+each key cos reads the pane until it shows what the key before led to, the cursor on the next row or the dialog an Enter
+opens with its cursor row drawn (Claude Code redraws late, and 2.1.337 draws the confirmation's cursor row 500 ms after
+its rows), STEP_S apart for up to START_S, a screen it cannot read showing nothing; then checks that process is its
+pane's foreground and what it registers, then reads the screen again, which must still show it, then sends the key,
+nothing in between; a key the human presses after that read and before cos's reaches the pane first, a race no screen
+read closes (known limit). "Change login" is never picked. A sequence that stops short, a check failing or the pane not
+showing in time what a key led to, sends no further key, its decision spent all the same: the session gets a new ask,
+under a new key, or is moved once it runs there. A session that runs there with no dialog (the human answered in its
+pane) is moved, its ask ending; one whose copy dialog showed and whose pane then runs no Claude Code is left alone. A
+ledger write a step needs (account= on a move, held_until on a wait) that fails keeps the session pending, and the next
+pass tries again. One still pending PENDING_S after its resume is let go once the human got one pop-up naming it, its
+ledger and its ask, unless a write it needs (account=, held_until) failed that pass: what cos owes on a decision is kept
+until it is done. An ask still open once none of its sessions waits on it is answered with what cos did, kept until the
+ledger takes the answer. While rex-agents cannot be read, no pane is read, but those answers, the pop-ups about asks and
+--dry-run's preview still run from this record (tend).
 
 A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since Claude
 Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A moved lead's
@@ -359,7 +359,7 @@ def landing(sid, p):
     its pane runs after its resume, its pid and start set here once, while its registry under p["to"] names no other
     conversation than sid (Claude Code may write it late). The process comes first, then the screen: ("dialog", its
     Menu) while that process is its pane's foreground and one of DIALOGS shows; ("running", its registry) while it runs
-    under p["to"] with its composer at the screen's end (composer()); ("other", a pid) while another Claude Code is its
+    under p["to"], its registry waiting for no dialog open, with its composer at the screen's end (composer()); ("other", a pid) while another Claude Code is its
     pane's foreground, or one runs another conversation before any was pinned; ("gone", None) once ps says the pinned
     process ended, or, with none pinned yet, while no Claude Code is in front; ("unread", why) while Rex cannot read its
     pane, ps cannot read that process, or another program is in front of it; else None (a screen cos does not know)."""
@@ -393,7 +393,7 @@ def landing(sid, p):
     if shown:
         return "dialog", shown
     reg = restart.registry(pid, str(home(p["to"])))
-    return ("running", reg) if reg and composer(p["pane"]) else None
+    return ("running", reg) if reg and reg.get("waitingFor") != "dialog open" and composer(p["pane"]) else None
 
 
 def shows(sid, p, *states):

@@ -145,6 +145,7 @@ A resume whose reply is lost leaves the lead pending, and the pass that first fi
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
 A chief whose reopen line brings nothing back within its 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
 A chief whose new Claude Code draws nothing for 5 s below the composer the old one left and the shell's echo of its reopen line is not moved: once its copy dialog shows, the pass asks the human about it and it stays pending.
+So is one whose echo is indented as Claude Code's footer is, its registry already waiting for its dialog open.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.

@@ -1298,6 +1298,22 @@ class Copy(World):
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
+    def test_a_chief_whose_registry_says_its_dialog_is_open_is_not_moved_behind_an_indented_echo_of_its_line(self):
+        c = self.chief()
+        old, real, drawn = c.screen(), c.screen, []
+
+        def screen():  # for 5 s, nothing below the old composer but an echo of its line, indented as a footer
+            if c.state != "claude" or not self.typed:
+                return real()
+            if not drawn:
+                drawn.append(self.t + 5)
+            return old + "  % " + self.typed[-1] + "\n" if self.t < drawn[0] else real()
+        c.screen = screen
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)
         self.run_main("--auto")
