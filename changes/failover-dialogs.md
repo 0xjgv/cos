@@ -1,5 +1,5 @@
 `cos failover` answers Claude Code's usage-cap dialog with option 1, "Stop and wait for limit to reset", only while its cursor row reads that option and the session's own process is in front, and never sends "Add funds".
-It reads a dialog only as the complete menu its pane's screen ends with, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
+It reads a dialog only as the complete menu its pane's screen ends with, past its footer (the copy dialog's `Esc to exit` one included) and each line's indent, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
 A session resumed onto an account showing "This session belongs to another account",
 or its confirmation,
 is not reported moved: failover records it pending before the resume launches,
@@ -33,7 +33,8 @@ and while Claude Code there registers that process with the conversation moved: 
 answered that the session changed.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
 A session is moved only once its prompt is the last thing on its screen, with nothing below it but Claude Code's footer, each line blank or indented, so a shell's echo of the reopen line below an old prompt keeps it pending.
-A confirmation drawn with no cursor row gets no key and the human one pop-up, while it runs that process and names the login asked about, to pick "Continue" in its pane, or "Go Back" on a wait, and a session still pending a day after its resume gets one pop-up and is let go.
+Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: cos reads it again until that row shows, up to 6 reads, then leaves it to the next pass with no key, so a copy sends Up to "Continue" and a wait Enter on "Go Back", then on "Exit Claude Code".
+A session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets,
 a lead only while its hold is unchanged and its conversation runs nowhere,

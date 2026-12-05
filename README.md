@@ -1623,7 +1623,8 @@ A session is capped when the last reply in its transcript is Claude Code's usage
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
 A lead or chief whose copy would overwrite a file there that holds what the original does not, its transcript or one in that directory (one that is the original's first bytes, as an earlier copy is, is overwritten), is not moved: it gets no `/exit`, and you get one pop-up per cap naming both files;
 cos checks again just before it copies, so a file written there meanwhile is not overwritten either.
-cos reads a dialog only as the menu its pane's screen ends with: its heading, then each of its rows, with `❯` on one at most and nothing after them but its footer.
+cos reads a dialog only as the menu its pane's screen ends with: its heading, then each of its rows, with `❯` on one at most and nothing after them but its footer, each line read past its indent.
+The copy dialog below ends with `Enter to confirm · Esc to exit`, and cos never sends Esc, which exits Claude Code there; the others end with `Enter to confirm · Esc to cancel`.
 An earlier menu above it, a heading that wrapped, a row missing or a second `❯` reads as no dialog, so it gets no key.
 A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) with its cursor on `1. Stop and wait for limit to reset` gets Enter alone, which picks that row, while its pane's foreground is still that session's process, and the pass says so;
 its idle 2 minutes count from then, so a later pass moves it.
@@ -1657,17 +1658,12 @@ Each lead's task is read again just before the ask: one whose task has another l
 The asker puts it to you; while that ledger's asker is down, cannot be read, or runs on a capped account (the one `asker.json` records, else its chief's), each pass pops you up about an ask you have not decided, naming the ledger and the ask, until one pop-up went.
 Only your own decision acts: an ask anyone else answers, the chief marking it a duplicate say, is filed once more for its sessions alone, then no more, and no key goes; a session that then runs on its new account is still moved.
 An approve with `copy` covers exactly the sessions named: a later pass moves each one's cursor to `Copy to <account> and continue` and presses Enter,
-then Enter on `Continue` in the confirmation,
+then Up and Enter on `Continue` in the confirmation,
 and once the session runs there,
 as the new conversation Claude Code branches it into,
 records the move as above.
-How Claude Code draws the confirmation's cursor is unverified: its only capture shows `Continue` and `Go Back` with no `❯` on either.
-While it shows those rows with no cursor row,
-cos presses no key there and pops you up once,
-while its pane runs the pinned Claude Code and the confirmation names the login you were asked about,
-naming the session and its pane,
-to pick `Continue` in it (on a wait, `Go Back`, and cos then picks `Exit Claude Code`);
-the session stays pending and is moved once it runs.
+Claude Code 2.1.337 opens that confirmation with its cursor on `Go Back`, and for its first 500 ms draws no `❯` (seen in a probe pane).
+cos reads a confirmation with no cursor row again, every half second, up to 6 reads, and presses nothing on it; one that still shows none waits for the next pass, which reads it again.
 Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes, then is moved as is.
 A lead's task then follows that conversation, the session id the pinned Claude Code registers under the new account, read each pass, nothing following while it still names the conversation moved;
 it does so whenever that id differs from the one moved or from the one its rex-agents record names, set up before `account=` is written, so a failed write holds it back no more.
@@ -1681,7 +1677,7 @@ Until all of that is done, `failover.json` keeps it under `rebind`, and each pas
 It is dropped once done, once the task closes, or once the task has another lead or owner than at the move, read again just before each take; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
 Any other decision,
 a bare approve or a reject included,
-picks `Exit Claude Code` (on the confirmation, `Go Back` first): the session stays closed,
+picks `Exit Claude Code` (on the confirmation, Enter on `Go Back` first, after which Claude Code shows the copy dialog again with its cursor on `Exit Claude Code`): the session stays closed,
 and `cos revive --auto` resumes it on the account it left once that resets,
 a lead by its task's `held_until=<reset>` (with `account=` the account it left),
 written only while its task has the lead and owner it had at the move,

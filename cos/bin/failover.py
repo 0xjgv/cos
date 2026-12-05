@@ -280,7 +280,7 @@ def answer(pane, name, choice, check, recipient=None):
     dialog's moves allows, then Enter. Before each key, in this order and with nothing after: check() gives no reason
     against it (another process in the pane, say), then a fresh read shows that dialog with its cursor on a row and, for
     a copy, recipient as its login, the one the human was asked about. One drawn with no cursor row yet is read again,
-    up to ARM_READS times in all. None once Enter went, else why no further key went."""
+    STEP_S apart, up to ARM_READS reads in all. None once Enter went, else why no further key went."""
     d = DIALOGS[name]
     rows, want = list(d["rows"]), d["picks"].get(choice)
     if want is None:
