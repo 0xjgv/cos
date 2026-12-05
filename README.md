@@ -970,7 +970,12 @@ So a PR that merged or closed prints once, not for a day.
 A task or request the last read showed that is gone now (done, dropped, or ended with no PR) is named once, on one line: `no longer open since <HH:MM>Z: <id>, <id>`, tasks first; a read that could not reach a kind's rows (Restate or Rex down) names none of that kind.
 It ends with one line: `<n> tasks and <m> requests unchanged since <HH:MM>Z`.
 A row is unchanged when its group (a request's owner) and its line are.
-Its one write is the conversation's cursor, `<ledger>/board-cursor/<hash of the conversation>.json`: every row the read reached, written in one step, so a row a read could not reach (Restate or Rex down) prints again at the next read; a cursor it cannot write costs one line on stderr.
+Its one write is the conversation's cursor,
+`<ledger>/board-cursor/<hash of the conversation>.json`: every row the read reached,
+written in one step,
+and the ids of a kind it could not reach (Restate or Rex down) marked unread,
+so each of those rows prints again at the next read and one that closed meanwhile is still named;
+a cursor it cannot write costs one line on stderr.
 It writes the cursor only once its output is out, so a read into a closed pipe keeps none.
 A conversation's first read prints the whole board; a chief's compaction summary keeps no board, so after one the chief reads plain `cos board`.
 In a shell with no single conversation id (none, or more than one harness's, as in a session that inherited another's) it prints the whole board, writes nothing and says why on stderr.

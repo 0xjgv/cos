@@ -538,7 +538,7 @@ class Board(unittest.TestCase):
                          needs + [f"6 tasks and 1 request unchanged since {since}"])
 
     def test_delta_prints_a_row_whose_branch_or_title_changed_only_in_a_number_and_unit(self):
-        # Only a review wait's head age, "(head 3h old)", is masked: a branch or title's 10m or 30d is no age.
+        # A row compares as printed: a branch or title that changed only in a 10m or a 30d prints.
         self.restate()
         self.run_ledger("set", "d", "branch=cache/10m")
         logs = self.run_ledger("request", "--", "Keep logs 30d")["task"]
@@ -569,6 +569,9 @@ class Board(unittest.TestCase):
         self.assertEqual((got.returncode, got.stdout.splitlines(), got.stderr), (0, self.plain(), ""))
         since = self.since("c-1")
         self.assertEqual(self.delta("c-1").stdout.splitlines()[-1], f"8 tasks and 0 requests unchanged since {since}")
+        # Nor is one whose lines are not text keyed by text.
+        self.cursor("c-1").write_text('{"at": 1, "lines": [[1, "old"]]}')
+        self.assertEqual(self.delta("c-1").stdout.splitlines(), self.plain())
 
     def test_delta_prints_again_the_rows_a_read_could_not_reach(self):
         self.restate()
@@ -581,10 +584,14 @@ class Board(unittest.TestCase):
         down = self.delta("c-1")
         self.assertEqual((down.returncode, down.stdout.splitlines()),
                          (1, [f"0 tasks and 1 request unchanged since {since}"]))
+        # d ends while Rex is down: the read after it still names d, and prints every open task's row again (f's
+        # ended PR, which the first read showed, stays left out).
+        self.run_ledger("set", "d", "state=done")
         (self.tmp / "workers.json").write_text(workers)
         board, since = self.plain(), self.since("c-1")
         self.assertEqual(self.delta("c-1").stdout.splitlines(),
-                         board[:board.index("requests:")] + [f"0 tasks and 1 request unchanged since {since}"])
+                         board[:board.index("merged or closed in the last 24h:")] + [
+                             f"no longer open since {since}: d", f"1 task and 1 request unchanged since {since}"])
 
     def test_delta_keeps_a_cursor_per_ledger_and_prints_the_whole_board_when_it_keeps_none(self):
         self.restate()

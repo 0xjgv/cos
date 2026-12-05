@@ -34,6 +34,7 @@ import prstate
 import waiting as teammate_waits  # board's waiting() is the human's
 
 USAGE = "usage: cos board [--live] [--all] [--delta]"
+UNREAD = "\0unread"
 
 
 def read():
@@ -107,9 +108,11 @@ class Delta:
         self.path, self.lines, self.same, self.reached = path, {}, {"task": 0, "request": 0}, set()
         try:
             got = json.loads(path.read_text())
-            self.at, self.seen = float(got["at"]), dict(got["lines"])
+            self.at, self.seen = float(got["at"]), got["lines"]
             time.gmtime(self.at)  # an "at" the count line cannot print (1e308) is no cursor
-        except (OSError, OverflowError, ValueError, KeyError, TypeError):  # a conversation's first read prints it all
+            if not all(isinstance(v, str) for kv in self.seen.items() for v in kv):
+                raise TypeError("lines")
+        except (OSError, OverflowError, ValueError, KeyError, TypeError, AttributeError):  # a conversation's first read prints it all
             self.at, self.seen = None, {}
 
     def keep(self, kind, group, found, always=False):
@@ -134,7 +137,7 @@ class Delta:
             since = time.strftime("%H:%MZ", time.gmtime(self.at))
             gone = [name.split(":", 1)[1] for kind in ("task", "request") if kind in self.reached
                     for name, line in self.seen.items() if name.startswith(f"{kind}:") and name not in self.lines
-                    and not str(line).startswith("ended: ")]
+                    and not (kind == "task" and line.startswith("ended: "))]
             if gone:
                 print(f"no longer open since {since}: {', '.join(gone)}")
             tasks, asked = self.same["task"], self.same["request"]
@@ -143,6 +146,10 @@ class Delta:
             sys.stdout.flush()
         except OSError:  # no one read it (a closed pipe): the next read prints it again
             return
+        # A kind this read could not reach keeps its ids, with a line no row prints, so each prints again and one that
+        # closed meanwhile is still named.
+        self.lines.update({name: line if line.startswith("ended: ") else UNREAD for name, line in self.seen.items()
+                           if name.split(":", 1)[0] not in self.reached and name not in self.lines})
         # shortcut: a conversation's cursor outlives it; prune board-cursor/ by age if the folder grows.
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")
         try:
@@ -161,7 +168,7 @@ def requests_lines(board, width, delta=None):
     id). [] when none is open. delta, a --delta read, leaves out each request it holds unchanged, and an owner with
     none left."""
     groups, lines = {}, []
-    if delta:
+    if delta and isinstance(board.get("requests"), list):
         delta.reached.add("request")
     for r in board.get("requests") or []:
         if r["status"] not in ("done", "dropped"):
@@ -206,6 +213,8 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
     pending = "\n" + prstate.inbox_line(board["inbox"]) if board.get("inbox") else ""
     human = waiting(env) if board.get("inbox") else []
     if one_line and not rows:
+        if delta:
+            delta.reached.add("task")
         print("no open tasks" + pending + "".join(["\nneeds the human:"] * bool(human) + ["\n  " + h for h in human]))
         return 0
     workers = effects.live_workers(env)
