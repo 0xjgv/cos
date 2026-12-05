@@ -1523,7 +1523,7 @@ Known gaps: that was one session on one model with a small context, so a long co
 a task whose read fails gets one line and the pass goes on to the next.
 It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
 When that object lists no entry for the task's lead conversation, in any status, it subscribes the lead (`PR.subscribe`, `via: ledger`, after any session there), as `cos watch` would: its Reason address, worktree, this machine's person, its pane and its real cwd.
-`PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
+`PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included; one with `take` (Account failover's) applies to a listed one too.
 That covers a push `cos claim-hook` never saw: a `git push` the lead ran in the background fires its `PostToolUse` hook when it starts, before the push lands, so the hook finds no fresh push and subscribes nothing.
 A lead that declined the PR stays declined.
 A PR read open whose wake no live session takes is `missed` (no subscriber could take it), or flagged or ready to merge while the lead has no live pane (a wake delivered before the lead died stays delivered and never sets `missed`, and a ready head is no wake);
@@ -1641,15 +1641,16 @@ as the new conversation Claude Code branches it into,
 records the move as above.
 How Claude Code draws the confirmation's cursor is unverified: its only capture shows `Continue` and `Go Back` with no `❯` on either.
 While it shows those rows with no cursor row, cos presses no key there and pops you up once, naming the session and its pane, to pick `Continue` in it; the session stays pending and is moved once it runs.
-A lead's task then follows that conversation,
-the session id its pane's Claude Code registers under the new account,
-once its rex-agents record names it too: for a task with a PR,
-that conversation takes the PR's wakes (`PR.subscribe` with `take`) from the one the lead left (`PR.decline`),
-so its WAKEs and the PR's end notice reach it,
-and then it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, with `owner` untouched),
-so `cos close` and `cos revive` find it.
-Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes every step again and prints why it waits: a record rex-agents has not rewritten yet, a refusal from Restate, or a failed `ledger set`.
-It is dropped once done or once the task closes; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos stops trying.
+Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes, then is moved as is.
+A lead's task then follows that conversation, the session id its pane's Claude Code registers under the new account.
+For the PR its lead has (recorded on its task, else the one GitHub has from its branch, `effects.lead_pr`),
+that conversation takes the PR's wakes at once (`PR.subscribe` with `take`, which applies to a session the PR lists already),
+read back from the PR's owner (`PR.get`),
+so its WAKEs and the PR's end notice reach it;
+the conversation it left gets no `PR.decline`, since its clean exit took it offline.
+Once its rex-agents record names it too, it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
+Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes each step left and prints why it waits: a record rex-agents has not rewritten yet, a PR that cannot be read, a refusal from Restate or a take it did not apply, or a failed `ledger set`.
+It is dropped once done or once the task closes; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
 Any other decision,
 a bare approve or a reject included,
 picks `Exit Claude Code` (on the confirmation, `Go Back` first): the session stays closed,

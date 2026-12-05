@@ -1061,9 +1061,11 @@ HELP = (
             "a confirmation drawn with no cursor row gets no key and you one pop-up to pick `Continue` in its pane "
             "(how Claude Code draws that cursor is unverified); a session still pending a day after its resume pops "
             "you up once and cos stops watching it",
-            "a copied lead's task takes the conversation its pane now runs (lead_conversation), and that "
-            "conversation its PR's wakes (PR.subscribe with take, PR.decline for the one it left), once its rex-agents "
-            "record names it; each pass retries until then, and a day after the move pops you up once if it is stale",
+            "a copied lead is moved once its pane's Claude Code registers the copy's id (or keeps the old one 2 "
+            "minutes); that conversation takes the wakes of the PR its lead has, recorded or found from its branch, at "
+            "once (PR.subscribe with take, its owner read back; no PR.decline), and its task's lead_conversation once "
+            "its rex-agents record names it; each pass retries what is left, and a day after the move pops you up "
+            "once if it is stale",
             "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
             "read again just before the signal (a failed signal records no move), and a fresh one opens beside its "
             "chief on the next account, unless asker.json records another that runs: no copy, no ask",

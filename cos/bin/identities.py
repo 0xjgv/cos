@@ -129,9 +129,14 @@ def task_worker(ledger, task):
     return record_conversation(rec), values.get("COS_PROFILE") or None, mode if isinstance(mode, str) else None
 
 
-def remember_worker(ledger, task):
+def remember_worker(ledger, task, expect=None):
+    """Records the conversation task's rex-agents record holds as its lead_conversation, while the task still has the
+    lead, owner, lead_conversation and worktree it had when read. False when the ledger refused it, or, with expect,
+    when that record names another conversation or none."""
     fields = task["fields"]
     lead, profile, mode = task_worker(ledger, task)
+    if expect is not None and lead != expect:
+        return False
     # The task records the mode the worker launched with when it is not bypassPermissions, for cos retro.
     had = fields.get("permission") or ""
     want = had if mode is None else "" if mode == "bypassPermissions" else mode

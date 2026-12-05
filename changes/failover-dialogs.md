@@ -23,4 +23,12 @@ A confirmation drawn with no cursor row gets no key and the human one pop-up to 
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets, a lead only while its hold is unchanged and its conversation runs nowhere, clearing only the hold it read, and no resume path, a WAKE's included, resumes a held lead before then.
 A capped asker is stopped and a fresh one opens beside its chief on the next account that is not capped, with no copy and no ask, its pid read again just before the signal and no move recorded when the signal fails, and `cos revive --auto` opens a dead asker on such an account too.
-A lead that continues as a new conversation takes its task's `lead_conversation` and its PR's wakes, retried each pass from `failover.json` until the rex-agents record, the task and the PR all name the live session, so its wakes and `cos close` reach it.
+A lead that continues as a new conversation stays pending until Claude Code registers the copy's id,
+then takes the wakes of the PR its lead has,
+recorded or found from its branch,
+at once,
+checked by reading the PR's owner back,
+and its task's `lead_conversation` once the rex-agents record names it,
+retried each pass from `failover.json` until the task and the PR both name the live session,
+so its wakes and `cos close` reach it.
+A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.

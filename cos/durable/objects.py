@@ -444,8 +444,9 @@ async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if arg.get("branch") is True and (not subs or ended):
         return {"changed": False, "ended": True}
     me = new["owner"]
-    # cos watchdog's subscribe only fills a gap: its read may be older than the entry's own push or watch.
-    if new["via"] == "ledger" and any(s["owner"] == me for s in subs):
+    # cos watchdog's subscribe only fills a gap: its read may be older than the entry's own push or watch. A take
+    # (cos failover handing a moved lead's PR to the conversation it continues in) applies to an entry there too.
+    if new["via"] == "ledger" and not take and any(s["owner"] == me for s in subs):
         return {"changed": False}
     await forgive(ctx, me)
     merged = merge(subs, new, take)

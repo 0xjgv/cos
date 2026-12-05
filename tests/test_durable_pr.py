@@ -1092,6 +1092,18 @@ class SessionTests(Wakes, unittest.TestCase):
                          "the first offer's late delivered report changes nothing")
         self.assertEqual([e.split()[1] for e in self.sends(292)], ["a292/s1", "a292/s2"])
 
+    def test_a_ledger_take_by_a_session_subscribed_already_owns_the_pr_and_is_offered_its_outstanding_wake(self):
+        """cos failover hands a moved lead's PR to the conversation a copy branched it into, which its own push
+        subscribed already: the take applies, and the wake the conversation it left held is offered to it."""
+        self.subscribe(294, 1, 2)
+        s = self.observe(294)
+        self.assertEqual(self.state(294)["pending"]["to"], conv(294, 1))
+        self.assertEqual(self.call(294, "subscribe", {"sub": sub(294, 2, via="ledger"), "take": True}),
+                         {"changed": True})
+        st = self.state(294)
+        self.assertEqual((st["owner"], st["pending"]["to"], st["pending"]["key"]), (conv(294, 2), conv(294, 2),
+                                                                                   s["wake_key"]))
+
     def test_a_late_report_for_an_older_offer_changes_nothing(self):
         self.subscribe(210, 1, 2)
         s = self.observe(210)

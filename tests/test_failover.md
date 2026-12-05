@@ -134,19 +134,26 @@ An asker ps cannot read pops up the human with the ask, saying its asker cannot 
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
 a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`;
 one whose `chief.json` names another conversation by then gets `Exit Claude Code`, no `held`, and the pass says it holds nothing.
+Rebinds run against a fake Restate whose `PR.subscribe` with `take` makes its conversation the owner and whose `PR.get` reads the owner back; `effects.lead_pr` gives a test's PR, else the task's recorded one, open.
 A lead whose task has a PR and a worktree,
 copied on the human's approve,
-its rex-agents record then naming the branched conversation: the pass sends `PR.subscribe` for it with `take: true` and its address,
-then `PR.decline` for the conversation it left,
+its rex-agents record then naming the branched conversation: the pass calls `PR.subscribe` for it with `take: true` and its address,
+then `PR.get`,
+which names it the owner,
 both before it sets its task's `lead_conversation` to the new one (`ledger set t1 --as directory --if ... lead_conversation=<new> lead_profile=`),
-never its owner,
+sends no `PR.decline`,
+never sets its owner,
 says its task and the PR's wakes follow it,
 and keeps no rebind in `failover.json`.
-With its record still naming the conversation it left when the move is confirmed, the pass sets nothing, sends nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task and the new conversation);
-the next pass does the same, the first pass after rex-agents rewrites the record sends both and sets `lead_conversation` and drops the rebind, and the pass after that sends and sets nothing.
-With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind;
-the next pass, its board naming the new conversation, sends `PR.subscribe` for the new and `PR.decline` for the old again, sets nothing more and drops it.
-A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, and is dropped; at exactly a day it still waits with no pop-up, and the pass after the pop-up pops up nothing.
+A take the PR does not apply, `PR.get` still naming the old conversation, keeps the rebind, the pass saying whom the wakes go to, declines no one, and the next pass takes it again.
+With its record still naming the conversation it left when the move is confirmed, the pass takes the PR at once, sets nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task, the new conversation and `took`);
+the next pass calls nothing and sets nothing, the first pass after rex-agents rewrites the record sets `lead_conversation` and drops the rebind, and the pass after that calls and sets nothing.
+With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind; the next pass, its board naming the new conversation, takes the PR, sets nothing more and drops it.
+A record that names the new conversation when the rebind reads it and none when `identities.remember_worker` reads it again sets nothing and keeps the rebind.
+A PR its lead opened but did not record on its task, which `effects.lead_pr` finds, is named in the ask and taken; a PR `effects.lead_pr` cannot read keeps the rebind, saying so, while the task follows.
+A copy whose registry names the conversation it was copied from on the confirming pass stays pending, with no move and no rebind, and the pass after its registry names the copy moves it and rebinds its task and PR; one whose registry keeps that id for `SAME_S` is moved then with no rebind.
+A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
+at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
 Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked.
 Mid-turn it gets no signal and the pass says it waits;
