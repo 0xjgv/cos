@@ -47,21 +47,23 @@ that resets (held_until on a lead's task while it has the lead and owner it had 
 chief.json while it names that conversation; none once either changed). An ask anyone else closed decides nothing: its
 sessions are asked about once more, in an ask of their own, then no more, which stops only the asking: one that then
 runs on its new account is still moved. A lead whose PR cannot be read is asked about once it can, so its ask names the
-PR. Each key goes only to that pinned process (no ask while ps cannot read it), and only while the copy names the login
-the ask named: a session whose copy names another is asked about again. Before each key cos checks that process is its
-pane's foreground, then reads the screen, which must show that dialog with its cursor on a row, then sends the key,
-nothing in between; a key the human presses after that read and before cos's reaches the pane first, a race no screen
-read closes (known limit). "Change login" is never picked. A confirmation drawn with its rows but no cursor row gets no
-key, and the human one pop-up, while its pane runs that process and it names the login asked about, to pick "Continue"
-there on a copy, or "Go Back" on a wait, whose copy dialog a later pass answers with "Exit Claude Code". A session that
-runs there with no dialog (the human answered in its pane) is moved; one whose copy dialog showed and whose pane then
-runs no Claude Code is left alone. A ledger write a step needs (account= on a move, held_until on a wait) that fails
-keeps the session pending, and the next pass tries again. One still pending PENDING_S after its resume is let go once
-the human got one pop-up naming it, its ledger and its ask, unless a write it needs (account=, held_until) failed that
-pass: what cos owes on a decision is kept until it is done. An ask still open once none of its sessions waits on it is
-answered with what cos did, kept until the ledger takes the answer, and dropped unsent once a session waits on that ask
-again (the ledger gives an open ask's number again for its key). While rex-agents cannot be read, no pane is read, but
-those answers, the pop-ups about asks and --dry-run's preview still run from this record (tend).
+PR, and only while its task, read afresh just before the ask, has the lead and owner it had at its move: one whose task
+changed hands is dropped, asked nothing. Each key goes only to that pinned process (no ask while ps cannot read it), and
+only while the copy names the login the ask named: a session whose copy names another is asked about again. Before each
+key cos checks that process is its pane's foreground, then reads the screen, which must show that dialog with its cursor
+on a row, then sends the key, nothing in between; a key the human presses after that read and before cos's reaches the
+pane first, a race no screen read closes (known limit). "Change login" is never picked. A confirmation drawn with its
+rows but no cursor row gets no key, and the human one pop-up, while its pane runs that process and it names the login
+asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy dialog a later pass answers with
+"Exit Claude Code". A session that runs there with no dialog (the human answered in its pane) is moved; one whose copy
+dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move,
+held_until on a wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S
+after its resume is let go once the human got one pop-up naming it, its ledger and its ask, unless a write it needs
+(account=, held_until) failed that pass: what cos owes on a decision is kept until it is done. An ask still open once
+none of its sessions waits on it is answered with what cos did, kept until the ledger takes the answer, and dropped
+unsent once a session waits on that ask again (the ledger gives an open ask's number again for its key). While
+rex-agents cannot be read, no pane is read, but those answers, the pop-ups about asks and --dry-run's preview still run
+from this record (tend).
 
 A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since Claude
 Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A moved lead's
@@ -72,8 +74,8 @@ a new one), or whose rex-agents record names another than its registry, has its 
 from the registry of the process cos resumed, and nothing follows while it still names the one moved; then it takes the
 wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
 lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
-what is left, dropping first, before any PR take, a rebind whose task changed hands, and REBIND_S after the move the
-human gets one pop-up naming the task and what is stale.
+what is left, dropping a rebind whose task changed hands, its task read again just before any PR take, and REBIND_S
+after the move the human gets one pop-up naming the task and what is stale.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -456,12 +458,13 @@ def rebind(ledger, t, old, r, say):
     """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its pane runs since it left
     old, read each pass from the registry of the process cos resumed (r's pid and start) while it runs, and nothing
     follows while that registry still names old. The PR its lead has (effects.lead_pr, recorded on its task or found
-    from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), checked by reading the PR's owner
-    back, and r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it
-    offline. Then, once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the
-    conversation, maybe only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos
-    start records it), so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on
-    the other. None once done (and said), else why it waits."""
+    from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the task, read afresh
+    just before, has the lead and owner it had at the move, checked by reading the PR's owner back, and r["took"] keeps
+    that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then, once its
+    rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe only
+    later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it), so cos
+    close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None once done
+    or its task changed hands (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
     r["conv"] = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
     new, why, url = r["conv"], [], r["took"]
@@ -470,11 +473,18 @@ def rebind(ledger, t, old, r, say):
     if not url:
         url, state = effects.lead_pr(t)
         url = prstate.pr_key(url) if url else None
+        fresh = reread(ledger, r["task"]) if url else None  # afresh: it may have changed hands since follow read it
+        gone = fresh is not effects.READ_FAILED and url and changed(old, r, fresh)
+        if gone:
+            say(f"its task no longer follows it: {gone}")
+            return None
         if not url and state is None:
             why.append("its PR cannot be read")
+        elif fresh is effects.READ_FAILED:
+            why.append("its ledger cannot be read, so cos takes no PR")
         elif url:
             try:
-                watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
+                watchdog.subscribe(fresh, url, new, effects.live_workers() or [], take=True)
                 owner = (ingress.call("PR", url, "get") or {}).get("owner")
                 if owner == new:
                     r["took"] = url
@@ -527,6 +537,12 @@ def follow(rebinds, save):
                               f"runs there, {r['conv']}: {why}. Its PR's wakes and cos close may not reach it until it "
                               "does; cos keeps trying each pass.")
     save()
+
+
+def reread(ledger, tid):
+    """The task tid as ledger's board reads now, None once it is gone, or effects.READ_FAILED."""
+    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+    return effects.READ_FAILED if board is None else next((x for x in board["tasks"] if x.get("id") == tid), None)
 
 
 def changed(sid, p, t):
@@ -680,8 +696,9 @@ def settle(pending, rebinds, save):
     """Takes each pending session a step on (step), and lets one still waiting PENDING_S after its resume go once the
     human got a pop-up about it, unless a write it needs failed this pass (account=, held_until): what cos owes on a
     decision is kept until it is done. Then files one ask per ledger for those this pass found on the copy dialog
-    with none yet, and one per closed ask for those asked about once more. (the number that failed, done: what cos did
-    for each ask, by (ledger, its number), for tend.)"""
+    with none yet, and one per closed ask for those asked about once more, each lead's task read afresh just before:
+    one whose task changed hands since its move is dropped, asked nothing. (the number that failed, done: what cos
+    did for each ask, by (ledger, its number), for tend.)"""
     boards, asks, done, failed = {}, {}, {}, 0
     for sid, p in list(pending.items()):
         did, bad = step(sid, p, boards, asks, done, rebinds)
@@ -698,11 +715,22 @@ def settle(pending, rebinds, save):
             del pending[sid]
             done.setdefault((p["ledger"], p["n"]), []).append(did)
     for (ledger, _), group in asks.items():
-        group = [g for g in group if g[0] in pending]  # none that was let go above
-        if not group:
+        named = []
+        for sid, p, url in group:
+            if sid not in pending:  # let go above
+                continue
+            fresh = reread(ledger, p["task"]) if p["kind"] == "lead" else None  # afresh: step's read may be old by now
+            if fresh is effects.READ_FAILED:
+                print(f"{p['name']}: waits: its ledger cannot be read, so cos asks the human nothing yet")
+            elif p["kind"] == "lead" and (gone := changed(sid, p, fresh)):
+                print(f"{p['name']}: dropped: {gone}, so cos asks the human nothing")
+                del pending[sid]
+            else:
+                named.append((sid, p, url))
+        if not named:
             continue
-        n, why = ask(ledger, group)
-        for _, p, _ in group:
+        n, why = ask(ledger, named)
+        for _, p, _ in named:
             p["n"], p["reached"] = n, False
             print(f"{p['name']}: " + (f"waits on the human's copy decision (ask #{n})" if n else
                                       f"waits: ledger ask failed: {why}"))

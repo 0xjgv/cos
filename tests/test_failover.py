@@ -1698,6 +1698,20 @@ class Copy(World):
         (ask,) = self.ledger_calls()
         self.assertIn(f"lead-1 (task t1, {self.PR}), from default", ask[3])
 
+    def test_a_task_that_changes_hands_while_its_pr_is_looked_up_gets_no_ask_and_is_dropped(self):
+        self.lead(1)
+        self.prs["t1"] = (None, None)
+        self.run_main("--auto")  # its PR cannot be read, so no ask yet
+
+        def lookup(t, timeout=30):  # the chief gives the task, and its PR, to another lead while GitHub answers
+            self.tasks[0]["lead"], self.tasks[0]["fields"]["pr"] = "lead-9", "https://github.com/o/r/pull/8"
+            return "https://github.com/o/r/pull/8", "OPEN"
+        with mock.patch.object(effects, "lead_pr", lookup):
+            _, out = self.run_main("--auto")
+        self.assertEqual((self.ledger_calls(), self.state_file()["pending"]), ([], {}))
+        self.assertIn("lead-1: dropped: its task t1 changed hands since its move, so cos asks the human nothing", out)
+        self.assertEqual(self.now_on("lead-1").keys, [])
+
     def test_saved_state_work_runs_while_rex_agents_cannot_be_read(self):
         tries = []
         with mock.patch.object(failover, "popup", lambda text: (tries.append(text), len(tries) > 1)[1]):
@@ -1973,6 +1987,21 @@ class Copy(World):
         sent = []
         self.call = self.restate(sent)
         _, out = self.run_main("--auto")
+        self.assertIn("lead-1: its task no longer follows it: its task t1 changed hands since its move", out)
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}))
+
+    def test_a_task_that_changes_hands_while_its_pr_is_looked_up_for_a_take_gets_no_take_and_is_dropped(self):
+        def refuse(*a, **k):
+            raise failover.ingress.Error("POST http://localhost:8080: refused")
+        self.copied(refuse)
+        sent = []
+        self.call = self.restate(sent)
+
+        def lookup(t, timeout=30):  # the chief gives the task to another lead while GitHub answers
+            self.tasks[0]["lead"] = "lead-9"
+            return self.PR, "OPEN"
+        with mock.patch.object(effects, "lead_pr", lookup):
+            _, out = self.run_main("--auto")
         self.assertIn("lead-1: its task no longer follows it: its task t1 changed hands since its move", out)
         self.assertEqual((sent, self.state_file()["rebind"]), ([], {}))
 

@@ -140,6 +140,7 @@ An ask the driver answers, with no decision of the human's, sends no key and no 
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.
 A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads, the next pass files the ask, naming the PR.
+One whose task the chief gives, with another PR, to another lead while that PR is looked up gets no ask, its task read again just before the ask: the pass says it is dropped, its task having changed hands, and it leaves `pending` with no key.
 A lead whose confirmation's heading wraps below a composer an earlier screen left, two rules and a prompt, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
 A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Enter on `Continue` and is moved.
 A wait on the confirmation, which a human opened by hand, sends Down and Enter on `Go Back`, then Up, Up and Enter on `Exit Claude Code`, and holds it.
@@ -188,6 +189,7 @@ One whose registry still names that id after `SAME_S` while its rex-agents recor
 once the registry names the copy's, the next pass takes the PR, sets `lead_conversation` and drops it.
 A task the chief gave to another lead, with another PR, while its ask was open is copied on the human's approve and said moved, but its task stays as it was: no `account=`, no PR take, no rebind.
 A rebind whose task changed hands after the move takes no PR on the next pass and is dropped, the pass saying its task no longer follows it.
+So is one whose task changes hands while its PR is looked up for the take, the task read again just before it.
 An `account=` the ledger refuses holds back neither the rebind nor its PR take, which run in the same pass, and the next pass moves it with nothing left over.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
