@@ -71,20 +71,27 @@ if os.environ.get("STUB_HOLD"):
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         return [q["question"].rsplit("[cos ", 1)[1].rstrip("]") for q in json.loads(got.stdout)]
 
-    def test_the_asker_is_claude_on_sonnet_with_remote_control_its_hooks_and_loop_recorded_by_pid(self):
+    def test_the_asker_is_claude_on_haiku_with_remote_control_its_hooks_and_loop_recorded_by_pid(self):
         result = self.cos("asker")
         self.assertEqual(result.returncode, 0, result.stderr)
         got = json.loads(self.report.read_text())
         argv, env = got["argv"], got["env"]
         conv = argv[argv.index("--session-id") + 1]
-        self.assertEqual(argv[argv.index("--model") + 1], "sonnet")
+        self.assertEqual(argv[argv.index("--model") + 1], "haiku")
+        # Its calls carry only its loop's tools, no MCP server and no settings file, plugin or memory.
+        self.assertEqual(argv[argv.index("--tools") + 1], "Bash,AskUserQuestion")
+        self.assertEqual(argv[argv.index("--setting-sources") + 1], "")
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertNotIn("--mcp-config", argv)
+        self.assertNotIn("--bare", argv)  # it would skip the hooks below
         self.assertEqual(argv[argv.index("--remote-control") + 1], "cos-x decisions")
         self.assertEqual(argv[argv.index("--append-system-prompt") + 1], (ROOT / "cos/agents/asker.md").read_text())
         self.assertEqual(argv[-2:], ["--dangerously-skip-permissions", "Start the loop."])
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
         self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"hooks": {
             "PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [hook]}],
-            "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]}})
+            "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [hook]}]},
+            "skipDangerousModePermissionPrompt": True, "autoMemoryEnabled": False})
         self.assertEqual(env, {**{k: None for k in INHERITED}, "LEDGER_DIR": str(self.ledger), "LEDGER_AS": "driver",
                                "COS_ROLE": "asker"})
         # exec keeps the pid: the record names claude's own process, which ledger decide --dialog looks for.
