@@ -435,7 +435,7 @@ class Held(World):
         return True, "", ""
 
     def test_it_waits_for_its_reset_then_resumes_at_once_on_its_tasks_account_clean_exit_or_not_and_unholds(self):
-        self.end(LEAD)  # Exit Claude Code may end it cleanly
+        self.end(LEAD)  # Esc on its copy dialog may end it cleanly
         for _ in range(29):
             self.tick(1)
         self.assertEqual((self.reopened, self.ran), ([], []))
@@ -812,7 +812,7 @@ class Chief(ChiefWorld):
             self.tick(1)
         self.assertEqual(self.opened, [], "lead mail reopens no held chief before its reset")
         self.inbox = []
-        self.end(CHIEF)  # Exit Claude Code may end it cleanly
+        self.end(CHIEF)  # Esc on its copy dialog may end it cleanly
         out = self.tick(1)
         (opened,) = self.opened
         self.assertIn(f"env CLAUDE_CONFIG_DIR={self.home} {shlex.quote('COS_CHIEF_PROMPT=' + revive.HELD_TEXT)} ",

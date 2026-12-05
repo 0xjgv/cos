@@ -1,9 +1,10 @@
-`cos failover` answers Claude Code's usage-cap dialog with option 1,
-"Stop and wait for limit to reset",
-only while its cursor row reads that option,
-the session's own process is in front and Claude Code registers it with the conversation cos found,
+`cos failover` answers Claude Code's usage-cap dialog with the key 1 alone,
+no Enter,
+which picks "Stop and wait for limit to reset" from any cursor row (inferred from Claude Code 2.1.337's numbered pickers, not observed on that dialog),
+only while the session's own process is in front and Claude Code registers it with the conversation cos found,
 not waiting for a permission prompt,
-and never sends "Add funds";
+and says it answered only once the dialog is gone;
+it never moves that cursor or presses Enter there, so no stale frame or moved cursor reaches "Add funds";
 its `/exit` keys, a lead's and a chief's (`restart.reopen_chief`, which `cos restart-stale` shares), go only while that process still registers that conversation.
 It reads a dialog only as the complete menu its pane's screen ends with, past its footer (the copy dialog's `Esc to exit` one included) and each line's indent, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
 A session resumed onto an account showing "This session belongs to another account",
@@ -21,8 +22,10 @@ and on a later pass spends the human's decision,
 saved before its first key,
 on one key sequence in that pass,
 never resumed on a later one: "Copy to … and continue" then "Continue" on the human's copy,
-or "Exit Claude Code" on any other decision of the human's,
+or Esc alone on any other decision of the human's,
 a bare approve included,
+from any row (on the confirmation, then on the copy dialog),
+which never copies,
 holding the session until its account resets;
 an ask anyone else closes is filed once more, for its sessions alone, and acts on nothing, and a session that then runs on its new account is still moved.
 The ask waits until a lead's PR can be read, so it names the PR, and its key covers each session's accounts, cap, login and the asks it had before, so a later move, a new login or an ask that ended gets a new ask;
@@ -35,7 +38,8 @@ A copy never overwrites a file in the next account that holds what the original 
 nor does one whose transcript is gone or not a regular file, and a file named as the sidecar directory is never copied.
 The copy writes each file beside its place and puts it there only while that place is as its check found it, absent or the same size and still the original's first bytes, and leaves one the original byte for byte as it is, so a file written there meanwhile stops it.
 Each key goes only once the pane shows what the key before led to,
-the cursor on the next row or the dialog an Enter opens with its cursor row drawn (read for up to 30 s, an unreadable screen showing nothing),
+the dialog the next key goes to,
+for a copy with its cursor drawn on the row the key before reached (read for up to 30 s, an unreadable screen showing nothing),
 only to the Claude Code cos pinned in its pane after the resume,
 checked in front,
 then the screen read,
@@ -58,7 +62,7 @@ right before cos says moved,
 with nothing below it but Claude Code's footer,
 each line blank or indented,
 so a shell's echo of the reopen line below an old prompt keeps it pending.
-Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: cos reads it again until that row shows, for up to 30 s, so a copy sends Up to "Continue" and a wait Enter on "Go Back", then on "Exit Claude Code".
+Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: a copy reads it again until that row shows, for up to 30 s, then sends Up to "Continue"; a wait sends Esc at once, armed or not, and cos types no character into either copy dialog.
 A session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets,
@@ -96,6 +100,7 @@ and its task's `lead_conversation` once the rex-agents record names it,
 retried each pass from `failover.json` until the task and the PR both name the live session,
 so its wakes and `cos close` reach it.
 A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.
-Known limits, in README's Account failover: a frame Claude Code has not redrawn can steer one Enter to the row its cursor is really on;
-the copy assumes no other writer and no planted link while it runs;
-and a pass that dies between saves can leave an ask, or a grouped decision, on a session it no longer covers.
+Known limits, in README's Account failover, each its trigger and what the human sees: a frame not redrawn on a copy picks Exit Claude Code or Go Back, so the session closes until revived or gets a new ask;
+another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
+a pass that dies between saves on a grouped decision lets that ask copy a later opening of another member's dialog;
+and the usage cap's 1 is inferred, so a dialog that takes no digit stays, and a stale frame of it puts the 1 in the prompt.

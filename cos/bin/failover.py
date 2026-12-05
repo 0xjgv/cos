@@ -98,21 +98,17 @@ at once, and becomes the task's lead_conversation once its rex-agents record nam
 no decline. Each pass tries what is left, dropping a rebind whose task changed hands, its task read again just before
 any PR take, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
-Known limits. A frame Claude Code has not redrawn can show a cursor row its dialog has left, one the human moved before
-the pass or the last one an earlier sequence drew, since no read tells that frame from a fresh one: on a copy, one Enter
-then picks the row the cursor is on, Exit Claude Code, which closes the session until it is revived (cos revive), or Go
-Back, which shows its copy dialog again, which a new ask covers. A wait sends only Esc, which never copies. The copy
-assumes nothing else writes the files it copies or replaces while it runs, since Claude Code takes no lock cos can hold:
-a writer that holds a destination file open keeps writing to the file put replaced, losing its later turns; a
-destination replaced while prefix() reads it loses what it then held; a source rewritten in place while it is staged can
-put bytes prefix() never compared; and a link planted on a destination path under the next account's projects/, or a
-source file swapped for a link after plan, is followed. A pass that dies between two saves can leave an ask on a session
-it no longer covers: a retirement it saw (another conversation registered, a login changed) not saved yet, or a grouped
-decision spent on its first member, just before that one's keys, and still attached to the others, so it can drive a
-later opening of a second member's dialog (after the human copied it by hand and its conversation reopened, say). The
-usage cap's 1 is inferred, not observed: Claude Code 2.1.337's numbered pickers took a digit so in a probe pane, and no
-probe reached that dialog; a frame of it Claude Code has left, over its prompt, puts that 1 in the prompt, which holds
-the move until the human clears it.
+Known limits, each a trigger and what the human sees. A frame Claude Code has not redrawn on a copy, its cursor really
+on Exit Claude Code or Go Back: the Enter picks that row, so the session closes until it is revived (cos revive), or
+shows its copy dialog again, which a new ask covers; a wait sends only Esc, which never copies. Another writer on the
+files the copy writes or replaces while it runs, since Claude Code takes no lock cos can hold (a destination held open,
+or replaced while prefix() reads it, a source rewritten in place while staged, a link planted under the next account's
+projects/ or swapped in after plan): the moved session lacks the turns written meanwhile, or holds a file prefix() never
+compared. A pass that dies between two saves (a retirement it saw not saved yet, or a grouped decision spent on its
+first member just before that one's keys): the ask stays on a session it no longer covers, and the human's copy on it
+can copy a later opening of a second member's dialog. The usage cap's 1, inferred from Claude Code 2.1.337's numbered
+pickers in a probe pane, since no probe reached that dialog: one that takes no digit stays and each pass says so, and a
+frame of it left over a live prompt puts the 1 in the prompt, which holds the move until the human clears it.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,

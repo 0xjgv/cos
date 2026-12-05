@@ -1670,15 +1670,16 @@ one there is replaced only while it keeps its size and is still the original's f
 and one that is the original byte for byte is left as it is.
 So a file written or grown there meanwhile is never overwritten: the copy stops and you get a pop-up; the known limits at the end of this section say where a concurrent writer still wins, since Claude Code takes no lock cos can hold.
 cos reads a dialog only as the menu its pane's screen ends with: its heading, then each of its rows, with `❯` on one at most and nothing after them but its footer, each line read past its indent.
-The copy dialog below ends with `Enter to confirm · Esc to exit`, and cos never sends Esc, which exits Claude Code there; the others end with `Enter to confirm · Esc to cancel`.
+The copy dialog below ends with `Enter to confirm · Esc to exit`, the others with `Enter to confirm · Esc to cancel`.
 An earlier menu above it, a heading that wrapped, a row missing or a second `❯` reads as no dialog, so it gets no key.
-A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) with its cursor on `1. Stop and wait for limit to reset` gets Enter alone,
-which picks that row,
+A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) gets the key `1` alone,
+with no Enter,
+which picks `1. Stop and wait for limit to reset` whatever row its cursor is on,
 while its pane's foreground is still that session's process and Claude Code registers it with the conversation cos found,
-not waiting for a permission prompt (Enter would approve one behind a stale frame of the dialog),
-and the pass says so;
-its idle 2 minutes count from then, so a later pass moves it.
-With the cursor on any other row it gets no key and the pass names that row: cos never moves that dialog's cursor, so it never picks `3. Add funds`.
+not waiting for a permission prompt (a key would answer one behind a stale frame of the dialog);
+cos never moves that dialog's cursor and never presses Enter there, so neither a stale frame nor a cursor you moved can pick `3. Add funds`.
+Claude Code 2.1.337's numbered pickers picked a row on its digit at once in a probe pane, from any cursor row; the usage-cap dialog numbers its rows alike, but no probe reached it, so that it takes `1` this way is inferred, not observed.
+Once the dialog is gone the pass says it answered it, and its idle 2 minutes count from then, so a later pass moves it; a dialog still showing 30 s after the `1` gets no further key that pass, and the pass says so.
 A conversation that runs in more than one pane (a chief joined from two, its panes counted across every session the pass finds, a ledger and a link to it as one),
 capped in any of them,
 is not moved: each pane would resume it,
@@ -1719,7 +1720,7 @@ and once the session runs there,
 as the new conversation Claude Code branches it into,
 records the move as above.
 Claude Code 2.1.337 opens that confirmation with its cursor on `Go Back`, and for its first 500 ms draws no `❯` (seen in a probe pane).
-cos presses nothing on a confirmation with no cursor row; it reads it again, every half second, for up to 30 s.
+A copy presses nothing on a confirmation with no cursor row; it reads it again, every half second, for up to 30 s.
 Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes, then is moved as is.
 A lead's task then follows that conversation, the first session id other than the one moved that the pinned Claude Code registers under the new account, read each pass and pinned then, nothing following while it still names the conversation moved;
 once that process registers another than the pinned one (a `/resume` there), the rebind stops, with no task write and no PR take, and you get one pop-up;
@@ -1737,19 +1738,20 @@ the conversation it left gets no `PR.decline`, since its clean exit took it offl
 Once its rex-agents record names it too, it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
 Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes each step left and prints why it waits: a record rex-agents has not rewritten yet, a PR that cannot be read, a refusal from Restate or a take it did not apply, or a failed `ledger set`.
 It is dropped once done, once the task closes, or once the task has another lead or owner than at the move, read again just before each take; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
-Any other decision,
-a bare approve or a reject included,
-picks `Exit Claude Code` (on the confirmation, Enter on `Go Back` first, after which Claude Code shows the copy dialog again with its cursor on `Exit Claude Code`): the session stays closed,
+Any other decision, a bare approve or a reject included, gets Esc alone, whatever row the cursor is on, drawn or not: on the confirmation Esc goes back to the copy dialog, which then gets Esc too, and on the copy dialog Esc exits Claude Code;
+neither ever copies (seen on 2.1.337 in a probe pane, armed or not, from any row).
+The session stays closed,
 and `cos revive --auto` resumes it on the account it left once that resets,
 a lead by its task's `held_until=<reset>` (with `account=` the account it left),
 written only while its task has the lead and owner it had at the move,
 a chief by `held` in its `chief.json`,
 written only while that names the conversation cos moved (see Revive on demand);
 a task given to another lead, or a ledger another chief conversation took, meanwhile gets no hold.
-Before each key cos reads the pane, every half second for up to 30 s, until it shows what the key before led to: the cursor on the next row, or the dialog an Enter opens with its cursor row drawn, since Claude Code redraws late; a screen it cannot read shows nothing.
+Before each key cos reads the pane, every half second for up to 30 s, until it shows what the key before led to: the dialog the next key goes to, for a copy with its cursor drawn on the row the key before reached, since Claude Code redraws late; a screen it cannot read shows nothing.
 Then it checks the pinned Claude Code process is its pane's foreground and registered under the new account as Claude Code 2.1.337 registers one on either copy dialog: the conversation moved, `status: waiting`, `waitingFor: dialog open`.
 One waiting for anything else, a permission prompt behind a stale screen say, gets no key and no ask.
-Then it reads the pane again, which must still show what it showed, then sends the key, with nothing in between (a key you press after that read reaches the pane first: a known limit), and only while the copy row and the confirmation name the login the ask named; cos never picks `Change login`.
+Then it reads the pane again, which must still show what it showed, then sends the key, with nothing in between (a key you press after that read reaches the pane first), and only while the copy row and the confirmation name the login the ask named; cos never picks `Change login`.
+cos types no character into the copy dialog or its confirmation: on 2.1.337 one confirms nothing and puts the cursor back on the row the dialog opens on.
 A sequence that stops short, a check failing or the pane not showing in time what a key led to, sends no further key: your decision is spent all the same, and the session gets a new ask, under a new key, or is moved once it runs there.
 A session whose dialog names another login by then gets no key and a new ask naming that one, and its old ask is answered once none of its sessions waits on it.
 One whose process resumes another conversation on its copy dialog gets no key either: its ask, and your decision on it, no longer count, the ask is answered that the session changed while still open, and a new ask is filed once that process runs the conversation moved again.
@@ -1785,19 +1787,12 @@ the answers still to send,
 and the caps you were popped up about,
 for a conversation's panes or for a file its copy would overwrite.
 Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
-Known limits: a frame Claude Code has not redrawn can show a cursor row its dialog has left (one you moved before the pass, or the last one an earlier sequence drew),
-so one Enter can pick the row the cursor is really on,
-`Continue` on a wait or `Go Back` on a copy,
-while the registry rightly says the dialog is open.
-The copy assumes nothing else writes its files while it runs: a writer holding a destination file open loses the turns it writes after the replace,
-a destination replaced while cos compares it loses its new contents,
-a source rewritten in place while it is staged can put bytes cos never compared,
-and a link planted on a destination path under the next account's `projects/`,
-or a source file swapped for a link after the check,
-is followed.
-A pass that dies between two saves can leave an ask on a session it no longer covers: a change cos saw (another conversation, another login) not saved yet,
-or a grouped decision spent on its first member and still attached to the others,
-which can then drive a later opening of a second member's dialog.
+Known limits, each its trigger and what you see:
+
+- A frame Claude Code has not redrawn on your copy, its cursor really on `Exit Claude Code` or `Go Back`: the Enter picks that row, so the session closes until you revive it, or shows its copy dialog again and you get a new ask.
+- Another writer on the copy's files while it runs (a destination held open, replaced while cos compares it, a source rewritten in place, a link planted or swapped in): the moved session lacks the turns written meanwhile, or holds a file cos never compared.
+- A pass that dies between two saves on a grouped decision, or before it saved a change it saw: the ask stays on a session it no longer covers, and your copy on it can copy a later opening of a second member's dialog.
+- The usage-cap dialog's `1`, inferred from 2.1.337's numbered pickers and not observed there: if it takes no digit, its dialog stays and each pass says so; a frame of it left over a live prompt puts the `1` in the prompt, which holds the move until you clear it.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.
