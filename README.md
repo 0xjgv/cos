@@ -1694,7 +1694,7 @@ read from its pane for up to 30 s: below it only its footer,
 each line blank or indented as Claude Code draws it,
 so a shell's echo or a menu's heading below a prompt an earlier screen left keeps it pending;
 cos reads its pane and registry so once more after it writes the move to the ledger, right before it says moved, so a dialog its process reopened meanwhile keeps it pending, and the next pass asks about it;
-only then does a lead's task get its `failover:` line, once per move.
+only then does a lead's task get its `failover:` line, kept in `failover.json` by the same save that ends the session's pending entry, then sent each pass until the ledger takes it, and dropped unsent once the ledger's events hold it from `failover` since then, so a move says it once.
 That Claude Code is the first one its pane runs after the resume, pinned by its pid and start, and only while Claude Code under the new account registers no other conversation for it; ps must read it to pin it.
 It is pending in `failover.json` from just before its resume launches, so a pass that dies after the launch, a resume whose reply is lost, or a chief that comes back after its 30 s, leaves it to a later pass, and each pass reads its pane again;
 a session pending so is not moved again until that resolves.
@@ -1708,7 +1708,8 @@ naming each session that showed it in that pass (a lead by name, task and PR, on
 once Claude Code under the new account registers its pinned process with the conversation moved,
 which its copy dialog shows before any branch,
 with its accounts,
-its reset and the login Claude Code would copy it to,
+its reset,
+the login Claude Code would copy it to and the one the new account is logged in as (`oauthAccount.emailAddress` in its `.claude.json`),
 saying that only choosing `copy` copies and that any other answer keeps them closed until their account resets,
 and says `<name>: waits on the human's copy decision (ask #<n>)`.
 Each lead's task is read again just before the ask: one whose task has another lead or owner than at the move by then is dropped, asked nothing.
@@ -1722,7 +1723,7 @@ as the new conversation Claude Code branches it into,
 records the move as above.
 Claude Code 2.1.337 opens that confirmation with its cursor on `Go Back`, and for its first 500 ms draws no `❯` (seen in a probe pane).
 A copy presses nothing on a confirmation with no cursor row; it reads it again, every half second, for up to 30 s.
-Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes, then is moved as is.
+Claude Code may register the copy's session id late: a copied lead whose pane's Claude Code still registers the id it was copied from stays pending, for up to 2 minutes from the first pass that sees that copy run, each dialog its pane shows starting that over, then is moved as is.
 A lead's task then follows that conversation, the first session id other than the one moved that the pinned Claude Code registers under the new account, read each pass and pinned then, nothing following while it still names the conversation moved;
 once that process registers another than the pinned one (a `/resume` there), the rebind stops, with no task write and no PR take, and you get one pop-up;
 it does so whenever that id differs from the one moved or from the one its rex-agents record names,
@@ -1731,7 +1732,7 @@ for the conversation registered then,
 and saved with it before `account=` is written,
 so a failed write holds it back no more,
 and neither a retry of that write nor a pass after one that died in it sets one up for a conversation the process ran since;
-each later decision of yours on it starts that over, so the copy it makes pins its own conversation and replaces that rebind.
+a later copy of yours on it whose keys all went pins its own conversation and replaces that rebind, one whose keys stop short leaves both as they were, and a later wait whose Esc went, or whose session had closed, stops that rebind before its hold.
 For the PR its lead has (recorded on its task, else the one GitHub has from its branch, `effects.lead_pr`),
 that conversation takes the PR's wakes at once (`PR.subscribe` with `take`, which applies to a session the PR lists already),
 read back from the PR's owner (`PR.get`),
@@ -1752,24 +1753,35 @@ a task given to another lead, or a ledger another chief conversation took, meanw
 Before each key cos reads the pane, every half second for up to 30 s, until it shows what the key before led to: the dialog the next key goes to, for a copy with its cursor drawn on the row the key before reached, since Claude Code redraws late; a screen it cannot read shows nothing.
 Then it checks the pinned Claude Code process is its pane's foreground and registered under the new account as Claude Code 2.1.337 registers one on either copy dialog: the conversation moved, `status: waiting`, `waitingFor: dialog open`.
 One waiting for anything else, a permission prompt behind a stale screen say, gets no key and no ask.
-Then it reads the pane again, which must still show what it showed, then sends the key, with nothing in between (a key you press after that read reaches the pane first), and only while the copy row and the confirmation name the login the ask named; cos never picks `Change login`.
+Then it reads the pane again,
+which must still show what it showed,
+then sends the key,
+with nothing in between (a key you press after that read reaches the pane first),
+and only while the copy row and the confirmation name the login the ask named and the new account is logged in as that login too,
+by its `.claude.json` read last before each key (`oauthAccount.emailAddress`, the one field cos reads there);
+cos never picks `Change login`.
 cos types no character into the copy dialog or its confirmation: on 2.1.337 one confirms nothing and puts the cursor back on the row the dialog opens on.
 A sequence that stops short, a check failing or the pane not showing in time what a key led to, sends no further key: your decision is spent all the same, and the session gets a new ask, under a new key, or is moved once it runs there.
-A session whose dialog names another login by then gets no key and a new ask naming that one, and its old ask is answered once none of its sessions waits on it.
-One whose pinned process registers another conversation,
-whatever its pane shows (a copy you made in its pane, a `/resume` there),
+A session whose dialog or account names another login by then gets no key and a new ask naming that one, and its old ask is answered once none of its sessions waits on it.
+One whose pinned process,
+while ps says it is still that process,
+registers another conversation,
+or the conversation moved otherwise than on a copy dialog (idle or busy, or waiting for a permission prompt),
+whatever its pane shows (a copy you made in its pane, a `/resume` there) and whether its ledger can be read,
 gets no key either: its ask,
 and your decision on it,
 no longer count from then,
-saved before anything else that pass,
-the ask is answered that the session changed while still open,
-and a new ask is filed once that process runs the conversation moved again.
+saved with the answer cos owes the ask and,
+on a pass that finds it running there,
+with the conversation it pins;
+the ask is answered that the session changed, or that it runs there, while still open, and a new ask is filed once that process runs the conversation moved again.
 A session that runs on its new account with no dialog (you answered in its pane) is moved,
 its ask ending there,
 so a dialog its process shows later gets a new ask,
 one whose copy dialog showed and whose pane then runs no Claude Code is left alone,
 and an ask still open once none of its sessions waits is answered with what cos did,
-the answer kept in `failover.json` and sent again each pass until the ledger takes it.
+a line per session,
+the answer kept in `failover.json` from the save that ended the ask and sent again each pass until the ledger takes it.
 A `ledger set` a step needs that fails, `account=` on a move or `held_until=` on a wait, keeps the session pending, so the next pass tries it again; the pass says moved only once `account=` is set and a read after it still finds the session running there.
 `account=` is written only while the task has the lead and owner it had at the move: a task given to another lead meanwhile is said moved, its task left as it was, with no take and no rebind.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
@@ -1784,21 +1796,22 @@ A session stays on its new account after the old one resets: a move rebuilds its
 The two accounts are different organizations, so Claude Code drops the earlier thinking on resume ("Claude can't use thinking from another organization") and the first turn after a move rebuilds the cache.
 When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-failover off` (read each minute, so with no restart) or `COS_AUTO_FAILOVER=0` in its environment switches it off.
-While `rex-agents status --all` fails, a pass reads no pane and exits 1, but still pops you up about an ask, sends the answers it keeps and, with `--dry-run`, previews.
-`cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing: each capped session's move, each pending session's next step by its ask (read from its ledger, its pane unread), each rebind still to do and each answer still to send.
+While `rex-agents status --all` fails, a pass reads no pane and exits 1, but still pops you up about an ask, sends the answers and `failover:` lines it keeps and, with `--dry-run`, previews.
+`cos failover` alone runs one pass and prints it;
+`--dry-run` reads its record and prints what it would do, writing nothing: each capped session's move, each pending session's next step by its ask (read from its ledger, its pane unread), each rebind still to do, and each answer and `failover:` line still to send.
 `<state root>/.sessions/failover.json` holds each capped account's reset,
 the cap records cos acted on (a copy's branch ends with the same record, so it counts for no account),
 the reset last popped up,
 each session pending from its resume,
 with when it resumed,
 its ask and the decision cos spent,
-the answers still to send,
+the answers and `failover:` lines still to send,
 and the caps you were popped up about,
 for a conversation's panes or for a file its copy would overwrite.
 Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
 Known limits, each its trigger and what you see:
 
-- A frame Claude Code has not redrawn on your copy, its cursor really on `Exit Claude Code` or `Go Back`: the Enter picks that row, so the session closes until you revive it, or shows its copy dialog again and you get a new ask.
+- A frame Claude Code has not redrawn on your copy, or one Rex returns stale for its whole sequence, its cursor really on `Exit Claude Code` or `Go Back`: the Enter picks that row, so the session closes until you revive it, or shows its copy dialog again and you get a new ask.
 - A key you press in the pane after cos's last read of your copy (Up from the Copy row, say): cos's Enter picks the row you moved to, `Change login` included, which opens Claude Code's login flow in that pane.
 - The dialog in a pane changing in the instant between cos's last read and its Enter (another login's confirmation, a usage menu opening): the Enter acts on what is there then, so it can confirm a copy to that login, or pick that menu's cursor row, `3. Add funds` included.
 - The same instant before the Enter of a source pane's `/exit`, which `cos restart-stale` types the same way: a dialog that opens there (a usage menu, a copy confirmation) takes that Enter on its cursor row, `Add funds` or `Continue` included.
