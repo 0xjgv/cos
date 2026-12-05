@@ -48,8 +48,9 @@ HOOK = {"type": "command", "command": "cos claim-hook --harness claude-code || t
 SETTINGS = {"hooks": {"PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [HOOK]}],
                       "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [HOOK]}]},
             "skipDangerousModePermissionPrompt": True, "autoMemoryEnabled": False}
-# Every model call carries only what the loop uses: of the built-in tools Bash and AskUserQuestion (no Skill tool, so
-# no skill list), no MCP server, and no user, project or local settings file (their plugins, hooks and output style).
+# Every model call carries only what the loop uses: its prompt in place of Claude Code's (launch), of the built-in
+# tools Bash and AskUserQuestion (no Skill tool, so no skill list), no MCP server, and no user, project or local
+# settings file (their plugins, hooks and output style).
 # Not --bare, which skips the hooks in SETTINGS; not --disable-slash-commands, which saves no token and disables /clear.
 LEAN = ["--tools", "Bash,AskUserQuestion", "--strict-mcp-config", "--setting-sources", ""]
 
@@ -138,7 +139,7 @@ def launch(ledger):
     env = {k: v for k, v in os.environ.items() if k not in (*SESSION_ENV, *REASON_ENV, "COS_PROFILE", "COS_TERMS")}
     env.update(LEDGER_DIR=str(ledger), LEDGER_AS="driver", COS_ROLE="asker")
     command = ["claude", "--session-id", conv, "--model", "haiku", "--remote-control", f"{ledger.name} decisions",
-               *LEAN, "--settings", json.dumps(SETTINGS), "--append-system-prompt", PROMPT.read_text(),
+               *LEAN, "--settings", json.dumps(SETTINGS), "--system-prompt", PROMPT.read_text(),
                "--dangerously-skip-permissions", "Start the loop."]
     try:
         os.execvpe(command[0], command, env)

@@ -84,8 +84,9 @@ if os.environ.get("STUB_HOLD"):
         self.assertIn("--strict-mcp-config", argv)
         self.assertNotIn("--mcp-config", argv)
         self.assertNotIn("--bare", argv)  # it would skip the hooks below
+        self.assertNotIn("--append-system-prompt", argv)  # its prompt replaces Claude Code's
         self.assertEqual(argv[argv.index("--remote-control") + 1], "cos-x decisions")
-        self.assertEqual(argv[argv.index("--append-system-prompt") + 1], (ROOT / "cos/agents/asker.md").read_text())
+        self.assertEqual(argv[argv.index("--system-prompt") + 1], (ROOT / "cos/agents/asker.md").read_text())
         self.assertEqual(argv[-2:], ["--dangerously-skip-permissions", "Start the loop."])
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
         self.assertEqual(json.loads(argv[argv.index("--settings") + 1]), {"hooks": {
