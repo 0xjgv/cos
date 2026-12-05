@@ -215,6 +215,7 @@ A task the chief gave to another lead, with another PR, while its ask was open i
 A rebind whose task changed hands after the move takes no PR on the next pass and is dropped, the pass saying its task no longer follows it.
 So is one whose task changes hands while its PR is looked up for the take, the task read again just before it.
 An `account=` the ledger refuses holds back neither the rebind nor its PR take, which run in the same pass, and the next pass moves it with nothing left over.
+Once that rebind is done, a retry of `account=` after the process resumed another task's conversation, which rex-agents then records, moves it with no rebind, no PR take and no `lead_conversation` for that conversation.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.

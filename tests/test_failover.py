@@ -2512,6 +2512,26 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
 
+    def test_an_account_write_retried_once_its_process_resumed_another_task_s_conversation_rebinds_nothing_to_it(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.decide("approve", "copy")
+        os.environ["STUB_FAIL"] = "account="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual((self.state_file()["rebind"], list(self.state_file()["pending"])), ({}, [c.sid]))
+        other = f"claude-code:{sid(77)}"
+        new = self.now_on("lead-1")
+        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+        self.assertEqual((len(sent), self.state_file()["rebind"]), (2, {}), "no take for it, and no rebind")
+
     def test_a_moved_lead_s_rebind_lets_its_pr_s_end_close_its_task(self):
         """failover's rebind chained into deliver's close path: the PR's end notice goes to its owner, and cos close
         runs only for a close from the conversation the task and its rex-agents record both name."""
