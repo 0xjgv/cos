@@ -17,18 +17,22 @@ a bare approve included,
 holding the session until its account resets;
 an ask anyone else closes is filed once more, for its sessions alone, and acts on nothing, and a session that then runs on its new account is still moved.
 The ask waits until a lead's PR can be read, so it names the PR, and its key covers each session's accounts and cap, so a later move gets a new ask; a session pending on a move is not moved again until that resolves, a resume whose reply is lost included.
+No ask goes before Claude Code on the new account registers the session's process with the conversation moved, and each lead's task is read again just before it: a task that changed hands drops the session, asked nothing.
 A failed `account=` or `held_until` write keeps the session pending for the next pass, past its day too, and a failed answer to an ask is sent again, dropped once a session waits on that ask again.
-`account=` is written only while the task has the lead and owner it had at the move.
+`account=` is written only while the task has the lead and owner it had at the move, and a PR take only while the task, read again just before it, still has them.
 A conversation that runs in more than one pane, counted across every session found, is not moved, and the human gets one pop-up per cap naming its panes; a copy's branch, ending with the cap it copied, marks no account capped, while a fork left on the capped account keeps its cap.
+A copy never overwrites a file in the next account that holds what the original lacks: such a lead or chief gets no `/exit`, and the human one pop-up per cap naming both files.
 Each key goes only to the Claude Code cos pinned in its pane after the resume,
 checked in front,
 then the screen read,
 then the key,
 with nothing in between (a key the human presses after that read reaches first),
 and only while the dialog names the login the ask named,
-which a new ask covers once it changes.
+which a new ask covers once it changes,
+and while Claude Code there registers that process with the conversation moved: another conversation resumed in that process voids the ask and any decision on it,
+answered that the session changed.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
-A session is moved only once its prompt is the last thing on its screen.
+A session is moved only once its prompt is the last thing on its screen, with nothing below it but Claude Code's footer, each line blank or indented, so a shell's echo of the reopen line below an old prompt keeps it pending.
 A confirmation drawn with no cursor row gets no key and the human one pop-up, while it runs that process and names the login asked about, to pick "Continue" in its pane, or "Go Back" on a wait, and a session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets,
