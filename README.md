@@ -260,7 +260,7 @@ In Rex, `cos chief` opens `cos asker` beside the chief, below the side pane in t
 outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Haiku with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
 Each of its model calls carries only what its loop uses: its own prompt in place of Claude Code's (`--system-prompt`), and the tools Bash and AskUserQuestion (`--tools`).
-It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so no plugin (`--setting-sources ""`), and no auto-memory.
+It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so none of their plugins (`--setting-sources ""`), no auto-memory, and no built-in plugin's tool.
 Its `--settings` hold cos's hooks and skip the bypass-permissions prompt.
 It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the account `asker.json` records, else the chief's, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane, directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.

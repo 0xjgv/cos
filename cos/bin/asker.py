@@ -44,10 +44,12 @@ PROMPT = Path(__file__).resolve().parent.parent / "agents" / "asker.md"
 # hook killed between a merge and its record loses the record), and on Bash refuses a merge, as in every cos session.
 HOOK = {"type": "command", "command": "cos claim-hook --harness claude-code || true", "timeout": 900}
 # With LEAN's settings files skipped, SETTINGS skips --dangerously-skip-permissions' start-up prompt itself, and
-# keeps the memory of the directory the asker runs in out of its context.
+# keeps out of its context the memory of the directory it runs in and the chart tool of the one built-in plugin that
+# adds a tool (Claude Code 2.1.337), which no settings source turns off.
 SETTINGS = {"hooks": {"PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [HOOK]}],
                       "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [HOOK]}]},
-            "skipDangerousModePermissionPrompt": True, "autoMemoryEnabled": False}
+            "skipDangerousModePermissionPrompt": True, "autoMemoryEnabled": False,
+            "enabledPlugins": {"cc-plugin-easel@builtin": False}}
 # Every model call carries only what the loop uses: its prompt in place of Claude Code's (launch), of the built-in
 # tools Bash and AskUserQuestion (no Skill tool, so no skill list), no MCP server, and no user, project or local
 # settings file (their plugins, hooks and output style).
