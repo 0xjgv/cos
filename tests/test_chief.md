@@ -62,7 +62,7 @@ half its column (`-b <the side pane> --split=below --ratio 50`,
 on `tests/test_side.py`'s stateful fake Rex,
 `--cwd` the chief's directory,
 labelled `cos-asker:<ledger>`,
-running `env CLAUDE_CONFIG_DIR=<the chief's> LEDGER_DIR=<ledger> cos asker`,
+running `env CLAUDE_CONFIG_DIR=<the chief's> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`,
 with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not theirs;

@@ -29,6 +29,7 @@ from pathlib import Path
 
 import claim
 import leadpane
+import profiles
 import review_queue
 import side
 from identities import REASON_ENV, SESSION_ENV, lstart
@@ -79,10 +80,11 @@ def live(ledger):
 
 
 def command(ledger, config):
-    """`cos asker` on ledger and config, its Claude Code config, which a Rex pane's login shell would not set (None:
-    the default account, so one that shell sets is unset)."""
+    """`cos asker` on ledger, this process's state root and config, its Claude Code config, none of which a Rex pane's
+    login shell would set (config None: the default account, so one that shell sets is unset). The state root holds
+    the cos verify records the asker's queue reads, so it reads the ones its opener's does."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
-    return ["env", *env, f"LEDGER_DIR={ledger}", "cos", "asker"]
+    return ["env", *env, f"COS_STATE={profiles.state_root()}", f"LEDGER_DIR={ledger}", "cos", "asker"]
 
 
 def open_pane(ledger, block, cwd, config):
