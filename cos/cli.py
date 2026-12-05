@@ -1041,16 +1041,22 @@ HELP = (
             "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
             "a capped session on Claude Code's usage-cap dialog gets Enter only with its cursor on `1. Stop and wait "
             "for limit to reset`, then waits out the idle window; any other row gets no key and the pass says why",
-            "a resumed session is moved only once it runs there with its prompt showing; on Claude Code's account-copy "
-            "dialog it waits on one ask to the human per ledger (key failover-copy:<hash>), with a pop-up while the "
-            "asker is down or capped: copy picks `Copy to ... and continue` and `Continue` for exactly the sessions "
-            "named, any other decision `Exit Claude Code`, and `cos revive --auto` resumes it on the account it left at "
-            "its reset (a lead's held_until, a chief's chief.json held); `Change login` is never picked",
+            "a resumed session is moved only once it runs there with its prompt showing, and a pane Rex cannot read "
+            "decides nothing; on Claude Code's account-copy dialog it waits on one ask to the human per ledger (key "
+            "failover-copy:<hash>, options wait then copy, so the recommended one is wait), with a pop-up while the "
+            "asker is down, cannot be read or is capped: copy picks `Copy to ... and continue` and `Continue` for "
+            "exactly the sessions named, any other decision (a bare approve too) `Exit Claude Code`, and `cos revive "
+            "--auto` resumes it on the account it left at its reset (a lead's held_until, a chief's chief.json held); "
+            "`Change login` is never picked",
+            "a confirmation drawn with no cursor row gets no key and you one pop-up to pick `Continue` in its pane "
+            "(how Claude Code draws that cursor is unverified); a session still pending a day after its resume pops "
+            "you up once and cos stops watching it",
             "a copied lead's task takes the conversation its pane now runs (lead_conversation), and that "
             "conversation its PR's wakes (PR.subscribe with take, PR.decline for the one it left), once its rex-agents "
             "record names it; each pass retries until then, and a day after the move pops you up once if it is stale",
             "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
-            "checked first, and a fresh one opens beside its chief on the next account: no copy, no ask",
+            "checked first, and a fresh one opens beside its chief on the next account, unless asker.json records "
+            "another that runs: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "

@@ -292,15 +292,19 @@ def rex(pane, *args):
                        timeout=effects.PANE_READ_S)
 
 
+def front(pane):
+    """(whether Rex read the pane's process, the pid of the Claude Code process in its foreground or None)."""
+    proc = effects.read_json(lambda d: isinstance(d, dict), "rex", "--autostart=false", "block", "call", "-s",
+                             pane["session"], "-b", pane["block"], "process", timeout=effects.PANE_READ_S)
+    fg = (proc or {}).get("foreground")
+    fg = fg if isinstance(fg, dict) else {}
+    pid = fg.get("pid")
+    return proc is not None, pid if "/claude/versions/" in str(fg.get("path")) and isinstance(pid, int) else None
+
+
 def foreground(pane):
-    """The pid of the Claude Code process in the pane's foreground, or None."""
-    ok, out, _ = effects.run("rex", "--autostart=false", "block", "call", "-s", pane["session"], "-b", pane["block"],
-                             "process", timeout=effects.PANE_READ_S)
-    try:
-        fg = json.loads(out).get("foreground") or {} if ok else {}
-    except (ValueError, AttributeError):
-        return None
-    return fg.get("pid") if "/claude/versions/" in str(fg.get("path")) and isinstance(fg.get("pid"), int) else None
+    """The pid of the Claude Code process in the pane's foreground, or None, also when Rex cannot read it."""
+    return front(pane)[1]
 
 
 def screen(pane):

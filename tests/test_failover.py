@@ -25,6 +25,7 @@ import identities  # noqa: E402
 import failover  # noqa: E402
 import leadpane  # noqa: E402
 import restart  # noqa: E402
+import review_queue  # noqa: E402
 import revive  # noqa: E402
 
 FIX = Path(__file__).resolve().parent / "failover"
@@ -133,6 +134,7 @@ class Claude:
         self.start = "s"  # its start as ps prints it
         # The DIALOGS entry its pane shows over its prompt, the option row its ❯ is on, and each row Enter picked.
         self.dialog, self.cursor, self.picked = None, 0, []
+        self.listed = True  # whether rex-agents lists its pane
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": identities.owner_hash(CHIEF), "session": "session:s", "block": f"block:{pid}"}
         self.log = w.config(account) / "projects" / SLUG / f"{self.sid}.jsonl"
@@ -160,7 +162,7 @@ class Claude:
             return "% " + self.shell + "\n"
         said = ["❯ hi", "  ⎿  You've hit your 5-hour limit · resets 2:34pm (Europe/Madrid)"]
         if self.dialog:
-            at = self.rows()[self.cursor]
+            at = self.rows()[self.cursor] if self.dialog != "copy-confirm" or self.w.confirm_cursor else None
             return "\n".join(said + [("❯\xa0" if i == at else "  ") + line[2:] if i in self.rows() else line
                                      for i, line in enumerate(DIALOGS[self.dialog])]) + "\n"
         return "\n".join(said + [RULE, "❯\xa0" + self.composer, RULE, "  ⚠ Usage limit reached · limit resets 2:34pm",
@@ -245,14 +247,19 @@ class World(unittest.TestCase):
         self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
         self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
         self.confirm_at = 0  # the row of the copy confirmation its cursor opens on: 0 Continue, 1 Go Back
+        self.confirm_cursor = True  # whether the confirmation draws ❯ on its cursor row (its capture shows none)
+        self.listed_late = False  # whether rex-agents lists a resumed lead's pane only once the test says so
         self.on_resume = None  # the dialog a session shows once it comes back on its new account
-        pane = lambda p: next((c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
+        self.unread = False  # whether every Rex read of a pane fails
+        # A pane Rex closed (a lead's, with its process) reads as Rex reading nothing, as one it fails to read does.
+        pane = lambda p: None if self.unread else next(
+            (c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
         patches = [
             mock.patch.object(failover, "now", lambda: self.t),
             mock.patch.object(restart, "now", lambda: self.t),
             mock.patch.object(restart, "sleep", lambda s: setattr(self, "t", self.t + s)),
-            mock.patch.object(restart, "foreground", lambda p: (lambda c: c.pid if c and c.state == "claude"
-                                                                 else None)(pane(p))),
+            mock.patch.object(restart, "front", lambda p: (lambda c: (False, None) if c is None else (
+                True, c.pid if c.state == "claude" else None))(pane(p))),
             mock.patch.object(restart, "screen", lambda p: pane(p).screen() if pane(p) else ""),
             mock.patch.object(restart, "vt", lambda p: pane(p).screen() if pane(p) else ""),
             mock.patch.object(restart, "rex_send", lambda p, text: pane(p).send(text)),
@@ -261,8 +268,8 @@ class World(unittest.TestCase):
                                                                   if c.pid == pid and c.state == "claude"),
                                                                  self.reused.get(pid))),
             mock.patch.object(effects, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
-            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [c.pane for c in self.claudes
-                                                                        if c.kind == "lead" and c.state != "gone"]),
+            mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [
+                c.pane for c in self.claudes if c.kind == "lead" and c.state != "gone" and c.listed]),
             mock.patch.object(effects, "ledgers", lambda: (str(self.state), [str(self.ledger)])),
             mock.patch.object(effects, "read_board", lambda env=None: {"tasks": self.tasks}),
             mock.patch.object(effects, "refusal", lambda t, conv=None, elsewhere=True, clean=True: self.refused),
@@ -314,7 +321,7 @@ class World(unittest.TestCase):
             old = next(c for c in self.claudes if c.name == name)
             new = Claude(self, old.pid + 1000, int(old.sid[-12:]), to, name, transcript=None)
             self.assertTrue(new.log.exists(), "the move copied its transcript")
-            new.dialog = self.on_resume
+            new.dialog, new.listed = self.on_resume, not self.listed_late
             self.claudes[self.claudes.index(old)] = new
         self.seen = len(self.calls("rex-agents"))
 
@@ -791,6 +798,7 @@ class Copy(World):
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertEqual(len(ledger), 2, "ledger decide answered the ask with the decision")
         self.assertEqual(self.state_file()["pending"], {})
+        self.assertEqual(len(self.popups), 1, "the asker's: a confirmation with its cursor drawn needs no pop-up")
         # The copy runs as a new conversation whose transcript still ends with the cap it left: no cap here.
         self.assertNotEqual(new.sid, c.sid)
         self.run_main("--auto")
@@ -870,7 +878,7 @@ class Copy(World):
         new.start = "a later start"
         self.decide("approve", "copy")
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: its pane runs another process than the one the human was asked about", out)
+        self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about", out)
         self.assertEqual(new.keys, [])
 
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
@@ -896,6 +904,143 @@ class Copy(World):
         self.assertEqual(c.picked, ["Exit Claude Code"])
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
+
+    def test_the_ask_offers_wait_first_so_the_queue_recommends_it_and_says_only_copy_copies(self):
+        self.lead(1)
+        self.run_main("--auto")
+        (ask,) = self.ledger_calls()
+        options = [ask[i + 1] for i, a in enumerate(ask) if a == "--option"]
+        self.assertEqual([o.split(":")[0] for o in options], ["wait", "copy"])
+        # The asker's question, cos queue --next's Enter and cos side's star each take the first option.
+        self.assertEqual([c[0] for c in review_queue.choices({"options": options})],
+                         ["wait" + review_queue.RECOMMENDED, "copy"])
+        self.assertIn("Only choosing copy copies them; any other answer, a bare approve or a reject included, keeps "
+                      "them closed until the account each left resets", ask[3])
+
+    def test_a_bare_approve_is_a_wait(self):
+        self.lead(1)
+        self.run_main("--auto")
+        self.decide("approve", "")
+        self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+
+    def test_a_pending_lead_whose_pane_rex_cannot_read_stays_pending_with_no_hold_and_no_answer(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.unread = True
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: Rex cannot read its pane", out)
+        self.decide("approve", "wait")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: Rex cannot read its pane", out)
+        self.assertEqual((len(self.ledger_calls()), list(self.state_file()["pending"])), (1, [c.sid]),
+                         "the ask alone: no hold and no answer")
+        self.unread = False
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+
+    def test_a_pending_chief_whose_pane_rex_cannot_read_is_not_held_in_its_chief_json(self):
+        c = self.chief()
+        self.run_main("--auto")
+        self.decide("reject", "keep it where it is")
+        self.unread = True
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits: Rex cannot read its pane", out)
+        self.assertNotIn("held", json.loads((self.ledger / "chief.json").read_text()))
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+
+    def test_a_lead_whose_pane_rex_agents_listed_after_its_resume_gets_no_key_once_another_process_runs_there(self):
+        self.lead(1)
+        self.listed_late = True
+        self.run_main("--auto")
+        self.assertEqual(self.ledger_calls(), [], "no pane to read, so no ask")
+        new = self.now_on("lead-1")
+        new.listed = True
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        new.start = "a later start"  # its pid now runs another process
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its pane may run another process than the one the human was asked about; no key",
+                      out)
+        self.assertEqual((new.keys, new.picked), ([], []))
+
+    def test_a_lead_whose_process_ps_cannot_read_is_asked_about_only_once_it_can(self):
+        self.lead(1)
+        self.listed_late = True
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.listed, new.start = True, None
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: cos cannot read which process its pane runs, so it asks the human nothing yet",
+                      out)
+        self.assertEqual(self.ledger_calls(), [])
+        new.start = "s"
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+
+    def test_a_confirmation_drawn_with_no_cursor_gets_no_key_and_one_pop_up_to_pick_continue_by_hand(self):
+        c = self.lead(1)
+        self.confirm_cursor = False
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        popped = len(self.popups)  # the asker's
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [("key", "down"), ("key", "down"), ("key", "enter")])
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"])
+        self.assertIn("lead-1: waits: its confirm dialog shows no cursor row; no key", out)
+        (text,) = self.popups[popped:]
+        self.assertIn("lead-1 in cos-x", text)
+        self.assertIn(f"pane {new.pane['block']}", text)
+        self.assertIn('pick "Continue"', text)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups[popped:]), len(new.keys)), (1, 3), "one pop-up, and still no key")
+        new.choose()  # Continue, by hand
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_session_still_pending_a_day_after_its_resume_pops_up_the_human_once_and_is_dropped(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        popped = len(self.popups)  # the asker's
+        self.t = self.state_file()["pending"][c.sid]["since"] + failover.PENDING_S
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(len(self.popups), popped)
+        self.t += 1
+        _, out = self.run_main("--auto")
+        (text,) = self.popups[popped:]
+        self.assertIn("lead-1 in cos-x", text)
+        self.assertIn("ask #41", text)
+        self.assertEqual(self.state_file()["pending"], {})
+        answer = self.ledger_calls()[-1]
+        self.assertEqual(answer[:3] + answer[4:], ["ledger", "answer", "41", "--as", "failover"])
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups[popped:]), len(self.ledger_calls()), new.keys), (1, 2, []))
+
+    def test_an_asker_ps_cannot_read_is_named_so_in_the_pop_up(self):
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 777, "start": "a"}], "conv": "q",
+                                                            "pane": None, "cwd": "/repo", "config": self.work}))
+        with mock.patch.object(failover.asker, "lstart", lambda pid, timeout=None: None):
+            self.lead(1)
+            self.run_main("--auto")
+        (text,) = self.popups
+        self.assertIn("(ask #41); its asker cannot be read", text)
+
+    def test_an_asker_that_records_no_account_runs_on_its_chiefs_and_pops_up_no_one(self):
+        self.chief(account=self.work, transcript=None)
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 777, "start": "a"}], "conv": "q",
+                                                            "pane": None, "cwd": "/repo"}))
+        with mock.patch.object(failover.asker, "lstart", lambda pid, timeout=None: "a"):
+            self.lead(1)
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(self.popups, [])
 
     OLD, NEW, PR = f"claude-code:{sid(1)}", f"claude-code:{sid(501)}", "https://github.com/o/r/pull/7"
 
@@ -1069,6 +1214,16 @@ class Askers(World):
         self.assertEqual((code, self.signals, self.opened), (1, [signal.SIGTERM], []))
         self.assertIn("it has not exited after 30 s", self.popups[0])
         self.assertIn("cos-x asker: failed: not exited after 30 s of SIGTERM", out)
+
+    def test_one_whose_fresh_asker_finds_another_running_says_so_and_opens_none(self):
+        self.asker.set("shell")
+        with mock.patch.object(failover.asker, "open_pane", lambda ledger, block, cwd, config: (None, "running")):
+            code, out = self.run_main("--auto")
+        self.assertEqual((code, self.signals), (0, [signal.SIGTERM]))
+        self.assertIn("cos-x asker: stopped it (SIGTERM) on default, but asker.json records another asker that runs, so "
+                      "cos opened none on ~/.claude-work", out)
+        self.assertNotIn("None", out)
+        self.assertNotIn("moved", out)
 
 
 if __name__ == "__main__":

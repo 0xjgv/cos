@@ -16,6 +16,7 @@ and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
 the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks.
+When the test says so, the confirmation draws no `❯` on its cursor row, as its capture shows, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), and `rex-agents` lists a resumed lead's pane only from a later pass.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
 `ledger ask` prints the item it filed, #41.
@@ -82,13 +83,24 @@ then Enter on `Continue`,
 and only then says moved,
 sets `account=` and writes the `failover:` line,
 answering nothing,
-since the decision closed the ask;
+since the decision closed the ask,
+and pops up no one but about the asker;
 its copy is a new conversation whose transcript still ends with the cap it left, which counts for no account on the pass after.
 On a `wait` with its cursor on `Change login`, the pass sends Up and Enter, picking `Exit Claude Code`, says it closed and resumes on `default` at its reset, and sets `held_until=<reset>` and `account=default` on its task.
 Two leads on the dialog in one pass share one ask, keyed by both ids' hash, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, and its ask, still open, is answered with what cos did.
 A pane whose Claude Code has another start than the one asked about gets no key.
+The ask's options are `wait`, then `copy`, so the asker's question recommends `wait` and nothing marks `copy`, and its text says that only choosing `copy` copies and that any other answer, a bare approve or a reject included, keeps them closed until the account each left resets;
+a bare approve picks `Exit Claude Code`.
+With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
+A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
+A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process recorded with its ask, so once its pid runs another process the human's copy sends no key; one whose process ps cannot read when its pane is first listed gets no ask until it can.
+A confirmation drawn with its rows but no `❯` gets no key after the Copy row's Enter: the pass says it shows no cursor row, the human gets one pop-up naming the lead, its ledger and its pane and asking them to pick `Continue` there, and it stays pending;
+the next pass sends no key and pops up nothing;
+once the human picks `Continue` in its pane, the pass after moves it.
+A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
+An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
 a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.
 A lead whose task has a PR and a worktree,
@@ -109,3 +121,4 @@ Askers: a ledger's asker on the capped default account, in the Rex pane `asker.j
 Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
 One that outlives its SIGTERM for 30 s pops up the human, opens nothing, and fails the pass.
+One whose fresh asker `asker.open_pane` reports running already (another asker that `asker.json` records) is said to be stopped with none opened on `~/.claude-work`, never "moved" or a block `None`.
