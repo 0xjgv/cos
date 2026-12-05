@@ -30,6 +30,7 @@ CHIEF_TEXT = ("cos: your last session ended uncleanly and leads wrote to you sin
               "cos serve reopened it; run ledger inbox and act on them.")
 BOOT_CHIEF_TEXT = ("cos: this machine restarted since your last session ran, and cos serve reopened it. " + DIED
                    + " Run ledger board and ledger inbox, then carry on.")
+HELD_TEXT = "cos: the usage cap of the Claude account this conversation runs on reset. Continue where you stopped."
 LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording for a lost conversation
 LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
 # --auto: a lead seen dead GRACE_S is resumed, at once when it last ran before this machine booted, or relaunched when
@@ -146,14 +147,29 @@ def owner(t):
     return (t.get("fields") or {}).get("owner")
 
 
-def still_due(ledger, t):
+def still_due(ledger, t, clean=True):
     """Whether t's lead may be resumed now, on a fresh read of its ledger (a pass reads each board once): its task is
     still active, in review or blocked, still names t's lead and owner (the chief may have taken it over, or handed it
-    to another), and effects.refusal() has no objection, an unread PR or Reason included."""
+    to another), and effects.refusal() has no objection, an unread PR or Reason included; clean as refusal's."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     now_t = next((x for x in (board or {}).get("tasks", []) if x.get("id") == t.get("id")), None)
     return bool(now_t) and now_t.get("state") in LEADING and prstate.has_lead(now_t) \
-        and now_t["lead"] == t.get("lead") and owner(now_t) == owner(t) and effects.refusal(now_t) is None
+        and now_t["lead"] == t.get("lead") and owner(now_t) == owner(t) and effects.refusal(now_t, clean=clean) is None
+
+
+def held_until(t):
+    """When the lead cos failover closed on its account-copy dialog, on the human's wait, resumes: its task's
+    held_until (epoch seconds), else None."""
+    try:
+        return float((t.get("fields") or {}).get("held_until") or "")
+    except ValueError:
+        return None
+
+
+def unhold(ledger, t):
+    """Clears t's held_until; whether the ledger took it."""
+    return effects.run("ledger", "set", t["id"], "--as", "revive", "held_until=",
+                       env=dict(os.environ, LEDGER_DIR=ledger), timeout=20)[0]
 
 
 def revive_ledger(ledger, live, dry):
@@ -376,7 +392,9 @@ def chief_live(recs, ledger):
 def auto_ledger(ledger, live, recs, save, boot):
     """One --auto pass over a ledger: its leads (active, review or blocked, with a PR or not) that died uncleanly.
     Only a tracked session (tracked()) is resumed, one that last ran before boot at once; one killed before it wrote a
-    transcript (launched()) is relaunched, its tries kept by task, since each relaunch is a new conversation."""
+    transcript (launched()) is relaunched, its tries kept by task, since each relaunch is a new conversation. A held
+    lead (held_until()) is left alone until then, then resumed at once on its task's account, clean exit or not, and
+    its hold cleared; seen live, it has its hold cleared."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     if board is None:
@@ -386,8 +404,8 @@ def auto_ledger(ledger, live, recs, save, boot):
     for t in board["tasks"]:
         if t.get("state") not in LEADING:
             continue
-        conv = effects.lead_conversation(t)
-        if not conv or end_mark(conv).exists():
+        conv, held = effects.lead_conversation(t), held_until(t)
+        if not conv or held is None and end_mark(conv).exists():
             continue
         by_task = f"{ledger}/{t.get('id')}"
         seen.update((conv, by_task))
@@ -397,6 +415,20 @@ def auto_ledger(ledger, live, recs, save, boot):
         if what == "live":
             alive(recs, conv)
             alive(recs, by_task)
+            if held is not None:
+                unhold(ledger, t)
+            continue
+        if held and held > now():
+            continue
+        if held is not None:
+            say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
+            account = (t.get("fields") or {}).get("account") or ""
+            act = lambda r, t=t, pane=pane, say=say, config="" if account == "default" else account: \
+                reopen(ledger, t, pane, HELD_TEXT, say, config) and unhold(ledger, t)
+            gate(recs, save, conv, ledger, 0, act,
+                 f"cos: {label}/{t.get('id')}, a lead held for its account's usage cap to reset, is still down after "
+                 f"{CAP} resume attempts in an hour, so cos stopped resuming it; look at it", say,
+                 ready=lambda t=t: still_due(ledger, t, clean=False))
             continue
         # Reason and ps are read only for a lead --auto may resume or relaunch, or one it stopped.
         last = tracked(conv)
@@ -441,7 +473,9 @@ def auto_chief(ledger, recs, save, boot):
     is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or
     when it died with the machine and its ledger has a task in LEADING: it last ran before boot, a pass before boot
     saw it live and none before boot saw it dead. Either waits GRACE_S, in which Rex may resume a chief it restored
-    itself. A Codex or agy chief is left to `cos chief`, which resumes a Codex chief after any exit."""
+    itself. A Codex or agy chief is left to `cos chief`, which resumes a Codex chief after any exit. A chief cos failover
+    held (chief.json's held: {until, config}) is left alone until then, and then reopened at once on that config,
+    clean exit or lead mail or not."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:
@@ -456,11 +490,14 @@ def auto_chief(ledger, recs, save, boot):
     if any(restart.alive(p.get("pid"), str(p.get("start"))) for p in rec.get("procs") or [] if isinstance(p, dict)):
         chief_live(recs, ledger)
         return
-    if end_mark(conv).exists():
+    held = rec["held"] if isinstance(rec.get("held"), dict) and isinstance(rec["held"].get("until"), (int, float)) \
+        else None
+    if held and held["until"] > now() or not held and end_mark(conv).exists():
         return
-    # The account it ran on, where cos chief recorded it: its transcript is there, and it resumes there.
+    # The account it ran on, where cos chief recorded it, else the one it was held on: its transcript is there, and it
+    # resumes there.
     default = str(Path.home() / ".claude")
-    home = rec.get("config") or default
+    home = (held.get("config") if held else rec.get("config")) or default
     try:
         last = next(Path(home).glob(f"projects/*/{native}.jsonl")).stat().st_mtime
     except (TypeError, StopIteration, OSError):  # no transcript here: nothing to resume
@@ -470,9 +507,11 @@ def auto_chief(ledger, recs, save, boot):
     r = recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []})
     died, down = r.setdefault("since", int(last)), r.setdefault("down", now())
     env = dict(os.environ, LEDGER_DIR=ledger)
+    if held:
+        text = HELD_TEXT
     # It died with the machine, not on purpose before it: the last pass before the boot saw it live, and the first
     # that saw it dead came after. Its leads come back, so it does too.
-    if boot and last < boot and r.get("live") and r["live"] < boot <= down:
+    elif boot and last < boot and r.get("live") and r["live"] < boot <= down:
         board = effects.read_board(env)
         if board is None:
             print(f"{label} chief: ledger read failed")
@@ -512,7 +551,7 @@ def auto_chief(ledger, recs, save, boot):
         except leadpane.Error as exc:
             return say(f"failed: Rex did not open a session for it: {exc}")
         say(f"reopened in Rex session {(made or {}).get('session_id')}")
-    gate(recs, save, ledger, ledger, GRACE_S, act,
+    gate(recs, save, ledger, ledger, 0 if held else GRACE_S, act,
          f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour, so cos stopped reopening it; "
          f"reopen it by hand: {line}", say)
 

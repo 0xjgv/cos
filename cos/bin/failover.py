@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
-the same conversation.
+the same conversation there, or waits on the one decision Claude Code needs from the human before it does.
 
 An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()),
 and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
@@ -11,9 +11,26 @@ copied there, then a lead resumes through rex-agents and a chief through cos chi
 (restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move rebuilds
 its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset.
 
+A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to reset",
+and no key on any other row (DIALOGS); its idle window then starts over. A resumed session is pending until it runs on
+its new account with its prompt showing, and only then moved. Where Claude Code shows its account-copy dialog instead
+("This session belongs to another account"), the pass files one ask to the human per ledger, naming every session it
+found so, keyed failover-copy:<hash of their ids>, and pops up the human too while the ledger's asker is down or
+capped. A later pass reads the human's decision from the ledger: copy picks "Copy to ... and continue", then
+"Continue" on its confirmation, and the session is moved once it runs there; any other picks "Exit Claude Code", and
+cos revive --auto resumes it on the account it left once that resets (held_until on a lead's task, held in a chief's
+chief.json). Each key goes only once a fresh read shows that dialog with its cursor on a row DIALOGS names, and only
+to the process the human was asked about; "Change login" is never picked. A session that runs there with no dialog
+(the human answered in its pane) is moved; one whose pane runs no Claude Code is left alone. An ask still open once
+none of its sessions waits is answered with what cos did.
+
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
-the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null}: the uuid, since a
-fresh cap on the new account can carry the same reset as the copied one."""
+the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null, "pending":
+{session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code its pane ran when it
+landed, null for none), src and to (the accounts), at (the reset), uuid (the cap's), n (its ask, null before one)}}}:
+the uuid, since a fresh cap on the new account can carry the same reset as the copied one."""
+import fcntl
+import hashlib
 import json
 import os
 import shlex
@@ -24,8 +41,10 @@ from contextlib import nullcontext
 from pathlib import Path
 
 import actions
+import asker
 import deliver
 import effects
+import ideas
 import identities
 import restart
 import revive
@@ -42,7 +61,16 @@ TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {t
 DIALOGS = {
     "usage-cap": {"shows": ("What do you want to do?", "Stop and wait for limit to reset"),
                   "rows": {"stop": "1. Stop and wait for limit to reset"}, "picks": {"stop": "stop"}},
+    "copy": {"shows": ("This session belongs to another account",),
+             "rows": {"exit": "Exit Claude Code", "login": "Change login", "copy": ("Copy to ", " and continue")},
+             "picks": {"copy": "copy", "wait": "exit"}},
+    "confirm": {"shows": ("Copy this session to",), "rows": {"continue": "Continue", "back": "Go Back"},
+                "picks": {"copy": "continue"}},
 }
+COPY_KEY = "failover-copy:"  # the key prefix of the human's copy decision, then a hash of the sessions it covers
+OPTIONS = ["copy: copy exactly the sessions named to the account each moved to, with their history and the files "
+           "Claude read, and continue there",
+           "wait: close them; each resumes on the account it left once that resets"]
 
 
 def classify(record):
@@ -133,6 +161,203 @@ def answer(pane, name, choice):
     return f"its {name} dialog's cursor did not reach its row in {2 * len(rows)} keys"
 
 
+def landing(p):
+    """What the pane of p, a session moved to p["to"], shows: ("dialog", name) while one of DIALOGS does, ("running",
+    its registry) once a Claude Code there runs under that account with its prompt showing, ("gone", None) while no
+    Claude Code is its pane's foreground, else None (one starting, or on a dialog cos does not know)."""
+    if not p["pane"]:
+        return None
+    shown = dialog(p["pane"])
+    if shown:
+        return "dialog", shown[0]
+    pid = restart.foreground(p["pane"])
+    if pid is None:
+        return "gone", None
+    reg = restart.registry(pid, str(home(p["to"])))
+    return ("running", reg) if reg and restart.prompt_line(restart.screen(p["pane"])) is not None else None
+
+
+def shows(p, *states):
+    """landing(p) when its state is one of states, else None."""
+    got = landing(p)
+    return got if got and got[0] in states else None
+
+
+def drive(p, choice):
+    """Answers each dialog p's pane shows with choice, the copy dialog and then its confirmation, waiting after each
+    Enter for the screen to change: None once one shows no more, else why no further key went."""
+    for _ in range(len(DIALOGS)):
+        got = landing(p)
+        if not got or got[0] != "dialog":
+            return None
+        why = answer(p["pane"], got[1], choice)
+        if why:
+            return why
+        restart.until(lambda: landing(p) != got, restart.START_S)
+    return None
+
+
+def decided(ledger, n):
+    """(the human's decision on ask #n in ledger, from its events: copy for an approve with the copy option, wait for
+    any other, None while there is none; whether the ask is open). An ask closed with no decision of the human's is
+    wait: only the human approves a copy."""
+    choice, closed = None, False
+    try:
+        for e in ideas.committed(Path(ledger) / "events.jsonl"):
+            if e.get("kind") == "decision" and e.get("by") == "human" and e.get("n") == n:
+                option = str(e.get("reason") or "").partition(":")[0].strip()
+                choice = "copy" if e.get("verdict") == "approve" and option == "copy" else "wait"
+            elif e.get("kind") == "answer" and e.get("item") == n:
+                closed = True
+    except OSError:
+        return None, False
+    return choice or ("wait" if closed else None), not closed
+
+
+def ask(ledger, group):
+    """Files the human's one copy decision on the pending sessions in group, (session id, record, task or None), all
+    in ledger: (its number, None), else (None, why). Its key covers exactly those sessions, so filing it again while
+    it is open finds it."""
+    named = []
+    for _, p, t in group:
+        where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", ((t or {}).get("fields") or {}).get("pr"))))
+        named.append(p["name"] + (f" ({where})" if where else "")
+                     + f", from {short(p['src'])}, capped until {when(p['at'])}, to {short(p['to'])}")
+    text = ("cos failover: these sessions hit their Claude account's usage cap and cos moved them to another account, "
+            "where Claude Code asks before it continues them: " + "; ".join(named) + ". Copying a session there shares "
+            "its conversation's history, including the files Claude read, with that account. copy covers exactly the "
+            "sessions named.")
+    key = COPY_KEY + hashlib.sha256("\n".join(sorted(sid for sid, _, _ in group)).encode()).hexdigest()[:16]
+    ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "human", "--as", "failover", "--json", "--key", key,
+                               *(a for o in OPTIONS for a in ("--option", o)), env=dict(os.environ, LEDGER_DIR=ledger),
+                               timeout=20)
+    try:
+        return json.loads(out)["seq"], None
+    except (ValueError, KeyError, TypeError):
+        return None, (err or out).strip() or "no output"
+
+
+def reach(ledger, n, caps):
+    """Pops up the human about ask #n when ledger's asker, which puts the human's decisions to them, does not run or
+    runs on a capped account."""
+    up = asker.live(ledger)
+    if up and (asker.account(ledger, None) or "default") not in caps:
+        return
+    popup(f"cos failover: sessions in {Path(ledger).name} moved off a capped Claude account wait on your decision to "
+          f"copy them (ask #{n}); its asker {'is down' if not up else 'is capped too'}, so answer it in cos queue.")
+
+
+def finish(p, reg, moved):
+    """p's move, confirmed: it runs on p["to"] as its registry reg says. A copied cap its transcript still ends with
+    (a copy continues as a new conversation) is the one it moved for; a lead's task gets account=<to> and a failover:
+    line."""
+    src, dst = short(p["src"]), short(p["to"])
+    got = last_limit(restart.transcript(reg["pid"], str(home(p["to"]))))
+    if got and got[0] == "cap":
+        moved[reg["sessionId"]] = [got[2], p["at"]]
+    if p["kind"] == "lead":
+        env = dict(os.environ, LEDGER_DIR=p["ledger"])
+        effects.run("ledger", "set", p["task"], "--as", "failover", f"account={p['to']}", env=env, timeout=20)
+        effects.run("ledger", "say", p["task"], "--as", "failover",
+                    f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
+    print(f"{p['name']}: moved from {src} to {dst}")
+
+
+def hold(p):
+    """p, closed on its copy dialog, resumes on p["src"] once that resets, by cos revive --auto: a lead's task gets
+    held_until=<the reset> and account=<src>, a chief's chief.json held: {until, config} (config None for the default
+    account), which the record cos chief writes for the reopened chief drops. None, or why it failed."""
+    if p["kind"] == "lead":
+        ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", f"held_until={int(p['at'])}",
+                                 f"account={p['src']}", env=dict(os.environ, LEDGER_DIR=p["ledger"]), timeout=20)
+        return None if ok else f"ledger set failed: {err.strip()}"
+    path = Path(p["ledger"]) / "chief.json"
+    try:
+        with open(path.with_name("chief.json.lock"), "w") as lock:  # cos chief holds it from its check to its exec
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            rec = json.loads(path.read_text())
+            rec["held"] = {"until": p["at"], "config": None if p["src"] == "default" else p["src"]}
+            tmp = path.with_name("chief.json.tmp")
+            tmp.write_text(json.dumps(rec))
+            tmp.replace(path)
+    except (OSError, ValueError, TypeError) as exc:
+        return f"chief.json was not written: {exc}"
+    return None
+
+
+def settle(pending, moved, caps, save):
+    """Takes each pending session a step on (the module docstring's pending), then files one ask per ledger for those
+    this pass found on the copy dialog with none yet; the number that failed."""
+    boards, live, asks, done, failed = {}, None, {}, {}, 0
+    for sid, p in list(pending.items()):
+        say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
+        t = None
+        if p["kind"] == "lead":
+            if p["ledger"] not in boards:
+                boards[p["ledger"]] = effects.read_board(dict(os.environ, LEDGER_DIR=p["ledger"]))
+            if boards[p["ledger"]] is None:
+                say("waits: its ledger cannot be read")
+                continue
+            t = next((x for x in boards[p["ledger"]]["tasks"] if x.get("id") == p["task"]), None)
+            if not p["pane"] and t:  # its pane was not listed yet when it resumed
+                live = effects.live_workers() if live is None else live
+                mine = effects.lead_panes(t, live or [])[1]
+                p["pane"] = mine[0] if len(mine) == 1 else None
+        got = landing(p)
+        choice = decided(p["ledger"], p["n"])[0] if p["n"] else None
+        if choice and got and got[0] == "dialog":
+            if p["start"] and (restart.foreground(p["pane"]) != p["pid"] or not restart.alive(p["pid"], p["start"])):
+                say("waits: its pane runs another process than the one the human was asked about; no key")
+                continue
+            why = drive(p, choice)
+            if why:
+                say(f"waits: {why}")
+                continue
+            got = restart.until(lambda: shows(p, "running", "gone"), restart.START_S) or landing(p)
+        did = None
+        if got and got[0] == "running":
+            finish(p, got[1], moved)
+            did = f"{p['name']} runs on {short(p['to'])}"
+        elif got and got[0] == "gone" and choice == "wait":
+            why = hold(p)
+            if why:
+                popup(f"cos failover: {p['name']} closed on the human's choice to wait (ask #{p['n']}), but {why}; "
+                      f"reopen it on {short(p['src'])} after {when(p['at'])}.")
+                failed += 1
+            say(f"closed: the human chose to wait (ask #{p['n']}); cos revive resumes it on {short(p['src'])} at its "
+                f"reset, {when(p['at'])}" + (f", but {why}" if why else ""))
+            did = f"{p['name']} closed; it resumes on {short(p['src'])} at {when(p['at'])}"
+        elif got and got[0] == "gone":
+            say(f"left alone: its session closed in its pane before it ran on {short(p['to'])}")
+            did = f"{p['name']} closed in its pane, nothing copied"
+        elif got == ("dialog", "copy") and not p["n"]:
+            asks.setdefault(p["ledger"], []).append((sid, p, t))
+        elif p["n"] and not choice:
+            say(f"waits on the human's copy decision (ask #{p['n']})")
+        else:
+            say("waits: its pane shows " + (f"its {got[1]} dialog" if got else "neither its prompt nor a dialog cos "
+                                                                                  "knows"))
+        if did:
+            del pending[sid]
+            done.setdefault((p["ledger"], p["n"]), []).append(did)
+    for ledger, group in asks.items():
+        n, why = ask(ledger, group)
+        for _, p, _ in group:
+            p["n"] = n
+            print(f"{p['name']}: " + (f"waits on the human's copy decision (ask #{n})" if n else
+                                      f"waits: ledger ask failed: {why}"))
+        if n:
+            reach(ledger, n, caps)
+    save()
+    # An ask the human decided is answered already (ledger decide); one still open is answered once none of the
+    # sessions it covers waits.
+    for (ledger, n), did in done.items():
+        if n and all((q["ledger"], q["n"]) != (ledger, n) for q in pending.values()) and decided(ledger, n)[1]:
+            effects.run("ledger", "answer", str(n), "cos failover: " + "; ".join(did) + ".", "--as", "failover",
+                        env=dict(os.environ, LEDGER_DIR=ledger), timeout=20)
+    return failed
+
+
 def sessions(timeout=None):
     """Each lead and chief here that runs Claude Code under an account, as {kind, name, pid, pane, ledger, account,
     sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
@@ -200,9 +425,10 @@ def exited(s):
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
 
 
-def move(s, at, uuid, to, moved, save, dry):
-    """Moves the capped session s (capped until at) to the account to, at a safe point; False when it failed after a
-    key reached its pane."""
+def move(s, at, uuid, to, moved, pending, save, dry):
+    """Moves the capped session s (capped until at) to the account to, at a safe point, and records it pending once
+    it resumed there, with what its pane shows within restart.START_S; False when it failed after a key reached its
+    pane."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -244,15 +470,20 @@ def move(s, at, uuid, to, moved, save, dry):
     moved[s["sid"]] = [uuid, at]
     save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
+    p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
+         "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None}
     if s["kind"] == "chief":
         ok, why, entered = restart.reopen_chief(dict(s, start=start, config=str(home(s["account"]))), text, stuck,
-                                                config=str(home(to)), after=lambda: copy(s["transcript"], to))
+                                                config=str(home(to)), after=lambda: copy(s["transcript"], to),
+                                                back=lambda: shows(p, "dialog", "running"))
         if not entered:
             del moved[s["sid"]]
             say(f"waits: {why}")
             return True
-        say(f"moved from {src} to {dst}" if ok else f"failed: {why}")
-        return ok
+        if not ok:
+            say(f"failed: {why}")
+            return False
+        return landed(s["sid"], p, pending, save)
     ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
     if not ok:
         del moved[s["sid"]]
@@ -274,11 +505,20 @@ def move(s, at, uuid, to, moved, save, dry):
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
         say(f"failed: {'; '.join(notes)}")
         return False
-    env = dict(os.environ, LEDGER_DIR=ledger)
-    effects.run("ledger", "set", t["id"], "--as", "failover", f"account={to}", env=env, timeout=20)
-    effects.run("ledger", "say", t["id"], "--as", "failover",
-                f"failover: {src} hit its usage cap, resets {when(at)}; moved to {dst}", env=env, timeout=20)
-    say(f"moved from {src} to {dst}")
+    mine = effects.lead_panes(t, effects.live_workers() or [])[1]
+    p.update(ledger=ledger, task=t["id"], pane=mine[0] if len(mine) == 1 else None)
+    if p["pane"]:
+        restart.until(lambda: shows(p, "dialog", "running"), restart.START_S)
+    return landed(s["sid"], p, pending, save)
+
+
+def landed(sid, p, pending, save):
+    """Records p, the session sid resumed on its new account, as pending, with its pane's Claude Code process when one
+    runs there: settle() then says whether it moved."""
+    pid = restart.foreground(p["pane"]) if p["pane"] else None
+    p.update(pid=pid, start=pid and identities.lstart(pid) or None)
+    pending[sid] = p
+    save()
     return True
 
 
@@ -311,6 +551,7 @@ def main(argv):
         caps = recs["caps"] = {a: r for a, r in (recs.get("caps") or {}).items() if r > t}
         moved = recs["moved"] = {sid: m for sid, m in (recs.get("moved") or {}).items()
                                  if isinstance(m, list) and len(m) == 2 and m[1] > t}
+        pending = recs["pending"] = recs.get("pending") or {}
         capped = []
         for s in found:
             got = last_limit(s["transcript"])
@@ -323,7 +564,9 @@ def main(argv):
         for s, at, uuid in capped:
             to = target(s["account"], caps)
             if to:
-                failed += not move(s, at, uuid, to, moved, save, dry)
+                failed += not move(s, at, uuid, to, moved, pending, save, dry)
+        if not dry:
+            failed += settle(pending, moved, caps, save)
     return 1 if failed and argv != ["--auto"] else 0
 
 

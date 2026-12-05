@@ -54,7 +54,7 @@ class World(unittest.TestCase):
         self.address = None
         self.untracked, self.prs, self.popup_ok = set(), {}, True
         self.running = set()
-        self.reopened, self.texts, self.popups = [], [], []
+        self.reopened, self.texts, self.configs, self.popups = [], [], [], []
         # The machine booted long before each session last wrote its transcript (now, unless written says).
         self.boot, self.written = 100.0, {}
         # The ledger's asker runs: ps reads the start time its record holds. Asker sets it down.
@@ -67,8 +67,8 @@ class World(unittest.TestCase):
             mock.patch.object(effects, "conversation_address", lambda conv, timeout=60: self.address),
             mock.patch.object(effects, "lead_pr", lambda t, timeout=30: self.prs.get(t["id"], (None, "NONE"))),
             mock.patch.object(revive, "now", lambda: self.t),
-            mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say: (
-                self.reopened.append(t["id"]), self.texts.append(text))),
+            mock.patch.object(revive, "reopen", lambda ledger, t, pane, text, say, config=None: (
+                self.reopened.append(t["id"]), self.texts.append(text), self.configs.append(config))),
             mock.patch.object(revive, "popup", lambda text: (self.popups.append(text), self.popup_ok)[1]),
             mock.patch.object(revive, "tracked", lambda conv: None if conv in self.untracked
                               else self.written.get(conv, self.t)),
@@ -409,6 +409,38 @@ class Auto(World):
         self.assertEqual(self.reopened, ["a", "a"])
 
 
+class Held(World):
+    """A lead cos failover closed on its account-copy dialog on the human's wait: its task's held_until, its reset."""
+
+    def setUp(self):
+        super().setUp()
+        self.reset, self.ran = self.t + 30 * MIN, []
+        self.board = {"tasks": [lead_task(fields={"held_until": str(int(self.reset)), "account": "/cfg-src"})]}
+        p = mock.patch.object(effects, "run", lambda *a, env=None, timeout=None: (self.ran.append(list(a)),
+                                                                                   (True, "", ""))[1])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_it_waits_for_its_reset_then_resumes_at_once_on_its_tasks_account_clean_exit_or_not_and_unholds(self):
+        self.end(LEAD)  # Exit Claude Code may end it cleanly
+        for _ in range(29):
+            self.tick(1)
+        self.assertEqual((self.reopened, self.ran), ([], []))
+        self.tick(1)
+        self.assertEqual((self.reopened, self.configs, self.texts), (["a"], ["/cfg-src"], [revive.HELD_TEXT]))
+        self.assertEqual(self.ran, [["ledger", "set", "a", "--as", "revive", "held_until="]])
+
+    def test_one_held_on_the_default_account_resumes_with_an_empty_config(self):
+        self.board["tasks"][0]["fields"]["account"] = "default"
+        self.tick(30)
+        self.assertEqual(self.configs, [""])
+
+    def test_one_seen_live_has_its_hold_cleared_and_is_not_resumed(self):
+        with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
+            self.tick(1)
+        self.assertEqual((self.reopened, self.ran), ([], [["ledger", "set", "a", "--as", "revive", "held_until="]]))
+
+
 class Lost(World):
     """A lead killed before Claude Code wrote its transcript: its rex-agents record names its conversation and when it
     launched, after this --auto first ran, and no config home holds a transcript of it. tracked() runs for real, on a
@@ -719,6 +751,20 @@ class Chief(ChiefWorld):
     def test_the_switch_off_reopens_nothing(self):
         (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
         self.never()
+
+    def test_a_held_chief_stays_down_until_its_reset_then_reopens_at_once_on_the_config_it_was_held_on(self):
+        # cos failover moved it to /cfg-to, where it closed on the human's wait; its transcript is on self.home.
+        self.chief({"config": "/cfg-to", "held": {"until": self.t + 10 * MIN, "config": str(self.home)}})
+        for _ in range(9):
+            self.tick(1)
+        self.assertEqual(self.opened, [], "lead mail reopens no held chief before its reset")
+        self.inbox = []
+        self.end(CHIEF)  # Exit Claude Code may end it cleanly
+        out = self.tick(1)
+        (opened,) = self.opened
+        self.assertIn(f"env CLAUDE_CONFIG_DIR={self.home} {shlex.quote('COS_CHIEF_PROMPT=' + revive.HELD_TEXT)} ",
+                      opened[-1])
+        self.assertIn("cos-x chief: reopened in Rex session session:new", out)
 
 
 class Asker(World):

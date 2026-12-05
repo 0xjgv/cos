@@ -22,6 +22,9 @@ back since the boot, its next death waits the grace period with the usual text;
 a hand-run `cos revive` gives a lead that last wrote before the boot that text, and one that wrote since the usual one;
 a `revives.json` record from before the boot, stopped and popped after three tries, holds back nothing, and the boot's resume is its only try;
 a record seen dead before the boot does not skip the grace period of a death after it;
+`Held`: a lead whose task holds `held_until` 30 minutes on and `account=/cfg-src`, with a clean end recorded, is not resumed before then and is resumed at the reset with the held text on `/cfg-src`, and its hold cleared (`ledger set a --as revive held_until=`);
+one held on `account=default` resumes with an empty config;
+one seen live has its hold cleared and is not resumed.
 `Lost`, with `tracked()` run for real: a lead killed before Claude Code wrote its transcript, whose rex-agents record names its conversation and launched (`launched_at`) after this `--auto` first ran, is relaunched (`recover`, patched), not resumed, once seen dead 3 minutes, not before;
 it stays down when its transcript is under its task's `account`,
 a config cos does not search,
@@ -73,6 +76,7 @@ Mail filed in the second the chief died counts, and keeps counting after a reope
 A chief that dies on every reopen gets 3 in an hour, then one pop-up naming the line, and an unread Reason or process table keeps that stop;
 seen live by its recorded process or on Reason, a stopped chief starts over and waits the grace period again;
 and `auto_chief_revive: off` in `machine.json` reopens nothing.
+A chief `chief.json` records on `/cfg-to` and holds (`held`) until 10 minutes on with the config its transcript is under stays down through lead mail until then, and at the reset reopens at once on that config with the held text, though it then exited cleanly and has no mail.
 `Boot`: the chief and three leads (active, in review with an open PR, and blocked) last wrote before the machine booted, with no lead mail, after passes that saw the chief live or dead (`restart`).
 Seen live before the boot: passes that cannot read Rex, then Reason, then the process table resume nothing, reopen nothing, pop up nobody and record no try;
 the first pass that reads them all resumes the three leads at once, each told the machine restarted, with one try made then, and the chief 3 minutes later, told so and to run `ledger board` and `ledger inbox`, with one try made then.

@@ -16,6 +16,9 @@ and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
 the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks.
+A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
+Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
+`ledger ask` prints the item it filed, #41.
 Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
 the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
@@ -62,3 +65,29 @@ a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets n
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.
+Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
+A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<its id's hash> --option copy:... --option wait:...`,
+the text naming it,
+its task,
+both accounts,
+the reset and that copying shares the files Claude read,
+says it waits on that ask,
+and records the ask's number;
+a pass with no decision sends no key and files no second ask;
+once the human approves with `copy` (a decision and its answer in `events.jsonl`, as `ledger decide` writes them),
+the next pass sends Down,
+Down and Enter,
+picking `Copy to juan@corgea.com and continue`,
+then Enter on `Continue`,
+and only then says moved,
+sets `account=` and writes the `failover:` line,
+answering nothing,
+since the decision closed the ask;
+its copy is a new conversation whose transcript still ends with the cap it left, which counts for no account on the pass after.
+On a `wait` with its cursor on `Change login`, the pass sends Up and Enter, picking `Exit Claude Code`, says it closed and resumes on `default` at its reset, and sets `held_until=<reset>` and `account=default` on its task.
+Two leads on the dialog in one pass share one ask, keyed by both ids' hash, that names each with its task and the one's PR, and an approve moves both.
+With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
+A lead the human copied in its own pane runs there with no dialog: it is moved with no key, and its ask, still open, is answered with what cos did.
+A pane whose Claude Code has another start than the one asked about gets no key.
+A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
+a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.

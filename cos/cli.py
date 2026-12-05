@@ -1030,6 +1030,11 @@ HELP = (
             "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
             "a capped session on Claude Code's usage-cap dialog gets Enter only with its cursor on `1. Stop and wait "
             "for limit to reset`, then waits out the idle window; any other row gets no key and the pass says why",
+            "a resumed session is moved only once it runs there with its prompt showing; on Claude Code's account-copy "
+            "dialog it waits on one ask to the human per ledger (key failover-copy:<hash>), with a pop-up while the "
+            "asker is down or capped: copy picks `Copy to ... and continue` and `Continue` for exactly the sessions "
+            "named, any other decision `Exit Claude Code`, and `cos revive --auto` resumes it on the account it left at "
+            "its reset (a lead's held_until, a chief's chief.json held); `Change login` is never picked",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "

@@ -567,14 +567,15 @@ def restart(s, landed, goal):
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def reopen_chief(s, text, stuck, to=None, config=None, after=None):
+def reopen_chief(s, text, stuck, to=None, config=None, after=None, back=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
     (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
     its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
     typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
-    with why naming its version when to is given and it runs another. entered: whether /exit was; each failure after
-    it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
+    or back() is truthy when given (cos failover's: its pane shows a dialog or its prompt on the new account), with why
+    naming its version when to is given and it runs another. entered: whether /exit was; each failure after it leaves
+    the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
     pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
     config = config or s["config"]
     try:
@@ -613,14 +614,14 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
         rex_send(pane, line)
         rex_key(pane, "enter")
 
-        def back():  # its registry, once a Claude Code in its pane runs its conversation
+        def came():  # its registry, once a Claude Code in its pane runs its conversation
             fg = foreground(pane)
             reg = registry(fg, config) if fg else None
             return reg if reg and reg["sessionId"] == sid else None
-        reg = until(back, START_S)
+        reg = until(back or came, START_S)
         if not reg:
             return down(f"cos chief did not bring it back in {START_S} s")
-        version = reg.get("version")
+        version = to and reg.get("version")
         return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
 

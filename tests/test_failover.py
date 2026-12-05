@@ -32,13 +32,15 @@ CAP = "1ff4a0d0-bbcc-4fd1-a469-512232134bc4"  # its uuid
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"
 SLUG = "-tmp-proj"
 RULE = "─" * 80
-# Logs each call, and whether CLAUDE_CONFIG_DIR was in its environment at all.
+# Logs each call, and whether CLAUDE_CONFIG_DIR was in its environment at all; `ledger ask` prints the item it filed.
 STUB = """#!/usr/bin/env python3
 import json, os, sys
 with open(os.environ["STUB_LOG"], "a") as f:
     f.write(json.dumps({"argv": [os.path.basename(sys.argv[0]), *sys.argv[1:]],
                         "config": os.environ.get("CLAUDE_CONFIG_DIR"), "ledger": os.environ.get("LEDGER_DIR"),
                         "as": os.environ.get("CLAUDE_CODE_SESSION_ID")}) + "\\n")
+if sys.argv[1:2] == ["ask"]:
+    print(json.dumps({"seq": 41, "kind": "ask"}))
 sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
@@ -131,7 +133,7 @@ class Claude:
         # The DIALOGS entry its pane shows over its prompt, the option row its ❯ is on, and each row Enter picked.
         self.dialog, self.cursor, self.picked = None, 0, []
         self.on_exit = "shell" if kind == "chief" else "gone"
-        self.pane = {"name": name, "owner": "0123456789abcdef", "session": "session:s", "block": f"block:{pid}"}
+        self.pane = {"name": name, "owner": identities.owner_hash(CHIEF), "session": "session:s", "block": f"block:{pid}"}
         self.log = w.config(account) / "projects" / SLUG / f"{self.sid}.jsonl"
         if transcript:
             self.log.parent.mkdir(parents=True, exist_ok=True)
@@ -206,7 +208,7 @@ class Claude:
             self.w.typed.append(self.shell)
             argv = shlex.split(self.shell.split(" && ", 1)[1])
             self.account = next((a.split("=", 1)[1] for a in argv if a.startswith("CLAUDE_CONFIG_DIR=")), "default")
-            self.shell, self.state = "", "claude"
+            self.shell, self.state, self.dialog, self.cursor = "", "claude", self.w.on_resume, 0
             self.set("idle")
 
 
@@ -242,6 +244,7 @@ class World(unittest.TestCase):
         self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
         self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
         self.confirm_at = 0  # the row of the copy confirmation its cursor opens on: 0 Continue, 1 Go Back
+        self.on_resume = None  # the dialog a session shows once it comes back on its new account
         pane = lambda p: next((c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
         patches = [
             mock.patch.object(failover, "now", lambda: self.t),
@@ -262,14 +265,20 @@ class World(unittest.TestCase):
             mock.patch.object(effects, "ledgers", lambda: (str(self.state), [str(self.ledger)])),
             mock.patch.object(effects, "read_board", lambda env=None: {"tasks": self.tasks}),
             mock.patch.object(effects, "refusal", lambda t, conv=None, elsewhere=True, clean=True: self.refused),
-            mock.patch.object(leadpane, "run", lambda ledger, command, execute, owner=None, ignore=None:
-                              execute(command)),
+            mock.patch.object(leadpane, "run", self.place),
             mock.patch.object(failover, "popup", lambda text: (self.popups.append(text), True)[1]),
             mock.patch.object(restart, "popup", lambda text: (self.popups.append(text), True)[1]),
         ]
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
+
+    def place(self, ledger, command, execute, owner=None, ignore=None):
+        """leadpane.run of a resume: rex-agents runs it, and once it succeeded the lead comes back (resumed())."""
+        got = execute(command)
+        if got[0]:
+            self.resumed()
+        return got
 
     def config(self, account):
         return self.home / ".claude" if account == "default" else Path(account)
@@ -304,6 +313,7 @@ class World(unittest.TestCase):
             old = next(c for c in self.claudes if c.name == name)
             new = Claude(self, old.pid + 1000, int(old.sid[-12:]), to, name, transcript=None)
             self.assertTrue(new.log.exists(), "the move copied its transcript")
+            new.dialog = self.on_resume
             self.claudes[self.claudes.index(old)] = new
         self.seen = len(self.calls("rex-agents"))
 
@@ -728,6 +738,162 @@ class Chiefs(World):
         (text,) = self.popups
         self.assertIn(f"cos chief --resume {c.sid}", text)
         self.assertIn(f"CLAUDE_CONFIG_DIR={self.work}", text)
+
+
+class Copy(World):
+    """A session that comes back on its new account to Claude Code's account-copy dialog: one ask per ledger to the
+    human, the keys their decision gives, and the hold a wait leaves for cos revive."""
+
+    def setUp(self):
+        super().setUp()
+        self.on_resume = "copy-dialog"
+
+    def decide(self, verdict, reason, n=41):
+        """The human's decision on ask #n, as ledger decide writes it: the decision, then its answer."""
+        with (self.ledger / "events.jsonl").open("a") as f:
+            for e in ({"seq": 50, "kind": "decision", "by": "human", "n": n, "verdict": verdict, "reason": reason},
+                      {"seq": 51, "kind": "answer", "item": n, "text": f"{verdict}: {reason}"}):
+                f.write(json.dumps(e) + "\n")
+
+    def now_on(self, name):
+        return next(c for c in self.claudes if c.name == name)
+
+    def ledger_calls(self):
+        return [c["argv"] for c in self.calls("ledger")]
+
+    def test_a_lead_on_the_copy_dialog_waits_on_one_ask_and_moves_once_the_human_approves_copy(self):
+        c = self.lead(1)
+        _, out = self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertNotIn("moved", out)
+        (ask,) = self.ledger_calls()
+        key = "failover-copy:" + hashlib.sha256(c.sid.encode()).hexdigest()[:16]
+        self.assertEqual(ask[:3] + ask[4:], ["ledger", "ask", "-", "--to", "human", "--as", "failover", "--json",
+                                             "--key", key, "--option", failover.OPTIONS[0], "--option",
+                                             failover.OPTIONS[1]])
+        self.assertIn("lead-1 (task t1), from default, capped until ", ask[3])
+        self.assertIn("to ~/.claude-work", ask[3])
+        self.assertIn("including the files Claude read", ask[3])
+        self.assertEqual((new.keys, new.picked, self.state_file()["pending"][c.sid]["n"]), ([], [], 41))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual((new.keys, len(self.ledger_calls())), ([], 1), "no decision: no key, and no second ask")
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [("key", "down"), ("key", "down"), ("key", "enter"), ("key", "enter")])
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        ledger = self.ledger_calls()[1:]
+        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
+        self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
+        self.assertEqual(len(ledger), 2, "ledger decide answered the ask with the decision")
+        self.assertEqual(self.state_file()["pending"], {})
+        # The copy runs as a new conversation whose transcript still ends with the cap it left: no cap here.
+        self.assertNotEqual(new.sid, c.sid)
+        self.run_main("--auto")
+        self.assertEqual((self.state_file()["caps"], len(self.calls("rex-agents"))), ({"default": RESET}, 1))
+
+    def test_a_wait_picks_exit_claude_code_and_holds_the_lead_until_its_accounts_reset(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.cursor = 1  # on Change login: cos moves up to Exit Claude Code and never picks it
+        self.decide("approve", "wait")
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([("key", "up"), ("key", "enter")], ["Exit Claude Code"]))
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41); cos revive resumes it on default at its "
+                      "reset", out)
+        self.assertNotIn("moved", out)
+        self.assertEqual(self.ledger_calls()[1:], [["ledger", "set", "t1", "--as", "failover", f"held_until={RESET}",
+                                                    "account=default"]])
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_two_leads_on_the_dialog_in_one_pass_share_one_ask_naming_both(self):
+        self.lead(1)
+        self.lead(2)
+        self.tasks[1]["fields"]["pr"] = "https://github.com/o/r/pull/7"
+        _, out = self.run_main("--auto")
+        (ask,) = self.ledger_calls()
+        self.assertIn("lead-1 (task t1), from default", ask[3])
+        self.assertIn("lead-2 (task t2, https://github.com/o/r/pull/7), from default", ask[3])
+        both = hashlib.sha256("\n".join(sorted([sid(1), sid(2)])).encode()).hexdigest()[:16]
+        self.assertEqual(ask[ask.index("--key") + 1], f"failover-copy:{both}")
+        for name in ("lead-1", "lead-2"):
+            self.assertIn(f"{name}: waits on the human's copy decision (ask #41)", out)
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        for name in ("lead-1", "lead-2"):
+            self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
+
+    def test_the_human_is_popped_up_about_the_ask_while_the_ledgers_asker_is_down(self):
+        self.lead(1)
+        self.run_main("--auto")
+        (text,) = self.popups
+        self.assertIn("in cos-x", text)
+        self.assertIn("(ask #41); its asker is down", text)
+
+    def test_an_asker_on_an_uncapped_account_puts_the_ask_alone_and_one_on_a_capped_account_does_not(self):
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 777, "start": "a"}], "conv": "q",
+                                                            "pane": None, "cwd": "/repo", "config": self.work}))
+        with mock.patch.object(failover.asker, "lstart", lambda pid, timeout=None: "a"):
+            self.lead(1)
+            self.run_main("--auto")
+            self.assertEqual(self.popups, [])
+            record = json.loads((self.ledger / "asker.json").read_text())
+            (self.ledger / "asker.json").write_text(json.dumps(dict(record, config=None)))
+            self.lead(2)
+            self.run_main("--auto")
+        (text,) = self.popups
+        self.assertIn("its asker is capped too", text)
+
+    def test_a_session_the_human_copied_in_its_pane_is_moved_and_the_open_ask_answered(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.cursor = 2
+        new.choose()  # Copy to ..., then Continue, by hand
+        new.choose()
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        answer = self.ledger_calls()[-1]
+        self.assertEqual(answer[:3] + answer[4:], ["ledger", "answer", "41", "--as", "failover"])
+        self.assertIn("lead-1 runs on ~/.claude-work", answer[3])
+        self.assertEqual(new.keys, [])
+
+    def test_a_pane_that_runs_another_process_than_the_one_asked_about_gets_no_key(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.start = "a later start"
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its pane runs another process than the one the human was asked about", out)
+        self.assertEqual(new.keys, [])
+
+    def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
+        c = self.chief()
+        self.confirm_at = 1  # its confirmation opens on Go Back: cos moves up to Continue
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        (ask,) = self.ledger_calls()
+        self.assertIn("cos-x chief, from default", ask[3])
+        self.assertEqual(len(self.popups), 1, "the asker's, and no reopen failure")
+        self.decide("approve", "copy: go ahead")
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.keys[4:], [("key", "down"), ("key", "down"), ("key", "enter"), ("key", "up"),
+                                      ("key", "enter")])
+        self.assertEqual(c.picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_the_human_rejects_copying_exits_and_is_held_in_chief_json(self):
+        c = self.chief()
+        self.run_main("--auto")
+        self.decide("reject", "keep it where it is")
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.picked, ["Exit Claude Code"])
+        self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
+        self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
 
 
 if __name__ == "__main__":
