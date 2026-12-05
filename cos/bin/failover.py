@@ -737,9 +737,12 @@ def step(sid, p, boards, asks, answers, rebinds, save):
     once more, in an ask of its own with the others of the ask closed, under (its ledger, that ask's number); closed so
     again, it is asked no more, and the rest of its step goes on. The human's decision, read while its pane shows a
     dialog or no Claude Code, is spent, saved (save) before any key: on a dialog it drives one key sequence (press),
-    this pass alone, and one that stops short leaves the session to a new ask. One whose pane runs another Claude Code
-    than the one cos pinned there is left alone once the human got one pop-up about it, never asked about. boards: each
-    ledger's board, as this pass read it."""
+    this pass alone, and one that stops short leaves the session to a new ask, the conversation an earlier copy pinned
+    and its rebind kept. A copy whose keys all went has finish pin the conversation it runs in, in place of an earlier
+    copy's; a wait whose Esc went, or whose session had closed, stops an earlier copy's rebind, saved before its hold,
+    so nothing moves its task after it. One whose pane runs another Claude Code than the one cos pinned there is left
+    alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this pass read
+    it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -789,16 +792,20 @@ def step(sid, p, boards, asks, answers, rebinds, save):
         again, p["refiled"], closed = p["n"], True, False
         retire(p)
     if choice and got and got[0] in ("dialog", "gone"):  # acted on now, so spent: no later pass acts on it again
-        p["spent"], p["conv"] = {"n": p["n"], "choice": choice}, None  # a copy it makes gets a pin of its own
+        p["spent"] = {"n": p["n"], "choice": choice}
         retire(p)
         save()  # before any key: a pass that dies from here on leaves no decision to act on twice
-    if choice and menu:
-        why = press(p["pane"], menu.name, choice, lambda: guard(sid, p), p["recipient"])
-        if why:
-            say(f"waits: {why}; ask #{p['spent']['n']}'s decision is spent, so cos asks the human again")
-            return None, False
-        got = restart.until(lambda: shows(sid, p, "running", "gone"), restart.START_S) or landing(sid, p)
-        menu = got[1] if got and got[0] == "dialog" else None
+        if menu:
+            why = press(p["pane"], menu.name, choice, lambda: guard(sid, p), p["recipient"])
+            if why:  # it copied nothing and closed nothing: an earlier copy's pin and rebind stand
+                say(f"waits: {why}; ask #{p['spent']['n']}'s decision is spent, so cos asks the human again")
+                return None, False
+            if choice == "copy":  # its Continue went: finish pins the conversation this copy runs in, in place of
+                p["conv"] = None  # an earlier copy's
+            got = restart.until(lambda: shows(sid, p, "running", "gone"), restart.START_S) or landing(sid, p)
+            menu = got[1] if got and got[0] == "dialog" else None
+        if choice == "wait" and rebinds.pop(sid, None):  # its Esc went, or it had closed: nothing an earlier copy
+            save()  # left moves its task now, held or not
     spent = p["spent"] or {}
     if got and got[0] == "running" and p["kind"] == "lead" and p["recipient"] and got[1]["sessionId"] == sid:
         p["same"] = p["same"] or now()  # Claude Code may register the conversation a copy branches into late
