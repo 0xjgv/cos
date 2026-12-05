@@ -7,6 +7,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -428,11 +429,21 @@ def lead_conversation(t):
     return recorded or worker
 
 
+def held_until(t):
+    """When the lead cos failover closed on its account-copy dialog, on the human's wait, resumes: its task's
+    held_until (epoch seconds), else None."""
+    try:
+        return float((t.get("fields") or {}).get("held_until") or "")
+    except ValueError:
+        return None
+
+
 def refusal(t, conv=None, elsewhere=True, clean=True):
     """Why the lead of t must not be resumed now, as (failed | unknown, why), or None: conv is not the conversation
-    its rex-agents record holds (one its task records too), it exited cleanly, it runs elsewhere on Reason (when
-    elsewhere), or its PR is merged or closed; with clean false, a clean exit is no reason (a relaunch is a new
-    conversation). The PR comes first, so its cos close line is always named. Every resume path asks it."""
+    its rex-agents record holds (one its task records too), it is held until a reset still ahead (held_until()), it
+    exited cleanly, it runs elsewhere on Reason (when elsewhere), or its PR is merged or closed; with clean false, a
+    clean exit is no reason (a relaunch is a new conversation). The PR comes first, so its cos close line is always
+    named. Every resume path asks it."""
     task, worker = t.get("id"), lead_conversation(t)
     if not worker and not conv and not (t.get("fields") or {}).get("lead_conversation"):
         return pr_refusal(t)  # no conversation known: a resume by name finds none, and says the conversation is lost
@@ -441,6 +452,10 @@ def refusal(t, conv=None, elsewhere=True, clean=True):
     no = pr_refusal(t)
     if no:
         return no
+    held = held_until(t)
+    if held and held > time.time():
+        return "failed", (f"{task}'s lead is held until {time.strftime('%a %H:%M', time.localtime(held))}, when its "
+                          "account's usage cap resets; cos revive --auto resumes it then")
     if clean and end_mark(worker).exists():
         return "failed", f"{task}'s lead exited cleanly, so cos never resumes it"
     if elsewhere:

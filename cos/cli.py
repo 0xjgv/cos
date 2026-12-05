@@ -1052,9 +1052,10 @@ HELP = (
             "... and continue` and `Continue` for exactly the sessions and logins named, each key only to the "
             "process asked about, read again before each, a login changed since gets a new ask; any other decision "
             "of the human's (a bare approve too) `Exit Claude Code`, `Go Back` first on the confirmation, and `cos "
-            "revive --auto` resumes it on the account it left at its reset (a lead's held_until, a chief's "
-            "chief.json held); an ask anyone else closed is filed once more and acts on nothing; `Change login` is "
-            "never picked",
+            "revive --auto` resumes it on the account it left at its reset (a lead's held_until, written only while "
+            "its task has the lead and owner of its move, a chief's chief.json held, only while that names its "
+            "conversation; no resume path resumes it earlier); an ask anyone else closed is filed once more and acts "
+            "on nothing; `Change login` is never picked",
             "a failed ledger set of account= or held_until keeps the session pending for the next pass (moved is said "
             "only once account= is set), and an answer to an ask the ledger refused is sent again each pass",
             "a confirmation drawn with no cursor row gets no key and you one pop-up to pick `Continue` in its pane "

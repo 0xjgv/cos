@@ -150,25 +150,21 @@ def owner(t):
 def still_due(ledger, t, clean=True):
     """Whether t's lead may be resumed now, on a fresh read of its ledger (a pass reads each board once): its task is
     still active, in review or blocked, still names t's lead and owner (the chief may have taken it over, or handed it
-    to another), and effects.refusal() has no objection, an unread PR or Reason included; clean as refusal's."""
+    to another) and the hold and account t holds (failover may have held it again, on another), and effects.refusal()
+    has no objection, an unread PR or Reason included; clean as refusal's."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     now_t = next((x for x in (board or {}).get("tasks", []) if x.get("id") == t.get("id")), None)
+    held = lambda x: ((x.get("fields") or {}).get("held_until"), (x.get("fields") or {}).get("account"))
     return bool(now_t) and now_t.get("state") in LEADING and prstate.has_lead(now_t) \
-        and now_t["lead"] == t.get("lead") and owner(now_t) == owner(t) and effects.refusal(now_t, clean=clean) is None
-
-
-def held_until(t):
-    """When the lead cos failover closed on its account-copy dialog, on the human's wait, resumes: its task's
-    held_until (epoch seconds), else None."""
-    try:
-        return float((t.get("fields") or {}).get("held_until") or "")
-    except ValueError:
-        return None
+        and now_t["lead"] == t.get("lead") and owner(now_t) == owner(t) \
+        and (effects.held_until(t) is None or held(now_t) == held(t)) and effects.refusal(now_t, clean=clean) is None
 
 
 def unhold(ledger, t):
-    """Clears t's held_until; whether the ledger took it."""
-    return effects.run("ledger", "set", t["id"], "--as", "revive", "held_until=",
+    """Clears t's held_until while the task still holds the one t does, not one failover set since; whether the
+    ledger took it."""
+    return effects.run("ledger", "set", t["id"], "--as", "revive", "--if",
+                       f"held_until={(t.get('fields') or {}).get('held_until') or ''}", "held_until=",
                        env=dict(os.environ, LEDGER_DIR=ledger), timeout=20)[0]
 
 
@@ -389,12 +385,22 @@ def chief_live(recs, ledger):
     recs.setdefault(ledger, {"ledger": ledger, "dead": None, "tries": []})["live"] = now()
 
 
+def runs(conv):
+    """Whether the lead conversation conv runs, elsewhere on Reason or in this machine's ps; None while either cannot
+    be read."""
+    address = effects.conversation_address(conv)
+    if address is effects.READ_FAILED:
+        return None
+    return effects.running(OWNER.fullmatch(conv)[2]) if not address else True
+
+
 def auto_ledger(ledger, live, recs, save, boot):
     """One --auto pass over a ledger: its leads (active, review or blocked, with a PR or not) that died uncleanly.
     Only a tracked session (tracked()) is resumed, one that last ran before boot at once; one killed before it wrote a
     transcript (launched()) is relaunched, its tries kept by task, since each relaunch is a new conversation. A held
-    lead (held_until()) is left alone until then, then resumed at once on its task's account, clean exit or not, and
-    its hold cleared; seen live, it has its hold cleared."""
+    lead (effects.held_until()) is left alone until then, then resumed at once on its task's account, clean exit or
+    not, and its hold cleared, unless its conversation runs here or on Reason (runs()); seen live, it has its hold
+    cleared."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     board = effects.read_board(env)
     if board is None:
@@ -404,7 +410,7 @@ def auto_ledger(ledger, live, recs, save, boot):
     for t in board["tasks"]:
         if t.get("state") not in LEADING:
             continue
-        conv, held = effects.lead_conversation(t), held_until(t)
+        conv, held = effects.lead_conversation(t), effects.held_until(t)
         if not conv or held is None and end_mark(conv).exists():
             continue
         by_task = f"{ledger}/{t.get('id')}"
@@ -422,6 +428,13 @@ def auto_ledger(ledger, live, recs, save, boot):
             continue
         say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         if held is not None:
+            running = runs(conv)
+            if running is None:  # Reason or ps unread: no decision
+                continue
+            if running:  # resumed by hand since, here outside its pane or elsewhere
+                alive(recs, conv)
+                unhold(ledger, t)
+                continue
             account = (t.get("fields") or {}).get("account") or ""
             act = lambda r, t=t, pane=pane, say=say, config="" if account == "default" else account: \
                 reopen(ledger, t, pane, HELD_TEXT, say, config) and unhold(ledger, t)
@@ -436,11 +449,8 @@ def auto_ledger(ledger, live, recs, save, boot):
         key = by_task if blank else conv
         if not (recs.get(key) or {}).get("stopped") and not last and not blank:
             continue
-        address = effects.conversation_address(conv)
-        if address is effects.READ_FAILED:
-            continue
-        running = effects.running(OWNER.fullmatch(conv)[2]) if not address else True
-        if running is None:  # ps unread: no decision, and the record stays
+        running = runs(conv)
+        if running is None:  # Reason or ps unread: no decision, and the record stays
             continue
         if running:  # live elsewhere
             alive(recs, key)

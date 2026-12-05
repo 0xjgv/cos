@@ -22,9 +22,17 @@ back since the boot, its next death waits the grace period with the usual text;
 a hand-run `cos revive` gives a lead that last wrote before the boot that text, and one that wrote since the usual one;
 a `revives.json` record from before the boot, stopped and popped after three tries, holds back nothing, and the boot's resume is its only try;
 a record seen dead before the boot does not skip the grace period of a death after it;
-`Held`: a lead whose task holds `held_until` 30 minutes on and `account=/cfg-src`, with a clean end recorded, is not resumed before then and is resumed at the reset with the held text on `/cfg-src`, and its hold cleared (`ledger set a --as revive held_until=`);
+`Held`: a lead whose task holds `held_until` 30 minutes on and `account=/cfg-src`,
+with a clean end recorded,
+is not resumed before then and is resumed at the reset with the held text on `/cfg-src`,
+and its hold cleared while it still holds that reset (`ledger set a --as revive --if held_until=<reset> held_until=`),
+against a fake `ledger set` that applies each `--if`;
 one held on `account=default` resumes with an empty config;
-one seen live has its hold cleared and is not resumed.
+one seen live has its hold cleared and is not resumed;
+one whose conversation runs here outside its pane at the reset, with Reason offline, is not resumed and has its hold cleared;
+one whose process ps cannot read at the reset waits, its hold kept;
+one whose hold a fresh read finds extended, on another account, since its pass read it is neither resumed nor cleared;
+and one held again while its resume runs keeps the later hold, its clear refused.
 `Lost`, with `tracked()` run for real: a lead killed before Claude Code wrote its transcript, whose rex-agents record names its conversation and launched (`launched_at`) after this `--auto` first ran, is relaunched (`recover`, patched), not resumed, once seen dead 3 minutes, not before;
 it stays down when its transcript is under its task's `account`,
 a config cos does not search,

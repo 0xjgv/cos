@@ -422,6 +422,16 @@ class Guards(unittest.TestCase):
         self.assertEqual(effects.refusal(self.task()), ("failed", "a's lead exited cleanly, so cos never resumes it"))
         self.assertIsNone(effects.refusal(self.task(), clean=False), "a relaunch is a new conversation")
 
+    def test_a_lead_held_until_a_reset_still_ahead_is_resumed_by_no_wake_before_it(self):
+        ahead = self.task(held_until=str(int(time.time()) + 3600))
+        with mock.patch.object(effects, "refresh_includes", side_effect=AssertionError("refreshed")), \
+                mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):
+            got = effects.resume_lead("/s/x", ahead, "go", LEAD)
+        self.assertEqual(got[0], "failed")
+        self.assertIn("a's lead is held until", got[1])
+        self.assertIsNone(effects.refusal(self.task(held_until=str(int(time.time()) - 60))),
+                          "a reset that passed holds it no more")
+
     def test_resume_lead_asks_again_after_its_refresh_and_launches_only_its_conversation(self):
         with mock.patch.object(effects, "refresh_includes", lambda t: None), \
                 mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):

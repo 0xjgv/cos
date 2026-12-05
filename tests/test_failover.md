@@ -97,7 +97,12 @@ answering nothing,
 since the decision closed the ask,
 and pops up no one but about the asker;
 its copy is a new conversation whose transcript still ends with the cap it left, which counts for no account on the pass after.
-On a `wait` with its cursor on `Change login`, the pass sends Up and Enter, picking `Exit Claude Code`, says it closed and resumes on `default` at its reset, and sets `held_until=<reset>` and `account=default` on its task.
+On a `wait` with its cursor on `Change login`,
+the pass sends Up and Enter,
+picking `Exit Claude Code`,
+says it closed and resumes on `default` at its reset,
+and sets `held_until=<reset>` and `account=default` on its task while it still has the lead and owner it had at its move (`--if lead=lead-1 --if owner=<owner>`);
+a wait on a task given to another lead since its move picks `Exit Claude Code`, sets nothing, and says it holds nothing.
 Two leads on the dialog in one pass share one ask, keyed by the hash of both ids and logins, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered with what cos did, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
@@ -127,7 +132,8 @@ once the human picks `Continue` in its pane, the pass after moves it.
 A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
-a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.
+a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`;
+one whose `chief.json` names another conversation by then gets `Exit Claude Code`, no `held`, and the pass says it holds nothing.
 A lead whose task has a PR and a worktree,
 copied on the human's approve,
 its rex-agents record then naming the branched conversation: the pass sends `PR.subscribe` for it with `take: true` and its address,

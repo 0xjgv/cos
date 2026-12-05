@@ -31,7 +31,8 @@ recommends). While the ledger's asker is down, cannot be read or is capped, each
 they have not decided, until one pop-up went. A later pass reads the human's own decision from the ledger: copy picks
 "Copy to ... and continue", then "Continue" on its confirmation, and the session is moved once it runs there; any
 other, a bare approve included, picks "Exit Claude Code" ("Go Back" first on the confirmation), and cos revive --auto
-resumes it on the account it left once that resets (held_until on a lead's task, held in a chief's chief.json). An
+resumes it on the account it left once that resets (held_until on a lead's task while it has the lead and owner it
+had at its move, held in a chief's chief.json while it names that conversation; none once either changed). An
 ask anyone else closed decides nothing: it is filed once more, then no more. Each key goes only once a fresh read
 shows that dialog with its cursor on a row, only to the process the human was asked about (the pid and start its pane
 ran when the ask was filed, checked again before each key; no ask while ps cannot read them), and only while the
@@ -443,19 +444,37 @@ def follow(rebinds, save):
     save()
 
 
-def hold(p):
-    """p, closed on its copy dialog, resumes on p["src"] once that resets, by cos revive --auto: a lead's task gets
-    held_until=<the reset> and account=<src>, a chief's chief.json held: {until, config} (config None for the default
-    account), which the record cos chief writes for the reopened chief drops. None, or why it failed."""
+def changed(sid, p, t):
+    """Why what p was moved for holds it no more, or None: a lead's task t (as this pass read it) gone or led or owned
+    by another than at its move, a chief's chief.json naming another conversation than sid."""
     if p["kind"] == "lead":
-        ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", f"held_until={int(p['at'])}",
-                                 f"account={p['src']}", env=dict(os.environ, LEDGER_DIR=p["ledger"]), timeout=20)
+        if not t or (t.get("lead"), (t.get("fields") or {}).get("owner")) != (p["lead"], p["owner"]):
+            return f"its task {p['task']} changed hands since its move"
+        return None
+    try:
+        conv = json.loads((Path(p["ledger"]) / "chief.json").read_text()).get("conv")
+    except (OSError, ValueError, AttributeError):
+        return None  # hold() reads it again, and says why it cannot
+    return None if conv == sid else f"{Path(p['ledger']).name}'s chief.json names another conversation, {conv}"
+
+
+def hold(sid, p):
+    """p, the session sid closed on its copy dialog, resumes on p["src"] once that resets, by cos revive --auto: a
+    lead's task gets held_until=<the reset> and account=<src> while it has the lead and owner it had at its move, a
+    chief's chief.json held: {until, config} (config None for the default account) while it names sid, which the
+    record cos chief writes for the reopened chief drops. None, or why it failed."""
+    if p["kind"] == "lead":
+        ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
+                                 f"owner={p['owner']}", f"held_until={int(p['at'])}", f"account={p['src']}",
+                                 env=dict(os.environ, LEDGER_DIR=p["ledger"]), timeout=20)
         return None if ok else f"ledger set failed: {err.strip()}"
     path = Path(p["ledger"]) / "chief.json"
     try:
         with open(path.with_name("chief.json.lock"), "w") as lock:  # cos chief holds it from its check to its exec
             fcntl.flock(lock, fcntl.LOCK_EX)
             rec = json.loads(path.read_text())
+            if rec.get("conv") != sid:
+                return f"chief.json names another conversation, {rec.get('conv')}"
             rec["held"] = {"until": p["at"], "config": None if p["src"] == "default" else p["src"]}
             tmp = path.with_name("chief.json.tmp")
             tmp.write_text(json.dumps(rec))
@@ -524,7 +543,11 @@ def step(sid, p, boards, asks, done, rebinds):
             return None, True
         return f"{p['name']} runs on {short(p['to'])}", False
     if got and got[0] == "gone" and choice == "wait":
-        why = hold(p)
+        gone = changed(sid, p, t)
+        if gone:
+            say(f"closed: the human chose to wait (ask #{p['n']}), but {gone}, so cos holds nothing")
+            return f"{p['name']} closed; {gone}, so nothing holds it", False
+        why = hold(sid, p)
         if why:
             say(f"waits: it closed on the human's choice to wait (ask #{p['n']}), but {why}; the next pass tries again")
             return None, True
@@ -728,7 +751,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "recipient": None,
-         "refiled": False, "reached": False, "told": False}
+         "refiled": False, "reached": False, "told": False, "lead": None, "owner": None}
     if s["kind"] == "chief":
         def after():  # its transcript copied, it is pending before its reopen line runs
             failed = copy(s["transcript"], to)
@@ -764,14 +787,15 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
     closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
     notes = []
-    landed(s["sid"], dict(p, ledger=ledger, task=t["id"], pane=None), pending, save)
+    p.update(ledger=ledger, task=t["id"], pane=None, lead=t.get("lead"), owner=owner)
+    landed(s["sid"], p, pending, save)
     if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
         del pending[s["sid"]]
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}. By hand: {by_hand}")
         say(f"failed: {'; '.join(notes)}")
         return False
     mine = effects.lead_panes(t, effects.live_workers() or [])[1]
-    p.update(ledger=ledger, task=t["id"], pane=mine[0] if len(mine) == 1 else None)
+    p["pane"] = mine[0] if len(mine) == 1 else None
     if p["pane"]:
         restart.until(lambda: shows(p, "dialog", "running"), restart.START_S)
     return landed(s["sid"], p, pending, save)

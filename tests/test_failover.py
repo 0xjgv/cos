@@ -1055,9 +1055,20 @@ class Copy(World):
         self.assertIn("lead-1: closed: the human chose to wait (ask #41); cos revive resumes it on default at its "
                       "reset", out)
         self.assertNotIn("moved", out)
-        self.assertEqual(self.ledger_calls()[1:], [["ledger", "set", "t1", "--as", "failover", f"held_until={RESET}",
-                                                    "account=default"]])
+        self.assertEqual(self.ledger_calls()[1:], [["ledger", "set", "t1", "--as", "failover", "--if", "lead=lead-1",
+                                                    "--if", f"owner={CHIEF}", f"held_until={RESET}", "account=default"]])
         self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_wait_on_a_task_that_changed_hands_since_its_move_holds_nothing(self):
+        self.lead(1)
+        self.run_main("--auto")
+        self.tasks[0]["lead"] = "lead-9"  # the chief gave the task to another lead meanwhile
+        self.decide("approve", "wait")
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41), but its task t1 changed hands since its move, "
+                      "so cos holds nothing", out)
+        self.assertEqual((self.ledger_calls()[1:], self.state_file()["pending"]), ([], {}))
 
     def test_two_leads_on_the_dialog_in_one_pass_share_one_ask_naming_both(self):
         self.lead(1)
@@ -1204,6 +1215,18 @@ class Copy(World):
         self.assertEqual(c.picked, ["Exit Claude Code"])
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
+
+    def test_a_chief_wait_once_another_chief_conversation_took_its_ledger_holds_nothing(self):
+        c = self.chief()
+        self.run_main("--auto")
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, conv="other")))
+        self.decide("reject", "keep it where it is")
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.picked, ["Exit Claude Code"])
+        self.assertNotIn("held", json.loads((self.ledger / "chief.json").read_text()))
+        self.assertIn("cos-x chief: closed: the human chose to wait (ask #41), but cos-x's chief.json names another "
+                      "conversation, other, so cos holds nothing", out)
 
     def test_the_ask_offers_wait_first_so_the_queue_recommends_it_and_says_only_copy_copies(self):
         self.lead(1)

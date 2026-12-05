@@ -417,10 +417,20 @@ class Held(World):
         super().setUp()
         self.reset, self.ran = self.t + 30 * MIN, []
         self.board = {"tasks": [lead_task(fields={"held_until": str(int(self.reset)), "account": "/cfg-src"})]}
-        p = mock.patch.object(effects, "run", lambda *a, env=None, timeout=None: (self.ran.append(list(a)),
-                                                                                   (True, "", ""))[1])
+        self.unhold = ["ledger", "set", "a", "--as", "revive", "--if", f"held_until={int(self.reset)}", "held_until="]
+        p = mock.patch.object(effects, "run", self.ledger_set)
         p.start()
         self.addCleanup(p.stop)
+
+    def ledger_set(self, *a, env=None, timeout=None):
+        """ledger set as the ledger applies it to the task: each --if KEY=VALUE must hold, or nothing is set."""
+        self.ran.append(list(a))
+        fields, words = self.board["tasks"][0]["fields"], list(a[3:])
+        conds = [words[i + 1].split("=", 1) for i, w in enumerate(words) if w == "--if"]
+        if any((fields.get(k) or "") != v for k, v in conds):
+            return False, "", "condition_failed"
+        fields.update(w.split("=", 1) for i, w in enumerate(words) if "=" in w and words[i - 1] not in ("--if", "--as"))
+        return True, "", ""
 
     def test_it_waits_for_its_reset_then_resumes_at_once_on_its_tasks_account_clean_exit_or_not_and_unholds(self):
         self.end(LEAD)  # Exit Claude Code may end it cleanly
@@ -429,7 +439,36 @@ class Held(World):
         self.assertEqual((self.reopened, self.ran), ([], []))
         self.tick(1)
         self.assertEqual((self.reopened, self.configs, self.texts), (["a"], ["/cfg-src"], [revive.HELD_TEXT]))
-        self.assertEqual(self.ran, [["ledger", "set", "a", "--as", "revive", "held_until="]])
+        self.assertEqual(self.ran, [self.unhold])
+
+    def test_one_resumed_by_hand_since_is_not_resumed_at_its_reset_and_is_unheld(self):
+        self.running = {f"claude --resume {LEAD.split(':', 1)[1]}"}  # here, outside its pane, with Reason offline
+        self.tick(30)
+        self.assertEqual((self.reopened, self.ran), ([], [self.unhold]))
+
+    def test_one_whose_process_ps_cannot_read_at_its_reset_waits(self):
+        with mock.patch.object(effects, "running", lambda native: None):
+            self.tick(30)
+        self.assertEqual((self.reopened, self.ran), ([], []))
+
+    def test_a_hold_extended_since_its_pass_read_it_is_neither_resumed_nor_cleared(self):
+        later = lead_task(fields={"held_until": str(int(self.reset + 60 * MIN)), "account": "/cfg-other"})
+        reads = []
+        with mock.patch.object(effects, "read_board", lambda env=None: (reads.append(env), self.board if len(reads) == 1
+                                                                        else {"tasks": [later]})[1]):
+            self.tick(30)
+        self.assertEqual((self.reopened, self.ran), ([], []))
+
+    def test_a_hold_extended_while_it_resumes_outlives_the_clear(self):
+        extended = str(int(self.reset + 60 * MIN))
+
+        def reopen(ledger, t, pane, text, say, config=None):
+            self.board["tasks"][0]["fields"]["held_until"] = extended  # failover held it again meanwhile
+            return True
+        with mock.patch.object(revive, "reopen", reopen), \
+                mock.patch.object(effects, "read_board", lambda env=None: json.loads(json.dumps(self.board))):
+            self.tick(30)
+        self.assertEqual((self.ran, self.board["tasks"][0]["fields"]["held_until"]), ([self.unhold], extended))
 
     def test_one_held_on_the_default_account_resumes_with_an_empty_config(self):
         self.board["tasks"][0]["fields"]["account"] = "default"
@@ -439,7 +478,7 @@ class Held(World):
     def test_one_seen_live_has_its_hold_cleared_and_is_not_resumed(self):
         with mock.patch.object(effects, "look", lambda t, live: ("live", None)):
             self.tick(1)
-        self.assertEqual((self.reopened, self.ran), ([], [["ledger", "set", "a", "--as", "revive", "held_until="]]))
+        self.assertEqual((self.reopened, self.ran), ([], [self.unhold]))
 
 
 class Lost(World):

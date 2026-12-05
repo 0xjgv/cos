@@ -1335,8 +1335,9 @@ So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, who
 `cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
 A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
 A session Account failover closed on its account-copy dialog, on your wait, is held: `--auto` leaves it down until its account's reset, then brings it back at once on the account it left, clean exit and lead mail or not, told the cap reset.
-A held lead's task has `held_until=<reset>` and resumes with its task's `account`, through `effects.refusal` with no objection to a clean exit, and its hold is cleared once it resumed or is seen live;
-a held chief's `chief.json` has `held: {until, config}` and reopens on that config, and the record `cos chief` writes for it has no hold.
+A held lead's task has `held_until=<reset>` and resumes with its task's `account`, through `effects.refusal` with no objection to a clean exit, only while a fresh read of its task still holds the reset and account the pass read and its conversation runs neither here (ps) nor on Reason;
+its hold is cleared once it resumed, or is seen running, with `--if held_until=<reset>`, so a hold set again meanwhile stays.
+Before its reset `effects.refusal`, which every resume path asks, refuses it, so a WAKE resumes it no earlier; a held chief's `chief.json` has `held: {until, config}` and reopens on that config, and the record `cos chief` writes for it has no hold.
 `--auto` also keeps each ledger's asker ([The asker](#the-asker)) beside its chief,
 on any harness: while a process `chief.json` records runs,
 in a Rex pane Rex still has,
@@ -1654,7 +1655,10 @@ a bare approve or a reject included,
 picks `Exit Claude Code` (on the confirmation, `Go Back` first): the session stays closed,
 and `cos revive --auto` resumes it on the account it left once that resets,
 a lead by its task's `held_until=<reset>` (with `account=` the account it left),
-a chief by `held` in its `chief.json` (see Revive on demand).
+written only while its task has the lead and owner it had at the move,
+a chief by `held` in its `chief.json`,
+written only while that names the conversation cos moved (see Revive on demand);
+a task given to another lead, or a ledger another chief conversation took, meanwhile gets no hold.
 Each key goes only once a fresh read of the pane shows that dialog with its cursor on a row cos knows,
 only to the Claude Code process the ask is about,
 the pid and start its pane ran when the ask was filed,
