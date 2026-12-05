@@ -5,8 +5,10 @@ import time
 # the hook took 0.5-1 s to send its first request.
 STARTED = time.monotonic()
 
+import bisect
 import fcntl
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -42,27 +44,48 @@ GITHUB = re.compile(r"(?:^|[@/.])github\.com[^:/]*(?::\d+)?[:/]([^/:]+)/([^/:]+?
 GIT_VALUE = ("-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source",
              "--shallow-file")
 PUSH_VALUE = ("-o", "--push-option", "--repo", "--receive-pack", "--exec")
-CONTINUED = re.compile(r"(?<!\\)((?:\\\\)*)\\\n")
+# A comment: a # that starts a word, to the line's end.
+COMMENT = r"(?<![^\s;&|()<>])#[^\n]*"
+# A backslash-newline, which bash joins, or a comment, which ends at its newline all the same (joined()).
+# shortcut: a # after a blank in quotes reads as a comment too, so the guard reads the next line as a command and may
+# deny what only names a merge; read quotes here when an agent writes such lines.
+CONTINUED = re.compile(COMMENT + r"|(?<!\\)((?:\\\\)*)\\\n")
 # Shell commands only the human runs, which the PreToolUse hook denies on every harness: one that only asks is held
 # in a Claude Code pane, but Codex runs the command (it does not support ask) and so does agy under
 # --dangerously-skip-permissions.
-# A command's start, past any blanks: the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
-# next word (then, do, else, exec, env, time, sudo).
-STARTS = r"(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo)\b)\s*"
+# The guard denies a command whose text names a merge or a deploy (HUMAN_GATED) unless each command it runs, a command
+# substitution's included, is inert (INERT): a grep, a commit message or a ledger note that only names one runs.
+# shortcut: a file such a command writes (a script, a git hook or config) runs later, by a command that names nothing,
+# and a quote the reading gets wrong (bash's $'...') can hide a command; read them when an agent merges that way.
+# A command's start: past any blanks, the line's, after ;, &, |, (, a backtick or {, or after a keyword that runs the
+# next word (then, do, else, exec, env, time, sudo, eval); or right after a quote (sh -c 'python3 deploy_web.py'), so a
+# closing quote's blank does not count (rg "x" deploy_web.py).
+STARTS = r"(?:(?:^|[;&|(`{]|\b(?:then|do|else|exec|env|time|sudo|eval)\b)\s*|['\"])"
 PYTHON = r"python(?:3(?:\.\d+)?)?"
-# A script in run position: run directly, or by python or `uv run`, each with its flags (uv's may take a value).
-RUNNER = rf"(?:(?:{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
-# A merge anywhere in the command, a quoted `bash -c` or an `if` included: this hook is the only merge gate, so text
-# that only names one (a commit message, a grep) is refused too, the safe side.
-# gh's flags may come before pr merge (gh -R o/r pr merge); the scan stops at 300 characters, so a long command costs
-# linear time, not quadratic.
-HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+merge\b"),
+# A script in run position: run directly, or by python (by its path too) or `uv run`, each with its flags (uv's may
+# take a value), from a folder that may be quoted and hold a space.
+RUNNER = rf"(?:(?:(?:\S*/)?{PYTHON}|uv\s+run(?:\s+-\S+(?:\s+(?!-)\S+)?)*)(?:\s+-\S+)*\s+(?:{PYTHON}\s+(?:-\S+\s+)*)?)?"
+FOLDER = r"(?:\S*/|['\"][^'\"\n]*/)?"
+# A merge anywhere in the command, or a deploy script in run position. gh's flags may come before pr and pr's before
+# merge (gh -R o/r pr merge, gh pr -R o/r merge); the scan stops at 300 characters, so a long command costs linear
+# time, not quadratic. A mergePullRequest mutation counts in a heredoc's body too.
+HUMAN_GATED = (re.compile(r"\bgh\b[^;&|\n]{0,300}?\bpr\s+(?:-\S+\s+(?:(?!-)\S+\s+)?)*merge\b"),
                re.compile(r"\bgh\s+api\b(?=.*(?:-X|--method)[\s=]*PUT\b).*\bpulls/\d+/merge\b", re.IGNORECASE),
-               re.compile(r"\bgh\s+api\b.*\bmergePullRequest\b"),
-               re.compile(STARTS + RUNNER + r"(?:\S*/)?(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
+               re.compile(r"\bmergePullRequest\b"),
+               re.compile(STARTS + RUNNER + FOLDER + r"(?:deploy_\w+|update_os|update_ssm|patch_reboot|asg_release)\.py\b",
                           re.M),
-               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?(?:\S*/)?all_wave_deployments\.sh\b", re.M))
-GATED_REASON = "the human merges: cos queue"
+               re.compile(STARTS + r"(?:(?:ba|z)?sh\s+)?" + FOLDER + r"all_wave_deployments\.sh\b", re.M))
+# Commands that run no other program, by their first word or two (git's past --no-pager or -P), each to its options
+# that run one or open an editor or a prompt (option_in()). Not git grep, whose -O runs one, nor printf, whose -v sets a
+# variable a later command runs (EDITOR).
+INERT = {"grep": (), "egrep": (), "fgrep": (), "rg": ("--pre", "--hostname-bin"), "ledger": (), "cat": (), "echo": (),
+         "head": (), "tail": (), "wc": (), "date": (), "true": (), ":": (), "cd": (), "ls": (),
+         "git commit": ("-e", "-p", "--edit", "--patch", "--interactive"), "git log": (), "git show": (), "git diff": (),
+         "git status": (),
+         "git add": ("-e", "-i", "-p", "--edit", "--interactive", "--patch"), "git blame": ()}
+GATED_REASON = ("the human merges: cos queue (a command that only names a merge or deploy runs when every command in it "
+                "is one of {} or git {}: run it alone)".format(", ".join(w for w in INERT if " " not in w),
+                                                              "/".join(w[4:] for w in INERT if " " in w)))
 # A decide the asker's own model runs, whose tool shells run under the asker: ledger decide --dialog refuses it too
 # (no call is answering then), and this says why at once. Named anywhere in the command, as a merge is.
 DECIDES = re.compile(r"\b(?:ledger|cos)\s+decide\b")
@@ -72,8 +95,10 @@ DECIDES_REASON = "the asker never records a decision: its hook records the human
 KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
                "command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid "
                "lookup and a kill as separate commands")
+# The shell keywords a command can follow.
+KEYWORDS = ("!", "{", "if", "then", "elif", "else", "do", "while", "until")
 # Words that run the words after them, each with its options that take a value (timeout's duration follows them),
-# and the shell keywords a command can follow.
+# and the shell keywords.
 RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "sudo": ("-u", "-g", "-p", "-C", "-D", "-h", "-r", "-R", "-t", "-T", "-U", "--user", "--group", "--prompt",
                       "--close-from", "--chdir", "--host", "--role", "--chroot", "--type", "--command-timeout",
@@ -84,16 +109,28 @@ RUNS_NEXT = {"env": ("-u", "-C", "-P", "--unset", "--chdir"),
              "xargs": ("-a", "-d", "-E", "-I", "-J", "-L", "-n", "-P", "-s", "-R", "-S", "--arg-file", "--delimiter",
                        "--eof", "--replace", "--max-lines", "--max-args", "--max-procs", "--max-chars",
                        "--process-slot-var"),
-             **dict.fromkeys(("!", "{", "if", "then", "elif", "else", "do", "while", "until"), ())}
+             **dict.fromkeys(KEYWORDS, ())}
 SHELLS = ("sh", "bash", "zsh", "dash")
-# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|.
-REDIRECT = re.compile(r"&?[<>]+[&|]?")
-# Programs that look up pids, and one in a kill's quoted or backticked command substitution: kill "$(pgrep -f x)".
+# A redirection operator, whose next word is its target: > >> < << <<< >& &> >|, after the operators shlex lexes into
+# its token ((< or ;>), which end the command first.
+REDIRECT = re.compile(r"([;&|()\n]*?)(&?[<>]+[&|]?)")
+# Programs that look up pids.
 FINDERS = {"pgrep", "pidof", "ps"}
-FED = re.compile(r"(?:\$\(|`)\s*(?:\S*/)?(?:%s)\b" % "|".join(sorted(FINDERS)))
 # A line that does not lex alone is read with these as blanks: bash's $'it\'s', or a quote another line closes.
 QUOTING = re.compile(r"[\"'\\]")
-HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*\\?(?:'([^']+)'|\"([^\"]+)\"|([\w.-]+))")
+# A heredoc's << and its whole word, to a blank or an operator outside quotes.
+HEREDOC = re.compile(r"(?<!<)<<(-?)(?!<)\s*((?:[^\s;&|()<>'\"\\]|\\.|'[^'\n]*'|\"(?:\\.|[^\"\\\n])*\")+)")
+# A command substitution's start, $( or a backtick, and what substitutions() reads on its way to one: a backslash and
+# the character it escapes, a single-quoted span, a lone quote, a comment.
+# A substitution's close is the next backtick or the ) its $( opened, past each escaped character, quoted span and
+# comment whole, so a \) or a ( or ) in quotes or a comment does not count.
+SUBSTITUTION = re.compile(r"\\.|\$\(|`|'[^']*'|['\"]|" + COMMENT, re.S)
+BACKTICK = re.compile(r"(?<!\\)`")
+PAREN = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|" + COMMENT + "|[()]")
+# What bodies() reads on its way to a heredoc: an arithmetic $((...)) whole (its << shifts), bash's $'...' whole (its \'
+# escapes), what substitutions() reads, a ( or ), a newline, and a << with its word.
+SYNTAX = re.compile(r"\$\(\(.*?(?:\)\)|\Z)|\$'(?:\\.|[^\\'])*'|" + SUBSTITUTION.pattern + r"|[<>]?\(|[)\n]|" + HEREDOC.pattern,
+                    re.S)
 # A question the asker puts to the human for cos queue's item <id> (review_queue.questions) ends with this tag. The
 # line's last "[cos " starts it, as the text before it may hold one; its id holds any other character, brackets and
 # spaces too, since LEDGER_DIR may name any folder.
@@ -164,6 +201,11 @@ class BashLex(shlex.shlex):
     commenters = property(lambda self: "" if self.state == "a" else "#", lambda self, value: None)
 
 
+def joined(text):
+    """text with each backslash-newline removed, as bash joins its lines, but in a comment."""
+    return CONTINUED.sub(lambda m: m[0] if m[1] is None else m[1], text)
+
+
 def tokens(text, lexer=shlex.shlex):
     lex = lexer(text, posix=True, punctuation_chars=";&|()<>\n")
     lex.whitespace, lex.whitespace_split = " \t\r", True
@@ -183,14 +225,13 @@ def simple(lexed):
                 words.append(token)
             target = False
             continue
-        if REDIRECT.fullmatch(token):  # not <( or >(, whose next word runs
-            if words and words[-1].isdigit() and token[0] in "<>":
-                words.pop()  # the fd of 2>&1
-            target = True
-            continue
-        target = False
-        yield words
-        words = []
+        redirect = REDIRECT.fullmatch(token)  # not <( or >(, whose next word runs
+        if not redirect or redirect[1]:
+            yield words
+            words = []
+        elif words and words[-1].isdigit() and token[0] in "<>":
+            words.pop()  # the fd of 2>&1
+        target = bool(redirect)
 
 
 def scan(lexed, here, found, cd=True):
@@ -203,29 +244,52 @@ def scan(lexed, here, found, cd=True):
     return here
 
 
-def bodies(lines):
-    """The indexes of lines inside a heredoc, terminator included: a `cd` or `pkill` there is text, not a command.
-    A `<< word` whose terminator never comes is not a heredoc (echo "a <<b"), so its lines stay.
-    shortcut: a quoted `<< word` whose terminator does come reads as one, which hides the lines between."""
-    inside, i = set(), 0
-    while i < len(lines):
-        line, i = lines[i], i + 1
-        for m in HEREDOC.finditer(line):
-            if line[:m.start()].count("$((") > line[:m.start()].count("))"):
-                continue
-            tabs, end = m[1] == "-", m[2] or m[3] or m[4]
-            close = next((k for k in range(i, len(lines)) if (lines[k].lstrip("\t") if tabs else lines[k]) == end),
-                         None)
-            if close is not None:  # a line's heredocs take their bodies in turn
-                inside.update(range(i, close + 1))
-                i = close + 1
-    return inside
+def bodies(lines, openers=None):
+    """The indexes of lines inside a heredoc, terminator included, each to whether bash expands it (an unquoted word):
+    a `cd` or `pkill` there is text, not a command, though a command substitution in one that expands runs.
+    A << counts where bash reads one, outside quotes, comments and $((...)), in a command substitution too (echo "a <<b"
+    holds none). Its body starts on the line after the next newline outside quotes in its own command or process
+    substitution, and a << whose terminator never comes is not a heredoc, so its lines stay. openers, a list, gets
+    each heredoc's << span in "\n".join(lines).
+    shortcut: a ) that ends a case pattern closes a command substitution here, and a comment in backticks runs past
+    their close; read them when an agent merges that way."""
+    text, inside, stack, ends, i = "\n".join(lines), {}, [("", 0)], [], 0
+    starts = [*itertools.accumulate((len(line) + 1 for line in lines), initial=0)]  # each line's offset in text
+    # The command or process substitution a << or a newline is in, by the order it opened (0 for none).
+    owner = lambda: next(n for opener, n in reversed(stack) if opener in ("", "$(", "`", "<(", ">("))
+    while True:
+        m = SYNTAX.search(text, i)
+        if not m:
+            return inside
+        i, top = m.end(), stack[-1][0]
+        if top == '"' and m[0] not in ('"', "`", "$(") and m[0][0] != "\\":
+            i = m.start() + 1  # text in double quotes: read on past its first character
+        elif m[0] in ('"', "`") and m[0] == top or m[0] == ")" and top in ("(", "$(", "<(", ">("):
+            stack.pop()
+        elif m[0] in ('"', "`", "$(", "(", "<(", ">("):
+            stack.append((m[0], m.start() + 1))
+        elif m[0].startswith("<<"):
+            ends.append((m[1] == "-", "".join(shlex.split(m[2])), not re.search(r"['\"\\]", m[2]), owner(),
+                         m.span()))
+        elif m[0] == "\n" and any(e[3] == owner() for e in ends):
+            # A << takes its body after the next newline in its own substitution, as bash reads it: lines in
+            # another (echo <<A "$(<newline>cmd<newline>)") still run.
+            k, here = bisect.bisect(starts, m.start()), owner()  # the next line
+            for tabs, end, expands, _, span in [e for e in ends if e[3] == here]:  # a line's heredocs take bodies in turn
+                close = next((c for c in range(k, len(lines)) if (lines[c].lstrip("\t") if tabs else lines[c]) == end),
+                             None)
+                if close is not None:
+                    inside.update(dict.fromkeys(range(k, close + 1), expands))
+                    if openers is not None:
+                        openers.append(span)
+                    k = close + 1
+            ends, i = [e for e in ends if e[3] != here], starts[k]
 
 
 def pushes(command, cwd):
     """The command lexes whole, so a quote may span lines, and each line lexes alone, so a heredoc body or a comment
     that breaks the whole costs only its own line; proven() drops a push such text names that did not happen."""
-    text, found = CONTINUED.sub(r"\1", command), []
+    text, found = joined(command), []
     scan(tokens(text), cwd, found)
     here, lines = cwd, text.split("\n")
     inside = bodies(lines)
@@ -382,7 +446,7 @@ def program(words):
 def script(words):
     """The script a command's words run, else None: a shell's first word past its options when they hold -c (one
     holding o takes the next word: bash -o pipefail -c), eval's words, or env -S's string and the words after it."""
-    name = os.path.basename(words[0])
+    name = os.path.basename(words[0]) if words else ""
     if name == "eval":
         return " ".join(words[1:])
     if name == "env":
@@ -405,39 +469,102 @@ def everyone(args):
     return bool({"-1", "0"} & set(args[1:] if args[:1] == ["--"] else args))
 
 
+def substitutions(text, quotes=True):
+    """text with each command substitution in it, $(...) or `...` to its close (else to text's end), as the word $_
+    (a value cos cannot know, as a variable's), and the script of each. A backslash escapes the next character. With
+    quotes, as bash reads a command (not a heredoc's body), a single-quoted span or a comment runs nothing, while a
+    substitution in double quotes runs; a quote that never closes is a character."""
+    outer, runs, start, i, double = [], [], 0, 0, False
+    while True:
+        m = SUBSTITUTION.search(text, i)
+        if not m:
+            return "".join(outer) + text[start:], runs
+        i = m.end()
+        if m[0][0] in "'#" and (double or not quotes):  # a ' or # is a character here: read on past it
+            i = m.start() + 1
+        elif m[0] == '"' and quotes:
+            double = not double
+        elif m[0] in ("`", "$("):
+            depth, end = 1, len(text)
+            for p in (BACKTICK if m[0] == "`" else PAREN).finditer(text, i):
+                depth += {"(": 1, ")": -1, "`": -1}.get(p[0], 0)
+                if not depth:
+                    end = p.start()
+                    break
+            # bash drops a backslash before $, ` or \ in backticks (" too in double quotes) before it runs them
+            runs.append(re.sub(r'\\([$`\\"])' if double else r"\\([$`\\])", r"\1", text[i:end]) if m[0] == "`"
+                        else text[i:end])
+            outer += [text[start:m.start()], "$_"]
+            start = i = end + 1
+
+
 def commands(text):
-    """Each command text runs, as its words from its program on: a quote spanning lines stays one word, a heredoc's
-    body is text and left out, and a command's script (script()) is read the same way. Text that does not lex whole
-    is read a line at a time, and a line that does not lex alone with its quoting as blanks (QUOTING)."""
-    lines = CONTINUED.sub(r"\1", text).split("\n")
-    inside = bodies(lines)
-    kept = [line for i, line in enumerate(lines) if i not in inside]
+    """Each command text runs, as its words, variable assignments and wrappers (env, sudo) included: a quote spanning
+    lines stays one word, a heredoc's body is text and left out, a command substitution is the word $_, and a command's
+    script (script()) and a command substitution's (substitutions(), in a heredoc's body too when bash expands it) are
+    read the same way. Text that does not lex whole is read a line at a time, and a line that does not lex alone with
+    its quoting as blanks (QUOTING)."""
+    lines, openers = joined(text).split("\n"), []
+    inside = bodies(lines, openers)
+    # Each << goes with its body, so a command substitution's script, read again, has neither.
+    source = "\n".join(lines)
+    for a, b in reversed(openers):
+        source = source[:a] + re.sub(r"[^\n]", " ", source[a:b]) + source[b:]
+    lines = source.split("\n")
     # Two newlines between lines: a comment's skip takes one, and the other still ends the command.
-    lexed = tokens("\n\n".join(kept), BashLex) or [
-        token for line in kept
+    kept, runs = substitutions("\n\n".join(line for i, line in enumerate(lines) if i not in inside))
+    lexed = tokens(kept, BashLex) or [
+        token for line in kept.split("\n")
         for token in [*(tokens(line, BashLex) or tokens(QUOTING.sub(" ", line), BashLex)), "\n"]]
-    for words in map(program, simple(lexed)):
-        if not words:
-            continue
+    for words in filter(None, simple(lexed)):
         yield words
-        run = script(words)
+        run = script(program(words))
         if run:
             yield from commands(run)
+    for run in runs + substitutions("\n".join(lines[i] for i in inside if inside[i]), quotes=False)[1]:
+        yield from commands(run)
+
+
+def option_in(word, options):
+    """Whether word is one of options: a long one by any prefix of it (git takes --ed for --edit), a short one in a
+    cluster (-em)."""
+    if word.startswith("--") and word != "--":
+        return any(o.startswith(word.split("=", 1)[0]) for o in options if o.startswith("--"))
+    return word.startswith("-") and any(o[1] in word[1:] for o in options if len(o) == 2)
+
+
+def inert(words):
+    """Whether words run a command INERT holds, as they stand (no assignment or wrapper first, past shell keywords),
+    with none of its options; a lone fi, done, esac or } runs nothing."""
+    while words[:1] and words[0] in KEYWORDS:
+        words = words[1:]
+    if words in ([], ["fi"], ["done"], ["esac"], ["}"]):
+        return True
+    while words[0] == "git" and words[1:2] in (["--no-pager"], ["-P"]):
+        words = words[:1] + words[2:]
+    name = words[0] if words[0] in INERT else " ".join(words[:2])
+    args = words[len(name.split()):]
+    return name in INERT and not any(option_in(w, INERT[name]) for w in args)
 
 
 def gated(command):
     """The PreToolUse guard's reason to deny command, else None."""
     if not isinstance(command, str):
         return None
-    if any(p.search(command) for p in HUMAN_GATED):
-        return GATED_REASON
-    if "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
+    text = joined(command)
+    named = any(p.search(command) or p.search(text) for p in HUMAN_GATED)  # bash keeps a \ newline in quotes
+    if not named and "kill" not in command:  # pkill, killall and kill all hold it: most commands skip the lex
         return None
-    found = list(commands(command))
+    try:
+        found = list(commands(command))
+    except Exception:  # text it cannot read (nested too deep, say): deny, the safe side
+        return GATED_REASON
+    if named and not (found and all(map(inert, found))):
+        return GATED_REASON
+    found = list(filter(None, map(program, found)))
     names = {os.path.basename(words[0]) for words in found}
     kills = [words[1:] for words in found if os.path.basename(words[0]) == "kill"]
-    fed = names & FINDERS or any(FED.search(w) for args in kills for w in args)
-    if names & {"pkill", "killall"} or kills and (fed or any(map(everyone, kills))):
+    if names & {"pkill", "killall"} or kills and (names & FINDERS or any(map(everyone, kills))):
         return KILL_REASON
     return None
 

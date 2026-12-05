@@ -156,7 +156,7 @@ It is what `agx` runs, `agy --dangerously-skip-permissions`, started with the ch
 `agx` gets its xhigh effort and low verbosity from the user's `~/.gemini/antigravity-cli/settings.json`; the chief sets both per session (the model names the effort), and merges `verbosity` into a `--settings` object the caller passes, whose own keys win.
 Each launch rewrites `<ledger>/agy/.agents`: the `cos-chief` agent, whose body is `cos/agents/cos.md` after its preface, `cos/agents/harness/antigravity.md`, and the `cos-chief` plugin, so nothing under `~/.gemini` changes.
 The plugin runs `cos claim-hook --harness antigravity` on `SessionStart` (the chief's conversation into `chief.json`, since agy takes no `--session-id`),
-on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue", and pattern kills, since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
+on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue …", and pattern kills, since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
 on `PreInvocation` (a turn's first call, invocation 0, files your prompt as a request, as `UserPromptSubmit` does on Claude Code and Codex),
 and on `Stop` (the WAKE gate).
 Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
@@ -229,7 +229,7 @@ and a Codex lead's names the `PATH` `cos start` gives the lead.
 Claude Code and agy run a hook with `sh -c`, which reads no startup file (measured with a decoy `cos` first on a scratch `ZDOTDIR`'s `PATH`).
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
 
-The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue", in that harness's reply shape.
+The guard is cos's, on every harness: `cos claim-hook` on `PreToolUse` denies `gh pr merge`, a `gh api` merge and the production deploys with "the human merges: cos queue" and the inert commands that may name one, in that harness's reply shape.
 It denies a pattern kill too (`pkill`, `killall`, a `kill` in a command that runs `pgrep`, `pidof` or `ps`, or a `kill` of pid `-1` or `0`), with the stop to use instead, since every agent session's command line carries cos's terms and so matches one.
 A Claude Code chief therefore no longer holds a merge for your approval in its pane: approve it in `cos queue` or merge on GitHub.
 Codex does not support a hook's `ask` (it runs the command), and agy under `--dangerously-skip-permissions` runs it too, so the guard denies everywhere.
@@ -239,7 +239,13 @@ and a Codex lead every hook through `rex-agents launch --config` (rex-agents#13)
 its `--env` reaching the lead's tool shells as `shell_environment_policy.set`;
 `cos start` refuses a Codex lead when `rex-agents launch --help` lists no `--config`.
 A Code Mode lead (`--code-mode`) runs its shell inside the `REPL` tool, which the guard does not read, so only its terms keep it from merging too.
-The guard refuses `gh pr merge` anywhere in a command, a quoted `bash -c` or a commit message that names it included: it is the only merge gate, so it errs on the safe side (commit such a message with `git commit -F <file>`).
+The guard refuses a command whose text names `gh pr merge` (`gh`'s or `pr`'s flags before `merge` too), a `gh api` merge (a PUT to `pulls/<n>/merge`, a `mergePullRequest` mutation) or a deploy script in run position, unless each command it runs is inert.
+The inert commands are `grep`, `egrep`, `fgrep`, `rg` (without `--pre` or `--hostname-bin`), `ledger`, `cat`, `echo`, `head`, `tail`, `wc`, `date`, `true`, `:`, `cd`, `ls` and `git commit`, `log`, `show`, `diff`, `status`, `add` and `blame`.
+A `git` one may follow `--no-pager` or `-P`, and `git commit` counts without `--edit`, `git add` without `--edit`, `--patch` or `--interactive`, which open an editor or a prompt.
+Each counts only with no variable assignment or wrapper (`env`, `sudo`, `xargs`) before it, though a shell keyword (`if`, `then`, `do`) may come first and a lone `fi`, `done`, `esac` or `}` counts as inert, and a command substitution's commands count too.
+So a `git commit -m`, a `grep`, a `ledger say` or a quoted heredoc written by `cat` that only names a merge runs, while `gh pr comment --body '...'` that names one is refused, as is `bash test.sh && git commit -m '...'`: run the two apart.
+It refuses a command that names a merge and that it cannot read, one nested too deep say.
+It does not follow a file such a command writes (a script, a git hook or config), which a later command that names nothing can run, and it reads quoting as Python's `shlex` does, so bash's `$'...'` can hide a command from it.
 Merges need the human,
 and the guard never blocks the human's path: it is a hook inside agent sessions,
 so `gh pr merge`,

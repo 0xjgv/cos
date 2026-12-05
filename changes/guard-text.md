@@ -1,0 +1,3 @@
+`cos claim-hook`'s guard still refuses a command whose text names `gh pr merge`, a `gh api` merge or a deploy, but now lets it run when each command in it is inert: `grep`, `rg`, `ledger`, `cat`, `echo`, `git commit`, `git log` and a few more, with no variable assignment or wrapper before it.
+So a commit message, a grep or a ledger note that names a merge is no longer refused, and the refusal lists the inert commands, so an agent can run the one that names it alone.
+It now also refuses `gh pr -R o/r merge` and other `pr` flags before `merge`, a `gh pr merge` split by a line continuation, a `mergePullRequest` mutation in a heredoc, `/usr/bin/python3 deploy_web.py`, a deploy script whose path holds a space, and a deploy inside `sh -c '...'` or after `eval`.

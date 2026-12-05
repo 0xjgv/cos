@@ -198,10 +198,16 @@ cd /nonexistent/example
 EOF
 true && git push -q origin $branch"
 subscribed "a push after a heredoc whose body says cd" s-13 "$branch" 9
+hook "a push after a commit whose heredoc message says cd" s-14 "$tmp/wt" "git commit -q --allow-empty -m \"\$(cat <<'DOC'
+cd /nonexistent/example
+DOC
+)\"
+git push -q origin $branch"
+subscribed "a push after a commit whose heredoc message says cd" s-14 "$branch" 10
 git -C "$tmp/wt" commit -q --allow-empty -m six
 touch "$tmp/ingress.log.down"
 hook "restate-server refuses" s-9 "$tmp/wt" "git push origin $branch"
-subscribed "restate-server refuses: sent" s-9 "$branch" 10
+subscribed "restate-server refuses: sent" s-9 "$branch" 11
 [[ $(grep -c . "$tmp/state/.sessions/hook.log") == 1 ]] &&
   grep -qE "^[0-9T:-]+Z claude-code:s-9 o/r $branch $(git -C "$tmp/wt" rev-parse HEAD): POST $COS_RESTATE_INGRESS/restate/send/Branch/o%2Fr%20juan%2FFeat-1/subscribe: HTTP 500: \{\"message\": \"down\"\}$" \
     "$tmp/state/.sessions/hook.log" || fail "restate-server refuses: hook.log '$(cat "$tmp/state/.sessions/hook.log" 2>/dev/null)'"
@@ -414,22 +420,169 @@ session "agy push from its folder with cd" \
 : >"$log"
 session "agy push from another tool" "$(agy PostToolUse g-1 "$tmp/wt" view_file "git push origin $branch")" ""
 [[ ! -s $log ]] || fail "agy: a push named outside run_command sent $(cat "$log")"
-deny='{"decision": "deny", "reason": "the human merges: cos queue"}'
+deny='{"decision": "deny", "reason": "the human merges: cos queue (a command that only names a merge or deploy runs when every command in it is one of grep, egrep, fgrep, rg, ledger, cat, echo, head, tail, wc, date, true, :, cd, ls or git commit/log/show/diff/status/add/blame: run it alone)"}'
 allow='{"decision": "allow"}'
 for cmd in "gh pr merge 7 --squash" "cd /w && gh pr merge --auto" "gh api -X PUT repos/o/r/pulls/7/merge" \
+           "gh api -XPUT repos/o/r/pulls/7/merge" "gh api --method=put repos/o/r/pulls/7/merge" \
            "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'" \
            "python3 scripts/deploy_web.py --prod" "uv run deploy_api.py" "bash all_wave_deployments.sh" \
            "cd ~/r && bash all_wave_deployments.sh" "cd r; ./all_wave_deployments.sh" "python3.12 scripts/deploy_web.py" \
            "./scripts/deploy_web.py --prod" "uv run --with x deploy_x.py" "(python -u deploy_api.py)" \
+           "sh -c 'python3 deploy_web.py'" "eval ./all_wave_deployments.sh" "watch -n 5 'gh pr merge 7'" \
+           "ssh -p 22 host 'gh pr merge 7'" \
            "GH_TOKEN=x gh pr merge 7" "/opt/homebrew/bin/gh pr merge 7" "echo ok | gh pr merge 7" \
            "  gh pr merge 7" "if true; then gh pr merge 7; fi" "env GH_TOKEN=x gh pr merge 7" "{ gh pr merge 7; }" \
            "if gh pr merge 7; then :; fi" "bash -c 'gh pr merge 7'" "timeout 60 gh pr merge 7" "! gh pr merge 7" \
-           "git commit -m 'never gh pr merge'" "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7"; do
+           "gh -R o/r pr merge 7" "gh --repo=o/r pr merge 7" "gh pr -R o/r merge 7" "sh -c 'gh pr merge 7'" \
+           'bash -c "gh pr merge 7"' "eval 'gh pr merge 7'" "eval gh pr merge 7" "env -S 'gh pr merge 7'" \
+           "env A=1 gh pr merge 7" "echo 7 | xargs gh pr merge" "echo 7 | xargs -I{} gh pr merge {}" \
+           "true; gh pr merge 7" "true && gh pr merge 7" "false || gh pr merge 7" "sudo gh pr merge 7" \
+           "nohup gh pr merge 7 &" "find . -exec gh pr merge 7 \\;" "bash -c 'eval \"gh pr merge 7\"'" \
+           'echo $(gh pr merge 7)' 'echo "$(gh pr merge 7)"' 'x=`gh pr merge 7`' 'echo `echo \`gh pr merge 7\``' "echo \"\$(echo ')'; gh pr merge 7)\"" \
+           'gh -R $(echo o/r) pr merge 7' 'gh pr merge $(echo 7)' 'gh -R `echo o/r` pr merge 7' \
+           "echo 'gh pr merge 7' | bash" "echo 'gh pr merge 7' | sh" "echo 'gh pr merge 7' | bash -s" \
+           "printf '%s\\n' 'gh pr merge 7' | zsh" "bash <<<'gh pr merge 7'" 'bash -s <<< "gh pr merge 7"' \
+           ". /dev/stdin <<<'gh pr merge 7'" "bash <(echo 'gh pr merge 7')" "source <(echo 'gh pr merge 7')" \
+           "sh -c \"\$(echo 'gh pr merge 7')\"" "bash -c \"\$(printf 'gh pr merge 7')\"" "x='gh pr merge 7'; eval \"\$x\"" \
+           "echo 'gh pr merge 7' | xargs -I{} sh -c '{}'" "builtin eval 'gh pr merge 7'" \
+           "echo 'python3 deploy_web.py' | bash" 'gh pr comment 7 --body "the human runs gh pr merge 7"' \
+           "ssh host \"echo 'gh pr merge 7'\"" "printf '%s' \"\$(printf \\); gh pr merge 7)\"" "# Read today's result
+printf \"%s\" \"\$(gh pr merge 7)\"
+printf 'done'" "echo 'gh pr merge 7' | xargs -I ITEM sh -c ITEM" "ssh host \"sh -c 'gh pr merge 7'\"" \
+           "watch -n 5 \"sh -c 'gh pr merge 7'\"" "find . -exec sh -c 'gh pr merge 7' \\;" "\$(printf 'gh pr merge 7')" \
+           "gh --subject x pr merge 7" "gh api graphql --input - <<<'{\"query\":\"mutation { mergePullRequest }\"}'" \
+           "gh pr --repo=o/r merge 7" "/usr/bin/python3 deploy_web.py" "GIT_EDITOR='gh pr merge 7;' git commit" \
+           "printf -v EDITOR 'gh pr merge 7;'; git commit" "git grep -O'gh pr merge 7;' x" "cat > t.sh <<'EOF'
+gh pr merge 7
+EOF
+rg --pre sh x t.sh" 'gh pr \
+merge 7' "gh api graphql --input - <<'EOF'
+{\"query\": \"mutation { mergePullRequest(input: {}) { clientMutationId } }\"}
+EOF" \
+           "python3 '/a b/deploy_x.py'" "'/a b/deploy_x.py'" 'cat <<EOF
+$(gh pr merge 7)
+EOF' "cat <<EOF
+'\$(gh pr merge 7)'
+EOF" 'git commit -F - <<EOF
+fix: `gh pr merge 7`
+EOF' "sh -s <<'EOF'
+gh pr merge 7
+EOF" 'bash <<EOF
+gh pr merge 7
+EOF' 'zsh <<EOF
+gh pr merge 7
+EOF' "x=\$(bash <<'EOF'
+gh pr merge 7
+EOF
+)" 'echo "a <<EOF"
+gh pr merge 7
+EOF' 'echo "a
+b <<EOF"
+gh pr merge 7
+EOF' 'echo "$(echo "<<EOF")"
+gh pr merge 7
+EOF' 'echo "a <<EOF"
+gh pr merge 7
+EOF
+cat <<EOF' "echo \"<<true\" '<<'
+gh pr merge 7
+true" 'echo "<<true" "<<"
+gh pr merge 7
+true' "echo 'x <<true'
+gh pr merge 7
+true" 'echo "a
+<<true
+"
+gh pr merge 7
+true' "echo \$'it\\'s <<EOF'
+gh pr merge 7
+EOF" 'cat <<EOF
+$(echo "<<X"
+gh pr merge 7
+X
+)
+EOF' "cd /bin && (<ls gh pr merge 7)" "true
+<ls gh pr merge 7" 'echo ok # note \
+gh pr merge 7' 'echo "$(echo ok # )
+gh pr merge 7)"' 'cat <<true:
+gh pr merge 7
+true:
+gh pr merge 7
+true' \
+           "git commit --edit -m 'never gh pr merge 7'" "git commit --ed -m 'never gh pr merge 7'" \
+           "git commit -em 'never gh pr merge 7'" "git add -e && git commit -m 'never gh pr merge 7'" \
+           "git add --edit && git commit -m 'never gh pr merge 7'" "git add -p && git commit -m 'never gh pr merge 7'" \
+           "git add --patch && git commit -m 'never gh pr merge 7'" "git add -i && git commit -m 'never gh pr merge 7'" \
+           "git add --interactive && git commit -m 'never gh pr merge 7'" "git -C . log -1 --grep='gh pr merge 7'" \
+           "git --no-pager -c core.pager=sh log -1 --grep='gh pr merge 7'" "rg --pre=sh 'gh pr merge 7' t.sh" \
+           "if grep -q x f; then gh pr merge 7; fi" "while true; do gh pr merge 7; done" \
+           "git commit --patch -m 'never gh pr merge 7'" "git commit --interactive -m 'never gh pr merge 7'" \
+           "rg -e -- --pre=sh 'gh pr merge 7' t.sh" "echo <<'A' \"\$(
+gh pr merge 7
+)\"
+x
+A" "cat <<'A' <(
+gh pr merge 7
+)
+x
+A" "echo \"\$(cat <<'X'
+note
+X
+gh pr merge 7
+X
+)\"" "echo \`cat <<'X'
+note
+X
+gh pr merge 7
+X
+\`" \
+           "printf 'a\\
+gh pr merge 7\\n' | tail -n1 | sh" "printf 'a\\
+gh pr merge 7\\n' | grep gh | sh" "cat <<'EOF' | tail -n1 | sh
+a\\
+gh pr merge 7
+EOF"; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$deny"
 done
+session "agy guard: gh pr merge 7 before a comment of 1000 nested \$(" \
+  "$(agy PreToolUse g-1 /w run_command "gh pr merge 7  # $(printf '$(%.0s' {1..1000})")" "$deny"
 for cmd in "gh pr view 7" "git push origin $branch" "gh pr checks 7" "cat deploy_web.py" "git log -- scripts/deploy_web.py" \
            "echo all_wave_deployments.sh" "grep -n mergePullRequest x.py" "cos queue --next" \
-           "cos decide 3 approve"; do
+           "cos decide 3 approve" "bash tests/claim.sh && gh pr checks 7" "git commit -m 'never gh pr merge'" \
+           "grep -n 'gh pr merge' cos/bin/claim.py" \
+           'rg "gh pr merge" tests' 'ledger say x "the human runs gh pr merge 7"' \
+           'ledger ask - "x: never gh pr merge" --to driver' "git log --pretty=%s | grep 'gh pr merge'" \
+           'echo "python3 deploy_web.py"' 'grep -rn "gh api -X PUT repos/o/r/pulls/7/merge" .' \
+           "cd /w && git add -A && git status && git diff && git log -1 && git show && git blame f && git commit -m 'never gh pr merge 7' | head -1 | tail -1 | wc -l; egrep x f; fgrep x f; ls; true; :" \
+           'ledger say x "$(date): the human runs gh pr merge 7"' \
+           "ledger say x 'Document \`gh pr merge 7\` in the runbook'" "rg -F '\$(gh pr merge 7)' tests" \
+           "ledger say x 'Use <<EOF to document gh pr merge 7'" "cat > t.sh <<'EOF'
+gh pr merge 7
+EOF" "cat > t.sh <<'EOF'
+echo \"\$(gh pr merge 7)\"
+EOF" 'git commit -F - <<EOF
+fix: guard
+
+the human runs gh pr merge 7
+EOF' "git commit -m \"\$(cat <<'EOF'
+fix: never run \`gh pr merge\` from an agent
+EOF
+)\"" "git --no-pager log -1 --grep='gh pr merge 7'" "git -P log -1 --grep='gh pr merge 7'" \
+           "grep -e '--pre' -e 'gh pr merge 7' README.md" \
+           "if grep -q 'gh pr merge 7' README.md; then echo present; fi" \
+           "while grep -q 'gh pr merge 7' f; do echo waiting; done" "rg -F -- 'gh pr merge 7' README.md" \
+           "git commit -m 'document gh pr merge 7' -- README.md" "(cat <<'DOC')
+Document gh pr merge 7 here
+DOC" 'echo "Document gh pr merge 7: `echo \`\"echo\" sample\``"' "git commit -m \"\$(cat <<'MSG'
+1) Document gh pr merge 7 here.
+MSG
+)\"" "cat <(cat <<'DOC'
+Document gh pr merge 7 here.
+DOC
+)" "git commit -m \"\$(cat <<''
+Document gh pr merge 7 here.
+
+)\""; do
   session "agy guard lets $cmd run" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$allow"
 done
 # A pattern kill: every session's command line carries cos's terms, so the guard reads the command's words for one.
@@ -444,11 +597,19 @@ for cmd in "pkill -f 'cos check'" "/usr/bin/pkill -f x" "killall claude" 'kill $
            "cd /w  # it's the check
 pkill -f x" "git commit -m 'a
 b' && pkill x" "echo \$'don\\'t'; pkill -f x" "echo \"a <<END\"
-pkill -f x" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
+pkill -f x" "echo \"a <<END\"
+pkill -f x
+END" "cat <<NOTES: \"\$(
+pkill -f x
+)\"
+note
+NOTES:" "echo a#b; pkill -f x" "echo \$#; pkill -f x" "echo '#1'; pkill -f x" "pkill -f x  # it's done" \
            "nice -n 5 pkill x" "setsid pkill x" "stdbuf -o L pkill x" "stdbuf -oL pkill x" "doas -u root pkill x" \
            "caffeinate -t 5 pkill x" "eval 'pkill -f x'" "env -S 'pkill -f x'" "kill -1" "kill -9 -1" "kill -- -1" \
            "kill -s KILL -1" "kill 0" "kill -- 0" "ps aux | grep x | awk '{print \$2}' | xargs kill" \
-           "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'"; do
+           "> /dev/null pkill -f x" "bash -o pipefail -c 'pkill -f x'" "true
+>/dev/null pkill -f x" 'echo ok # note \
+pkill -f x'; do
   session "agy guard: $cmd" "$(agy PreToolUse g-1 /w run_command "$cmd")" "$killed"
 done
 for cmd in "kill 1234" "kill -TERM 1234" "kill -- -5678" 'sleep 1 & kill $!' "pgrep -fl 'cos check'" \
