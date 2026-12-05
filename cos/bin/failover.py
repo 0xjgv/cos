@@ -404,8 +404,8 @@ def rebind(ledger, t, old, r, say):
     r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then,
     once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe
     only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it),
-    so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None once done (and said),
-    else why it waits."""
+    so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None
+    once done (and said), else why it waits."""
     new, why, url = r["conv"], [], r["took"]
     if not url:
         url, state = effects.lead_pr(t)
@@ -902,11 +902,11 @@ def crowd(group, at, crowded, dry):
     it on the next account. The human gets one pop-up per cap naming its panes; crowded keeps its reset once it went."""
     blocks = ", ".join(s["pane"]["block"] for s in group)
     for s in group:
-        print(f"{s['name']}: waits: its conversation runs in {len(group)} panes ({blocks}), and cos moves one that runs "
-              "in one")
-    text = (f"cos failover: {group[0]['name']} hit {short(group[0]['account'])}'s usage cap, resets {when(at)}, but its "
-            f"conversation runs in {len(group)} panes ({blocks}), so cos moves it nowhere: close all but one, and its "
-            "next pass moves it.")
+        print(f"{s['name']}: waits: its conversation runs in {len(group)} panes ({blocks}), and cos moves one that "
+              "runs in one")
+    text = (f"cos failover: {group[0]['name']} hit {short(group[0]['account'])}'s usage cap, resets {when(at)}, but "
+            f"its conversation runs in {len(group)} panes ({blocks}), so cos moves it nowhere: close all but one, and "
+            "its next pass moves it.")
     if dry:
         print("would pop up: " + text)
     elif crowded.get(group[0]["sid"]) != at and popup(text):
@@ -947,8 +947,8 @@ def preview(pending, rebinds, answers):
         else:
             say(f"pending on {short(p['to'])} since {when(p['since'])}; a pass reads its pane")
     for r in rebinds.values():
-        print(f"{r['name']}: would have task {r['task']}" + ("" if r["took"] else " and the wakes of any PR its lead has")
-              + f" follow it to {r['conv']}")
+        prs = "" if r["took"] else " and the wakes of any PR its lead has"
+        print(f"{r['name']}: would have task {r['task']}{prs} follow it to {r['conv']}")
     for a in answers:
         print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {a['text']}")
 

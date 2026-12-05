@@ -506,7 +506,8 @@ class Leads(World):
     def test_only_a_complete_menu_the_screen_ends_with_is_read_and_one_with_two_cursors_is_none(self):
         c = self.lead(1)
         c.dialog = "copy-dialog"
-        self.assertEqual(failover.dialog(c.pane), failover.Menu("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"))
+        self.assertEqual(failover.dialog(c.pane),
+                         failover.Menu("copy", "exit", "❯ Exit Claude Code", "juan@corgea.com"))
         screen = c.screen
         c.screen = lambda: screen().replace("  Change login", "❯ Change login")
         self.assertIsNone(failover.dialog(c.pane), "two cursor rows")
@@ -910,7 +911,8 @@ class Copy(World):
     def close(self, n=41):
         """Ask #n answered by someone other than the human, the driver here: an answer and no decision."""
         with (self.ledger / "events.jsonl").open("a") as f:
-            f.write(json.dumps({"seq": 60 + n, "kind": "answer", "item": n, "text": "duplicate", "by": "driver"}) + "\n")
+            answer = {"seq": 60 + n, "kind": "answer", "item": n, "text": "duplicate", "by": "driver"}
+            f.write(json.dumps(answer) + "\n")
 
     def test_a_pass_that_dies_just_after_the_resume_leaves_the_lead_to_the_next_pass(self):
         c = self.lead(1)
@@ -950,12 +952,14 @@ class Copy(World):
         self.close(41)
         _, out = self.run_main("--auto")
         self.assertEqual((new.keys, new.picked), ([], []))
-        self.assertIn("lead-1: waits: its ask #41 was closed with no decision of the human's, so cos asks once more", out)
+        self.assertIn("lead-1: waits: its ask #41 was closed with no decision of the human's, so cos asks once more",
+                      out)
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
         self.assertNotIn("held_until", str(self.ledger_calls()))
         self.close(42)
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: its ask #42 was closed again with no decision of the human's, so cos asks no more",
+        self.assertIn("lead-1: waits: its ask #42 was closed again with no decision of the human's, so cos asks no "
+                      "more",
                       out)
         self.assertEqual(([c[1] for c in self.ledger_calls()], new.keys), (["ask", "ask"], []))
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
@@ -996,8 +1000,8 @@ class Copy(World):
         del os.environ["STUB_FAIL"]
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
-        self.assertEqual((len([x for x in self.ledger_calls() if f"held_until={RESET}" in x]), self.state_file()["pending"]),
-                         (2, {}))
+        holds = [x for x in self.ledger_calls() if f"held_until={RESET}" in x]
+        self.assertEqual((len(holds), self.state_file()["pending"]), (2, {}))
 
     def test_an_account_write_the_ledger_refuses_says_no_move_and_the_next_pass_moves_it(self):
         c = self.lead(1)
@@ -1063,7 +1067,8 @@ class Copy(World):
                       "reset", out)
         self.assertNotIn("moved", out)
         self.assertEqual(self.ledger_calls()[1:], [["ledger", "set", "t1", "--as", "failover", "--if", "lead=lead-1",
-                                                    "--if", f"owner={CHIEF}", f"held_until={RESET}", "account=default"]])
+                                                    "--if", f"owner={CHIEF}", f"held_until={RESET}",
+                                                    "account=default"]])
         self.assertEqual(self.state_file()["pending"], {})
 
     def test_a_wait_on_a_task_that_changed_hands_since_its_move_holds_nothing(self):
@@ -1073,8 +1078,8 @@ class Copy(World):
         self.decide("approve", "wait")
         _, out = self.run_main("--auto")
         self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
-        self.assertIn("lead-1: closed: the human chose to wait (ask #41), but its task t1 changed hands since its move, "
-                      "so cos holds nothing", out)
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41), but its task t1 changed hands since its "
+                      "move, so cos holds nothing", out)
         self.assertEqual((self.ledger_calls()[1:], self.state_file()["pending"]), ([], {}))
 
     def test_two_leads_on_the_dialog_in_one_pass_share_one_ask_naming_both(self):
@@ -1524,8 +1529,8 @@ class Copy(World):
         self.worker(sid(501))
         self.decide("approve", "copy")
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: it runs on ~/.claude-work, but Claude Code still registers it as the conversation "
-                      "it copied, so cos waits for the copy's id", out)
+        self.assertIn("lead-1: waits: it runs on ~/.claude-work, but Claude Code still registers it as the "
+                      "conversation it copied, so cos waits for the copy's id", out)
         self.assertNotIn("moved", out)
         self.assertEqual((list(self.state_file()["pending"]), self.state_file()["rebind"]), ([c.sid], {}))
         new = self.now_on("lead-1")
@@ -1609,7 +1614,8 @@ class Askers(World):
 
         def kill(pid, sig):
             if pid != 300:
-                raise AssertionError(f"os.kill({pid}, {sig}): no process here but the asker's, pid 300, may be signalled")
+                raise AssertionError(f"os.kill({pid}, {sig}): no process here but the asker's, pid 300, may be "
+                                     "signalled")
             self.signals.append(sig)
             if self.exits:
                 (self.config("default") / "sessions" / "300.json").unlink()
