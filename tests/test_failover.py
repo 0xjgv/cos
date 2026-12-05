@@ -1926,6 +1926,20 @@ class Copy(World):
         self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
         self.assertEqual(self.state_file()["pending"], {})
 
+    def test_a_wait_whose_pid_another_process_registers_another_conversation_under_once_closed_is_held(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "wait")
+        new.leave()  # its Claude Code exits and its pane closes
+        self.reused[new.pid] = "a later start"  # another Claude Code there takes its pid, on another conversation
+        reg = {"pid": new.pid, "sessionId": sid(77), "status": "idle"}
+        (self.config(self.work) / "sessions" / f"{new.pid}.json").write_text(json.dumps(reg))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+        self.assertEqual(self.ledger_calls()[-1][-2:], [f"held_until={RESET}", "account=default"])
+        self.assertEqual(self.state_file()["pending"], {})
+
     def test_a_process_that_replaces_the_one_asked_about_between_keys_gets_no_further_key(self):
         self.lead(1)
         self.run_main("--auto")

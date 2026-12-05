@@ -739,7 +739,8 @@ def step(sid, p, boards, asks, done, rebinds, save):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
-    conv = entry(p).get("sessionId") if p["n"] and p["start"] else None
+    # Its registry counts only while its pid is still the process pinned: a pid another took says nothing about it.
+    conv = entry(p).get("sessionId") if p["n"] and restart.alive(p["pid"], p["start"]) else None
     if p["n"] and got and got[0] == "running":  # past the dialog its ask covered: a later one gets an ask of its own
         retire(p, done, f"it runs on {short(p['to'])}")
         save()  # before the move's writes: a pass that dies in them leaves its ask on no later dialog
