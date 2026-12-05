@@ -20,6 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import deliver  # noqa: E402
 import effects  # noqa: E402
 import identities  # noqa: E402
 import failover  # noqa: E402
@@ -393,7 +394,8 @@ class Leads(World):
         self.assertEqual(call["ledger"], str(self.ledger))
         self.assertEqual(sha(Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"), sha(c.log))
         ledger = [x["argv"] for x in self.calls("ledger")]
-        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
+        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", "--if", "lead=lead-1", "--if",
+                                     f"owner={CHIEF}", f"account={self.work}"])
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertTrue(ledger[1][5].startswith("failover: default hit its usage cap"), ledger[1][5])
         self.assertEqual(self.state_file()["moved"], {c.sid: [CAP, RESET, "default"]})
@@ -947,7 +949,8 @@ class Copy(World):
         self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         ledger = self.ledger_calls()[1:]
-        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", f"account={self.work}"])
+        self.assertEqual(ledger[0], ["ledger", "set", "t1", "--as", "failover", "--if", "lead=lead-1", "--if",
+                                     f"owner={CHIEF}", f"account={self.work}"])
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertEqual(len(ledger), 2, "ledger decide answered the ask with the decision")
         self.assertEqual(self.state_file()["pending"], {})
@@ -1764,6 +1767,91 @@ class Copy(World):
         self.assertIn(f"lead-1: would have task t1 follow it to {self.NEW}", out)
         self.assertEqual(self.now_on("lead-2").keys, [])
         self.assertEqual((self.state_file(), len(self.ledger_calls()), len(sent)), before)
+
+    def test_a_task_given_to_another_lead_while_its_ask_was_open_keeps_its_account_and_its_pr(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.tasks[0]["lead"] = "lead-9"  # the chief gave the task, and a new PR, to another lead meanwhile
+        self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/8"
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertIn("lead-1: moved from default to ~/.claude-work, but its task t1 changed hands since its move, so "
+                      "its task stays as it was", out)
+        self.assertEqual((self.ledger_calls()[1:], sent, self.state_file()["rebind"]), ([], [], {}),
+                         "no account=, no take, no rebind")
+
+    def test_a_rebind_whose_task_changed_hands_takes_no_pr_and_is_dropped(self):
+        def refuse(*a, **k):
+            raise failover.ingress.Error("POST http://localhost:8080: refused")
+        self.copied(refuse)
+        self.assertEqual(list(self.state_file()["rebind"]), [sid(1)])
+        self.tasks[0]["lead"] = "lead-9"
+        sent = []
+        self.call = self.restate(sent)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: its task no longer follows it: its task t1 changed hands since its move", out)
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}))
+
+    def test_a_copy_registered_late_past_the_settling_time_is_moved_and_its_task_follows_once_registered(self):
+        self.lag = True
+        sent = []
+        c = self.wired(self.restate(sent))
+        self.worker(sid(501))  # rex-agents names the copy's conversation already
+        self.decide("approve", "copy")
+        self.run_main("--auto")
+        self.t += failover.SAME_S
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task waits to follow it to {self.OLD}: Claude Code still registers it as "
+                      f"{self.OLD}, the conversation it ran before its move", out)
+        self.assertEqual((sent, self.rebound(), list(self.state_file()["rebind"])), ([], [], [c.sid]))
+        new = self.now_on("lead-1")
+        new.registered = None  # Claude Code registers the copy's conversation at last
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(([a[2] for a in sent], len(self.rebound()), self.state_file()["rebind"]),
+                         (["subscribe", "get"], 1, {}))
+
+    def test_an_account_write_that_fails_holds_back_neither_the_rebind_nor_the_pr_take(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.decide("approve", "copy")
+        os.environ["STUB_FAIL"] = "account="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn(f"lead-1: waits: it runs on ~/.claude-work, but ledger set account={self.work} failed", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(([a[2] for a in sent], len(self.rebound())), (["subscribe", "get"], 1))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
+
+    def test_a_moved_lead_s_rebind_lets_its_pr_s_end_close_its_task(self):
+        """failover's rebind chained into deliver's close path: the PR's end notice goes to its owner, and cos close
+        runs only for a close from the conversation the task and its rex-agents record both name."""
+        (self.bin / "cos-close").write_text(STUB)
+        (self.bin / "cos-close").chmod(0o755)
+        self.wired(self.restate([]))
+        with mock.patch.object(deliver, "CLOSE", self.bin / "cos-close"):
+            owner = self.call("PR", self.PR, "get")["owner"]
+            self.worker(sid(501))  # the copy runs as NEW, which rex-agents records, before failover follows it
+            self.assertEqual(deliver.closing(self.PR, owner, "delivered", None)[0], "failed", "OLD may not close it")
+            self.decide("approve", "copy")
+            _, out = self.run_main("--auto")
+            self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+            (written,) = self.rebound()  # the ledger applies what remember_worker set
+            self.tasks[0]["fields"].update(a.split("=", 1) for i, a in enumerate(written)
+                                           if "=" in a and written[i - 1] not in ("--if", "--as"))
+            owner = self.call("PR", self.PR, "get")["owner"]
+            self.assertEqual(owner, self.NEW)
+            result, why, item = deliver.closing(self.PR, owner, "delivered", None)
+        self.assertEqual((result, item), ("delivered", None), why)
+        (close,) = self.calls("cos-close")
+        self.assertEqual((close["argv"], close["ledger"]), (["cos-close", "t1"], str(self.ledger)))
 
     def test_a_rebind_whose_task_closed_is_dropped(self):
         self.copied(self.restate([]), rewritten=False)

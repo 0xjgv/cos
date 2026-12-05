@@ -36,7 +36,7 @@ the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read
 a normal reply, a metadata record and no record are none.
 The transcript scan: each real transcript reads as its error past the metadata records after it; a later normal reply clears the cap; no transcript, a missing file or an unreadable line is none.
 Leads: a capped idle lead gets `/exit`, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
-then `ledger set <task> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
+then `ledger set <task> --if lead=<its lead> --if owner=<its owner> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
 a busy lead gets no key and no record, and moves at a later pass once idle;
@@ -171,9 +171,16 @@ With Restate refusing, the pass says the PR's wakes may still go to the old conv
 A record that names the new conversation when the rebind reads it and none when `identities.remember_worker` reads it again sets nothing and keeps the rebind.
 A PR its lead opened but did not record on its task, which `effects.lead_pr` finds, is named in the ask and taken; a PR `effects.lead_pr` cannot read keeps the rebind, saying so, while the task follows.
 A copy whose registry names the conversation it was copied from on the confirming pass stays pending, with no move and no rebind, and the pass after its registry names the copy moves it and rebinds its task and PR; one whose registry keeps that id for `SAME_S` is moved then with no rebind.
+One whose registry still names that id after `SAME_S` while its rex-agents record names the copy's is moved, and its rebind waits, with no take and nothing set, the pass saying Claude Code still registers it as the conversation it ran before its move;
+once the registry names the copy's, the next pass takes the PR, sets `lead_conversation` and drops it.
+A task the chief gave to another lead, with another PR, while its ask was open is copied on the human's approve and said moved, but its task stays as it was: no `account=`, no PR take, no rebind.
+A rebind whose task changed hands after the move takes no PR on the next pass and is dropped, the pass saying its task no longer follows it.
+An `account=` the ledger refuses holds back neither the rebind nor its PR take, which run in the same pass, and the next pass moves it with nothing left over.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
+Chained into `cos teammate host`'s close path (`deliver.closing`, with `cos close` a stub): before the move, a close from the PR's owner, the conversation the lead left, is refused while rex-agents names the copy's;
+after the human's copy and the rebind, the board applying what `identities.remember_worker` set, the PR's owner is the copy's conversation, and a close from it runs `cos close t1` in its ledger.
 `--dry-run` with a lead whose copy the human approved and a rebind still waiting on its record says it would pick the copy rows and move the one, and have the other's task follow its new conversation, and sends no key, files no ask, calls no Restate and leaves `failover.json` as it was.
 Askers: a ledger's asker on the capped default account,
 in the Rex pane `asker.json` records beside a chief on `~/.claude-work`,

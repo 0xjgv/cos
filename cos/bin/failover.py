@@ -55,12 +55,17 @@ again. One still pending PENDING_S after its resume is let go once the human got
 its ask. An ask still open once none of its sessions waits on it is answered with what cos did, kept until the ledger
 takes the answer.
 
-A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since
-Claude Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A
-moved lead that a copy continues as a new conversation (another session id) has its task follow that conversation
-(rebind): it takes the wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes
-the task's lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each
-pass tries what is left, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
+A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since Claude
+Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A moved lead's
+task gets account=<to> only while it has the lead and owner it had at its move; one that changed hands since is moved
+with its task as it was. A moved lead whose registry names another conversation than the one moved (a copy continues as
+a new one), or whose rex-agents record names another than its registry, has its task follow the conversation it runs
+(rebind), made before account= is written, so a failed write holds it back no more: that conversation is read each pass
+from the registry of the process cos resumed, and nothing follows while it still names the one moved; then it takes the
+wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
+lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
+what is left, before any PR take drops a rebind whose task changed hands, and REBIND_S after the move the human gets one
+pop-up naming the task and what is stale.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -71,12 +76,12 @@ it was asked again after an ask closed with no decision), reached (whether the h
 since (when it resumed there), told (whether the human got the pop-up to pick "Continue" by hand), lead and owner (a
 lead's task's at its move, which its hold needs), same (when a copied lead was first seen running under the id it was
 copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to send], "crowded": {session id: the reset of
-the cap whose pop-up about its panes went}, "rebind": {the moved lead's session id before its move: {name, ledger, task,
-conv (claude-code:<the registry sessionId of the Claude Code its pane runs since>), since (when its move was confirmed),
-took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its
-record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account can
-carry the same reset. One cos moved a session for counts again only on the account it hit, for another session there, a
-fork that shares its record (acted)."""
+the cap whose pop-up about its panes went}, "rebind": {the moved lead's session id before its move: {kind, name, ledger,
+task, lead, owner, to, pid and start (its pending entry's), conv (claude-code:<the sessionId the registry of that
+process names, as the last pass read it>), since (when its move was confirmed), took (the PR whose wakes conv owns, null
+before), told (whether the human got its pop-up)}}}. A cap is known by its record's uuid, wherever it shows: a copy's
+branch ends with the cap it copied, and a fresh cap on the new account can carry the same reset. One cos moved a session
+for counts again only on the account it hit, for another session there, a fork that shares its record (acted)."""
 import collections
 import fcntl
 import hashlib
@@ -138,6 +143,8 @@ OPTIONS = ["wait: close them; each resumes on the account it left once that rese
 REBIND_S = 24 * 3600  # how long after its move a lead's rebind is tried before the human is popped up
 SAME_S = 120  # how long a copied lead may run under the id it was copied from before cos takes it as its own
 PENDING_S = 24 * 3600  # how long after its resume a session stays pending before the human is popped up
+# What a moved lead's rebind keeps of its pending entry: who it is and the process cos resumed for it.
+KEPT = ("kind", "name", "ledger", "task", "lead", "owner", "to", "pid", "start")
 
 
 def classify(record):
@@ -407,36 +414,47 @@ def reach(ledger, n, caps):
                  "queue.")
 
 
-def finish(sid, p, reg, rebinds):
-    """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead's task gets
-    account=<to> and a failover: line, and a rebind to reg's conversation when that is another (follow). None once
-    moved, else why not yet: the account write failed, and the next pass tries again."""
+def finish(sid, p, reg, t, rebinds):
+    """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
+    has the lead and owner it had at its move gets a rebind first (follow), when reg names another conversation than
+    sid or its rex-agents record another than reg, so no failed write below holds it back; then account=<to>, written
+    only while the task has them, and a failover: line. One whose task changed hands is moved with its task as it was.
+    None once moved, else why not yet: the account write failed, and the next pass tries again."""
     src, dst = short(p["src"]), short(p["to"])
+    gone = p["kind"] == "lead" and changed(sid, p, t)
+    if gone:
+        print(f"{p['name']}: moved from {src} to {dst}, but {gone}, so its task stays as it was")
+        return None
     if p["kind"] == "lead":
+        conv = f"claude-code:{reg['sessionId']}"
+        if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
+            rebinds.setdefault(sid, dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False))
         env = dict(os.environ, LEDGER_DIR=p["ledger"])
-        ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", f"account={p['to']}", env=env,
-                                 timeout=20)
+        ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
+                                 f"owner={p['owner']}", f"account={p['to']}", env=env, timeout=20)
         if not ok:
             return f"ledger set account={p['to']} failed: {err.strip()}"
         effects.run("ledger", "say", p["task"], "--as", "failover",
                     f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
     print(f"{p['name']}: moved from {src} to {dst}")
-    if p["kind"] == "lead" and reg["sessionId"] != sid:
-        rebinds[sid] = {"name": p["name"], "ledger": p["ledger"], "task": p["task"],
-                        "conv": f"claude-code:{reg['sessionId']}", "since": now(), "took": None, "told": False}
     return None
 
 
 def rebind(ledger, t, old, r, say):
     """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its pane runs since it left
-    old, the process cos resumed. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch)
+    old, read each pass from the registry of the process cos resumed (r's pid and start) while it runs, and nothing
+    follows while that registry still names old. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch)
     goes first: r["conv"] takes its wakes (PR.subscribe with take), checked by reading the PR's owner back, and
     r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then,
     once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe
     only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it),
     so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None
     once done (and said), else why it waits."""
+    reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
+    r["conv"] = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
     new, why, url = r["conv"], [], r["took"]
+    if new == old:
+        return f"Claude Code still registers it as {old}, the conversation it ran before its move"
     if not url:
         url, state = effects.lead_pr(t)
         url = prstate.pr_key(url) if url else None
@@ -465,8 +483,9 @@ def rebind(ledger, t, old, r, say):
 
 def follow(rebinds, save):
     """Takes each moved lead's rebind a step on and says why one still waits. A rebind is dropped once done, or once
-    its task is gone or closed; one still waiting REBIND_S after its move pops up the human once (told), naming its
-    task and what is stale, and is tried on."""
+    its task is gone, closed, or led or owned by another than at its move (read each pass, before any PR take); one
+    still waiting REBIND_S after its move pops up the human once (told), naming its task and what is stale, and is
+    tried on."""
     boards = {}
     for old, r in list(rebinds.items()):
         say = lambda msg, name=r["name"]: print(f"{name}: {msg}")
@@ -478,6 +497,11 @@ def follow(rebinds, save):
         else:
             t = next((x for x in boards[ledger]["tasks"] if x.get("id") == r["task"]), None)
             if t is None or t.get("state") in ("done", "dropped"):
+                del rebinds[old]
+                continue
+            gone = changed(old, r, t)
+            if gone:
+                say(f"its task no longer follows it: {gone}")
                 del rebinds[old]
                 continue
             why = rebind(ledger, t, f"claude-code:{old}", r, say)
@@ -600,7 +624,7 @@ def step(sid, p, boards, asks, done, rebinds):
                 "copied, so cos waits for the copy's id")
             return None, False
     if got and got[0] == "running":
-        why = finish(sid, p, got[1], rebinds)
+        why = finish(sid, p, got[1], t, rebinds)
         if why:
             say(f"waits: it runs on {short(p['to'])}, but {why}; the next pass tries again")
             return None, True
