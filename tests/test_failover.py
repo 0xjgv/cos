@@ -2059,6 +2059,23 @@ class Copy(World):
         again = [c for c in self.ledger_calls() if c[1] == "ask"][1]
         self.assertIn("which Claude Code would copy it to as other@corgea.com", again[3])
 
+    def test_a_confirmation_that_names_another_login_only_on_the_read_just_before_continue_gets_no_enter(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        front = restart.front
+
+        def switched(pane):  # another login's confirmation shows from the process check before Continue's Enter on
+            if new.dialog == "copy-confirm" and new.cursor == 0:
+                self.logins["copy-confirm"] = "other@corgea.com"
+            return front(pane)
+        self.decide("approve", "copy")
+        with mock.patch.object(restart, "front", switched):
+            _, out = self.run_main("--auto")
+        self.assertEqual((new.keys[-1], new.picked), (("key", "up"), ["Copy to juan@corgea.com and continue"]))
+        self.assertIn("lead-1: waits: its confirm dialog copies it to other@corgea.com, not juan@corgea.com, which the "
+                      "human was asked about; no key; ask #41's decision is spent, so cos asks the human again", out)
+
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
         c = self.chief()
         _, out = self.run_main("--auto")
