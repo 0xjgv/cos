@@ -198,6 +198,9 @@ A hold the ledger refuses keeps it pending and says the next pass tries again, w
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.
 A move whose last read, after `account=` is written, twice finds a prompt open in its pane writes `account=` on each of its three passes and its task's `failover:` line once, after the read that finds it running.
+A move whose `failover:` line the ledger refuses is said moved and leaves `pending`, the pass saying the line failed and keeping it in `failover.json`;
+the next pass says it again, and dies once the ledger took it;
+the pass after finds it in the ledger's events, from `failover`, and says it no third time, so the ledger got it once.
 A lead whose process reopens the conversation moved on its copy dialog while `account=` is written is not moved: its pane, read again after the ledger writes, no longer shows it running, so the pass says so and it stays pending, and the next pass files ask #42.
 An answer to its ask the ledger refuses is kept in `failover.json` and sent again on the next pass, which drops it.
 While `rex-agents` cannot be read the pass fails, but the pop-up about an ask that failed goes again, a queued answer is sent, and `--dry-run` previews the pending lead and the queued answer.

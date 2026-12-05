@@ -544,18 +544,19 @@ def reach(ledger, n, caps):
                  "queue.")
 
 
-def finish(sid, p, reg, t, rebinds, save):
+def finish(sid, p, reg, t, rebinds, notices, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
-    has the lead and owner it had at its move gets, the first time since the human's last decision on it was spent,
+    has the lead and owner it had at its move gets, the first time since a copy of the human's last ran its keys,
     p["conv"] pinned to the conversation reg names and a rebind to it first (follow), in place of any an earlier copy
     left, when that is another than sid or its rex-agents record names another. Both are saved (save), with an ask's end
     step saw this pass, before any ledger write, so no failed write below holds them back, and no retry of that write,
     nor a pass after one that died in it, rebinds it to a conversation its process ran since; then account=<to>, written
     only while the task has them. One whose task changed hands is moved with its task as it was. Its pane and registry
     are read again last (landing), since the ledger work can outlast what they showed: moved only while it still runs
-    there, and only then does a lead's task get its failover: line, so a move says it once. (what cos did, whether a
-    write failed) as step gives it: what cos did once moved, else None, having said why it waits: the account write
-    failed, or it no longer runs there (its process reopened a dialog, say), and the next pass tries again."""
+    there, and only then does a lead's task get its failover: line, queued in notices, which settle saves with the move
+    done and tend says once. (what cos did, whether a write failed) as step gives it: what cos did once moved, else
+    None, having said why it waits: the account write failed, or it no longer runs there (its process reopened a dialog,
+    say), and the next pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
@@ -576,8 +577,9 @@ def finish(sid, p, reg, t, rebinds, save):
         say(f"waits: read again, its pane no longer shows it running on {dst}; the next pass reads it again")
         return None, False
     if p["kind"] == "lead" and not gone:
-        effects.run("ledger", "say", p["task"], "--as", "failover",
-                    f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
+        notices.append({"ledger": p["ledger"], "task": p["task"],
+                        "text": f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}",
+                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))})
     say(f"moved from {src} to {dst}" + (f", but {gone}, so its task stays as it was" if gone else ""))
     return f"{p['name']} runs on {dst}", False
 
@@ -724,7 +726,7 @@ def hold(sid, p):
     return None
 
 
-def step(sid, p, boards, asks, answers, rebinds, save):
+def step(sid, p, boards, asks, answers, notices, rebinds, save):
     """Takes the pending session sid, p, a step on (the module docstring's pending): (what cos did, whether that failed)
     once it waits no more, else (None, whether this pass failed a write it retries), having said why it waits. One on
     the copy dialog or its confirmation with no ask yet joins asks for settle to file, as (sid, p, its lead's PR or
@@ -817,7 +819,7 @@ def step(sid, p, boards, asks, answers, rebinds, save):
                 "copied, so cos waits for the copy's id")
             return None, False
     if got and got[0] == "running":
-        return finish(sid, p, got[1], t, rebinds, save)
+        return finish(sid, p, got[1], t, rebinds, notices, save)
     if got and got[0] == "gone" and spent.get("choice") == "wait":
         gone = changed(sid, p, t)
         if gone:
@@ -855,16 +857,17 @@ def step(sid, p, boards, asks, answers, rebinds, save):
     return None, False
 
 
-def settle(pending, rebinds, answers, save):
+def settle(pending, rebinds, answers, notices, save):
     """Takes each pending session a step on (step), and lets one still waiting PENDING_S after its resume go once the
     human got a pop-up about it, unless a write it needs failed this pass (account=, held_until): what cos owes on a
-    decision is kept until it is done. What cos did for one it lets go joins the answer it owes the ask on it (owe).
-    Then files one ask per ledger for those this pass found on the copy dialog with none yet, and one per closed ask for
-    those asked about once more, each lead's task read afresh just before: one whose task changed hands since its move
-    is dropped, asked nothing. The number that failed."""
+    decision is kept until it is done. One it lets go leaves pending in a save of its own, with what cos did for it in
+    the answer it owes the ask on it (owe) and any failover: line its move queued (finish), so no ledger call comes
+    between the read that confirmed a move and that save. Then files one ask per ledger for those this pass found on the
+    copy dialog with none yet, and one per closed ask for those asked about once more, each lead's task read afresh just
+    before: one whose task changed hands since its move is dropped, asked nothing. The number that failed."""
     boards, asks, failed = {}, {}, 0
     for sid, p in list(pending.items()):
-        did, bad = step(sid, p, boards, asks, answers, rebinds, save)
+        did, bad = step(sid, p, boards, asks, answers, notices, rebinds, save)
         failed += bad
         if not did and not bad and now() - p["since"] > PENDING_S:
             asked = f", on your copy decision (ask #{p['n']})" if p["n"] else ""
@@ -878,6 +881,7 @@ def settle(pending, rebinds, answers, save):
             del pending[sid]
             if p["n"]:
                 owe(answers, p["ledger"], p["n"], did)
+            save()
     for (ledger, _), group in asks.items():
         named = []
         for sid, p, url in group:
@@ -902,16 +906,24 @@ def settle(pending, rebinds, answers, save):
     return failed
 
 
-def tend(pending, caps, answers, save):
+def tend(pending, caps, answers, notices, save):
     """failover.json's own work, which reads no pane, so it runs while rex-agents cannot be read too: pops up the human
     about each ask they have not decided while its ledger's asker does not reach them (reach), once it went; sends each
     answer cos owes an ask once none of the sessions it covers waits on it, dropped once the ledger takes it or the ask
-    is closed (an ask the human decided is answered already, by ledger decide)."""
+    is closed (an ask the human decided is answered already, by ledger decide); before them, says each failover: line
+    notices holds on its task, dropped once the ledger takes it or shows it said already (said)."""
     for ledger, n in sorted({(p["ledger"], p["n"]) for p in pending.values() if p["n"] and not p["reached"]}):
         if decided(ledger, n) == (None, True) and reach(ledger, n, caps):
             for p in pending.values():
                 p["reached"] = p["reached"] or (p["ledger"], p["n"]) == (ledger, n)
     save()
+    for x in list(notices):
+        if said(x) or effects.run("ledger", "say", x["task"], "--as", "failover", x["text"],
+                                  env=dict(os.environ, LEDGER_DIR=x["ledger"]), timeout=20)[0]:
+            notices.remove(x)
+        else:
+            print(f"cos failover: ledger say on {x['task']} in {Path(x['ledger']).name} failed; the next pass tries "
+                  "again")
     for a in list(answers):
         if any((q["ledger"], q["n"]) == (a["ledger"], a["n"]) for q in pending.values()):
             continue
@@ -923,6 +935,17 @@ def tend(pending, caps, answers, save):
         elif open_ is not None:
             answers.remove(a)
     save()
+
+
+def said(x):
+    """Whether x's ledger holds its failover: line, said on its task by failover since x was queued (at), so a pass that
+    died once the ledger took it says it no second time."""
+    try:
+        return any(e.get("kind") == "say" and e.get("actor") == "failover" and e.get("task") == x["task"]
+                   and e.get("text") == x["text"] and str(e.get("at")) >= x["at"]
+                   for e in ideas.committed(Path(x["ledger"]) / "events.jsonl"))
+    except OSError:
+        return False
 
 
 def sessions(timeout=None):
@@ -1326,9 +1349,10 @@ def alert(recs, caps, waiting, dry):
         print("popped up: " + text)
 
 
-def preview(pending, rebinds, answers):
+def preview(pending, rebinds, answers, notices):
     """What --dry-run says of the work failover.json holds, from it and each ask's ledger, with no pane read: each
-    pending session's next step by its ask, each rebind still to do and each answer still to send."""
+    pending session's next step by its ask, each rebind still to do, and each answer and failover: line still to
+    send."""
     for p in pending.values():
         say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
         choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
@@ -1350,6 +1374,8 @@ def preview(pending, rebinds, answers):
         print(f"{r['name']}: would have task {r['task']}{prs} follow it to {r['conv']}")
     for a in answers:
         print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {'; '.join(a['did'])}")
+    for x in notices:
+        print(f"would say on task {x['task']} in {Path(x['ledger']).name}: {x['text']}")
 
 
 def main(argv):
@@ -1369,6 +1395,7 @@ def main(argv):
         pending = recs["pending"] = recs.get("pending") or {}
         rebinds = recs["rebind"] = recs.get("rebind") or {}
         answers = recs["answers"] = recs.get("answers") or []
+        notices = recs["notices"] = recs.get("notices") or []
         crowded = recs["crowded"] = {sid: r for sid, r in (recs.get("crowded") or {}).items() if r > t}
         clashed = recs["clashed"] = {sid: r for sid, r in (recs.get("clashed") or {}).items() if r > t}
         panes, capped = collections.defaultdict(set), {}  # each conversation's panes; each capped one's cap
@@ -1394,12 +1421,12 @@ def main(argv):
             else:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
         if dry:
-            preview(pending, rebinds, answers)
+            preview(pending, rebinds, answers, notices)
         else:
             if found is not None:  # what reads a pane waits for rex-agents
-                failed += settle(pending, rebinds, answers, save)
+                failed += settle(pending, rebinds, answers, notices, save)
                 follow(rebinds, save)
-            tend(pending, caps, answers, save)
+            tend(pending, caps, answers, notices, save)
     return 1 if found is None or failed and argv != ["--auto"] else 0
 
 

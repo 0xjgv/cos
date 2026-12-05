@@ -1785,6 +1785,34 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual(self.state_file()["pending"], {})
 
+    def test_a_failover_line_the_ledger_refuses_is_said_again_and_one_it_took_is_never_said_twice(self):
+        self.lead(1)
+        self.run_main("--auto")
+        self.decide("approve", "copy")
+        os.environ["STUB_FAIL"] = "hit its usage cap"  # the ledger refuses the failover: line
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn("cos failover: ledger say on t1 in cos-x failed; the next pass tries again", out)
+        self.assertEqual((self.state_file()["pending"], len(self.state_file()["notices"])), ({}, 1))
+        run = effects.run
+
+        def dies(*argv, **kwargs):  # the ledger takes the line, and the pass dies right after
+            got = run(*argv, **kwargs)
+            if argv[:2] == ("ledger", "say"):
+                with (self.ledger / "events.jsonl").open("a") as f:
+                    f.write(json.dumps({"seq": 90, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.t)),
+                                        "actor": "failover", "kind": "say", "task": argv[2], "text": argv[5]}) + "\n")
+                raise KeyboardInterrupt
+            return got
+        with mock.patch.object(effects, "run", dies), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        self.run_main("--auto")
+        says = [x for x in self.ledger_calls() if x[1] == "say"]
+        self.assertEqual(len(says), 2, "the one refused, then the one taken")
+        self.assertTrue(says[0][5].startswith("failover: default hit its usage cap, resets "), says[0])
+        self.assertEqual(self.state_file()["notices"], [])
+
     def test_a_move_whose_last_read_fails_twice_writes_its_failover_line_once_after_the_read_that_finds_it(self):
         self.lead(1)
         self.run_main("--auto")
