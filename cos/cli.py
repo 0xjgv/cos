@@ -732,7 +732,8 @@ HELP = (
             "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
-            "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0")),
+            "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
+            "raises it appends the traceback there and exits 0")),
         ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
          ("side <ledger>", "side --open [<ledger>]"), (
             "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
