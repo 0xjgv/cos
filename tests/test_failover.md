@@ -60,6 +60,7 @@ it then waits out restart-stale's 120 s from that answer, and the pass after mov
 with the cursor on 2 or 3 it gets 1 alone just the same, which picks row 1, so nothing picks `Add funds`;
 so does one whose cursor the human moves to 3 after a screen read and before the next process check;
 one whose dialog still shows 30 s after its 1 (a frame Claude Code does not redraw) gets no further key, no `/exit` and no resume, and the pass says so;
+one whose pane Rex cannot capture after its 1 is not said to have answered it: the pass says its pane cannot be read, and it gets no further key and no resume;
 with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
 a lead whose process registers another conversation once cos read its pane gets no `/exit`, no resume and no move recorded, the pass naming that conversation;
 with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key, so nothing picks `Change login`, and no answer is reported;

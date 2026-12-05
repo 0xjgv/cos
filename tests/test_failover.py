@@ -700,6 +700,17 @@ class Leads(World):
         self.assertIn(f"lead-1: waits: its usage-cap dialog still shows {restart.START_S} s after its 1; no further "
                       "key", out)
 
+    def test_a_usage_cap_dialog_whose_pane_cannot_be_read_after_its_1_is_not_said_answered(self):
+        c = self.lead(1)
+        c.dialog = "usage-cap-dialog"
+        c.send = lambda text: c.keys.append(("send", text))  # its menu stays open after the 1
+        vt = restart.vt
+        with mock.patch.object(restart, "vt", lambda p: "" if c.keys else vt(p)):  # no capture reads from then on
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([("send", "1")], []))
+        self.assertNotIn("answered its usage-cap dialog", out)
+        self.assertIn(f"lead-1: waits: its pane cannot be read {restart.START_S} s after its 1; no further key", out)
+
     def test_a_usage_cap_frame_gets_no_key_while_its_process_registers_a_permission_prompt_or_another_conversation(
             self):
         c = self.lead(1)

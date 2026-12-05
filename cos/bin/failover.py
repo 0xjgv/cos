@@ -261,13 +261,15 @@ def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
 
 
-def dialog(pane):
-    """The DIALOGS menu the pane's screen ends with, as a Menu, read without its dim runs (restart.undim), each line
-    past its indent and each no-break space a space: past blank lines and its footer, the last lines are each of its
-    rows, in order, with ❯ on one at most, and its heading stands at most BODY lines above them, with no ❯ and no
-    footer between. None while the screen ends with no such menu: none shows, the one at its end is incomplete or
-    ambiguous, or its heading wrapped; a menu higher up, an earlier one, is never read."""
-    lines = [x.strip() for x in restart.undim(restart.vt(pane)).replace("\xa0", " ").splitlines()]
+def dialog(pane, text=None):
+    """The DIALOGS menu the pane's screen ends with (text, a capture of it, read here when None), as a Menu, read
+    without its dim runs (restart.undim), each line past its indent and each no-break space a space: past blank lines
+    and its footer, the last lines are each of its rows, in order, with ❯ on one at most, and its heading stands at most
+    BODY lines above them, with no ❯ and no footer between. None while the screen ends with no such menu: none shows,
+    the one at its end is incomplete or ambiguous, or its heading wrapped; a menu higher up, an earlier one, is never
+    read."""
+    text = restart.vt(pane) if text is None else text
+    lines = [x.strip() for x in restart.undim(text).replace("\xa0", " ").splitlines()]
     while lines and (not lines[-1] or lines[-1] in FOOTERS):
         lines.pop()
     mark = restart.PROMPT + " "
@@ -1086,9 +1088,15 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     shown = dialog(s["pane"])
     if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
         why = press(s["pane"], "usage-cap", "stop", lambda: stoppable(s, start))
-        if not why and not restart.until(lambda: getattr(dialog(s["pane"]), "name", None) != "usage-cap",
-                                         restart.START_S):
-            why = f"its usage-cap dialog still shows {restart.START_S} s after its 1; no further key"
+        capture = None  # the last read after the 1, "" while Rex captures nothing
+
+        def closed():  # answered only by a capture that reads and ends with no usage-cap menu
+            nonlocal capture
+            capture = restart.vt(s["pane"])
+            return bool(capture) and getattr(dialog(s["pane"], capture), "name", None) != "usage-cap"
+        if not why and not restart.until(closed, restart.START_S):
+            why = ("its usage-cap dialog still shows" if capture else "its pane cannot be read") + \
+                f" {restart.START_S} s after its 1; no further key"
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
     if s["kind"] == "asker":
