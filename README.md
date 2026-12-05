@@ -1758,7 +1758,7 @@ which must still show what it showed,
 then sends the key,
 with nothing in between (a key you press after that read reaches the pane first),
 and only while the copy row and the confirmation name the login the ask named and the new account is logged in as that login too,
-by its `.claude.json` read last before each key (`oauthAccount.emailAddress`, the one field cos reads there);
+by its `.claude.json` read last before each key of a copy (`oauthAccount.emailAddress`, the one field cos reads there);
 cos never picks `Change login`.
 cos types no character into the copy dialog or its confirmation: on 2.1.337 one confirms nothing and puts the cursor back on the row the dialog opens on.
 A sequence that stops short, a check failing or the pane not showing in time what a key led to, sends no further key: your decision is spent all the same, and the session gets a new ask, under a new key, or is moved once it runs there.

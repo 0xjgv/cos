@@ -2183,6 +2183,16 @@ class Copy(World):
         self.assertIn("which Claude Code would copy it to as juan@corgea.com (logged in there as other@corgea.com)",
                       again[3])
 
+    def test_a_wait_on_a_copy_whose_account_names_no_login_still_gets_its_esc(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        (Path(self.work) / ".claude.json").write_text("{}")  # logged out: Esc copies nothing, so it still goes
+        self.decide("approve", "wait")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [("key", "escape")])
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_on_copy(self):
         c = self.chief()
         _, out = self.run_main("--auto")

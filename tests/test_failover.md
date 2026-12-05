@@ -165,6 +165,7 @@ not the one the human was asked about,
 and that the decision is spent,
 and the next pass files ask #42,
 which names the other as the login the account is logged in as.
+A wait on a copy whose account's `.claude.json` names no login by then still gets its Esc, which copies nothing, and is held.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.

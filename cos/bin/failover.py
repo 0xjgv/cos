@@ -67,29 +67,29 @@ Code on the new account registers it as 2.1.337 does on its copy dialog and its 
 moved, which those show before any branch, waiting for a dialog open (no ask while it registers otherwise: a permission
 prompt behind a stale screen, say), and only while the copy names the login the ask named and the account it goes to is
 logged in as that login, by the one field of its .claude.json Claude Code keeps it in, oauthAccount.emailAddress, read
-last before each key (the ask names that login too): a session whose copy or account names another is asked about again.
-One whose pinned process, while ps says it is still that process, registers another conversation, or the one moved
-otherwise than on its copy dialog (idle or busy: it runs there; waiting for a permission prompt, say), whatever its pane
-shows (a copy the human made there, a /resume) and its ledger read or not, leaves its ask and any decision on it at
-once, saved with the answer cos owes the ask ("the session changed", or that it runs there) and, on the pass that
-confirms its move, with the conversation it pins (finish); it is asked about again once it runs the one moved. Before
-each key cos reads the pane until it shows what the key before led to: the dialog the next key goes to, for a copy with
-its cursor drawn on the row the key before reached (Claude Code redraws late, and 2.1.337 draws the confirmation's
-cursor row 500 ms after its rows), STEP_S apart for up to START_S, a screen it cannot read showing nothing; then checks
-that process is its pane's foreground and what it registers, then reads the screen again, which must still show it, then
-sends the key, nothing in between; a key the human presses after that read and before cos's reaches the pane first, a
-race no screen read closes (known limit). cos types no character into the copy dialog or its confirmation, which would
-put the cursor back on the row each opens on. "Change login" is never picked. A sequence that stops short, a check
-failing or the pane not showing in time what a key led to, sends no further key, its decision spent all the same: the
-session gets a new ask, under a new key, or is moved once it runs there. A session that runs there with no dialog (the
-human answered in its pane) is moved, its ask ending, saved before the move's writes; one whose copy dialog showed and
-whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move, held_until on a
-wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S after its resume
-is let go once the human got one pop-up naming it, its ledger and its ask, unless a write it needs (account=,
-held_until) failed that pass: what cos owes on a decision is kept until it is done. An ask still open once none of its
-sessions waits on it is answered with what cos did, a line per session, kept from the save that ended it until the
-ledger takes the answer. While rex-agents cannot be read, no pane is read, but those answers, the failover: lines, the
-pop-ups about asks and --dry-run's preview still run from this record (tend).
+last before each key of a copy (the ask names that login too): a session whose copy or account names another is asked
+about again. One whose pinned process, while ps says it is still that process, registers another conversation, or the
+one moved otherwise than on its copy dialog (idle or busy: it runs there; waiting for a permission prompt, say),
+whatever its pane shows (a copy the human made there, a /resume) and its ledger read or not, leaves its ask and any
+decision on it at once, saved with the answer cos owes the ask ("the session changed", or that it runs there) and, on
+the pass that confirms its move, with the conversation it pins (finish); it is asked about again once it runs the one
+moved. Before each key cos reads the pane until it shows what the key before led to: the dialog the next key goes to,
+for a copy with its cursor drawn on the row the key before reached (Claude Code redraws late, and 2.1.337 draws the
+confirmation's cursor row 500 ms after its rows), STEP_S apart for up to START_S, a screen it cannot read showing
+nothing; then checks that process is its pane's foreground and what it registers, then reads the screen again, which
+must still show it, then sends the key, nothing in between; a key the human presses after that read and before cos's
+reaches the pane first, a race no screen read closes (known limit). cos types no character into the copy dialog or its
+confirmation, which would put the cursor back on the row each opens on. "Change login" is never picked. A sequence that
+stops short, a check failing or the pane not showing in time what a key led to, sends no further key, its decision spent
+all the same: the session gets a new ask, under a new key, or is moved once it runs there. A session that runs there
+with no dialog (the human answered in its pane) is moved, its ask ending, saved before the move's writes; one whose copy
+dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move,
+held_until on a wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S
+after its resume is let go once the human got one pop-up naming it, its ledger and its ask, unless a write it needs
+(account=, held_until) failed that pass: what cos owes on a decision is kept until it is done. An ask still open once
+none of its sessions waits on it is answered with what cos did, a line per session, kept from the save that ended it
+until the ledger takes the answer. While rex-agents cannot be read, no pane is read, but those answers, the failover:
+lines, the pop-ups about asks and --dry-run's preview still run from this record (tend).
 
 A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S from the
 first pass that sees that copy run (each dialog its pane shows starts it over), since Claude Code may register the
@@ -360,9 +360,9 @@ def press(pane, name, choice, check, recipient=None, account=None):
     key from keys with or without a cursor row, for a pick with its cursor row drawn (2.1.337 draws its confirmation's
     500 ms after its rows) on the row the move before reached, read STEP_S apart for up to START_S, since Claude Code
     redraws late, a screen that cannot be read showing nothing; check() gives no reason against the key; a fresh read
-    still shows it, naming, for a copy, recipient as its login, the one the human was asked about; and, for a copy,
-    account, the one it goes to, is logged in as recipient too, read last (logged_in). None once its last key went, else
-    why no further key went."""
+    still shows it, naming, for a copy, recipient as its login, the one the human was asked about; and, for a pick
+    there, account, the one it goes to, is logged in as recipient too, read last (logged_in). None once its last key
+    went, else why no further key went."""
     want = name, None  # the dialog and cursor row the next key needs, None for any row
 
     def ready():  # the Menu the pane's screen ends with, while it is want
@@ -388,9 +388,9 @@ def press(pane, name, choice, check, recipient=None, account=None):
         if d.get("recipient") and menu.recipient != recipient:
             return (f"its {menu.name} dialog copies it to {menu.recipient}, not {recipient}, which the human was asked "
                     "about; no key")
-        if d.get("recipient") and (login := logged_in(account)) != recipient:
-            return (f"{short(account)} is logged in as {login or 'no one cos can read'}, not {recipient}, which the human "
-                    "was asked about; no key")
+        if not key and d.get("recipient") and (login := logged_in(account)) != recipient:  # a pick: how a copy goes
+            return (f"{short(account)} is logged in as {login or 'no one cos can read'}, not {recipient}, which the "
+                    "human was asked about; no key")
         if key:  # a character is typed (rex send), a longer name is a key's (rex send-key)
             (restart.rex_send if len(key) == 1 else restart.rex_key)(pane, key)
         elif menu.at == pick:
