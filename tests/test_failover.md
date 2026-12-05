@@ -18,20 +18,17 @@ each error record verbatim,
 and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
 It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
-the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks;
+the pane model draws a dialog as its capture shows it, with `❯` and a space on its cursor row at the dialog's indent, moves that row on Down and Up, and records each row Enter picks;
 when the test says so, it draws other lines above the dialog (an earlier menu), its heading wrapped, or another login than the capture's in the copy row or the confirmation.
 It also holds the whole screens Claude Code 2.1.337 drew in a probe pane resumed on a transcript another account owns, verbatim, each dialog indented 2 columns (a row off its cursor 4) above its footer.
 They are the copy dialog on `Exit Claude Code` (`copy-dialog.probe-2.1.337.txt`) and on its Copy row (`copy-dialog-on-copy.probe-2.1.337.txt`), then its confirmation just opened, with no cursor row (`copy-confirm-unarmed.probe-2.1.337.txt`), and armed on `Go Back` (`copy-confirm.probe-2.1.337.txt`).
-When the test says so,
-the confirmation draws no `❯` on its cursor row,
-as its capture shows,
-every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too),
-`rex-agents` lists a resumed lead's pane only from a later pass,
-and its reply to a resume is lost to a timeout though the lead launched.
+It draws the copy dialog and its confirmation from the probe's screens, as Claude Code 2.1.337 opens them: the copy dialog on `Exit Claude Code`, the confirmation on `Go Back` with no `❯` for its first 0.5 s (longer when the test says so).
+While either shows, the process's registry entry is the probe's, `registry-dialog.probe-2.1.337.json` (status `waiting`, waiting for `dialog open`), with its pid and the conversation it resumed.
+When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
 `ledger ask` prints the item it filed, #41 for the first and one more for each after it, and a stub call whose arguments hold the test's `STUB_FAIL` fails.
-Enter on `Go Back` in the confirmation shows the copy dialog again, its cursor on the Copy row.
+Enter on `Go Back` in the confirmation shows the copy dialog again, its cursor on `Exit Claude Code`.
 Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
 the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
@@ -97,6 +94,8 @@ a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.
 Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
+The pane model draws each probe screen byte for byte: the copy dialog on `Exit Claude Code` and on its Copy row, the confirmation just opened and then armed on `Go Back`, and after `Go Back` the copy dialog on `Exit Claude Code` again, which Claude Code's capture after it is too.
+On those screens a copy gets Down on `Exit Claude Code`, Down, Enter on the Copy row, no key on the unarmed confirmation, then Up on `Go Back` and Enter, and moves, the ask filed on the probe's registry entry with the process's pid and the conversation moved.
 A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<the hash of its id, both accounts, its cap's uuid and its login> --option wait:... --option copy:...`,
 the text naming it,
 its task,
@@ -112,7 +111,7 @@ once the human approves with `copy` (a decision and its answer in `events.jsonl`
 the next pass sends Down,
 Down and Enter,
 picking `Copy to juan@corgea.com and continue`,
-then Enter on `Continue`,
+then Up from `Go Back` and Enter on `Continue`,
 and only then says moved,
 sets `account=` and writes the `failover:` line,
 answering nothing,
@@ -149,9 +148,9 @@ One the human copies by hand in its pane after that is still moved, and leaves `
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.
 A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads, the next pass files the ask, naming the PR.
 One whose task the chief gives, with another PR, to another lead while that PR is looked up gets no ask, its task read again just before the ask: the pass says it is dropped, its task having changed hands, and it leaves `pending` with no key.
-A lead whose confirmation's heading wraps below a composer an earlier screen left, two rules and a prompt, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
-A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Enter on `Continue` and is moved.
-A wait on the confirmation, which a human opened by hand, sends Down and Enter on `Go Back`, then Up, Up and Enter on `Exit Claude Code`, and holds it.
+A lead whose unarmed confirmation has its heading wrap below a composer an earlier screen left is not moved, its top border starting its line: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
+A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Up from `Go Back` and Enter on `Continue` and is moved.
+A wait on the confirmation, which a human opened by hand, reads it unarmed first with no key, then sends Enter on `Go Back` on the probe's armed screen and Enter on `Exit Claude Code` on its copy dialog, and holds it.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.
@@ -165,11 +164,7 @@ a bare approve picks `Exit Claude Code`.
 With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
 A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
 A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process pinned then, so once its pid runs another process the human's copy sends no key and it is left alone; one whose process ps cannot read when its pane is first listed gets no ask until it can.
-A confirmation drawn with its rows but no `❯` gets no key after the Copy row's Enter: the pass says it shows no cursor row, the human gets one pop-up naming the lead, its ledger and its pane and asking them to pick `Continue` there, and it stays pending;
-the next pass sends no key and pops up nothing;
-once the human picks `Continue` in its pane, the pass after moves it.
-One whose confirmation, drawn so, names another login than the ask gets no such pop-up.
-A wait on a confirmation drawn so, which the human opened by hand, gets no key and one pop-up naming its pane and asking the human to pick `Go Back` there; once they do, the next pass sends Up, Up and Enter on `Exit Claude Code` and holds it.
+A confirmation still drawn with no `❯` after `failover.ARM_READS` reads gets no key after the Copy row's Enter: the pass says it shows no cursor row, nothing pops up, and it stays pending; once it shows its cursor, the next pass sends Up and Enter on `Continue` and moves it.
 A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
