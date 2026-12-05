@@ -82,13 +82,13 @@ A chief that died with the machine stays down while its ledger has no task activ
 The asker pass runs against `tests/test_side.py`'s stateful fake Rex, with `chief.json` and `asker.json` on disk and `restart.alive` and the asker's `ps` read patched; every other test sees the asker running.
 A chief whose recorded process runs in a Rex pane Rex has,
 with its asker down,
-gets one asker pane on the second pass that sees it so: `rex split -b <the side pane> --split=below --ratio 50 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env CLAUDE_CONFIG_DIR=<chief.json's config> LEDGER_DIR=<ledger> cos asker`,
+gets one asker pane on the second pass that sees it so: `rex split -b <the side pane> --split=below --ratio 50 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<its state root> LEDGER_DIR=<ledger> cos asker`,
 its try in `asker-revives.json`;
 while that pane runs and the asker has not recorded itself, the next pass reuses it and opens no second one;
 a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with `env -u CLAUDE_CONFIG_DIR`.
 An `asker.json` that records a `config` wins over `chief.json`'s: a Codex chief's asker that ran on `/cfg-work` reopens there, and one that ran on the default account (`config: null`) reopens with `env -u CLAUDE_CONFIG_DIR` though `chief.json` records `/cfg`.
 With two live chief processes, the first outside Rex or in a pane Rex no longer has, the asker opens beside the second's pane.
 Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.
-An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env CLAUDE_CONFIG_DIR=... LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.
+An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env CLAUDE_CONFIG_DIR=... COS_STATE=... LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.
 A stop from before the machine booted is lifted: the asker, first seen down since the boot, waits the grace again, then reopens.
 With `auto_chief_revive: off` in `machine.json`, a live chief's asker that is down still gets one pane on the second pass.
