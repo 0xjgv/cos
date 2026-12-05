@@ -185,14 +185,15 @@ def plan(r, kind, t0):
     return f"told its {inc['rung']} {prstate.ago(t0 - inc['delivered'])} ago"
 
 
-def subscribe(t, url, conv, live):
-    """PR.subscribe for t's lead, as its push would have, after any session already there."""
+def subscribe(t, url, conv, live, take=False):
+    """PR.subscribe for t's lead, as its push would have: after any session already there, else, with take, as the
+    owner of its wakes."""
     f = t.get("fields") or {}
     address, worktree, mine = effects.conversation_address(conv), f.get("worktree") or "", effects.lead_panes(t, live)[1]
     sub = {"conv": conv, "address": address if isinstance(address, str) else "", "worktree": worktree, "via": "ledger",
            "person": person(), "pane": mine[0]["block"] if len(mine) == 1 else "",
            "cwd": os.path.realpath(worktree) if worktree else ""}
-    ingress.send("PR", url, "subscribe", {"sub": sub, "take": False})
+    ingress.send("PR", url, "subscribe", {"sub": sub, "take": take})
 
 
 def follow(ledger, tasks, live, recs, save, items, auto):

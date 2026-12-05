@@ -1605,6 +1605,11 @@ then Enter on `Continue` in the confirmation,
 and once the session runs there,
 as the new conversation Claude Code branches it into,
 records the move as above.
+A lead's task then follows that conversation: its `lead_conversation` becomes the one its rex-agents record names (`identities.remember_worker`, as `cos start` records it, with `owner` untouched),
+so `cos close` and `cos revive` find it,
+and for a task with a PR that conversation takes the PR's wakes (`PR.subscribe` with `take`) from the one it left (`PR.decline`),
+so its WAKEs and the PR's end notice reach it;
+a refusal from Restate is named in the pass.
 Any other decision picks `Exit Claude Code`: the session stays closed, and `cos revive --auto` resumes it on the account it left once that resets, a lead by its task's `held_until=<reset>` (with `account=` the account it left), a chief by `held` in its `chief.json` (see Revive on demand).
 Each key goes only once a fresh read of the pane shows that dialog with its cursor on a row cos knows, and only to the Claude Code process the ask is about; cos never picks `Change login`.
 A session that runs on its new account with no dialog (you answered in its pane) is moved, one whose pane runs no Claude Code any more is left alone, and an ask still open once none of its sessions waits is answered with what cos did.

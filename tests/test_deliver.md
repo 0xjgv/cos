@@ -49,6 +49,13 @@ a watcher, a todo task, a done or dropped one whose worktree is gone, or another
 a done or dropped task whose worktree is still there `failed`, one `ledger ask - ... --to driver` naming how to reopen and close it;
 an unreadable ledger skipped when a later one holds the task;
 a Codex lead found by its rex-agents record closed like a Claude one;
+a lead `cos failover` copied,
+its rex-agents record on the conversation Claude Code continues it in: a close from the conversation it left,
+while its task still names that one,
+refused as an unverified worker with one item to the driver,
+and,
+once its task's `lead_conversation` names the new one as the move sets it,
+a close from the new one running `cos close`;
 the verified lead task found past an earlier ledger's same-named one;
 a delivered or failed close given again for the same end without acting, a later end acting afresh;
 a rex-agents worker of another ledger,

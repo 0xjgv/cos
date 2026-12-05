@@ -1036,6 +1036,8 @@ HELP = (
             "asker is down or capped: copy picks `Copy to ... and continue` and `Continue` for exactly the sessions "
             "named, any other decision `Exit Claude Code`, and `cos revive --auto` resumes it on the account it left at "
             "its reset (a lead's held_until, a chief's chief.json held); `Change login` is never picked",
+            "a copied lead's task takes the conversation its rex-agents record names (lead_conversation), and that "
+            "conversation its PR's wakes (PR.subscribe with take, PR.decline for the one it left)",
             "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
             "checked first, and a fresh one opens beside its chief on the next account: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "

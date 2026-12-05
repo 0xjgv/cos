@@ -493,6 +493,27 @@ class Deliver(unittest.TestCase):
             reply, calls, _ = self.close(id=f"c-{i}", conv=conv)
             self.assertEqual((reply["result"], [c["argv"] for c in calls]), ("delivered", [["a"]]), kind)
 
+    def test_a_lead_failover_copied_is_closed_as_the_conversation_it_continues_in(self):
+        # cos failover copied it to another account: Claude Code continues it as a new conversation, which rex-agents
+        # records.
+        branched = "claude-code:33333333-2222-4333-8444-555555555555"
+        self.record(id=branched.split(":")[1], env=[f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=a"])
+        lead = {"id": "a", "lead": "lead-a", "state": "review",
+                "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}
+        self.world({"boards": self.ledgers(L1=[lead])})
+        # Its task still naming the conversation it left, a close from that one would stop another: refused.
+        reply, calls, _ = self.close(id="c-1")
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("failed", ["ledger"]))
+        self.assertIn(f"the rex-agents worker lead-a is not verified as {CONV} on this task", reply["why"])
+        # The move's identities.remember_worker set lead_conversation to it, and PR.subscribe with take gave it the
+        # PR's wakes, so its end notice and its close come from it: cos close runs.
+        lead["fields"]["lead_conversation"] = branched
+        self.world({"boards": {"L1": {"tasks": [lead]}}})
+        reply, calls, err = self.close(id="c-2", conv=branched)
+        self.assertEqual((reply["result"], [(c["argv"], c["ledger"]) for c in calls]),
+                         ("delivered", [(["a"], str(self.state / "L1"))]))
+        self.assertIn(f"c-2 {branched}: delivered: closed a: done", err)
+
     def test_a_worker_cos_close_would_stop_that_is_another_tasks_goes_to_the_driver_unclosed(self):
         lead = {"id": "a", "lead": "lead-a", "state": "review",
                 "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}

@@ -91,6 +91,14 @@ A lead the human copied in its own pane runs there with no dialog: it is moved w
 A pane whose Claude Code has another start than the one asked about gets no key.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
 a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.
+A lead whose task has a PR and a worktree,
+copied on the human's approve,
+its rex-agents record then naming the branched conversation: the pass sets its task's `lead_conversation` to that one (`ledger set t1 --as directory --if ... lead_conversation=<new> lead_profile=`),
+never its owner,
+sends `PR.subscribe` for it with `take: true` and its address,
+then `PR.decline` for the conversation it left,
+and says its task and the PR's wakes follow it;
+with Restate refusing, the pass says the PR's wakes may still go to the old conversation, and why.
 Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked.
 Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.

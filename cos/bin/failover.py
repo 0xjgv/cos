@@ -25,7 +25,8 @@ cos revive --auto resumes it on the account it left once that resets (held_until
 chief.json). Each key goes only once a fresh read shows that dialog with its cursor on a row DIALOGS names, and only
 to the process the human was asked about; "Change login" is never picked. A session that runs there with no dialog
 (the human answered in its pane) is moved; one whose pane runs no Claude Code is left alone. An ask still open once
-none of its sessions waits is answered with what cos did.
+none of its sessions waits is answered with what cos did. A moved lead's task follows the conversation its rex-agents
+record names, and that conversation takes its PR's wakes (rebind).
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
 the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null, "pending":
@@ -50,9 +51,12 @@ import deliver
 import effects
 import ideas
 import identities
+import ingress
 import leadpane
+import prstate
 import restart
 import revive
+import watchdog
 from revive import now, popup
 
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
@@ -258,10 +262,10 @@ def reach(ledger, n, caps):
           f"copy them (ask #{n}); its asker {'is down' if not up else 'is capped too'}, so answer it in cos queue.")
 
 
-def finish(p, reg, moved):
+def finish(p, reg, moved, t):
     """p's move, confirmed: it runs on p["to"] as its registry reg says. A copied cap its transcript still ends with
-    (a copy continues as a new conversation) is the one it moved for; a lead's task gets account=<to> and a failover:
-    line."""
+    (a copy continues as a new conversation) is the one it moved for; a lead's task t gets account=<to> and a
+    failover: line, and follows its conversation (rebind)."""
     src, dst = short(p["src"]), short(p["to"])
     got = last_limit(restart.transcript(reg["pid"], str(home(p["to"]))))
     if got and got[0] == "cap":
@@ -272,6 +276,32 @@ def finish(p, reg, moved):
         effects.run("ledger", "say", p["task"], "--as", "failover",
                     f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
     print(f"{p['name']}: moved from {src} to {dst}")
+    said = p["kind"] == "lead" and t and rebind(p["ledger"], t)
+    if said:
+        print(f"{p['name']}: {said}")
+
+
+def rebind(ledger, t):
+    """The moved lead's task t follows its session, which a copy continues as a new conversation: its
+    lead_conversation becomes the one its rex-agents record names (identities.remember_worker, as cos start records
+    it), so cos close and cos revive find it; then, for a task with a PR, that conversation takes the PR's wakes
+    (PR.subscribe with take) from the one it left (PR.decline). What it did or why it failed, None when the
+    conversation is the same."""
+    old, new = t["fields"].get("lead_conversation"), identities.task_worker(ledger, t)[0]
+    if not new or new == old:
+        return None
+    if not identities.remember_worker(ledger, t):
+        return f"its task still names {old}: ledger set lead_conversation={new} failed"
+    url = prstate.pr_key(t["fields"].get("pr"))
+    if not url:
+        return f"its task follows it to {new}"
+    try:
+        watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
+        if old:
+            ingress.send("PR", url, "decline", {"conv": old})
+    except ingress.Error as exc:
+        return f"its task follows it to {new}, but {url}'s wakes may still go to {old}: {exc}"
+    return f"its task and {url}'s wakes follow it to {new}"
 
 
 def hold(p):
@@ -327,7 +357,7 @@ def settle(pending, moved, caps, save):
             got = restart.until(lambda: shows(p, "running", "gone"), restart.START_S) or landing(p)
         did = None
         if got and got[0] == "running":
-            finish(p, got[1], moved)
+            finish(p, got[1], moved, t)
             did = f"{p['name']} runs on {short(p['to'])}"
         elif got and got[0] == "gone" and choice == "wait":
             why = hold(p)

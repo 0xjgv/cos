@@ -896,6 +896,51 @@ class Copy(World):
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
 
+    def copied(self, send):
+        """lead-1, whose task has a PR and a worktree, copied on the human's approve, with ingress.send as send: once
+        the copy runs, its rex-agents record names the branched conversation, as rex-agents rewrites it. (the old
+        conversation, the new, the PR, the pass's output)."""
+        wt, pr = self.tmp / "wt", "https://github.com/o/r/pull/7"
+        wt.mkdir()
+        c = self.lead(1)
+        self.tasks[0]["fields"].update(worktree=str(wt), pr=pr)
+        self.run_main("--auto")
+        new = f"claude-code:{sid(501)}"  # Continue branches it: its id plus 500
+        record = self.tmp / "xdg" / "rex-agents" / "workers" / identities.owner_hash(CHIEF) / "lead-1.json"
+        record.parent.mkdir(parents=True)
+        record.write_text(json.dumps({"kind": "claude", "id": sid(501), "cwd": str(wt),
+                                      "env": [f"LEDGER_DIR={self.ledger}", "LEDGER_AS=t1"]}))
+        self.decide("approve", "copy")
+        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "xdg")}), \
+                mock.patch.object(effects, "conversation_address", lambda conv: f"lp/s-{conv}"), \
+                mock.patch.object(failover.watchdog, "person", lambda: "juan"), \
+                mock.patch.object(failover.ingress, "send", send):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").sid, sid(501))
+        return f"claude-code:{c.sid}", new, pr, out
+
+    def test_a_copied_lead_s_task_and_pr_wakes_follow_its_branched_conversation(self):
+        sent = []
+        old, new, pr, out = self.copied(lambda *a, **k: sent.append(a))
+        self.assertIn(f"lead-1: its task and {pr}'s wakes follow it to {new}", out)
+        self.assertIn(["ledger", "set", "t1", "--as", "directory", "--if", "lead=lead-1", "--if", f"owner={CHIEF}",
+                       "--if", f"lead_conversation={old}", "--if", f"worktree={self.tmp / 'wt'}",
+                       f"lead_conversation={new}", "lead_profile="], self.ledger_calls())
+        self.assertEqual([a[:3] for a in sent], [("PR", pr, "subscribe"), ("PR", pr, "decline")])
+        subscribe, decline = sent
+        self.assertEqual((subscribe[3]["take"], subscribe[3]["sub"]["conv"], subscribe[3]["sub"]["address"]),
+                         (True, new, f"lp/s-{new}"))
+        self.assertEqual(decline[3], {"conv": old})
+        self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
+                          if a.startswith("owner=") and c[i - 1] != "--if"], [], "its owner stays")
+
+    def test_a_restate_that_refuses_the_rebind_is_named_in_the_pass(self):
+        def send(*a, **k):
+            raise failover.ingress.Error("POST http://localhost:8080: refused")
+        _, new, pr, out = self.copied(send)
+        self.assertIn(f"lead-1: its task follows it to {new}, but {pr}'s wakes may still go to ", out)
+        self.assertIn("refused", out)
+
 
 class Askers(World):
     """A ledger's asker on the capped default account, in its Rex pane beside a chief on ~/.claude-work: asker.json
