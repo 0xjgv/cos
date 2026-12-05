@@ -559,6 +559,15 @@ class Leads(World):
         self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1", "lead-2"])
         self.assertIn("lead-2: moved from default to ~/.claude-work", out)
 
+    def test_a_receipt_that_names_no_account_holds_back_its_own_session_alone(self):
+        a, b = self.lead(1), self.lead(2)  # b's transcript ends with the same cap record, a fork's
+        path = self.state / ".sessions" / "failover.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"moved": {a.sid: [CAP, RESET]}}))  # as cos wrote it before it kept the account
+        _, out = self.run_main("--auto")
+        self.assertEqual(([x["argv"][3] for x in self.calls("rex-agents")], a.keys), (["lead-2"], []))
+        self.assertIn("lead-2: moved from default to ~/.claude-work", out)
+
     def test_many_capped_at_once_each_move_once_to_the_same_account_across_two_passes(self):
         self.lead(1)
         self.with_reset(self.lead(2), uuid="cap-2")

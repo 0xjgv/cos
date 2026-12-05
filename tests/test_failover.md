@@ -53,6 +53,7 @@ with an earlier usage menu drawn above a copy dialog whose cursor is on `Change 
 with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, its cursor row and its login, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
 a lead left on the capped account whose transcript ends with the cap record another moved for, a fork that shares it, moves once idle;
+so does one beside a receipt in `failover.json` that names no account (`[uuid, reset]`, as cos wrote it before it kept the account), which holds back its own session alone;
 three capped at once, each with its own cap record, one busy, each move once to the same account across two passes, while the two moved first read their copied cap and it counts for neither account;
 with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
 a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;

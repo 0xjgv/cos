@@ -87,7 +87,7 @@ session id before its move: {kind, name, ledger, task, lead, owner, to, pid and 
 confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known
 by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account
 can carry the same reset. One cos moved a session for counts again only on the account it hit, for another session
-there, a fork that shares its record (acted)."""
+there, a fork that shares its record (acted); one whose record names no account counts again for every other session."""
 import collections
 import fcntl
 import hashlib
@@ -768,8 +768,8 @@ def acted(moved, s, uuid):
     """Whether the cap record uuid that s's transcript ends with is one cos moved a session for: s itself, or another
     from another account than s's, since a copy's branch, a new conversation, ends with the cap it copied, which is not
     its new account's. A session on the account the cap hit, a fork that shares its record, keeps it. A record that
-    names no account (one cos wrote before it kept the account) holds the cap everywhere."""
-    return any(m[0] == uuid and (sid == s["sid"] or m[2:] != [s["account"]]) for sid, m in moved.items())
+    names no account (one cos wrote before it kept the account) holds the cap for its own session alone."""
+    return any(m[0] == uuid and (sid == s["sid"] or len(m) > 2 and m[2] != s["account"]) for sid, m in moved.items())
 
 
 def accounts():
