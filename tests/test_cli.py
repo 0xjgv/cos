@@ -616,7 +616,7 @@ class DoctorTests(unittest.TestCase):
                                 "(load 3.0 on 12 cores)")):
             with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
                     mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
-                [(key, (target, text, evidence))] = cli._pr_problems().items()
+                [(key, (target, text, evidence))] = cli._pr_problems()[0].items()
             self.assertEqual((key, target, evidence), ("poller-lag", "cos", None))
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
@@ -660,6 +660,28 @@ class DoctorTests(unittest.TestCase):
         chiefs = want.split("; lead t212's pane")[0] + "; no lead, the chief owns it; do: merge main in and resolve " \
             "the conflicts, then push"
         self.assertIn(chiefs, self.problems(self.doctor()))
+
+    def test_prs_whose_ci_github_never_started_are_one_pop_up_per_owner_until_it_clears(self):
+        """Thumper's billing block: every open PR of the owner reads CI BLOCKED; the human gets one alarm."""
+        self.cos_chief()
+        urls = [f"https://github.com/0xjgv/thumper-v0/pull/{n}" for n in (128, 129)] + [PR212]
+        blocked = {"rollup": "BLOCKED", "pass": 0, "failed": [], "pending": [],
+                   "blocked": [{"name": "Thumper CLI scan", "url": "", "why": "billing"}]}
+        for n, url in enumerate(urls + urls[:1]):  # two tasks on one PR count it once
+            self.task("cos-b", f"t{n}", pr=url)
+        self.prs({url: {"last": pr_read(url, 60, checks=blocked)} for url in urls[:2]}
+                 | {PR212: {"last": pr_read(PR212, 60)}})
+        for _ in range(2):
+            got = self.doctor("--alert")
+            [line] = got.stdout.splitlines()
+            self.assertTrue(line.startswith("PROBLEM GitHub Actions starts no job on 0xjgv's PRs (CI blocked: billing"),
+                            line)
+            self.assertIn(f"2 open PRs read it, first {urls[0]};", line)
+        self.assertEqual(len(self.pops()), 1, "one pop-up for the owner, not one per PR or per run")
+        self.assertEqual((self.alerted(), self.inbox()), (["ci-blocked:0xjgv"], []), "the human's, no chief's item")
+        self.assertIn(line, self.doctor().stdout)
+        self.prs({url: {"last": pr_read(url, 60)} for url in urls})
+        self.assertEqual((self.doctor("--alert").stdout, self.alerted()), ("", []), "billing fixed: the alarm clears")
 
     def test_a_stuck_pr_whose_lead_waits_on_a_teammate_under_an_hour_is_not_filed(self):
         """login's lead, ana, sits in a `cos teammate ask` of the reviewer; the task ana, the chief's own, does not."""
