@@ -139,7 +139,7 @@ class Delta:
                     for name, line in self.seen.items() if name.startswith(f"{kind}:") and name not in self.lines
                     and not (kind == "task" and line.startswith("ended: "))]
             if gone:
-                print(f"no longer open since {since}: {', '.join(gone)}")
+                print(f"no longer open: {', '.join(gone)}")
             tasks, asked = self.same["task"], self.same["request"]
             print(f"{tasks} task{'s' * (tasks != 1)} and {asked} request{'s' * (asked != 1)} unchanged since {since}")
         try:
@@ -148,7 +148,7 @@ class Delta:
             return
         # A kind this read could not reach keeps its ids, with a line no row prints, so each prints again and one that
         # closed meanwhile is still named.
-        self.lines.update({name: line if line.startswith("ended: ") else UNREAD for name, line in self.seen.items()
+        self.lines.update({name: line if name.startswith("task:") and line.startswith("ended: ") else UNREAD for name, line in self.seen.items()
                            if name.split(":", 1)[0] not in self.reached and name not in self.lines})
         # shortcut: a conversation's cursor outlives it; prune board-cursor/ by age if the folder grows.
         tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}.tmp")

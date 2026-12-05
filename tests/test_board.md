@@ -40,7 +40,7 @@ and with Restate down no Rex call;
 a read with nothing changed the header lines, needs the human in full and `<n> tasks and <m> requests unchanged since <HH:MM>Z`, the time its cursor (`<ledger>/board-cursor/<hash>.json`) recorded;
 a task whose PR changed and a new request, each under its group or owner heading;
 a branch (`cache/10m` to `cache/20m`) and a request title (`30d` to `7d`) that changed only in a number and unit, since a row compares as printed;
-a no-PR task and a request that closed named once on `no longer open since <HH:MM>Z: <task>, <request>`, a task whose PR merged not named there, nor when its merge leaves the 24h window;
+a no-PR task and a request that closed named once on `no longer open: <task>, <request>`, a task whose PR merged not named there, nor when its merge leaves the 24h window;
 a task whose PR merged once under `merged or closed in the last 24h:`, then counted;
 another conversation's first read the whole board, leaving the first conversation's cursor as it was;
 with Rex down the requests and the count, exit 1, and no task named as no longer open, so the next read prints every open task's row again and names a task that ended meanwhile;

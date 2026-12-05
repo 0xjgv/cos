@@ -147,7 +147,8 @@ Keep: each open ask for the human; the action in flight, with its ids; every tas
 URL), branch and SHA it names, each with a few words on its state; each correction the human gave in this \
 conversation, in their words.
 Drop: brief text, the chief's terms and standing rules, memory notes, board and inbox listings, file contents, and \
-the output of any command the chief can run again (cos board, ledger inbox, cos pr, git, gh).
+the output of any command the chief can run again (cos board, ledger inbox, cos pr, git, gh). List each user message \
+in one line naming its ids; quote only the human's corrections.
 End with one line: after this summary, run `cos board` and `ledger inbox` before you act."""
 
 

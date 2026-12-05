@@ -526,7 +526,7 @@ class Board(unittest.TestCase):
         needs = board[:board.index("leads stuck:")]
         self.assertEqual(self.delta("c-1").stdout.splitlines(), needs + [
             "merged or closed in the last 24h:", f"  m [#7 PR 7]({URL.format(7)}) merged",
-            f"no longer open since {since}: d, {docs}", f"6 tasks and 1 request unchanged since {since}"])
+            f"no longer open: d, {docs}", f"6 tasks and 1 request unchanged since {since}"])
         since = self.since("c-1")
         self.assertEqual(self.delta("c-1").stdout.splitlines(),
                          needs + [f"7 tasks and 1 request unchanged since {since}"])
@@ -591,7 +591,7 @@ class Board(unittest.TestCase):
         board, since = self.plain(), self.since("c-1")
         self.assertEqual(self.delta("c-1").stdout.splitlines(),
                          board[:board.index("merged or closed in the last 24h:")] + [
-                             f"no longer open since {since}: d", f"1 task and 1 request unchanged since {since}"])
+                             f"no longer open: d", f"1 task and 1 request unchanged since {since}"])
 
     def test_delta_keeps_a_cursor_per_ledger_and_prints_the_whole_board_when_it_keeps_none(self):
         self.restate()

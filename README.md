@@ -982,7 +982,7 @@ A lead whose `cos teammate ask` started under an hour ago shows `waiting on <tea
 **Delta.** `cos board --delta` is a chief's wake read.
 It prints the header lines and needs the human in full, then only the other rows that are new or changed since this conversation's last `--delta` read, each under its group or owner heading.
 So a PR that merged or closed prints once, not for a day.
-A task or request the last read showed that is gone now (done, dropped, or ended with no PR) is named once, on one line: `no longer open since <HH:MM>Z: <id>, <id>`, tasks first; a read that could not reach a kind's rows (Restate or Rex down) names none of that kind.
+A task or request the last read showed that is gone now (done, dropped, or ended with no PR) is named once, on one line: `no longer open: <id>, <id>`, tasks first; a read that could not reach a kind's rows (Restate or Rex down) names none of that kind.
 It ends with one line: `<n> tasks and <m> requests unchanged since <HH:MM>Z`.
 A row is unchanged when its group (a request's owner) and its line are.
 Its one write is the conversation's cursor,
