@@ -513,23 +513,24 @@ def reach(ledger, n, caps):
 
 def finish(sid, p, reg, t, rebinds, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
-    has the lead and owner it had at its move gets, the first time, p["conv"] pinned to the conversation reg names and a
-    rebind to it first (follow), when that is another than sid or its rex-agents record names another, both saved
-    (save) before any ledger write, so no failed write below holds it back, and no retry of that write, nor a pass after
-    one that died in it, rebinds it to a conversation its process ran since; then account=<to>, written only while the
-    task has them, and a failover: line. One whose task changed hands is moved with its task as it was. Its pane and
-    registry are read again last (landing), since the ledger work can outlast what they showed: moved only while it
-    still runs there. (what cos did, whether a write failed) as step gives it: what cos did once moved, else None, having
-    said why it waits: the account write failed, or it no longer runs there (its process reopened a dialog, say), and
-    the next pass tries again."""
+    has the lead and owner it had at its move gets, the first time since the human's last decision on it was spent,
+    p["conv"] pinned to the conversation reg names and a rebind to it first (follow), in place of any an earlier copy
+    left, when that is another than sid or its rex-agents record names another, both saved (save) before any ledger
+    write, so no failed write below holds it back, and no retry of that write, nor a pass after one that died in it,
+    rebinds it to a conversation its process ran since; then account=<to>, written only while the task has them, and a
+    failover: line. One whose task changed hands is moved with its task as it was. Its pane and registry are read again
+    last (landing), since the ledger work can outlast what they showed: moved only while it still runs there. (what cos
+    did, whether a write failed) as step gives it: what cos did once moved, else None, having said why it waits: the
+    account write failed, or it no longer runs there (its process reopened a dialog, say), and the next pass tries
+    again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
     if p["kind"] == "lead" and not gone:
-        if not p["conv"]:  # pinned once: no retry below rebinds to a conversation its process ran since
+        if not p["conv"]:  # pinned once per decision: no retry below rebinds to a conversation its process ran since
             conv = p["conv"] = f"claude-code:{reg['sessionId']}"
             if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
-                rebinds.setdefault(sid, dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False))
+                rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
             save()  # the pin with its rebind, before the first ledger write below
         env = dict(os.environ, LEDGER_DIR=p["ledger"])
         ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
@@ -751,7 +752,7 @@ def step(sid, p, boards, asks, done, rebinds, save):
         again, p["refiled"], closed = p["n"], True, False
         retire(p)
     if choice and got and got[0] in ("dialog", "gone"):  # acted on now, so spent: no later pass acts on it again
-        p["spent"] = {"n": p["n"], "choice": choice}
+        p["spent"], p["conv"] = {"n": p["n"], "choice": choice}, None  # a copy it makes gets a pin of its own
         retire(p)
         save()  # before any key: a pass that dies from here on leaves no decision to act on twice
     if choice and menu:

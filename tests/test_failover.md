@@ -27,7 +27,9 @@ It draws the copy dialog and its confirmation from the probe's screens, as Claud
 While either shows, the process's registry entry is the probe's, `registry-dialog.probe-2.1.337.json` (status `waiting`, waiting for `dialog open`), with its pid and the conversation it resumed.
 When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
-Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
+Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation, each copy's its own, whose transcript is a copy of the old one;
+Enter on `Exit Claude Code` ends it;
+a row cos must never pick (`Change login`, `Add funds`) is only recorded.
 `ledger ask` prints the item it filed, #41 for the first and one more for each after it, and a stub call whose arguments hold the test's `STUB_FAIL` fails.
 Enter on `Go Back` in the confirmation shows the copy dialog again, its cursor on `Exit Claude Code`.
 As Claude Code 2.1.337 took keys in a probe pane, Esc on the copy dialog ends it from any row, Esc on the confirmation, armed or not, shows the copy dialog again on `Exit Claude Code`, and a character typed on either confirms nothing and puts the cursor back on the row the dialog opens on.
@@ -230,6 +232,11 @@ So is one whose task changes hands while its PR is looked up for the take, the t
 An `account=` the ledger refuses holds back neither the rebind nor its PR take, which run in the same pass, and the next pass moves it with nothing left over.
 Once that rebind is done, a retry of `account=` after the process resumed another task's conversation, which rex-agents then records, moves it with no rebind, no PR take and no `lead_conversation` for that conversation.
 A pass that dies right after the ledger takes `account=` has already saved the copy's conversation and its rebind, so once the process resumes another task's conversation, which rex-agents records, the next pass moves it with no PR take, no rebind and no `lead_conversation` for that conversation.
+A second copy the human approves,
+after the first copy's `account=` failed while its rebind waited on rex-agents and its process reopened the conversation moved,
+gets its own conversation pinned and its own rebind in place of the first's,
+which a pass that died before reading it left in `failover.json`: the task's `lead_conversation` and the PR's wakes go to the second copy,
+and `lead_conversation` is never set to the first.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.

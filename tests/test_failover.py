@@ -270,9 +270,9 @@ class Claude:
             self.show("copy-confirm")
         elif picked == "Go Back":
             self.show("copy-dialog")
-        elif picked == "Continue":  # a branched session under a new id, its history copied, on the account it runs
+        elif picked == "Continue":  # a branched session under a new id, each copy's its own, its history copied there
             self.registered = self.sid if self.w.lag else None
-            self.dialog, self.sid = None, sid(int(self.sid[-12:]) + 500)
+            self.dialog, self.sid = None, sid(int(self.sid[-12:]) + 500 * self.picked.count("Continue"))
             branch = self.w.config(self.account) / "projects" / SLUG / f"{self.sid}.jsonl"
             shutil.copyfile(self.log, branch)
             self.log = branch
@@ -2656,6 +2656,34 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
         self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and no rebind")
+
+    def test_a_second_copy_approved_after_an_account_write_failed_takes_the_task_and_pr_to_its_own_branch(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        self.worker(sid(1))  # rex-agents has not rewritten its record: the first copy's rebind waits on it
+        self.decide("approve", "copy")
+        os.environ["STUB_FAIL"] = "account="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its rex-agents record names {self.OLD}", out)
+        new = self.now_on("lead-1")
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        with mock.patch.object(failover, "follow", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")  # it files ask #42, then dies before it reads the first copy's rebind
+        self.assertEqual((self.state_file()["pending"][c.sid]["n"], list(self.state_file()["rebind"])), (42, [c.sid]))
+        second = f"claude-code:{sid(1001)}"
+        self.worker(sid(1001))
+        self.decide("approve", "copy", n=42)
+        _, out = self.run_main("--auto")
+        self.assertEqual(f"claude-code:{new.sid}", second)
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
+                          if a.startswith("lead_conversation=") and c[i - 1] != "--if"],
+                         [f"lead_conversation={second}"], "never the first copy's")
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
 
     def test_a_moved_lead_s_rebind_lets_its_pr_s_end_close_its_task(self):
         """failover's rebind chained into deliver's close path: the PR's end notice goes to its owner, and cos close
