@@ -25,14 +25,18 @@ cos revive --auto resumes it on the account it left once that resets (held_until
 chief.json). Each key goes only once a fresh read shows that dialog with its cursor on a row DIALOGS names, and only
 to the process the human was asked about; "Change login" is never picked. A session that runs there with no dialog
 (the human answered in its pane) is moved; one whose pane runs no Claude Code is left alone. An ask still open once
-none of its sessions waits is answered with what cos did. A moved lead's task follows the conversation its rex-agents
-record names, and that conversation takes its PR's wakes (rebind).
+none of its sessions waits is answered with what cos did. A moved lead that a copy continues as a new conversation
+(its pane's Claude Code registers another session id) has its task follow that conversation (rebind): once its
+rex-agents record names it too, it takes the PR's wakes and becomes the task's lead_conversation. Until then each pass
+tries again, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of
 the cap record it moved for, its resets_at]}, "alerted": the earliest reset last popped up, or null, "pending":
 {session id: {kind, name, ledger, task (null for a chief), pane, pid and start (the Claude Code its pane ran when it
-landed, null for none), src and to (the accounts), at (the reset), uuid (the cap's), n (its ask, null before one)}}}:
-the uuid, since a fresh cap on the new account can carry the same reset as the copied one."""
+landed, null for none), src and to (the accounts), at (the reset), uuid (the cap's), n (its ask, null before one)}},
+"rebind": {the moved lead's session id before its move: {name, ledger, task, conv (claude-code:<the registry
+sessionId of the Claude Code its pane runs since>), since (when its move was confirmed)}}}: the uuid, since a fresh cap
+on the new account can carry the same reset as the copied one."""
 import fcntl
 import hashlib
 import json
@@ -80,6 +84,7 @@ COPY_KEY = "failover-copy:"  # the key prefix of the human's copy decision, then
 OPTIONS = ["copy: copy exactly the sessions named to the account each moved to, with their history and the files "
            "Claude read, and continue there",
            "wait: close them; each resumes on the account it left once that resets"]
+REBIND_S = 24 * 3600  # how long after its move a lead's rebind is tried before the human is popped up
 
 
 def classify(record):
@@ -262,10 +267,10 @@ def reach(ledger, n, caps):
           f"copy them (ask #{n}); its asker {'is down' if not up else 'is capped too'}, so answer it in cos queue.")
 
 
-def finish(p, reg, moved, t):
-    """p's move, confirmed: it runs on p["to"] as its registry reg says. A copied cap its transcript still ends with
-    (a copy continues as a new conversation) is the one it moved for; a lead's task t gets account=<to> and a
-    failover: line, and follows its conversation (rebind)."""
+def finish(sid, p, reg, moved, rebinds):
+    """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A copied cap its
+    transcript still ends with (a copy continues as a new conversation) is the one it moved for; a lead's task gets
+    account=<to> and a failover: line, and a rebind to reg's conversation when that is another (follow)."""
     src, dst = short(p["src"]), short(p["to"])
     got = last_limit(restart.transcript(reg["pid"], str(home(p["to"]))))
     if got and got[0] == "cap":
@@ -276,34 +281,62 @@ def finish(p, reg, moved, t):
         effects.run("ledger", "say", p["task"], "--as", "failover",
                     f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
     print(f"{p['name']}: moved from {src} to {dst}")
-    said = p["kind"] == "lead" and t and rebind(p["ledger"], t)
-    if said:
-        print(f"{p['name']}: {said}")
+    if p["kind"] == "lead" and reg["sessionId"] != sid:
+        rebinds[sid] = {"name": p["name"], "ledger": p["ledger"], "task": p["task"],
+                        "conv": f"claude-code:{reg['sessionId']}", "since": now()}
 
 
-def rebind(ledger, t):
-    """The moved lead's task t follows its session, which a copy continues as a new conversation: for a task with a
-    PR, that conversation takes the PR's wakes (PR.subscribe with take) from the one it left (PR.decline), then the
-    task's lead_conversation becomes it (identities.remember_worker, as cos start records it), so cos close and cos
-    revive find it. In that order, since a pass that stops between them finishes the move again on the next, which
-    takes both steps only while the task still names the old conversation. What it did or why it failed, None when
-    the conversation is the same."""
-    old, new = t["fields"].get("lead_conversation"), identities.task_worker(ledger, t)[0]
-    if not new or new == old:
-        return None
-    url, why = prstate.pr_key(t["fields"].get("pr")), None
+def rebind(ledger, t, old, new, say):
+    """One step of a moved lead's rebind: its task t follows new, the conversation its pane runs since it left old,
+    once its rex-agents record names new too (rex-agents rewrites it when a copy branches the conversation, maybe only
+    after the move is confirmed). For a task with a PR, new takes its wakes (PR.subscribe with take) from old
+    (PR.decline), and then the task's lead_conversation becomes new (identities.remember_worker, as cos start records
+    it), so cos close and cos revive find it. A step that fails, or a pass that stops between them, leaves the rebind
+    recorded, and the next pass takes every step again. None once done (and said), else why it waits."""
+    record = identities.task_worker(ledger, t)[0]
+    if record != new:
+        return f"its rex-agents record names {record}" if record else "cos reads no rex-agents record of it"
+    url, why = prstate.pr_key(t["fields"].get("pr")), []
     if url:
         try:
             watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
-            if old:
-                ingress.send("PR", url, "decline", {"conv": old})
+            ingress.send("PR", url, "decline", {"conv": old})
         except ingress.Error as exc:
-            why = f"{url}'s wakes may still go to {old}: {exc}"
+            why.append(f"{url}'s wakes may still go to {old}: {exc}")
     if not identities.remember_worker(ledger, t):
-        return f"its task still names {old}: ledger set lead_conversation={new} failed" + (f"; {why}" if why else "")
+        why.append(f"ledger set lead_conversation={new} failed")
     if why:
-        return f"its task follows it to {new}, but {why}"
-    return f"its task and {url}'s wakes follow it to {new}" if url else f"its task follows it to {new}"
+        return "; ".join(why)
+    say(f"its task and {url}'s wakes follow it to {new}" if url else f"its task follows it to {new}")
+    return None
+
+
+def follow(rebinds, save):
+    """Takes each moved lead's rebind a step on and says why one still waits. A rebind is dropped once done, once its
+    task is gone or closed, or, still waiting REBIND_S after its move, once the human got one pop-up naming its task
+    and what is stale."""
+    boards = {}
+    for old, r in list(rebinds.items()):
+        say = lambda msg, name=r["name"]: print(f"{name}: {msg}")
+        ledger = r["ledger"]
+        if ledger not in boards:
+            boards[ledger] = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+        if boards[ledger] is None:
+            why = "its ledger cannot be read"
+        else:
+            t = next((x for x in boards[ledger]["tasks"] if x.get("id") == r["task"]), None)
+            if t is None or t.get("state") in ("done", "dropped"):
+                del rebinds[old]
+                continue
+            why = rebind(ledger, t, f"claude-code:{old}", r["conv"], say)
+        if why:
+            say(f"its task waits to follow it to {r['conv']}: {why}")
+        if not why or now() - r["since"] > REBIND_S and popup(
+                f"cos failover: {r['name']} moved to another Claude account at {when(r['since'])}, and task "
+                f"{r['task']} in {Path(ledger).name} still does not follow the conversation it runs there, "
+                f"{r['conv']}: {why}. Its PR's wakes and cos close may not reach it; cos stops trying."):
+            del rebinds[old]
+    save()
 
 
 def hold(p):
@@ -328,7 +361,7 @@ def hold(p):
     return None
 
 
-def settle(pending, moved, caps, save):
+def settle(pending, moved, caps, rebinds, save):
     """Takes each pending session a step on (the module docstring's pending), then files one ask per ledger for those
     this pass found on the copy dialog with none yet; the number that failed."""
     boards, live, asks, done, failed = {}, None, {}, {}, 0
@@ -359,7 +392,7 @@ def settle(pending, moved, caps, save):
             got = restart.until(lambda: shows(p, "running", "gone"), restart.START_S) or landing(p)
         did = None
         if got and got[0] == "running":
-            finish(p, got[1], moved, t)
+            finish(sid, p, got[1], moved, rebinds)
             did = f"{p['name']} runs on {short(p['to'])}"
         elif got and got[0] == "gone" and choice == "wait":
             why = hold(p)
@@ -643,6 +676,7 @@ def main(argv):
         moved = recs["moved"] = {sid: m for sid, m in (recs.get("moved") or {}).items()
                                  if isinstance(m, list) and len(m) == 2 and m[1] > t}
         pending = recs["pending"] = recs.get("pending") or {}
+        rebinds = recs["rebind"] = recs.get("rebind") or {}
         capped = []
         for s in found:
             got = last_limit(s["transcript"])
@@ -657,7 +691,8 @@ def main(argv):
             if to:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
         if not dry:
-            failed += settle(pending, moved, caps, save)
+            failed += settle(pending, moved, caps, rebinds, save)
+            follow(rebinds, save)
     return 1 if failed and argv != ["--auto"] else 0
 
 

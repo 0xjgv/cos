@@ -367,6 +367,7 @@ class Leads(World):
         self.assertEqual(self.state_file()["caps"], {"default": RESET})
         self.assertEqual(self.popups, [])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual((self.state_file()["rebind"], out.count("lead-1: ")), ({}, 1), "its task names it already")
 
     def test_a_move_to_the_default_account_passes_an_empty_config_and_rex_agents_runs_without_one(self):
         self.lead(1, account=self.work)
@@ -896,50 +897,126 @@ class Copy(World):
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
 
-    def copied(self, send):
-        """lead-1, whose task has a PR and a worktree, copied on the human's approve, with ingress.send as send: once
-        the copy runs, its rex-agents record names the branched conversation, as rex-agents rewrites it. (the old
-        conversation, the new, the PR, the pass's output)."""
-        wt, pr = self.tmp / "wt", "https://github.com/o/r/pull/7"
-        wt.mkdir()
-        c = self.lead(1)
-        self.tasks[0]["fields"].update(worktree=str(wt), pr=pr)
-        self.run_main("--auto")
-        new = f"claude-code:{sid(501)}"  # Continue branches it: its id plus 500
+    OLD, NEW, PR = f"claude-code:{sid(1)}", f"claude-code:{sid(501)}", "https://github.com/o/r/pull/7"
+
+    def worker(self, native):
+        """lead-1's rex-agents record, naming the conversation native."""
         record = self.tmp / "xdg" / "rex-agents" / "workers" / identities.owner_hash(CHIEF) / "lead-1.json"
-        record.parent.mkdir(parents=True)
-        record.write_text(json.dumps({"kind": "claude", "id": sid(501), "cwd": str(wt),
+        record.parent.mkdir(parents=True, exist_ok=True)
+        record.write_text(json.dumps({"kind": "claude", "id": native, "cwd": str(self.tmp / "wt"),
                                       "env": [f"LEDGER_DIR={self.ledger}", "LEDGER_AS=t1"]}))
+
+    def copied(self, send, rewritten=True):
+        """lead-1, whose task has a PR and a worktree, copied on the human's approve, Continue branching it into NEW;
+        ingress.send is self.send, send to start with. Its rex-agents record names NEW once the copy runs, as
+        rex-agents rewrites it, or, unless rewritten, still OLD. The confirming pass's output."""
+        (self.tmp / "wt").mkdir()
+        self.lead(1)
+        self.tasks[0]["fields"].update(worktree=str(self.tmp / "wt"), pr=self.PR)
+        self.send = send
+        for p in (mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "xdg")}),
+                  mock.patch.object(effects, "conversation_address", lambda conv: f"lp/s-{conv}"),
+                  mock.patch.object(failover.watchdog, "person", lambda: "juan"),
+                  mock.patch.object(failover.ingress, "send", lambda *a, **k: self.send(*a, **k))):
+            p.start()
+            self.addCleanup(p.stop)
+        self.run_main("--auto")
+        self.worker(sid(501) if rewritten else sid(1))
         self.decide("approve", "copy")
-        with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.tmp / "xdg")}), \
-                mock.patch.object(effects, "conversation_address", lambda conv: f"lp/s-{conv}"), \
-                mock.patch.object(failover.watchdog, "person", lambda: "juan"), \
-                mock.patch.object(failover.ingress, "send", send):
-            _, out = self.run_main("--auto")
-        self.assertEqual(self.now_on("lead-1").sid, sid(501))
-        return f"claude-code:{c.sid}", new, pr, out
+        _, out = self.run_main("--auto")
+        self.assertEqual(f"claude-code:{self.now_on('lead-1').sid}", self.NEW)
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        return out
+
+    def rebound(self):
+        """Each `ledger set` of lead_conversation=NEW."""
+        return [c for c in self.ledger_calls() if f"lead_conversation={self.NEW}" in c]
 
     def test_a_copied_lead_s_task_and_pr_wakes_follow_its_branched_conversation(self):
         sent = []
-        old, new, pr, out = self.copied(lambda *a, **k: sent.append(a))
-        self.assertIn(f"lead-1: its task and {pr}'s wakes follow it to {new}", out)
-        self.assertIn(["ledger", "set", "t1", "--as", "directory", "--if", "lead=lead-1", "--if", f"owner={CHIEF}",
-                       "--if", f"lead_conversation={old}", "--if", f"worktree={self.tmp / 'wt'}",
-                       f"lead_conversation={new}", "lead_profile="], self.ledger_calls())
-        self.assertEqual([a[:3] for a in sent], [("PR", pr, "subscribe"), ("PR", pr, "decline")])
+        out = self.copied(lambda *a, **k: sent.append(a))
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(self.rebound(), [
+            ["ledger", "set", "t1", "--as", "directory", "--if", "lead=lead-1", "--if", f"owner={CHIEF}", "--if",
+             f"lead_conversation={self.OLD}", "--if", f"worktree={self.tmp / 'wt'}", f"lead_conversation={self.NEW}",
+             "lead_profile="]])
+        self.assertEqual([a[:3] for a in sent], [("PR", self.PR, "subscribe"), ("PR", self.PR, "decline")])
         subscribe, decline = sent
         self.assertEqual((subscribe[3]["take"], subscribe[3]["sub"]["conv"], subscribe[3]["sub"]["address"]),
-                         (True, new, f"lp/s-{new}"))
-        self.assertEqual(decline[3], {"conv": old})
+                         (True, self.NEW, f"lp/s-{self.NEW}"))
+        self.assertEqual(decline[3], {"conv": self.OLD})
         self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
                           if a.startswith("owner=") and c[i - 1] != "--if"], [], "its owner stays")
+        self.assertEqual(self.state_file()["rebind"], {})
 
-    def test_a_restate_that_refuses_the_rebind_is_named_in_the_pass(self):
-        def send(*a, **k):
+    def test_the_pr_s_wakes_go_to_the_new_conversation_before_the_task_names_it(self):
+        sent = []
+        self.copied(lambda *a, **k: sent.append((a[2], len(self.rebound()))))
+        self.assertEqual(sent, [("subscribe", 0), ("decline", 0)])
+        self.assertEqual(len(self.rebound()), 1)
+
+    def test_a_record_rex_agents_has_not_rewritten_yet_keeps_the_rebind_until_it_has(self):
+        sent = []
+        out = self.copied(lambda *a, **k: sent.append(a), rewritten=False)
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its rex-agents record names {self.OLD}", out)
+        self.assertNotIn("wakes follow it", out)
+        self.assertEqual((self.rebound(), sent), ([], []))
+        (kept,) = self.state_file()["rebind"].items()
+        self.assertEqual((kept[0], kept[1]["task"], kept[1]["conv"]), (sid(1), "t1", self.NEW))
+        _, out = self.run_main("--auto")
+        self.assertIn(f"record names {self.OLD}", out)
+        self.assertEqual((self.rebound(), sent, len(self.state_file()["rebind"])), ([], [], 1))
+        self.worker(sid(501))
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(len(self.rebound()), 1)
+        self.assertEqual([(a[2], a[3].get("conv") or a[3]["sub"]["conv"]) for a in sent],
+                         [("subscribe", self.NEW), ("decline", self.OLD)])
+        self.assertEqual(self.state_file()["rebind"], {})
+        _, out = self.run_main("--auto")
+        self.assertEqual((len(sent), len(self.rebound())), (2, 1))
+        self.assertNotIn("follow it", out)
+
+    def test_a_restate_that_refuses_the_handover_keeps_the_rebind_and_the_next_pass_retries_it(self):
+        def refuse(*a, **k):
             raise failover.ingress.Error("POST http://localhost:8080: refused")
-        _, new, pr, out = self.copied(send)
-        self.assertIn(f"lead-1: its task follows it to {new}, but {pr}'s wakes may still go to ", out)
-        self.assertIn("refused", out)
+        out = self.copied(refuse)
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: {self.PR}'s wakes may still go to "
+                      f"{self.OLD}: POST http://localhost:8080: refused", out)
+        self.assertEqual(list(self.state_file()["rebind"]), [sid(1)])
+        self.assertEqual(len(self.rebound()), 1, "its task names the conversation it runs meanwhile")
+        self.tasks[0]["fields"]["lead_conversation"] = self.NEW  # the board after that ledger set
+        sent = []
+        self.send = lambda *a, **k: sent.append(a)
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual([(a[2], a[3].get("conv") or a[3]["sub"]["conv"]) for a in sent],
+                         [("subscribe", self.NEW), ("decline", self.OLD)])
+        self.assertEqual((len(self.rebound()), self.state_file()["rebind"]), (1, {}))
+
+    def test_a_rebind_still_stale_a_day_after_the_move_pops_up_the_human_once_and_is_dropped(self):
+        self.copied(lambda *a, **k: None, rewritten=False)
+        popped = len(self.popups)
+        since = self.state_file()["rebind"][sid(1)]["since"]
+        self.t = since + failover.REBIND_S
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups), len(self.state_file()["rebind"])), (popped, 1))
+        self.t += 1
+        _, out = self.run_main("--auto")
+        (text,) = self.popups[popped:]
+        self.assertIn("t1 in cos-x", text)
+        self.assertIn(f"its rex-agents record names {self.OLD}", text)
+        self.assertEqual(self.state_file()["rebind"], {})
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups[popped:]), self.rebound()), (1, []))
+
+    def test_a_rebind_whose_task_closed_is_dropped(self):
+        self.copied(lambda *a, **k: None, rewritten=False)
+        self.tasks[0]["state"] = "done"
+        self.worker(sid(501))
+        _, out = self.run_main("--auto")
+        self.assertEqual((self.state_file()["rebind"], self.rebound()), ({}, []))
+        self.assertNotIn("follow it", out)
 
 
 class Askers(World):

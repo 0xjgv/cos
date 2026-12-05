@@ -25,7 +25,7 @@ the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read
 a normal reply, a metadata record and no record are none.
 The transcript scan: each real transcript reads as its error past the metadata records after it; a later normal reply clears the cap; no transcript, a missing file or an unreadable line is none.
 Leads: a capped idle lead gets `/exit`, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
-then `ledger set <task> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json`;
+then `ledger set <task> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json`, and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
 a busy lead gets no key and no record, and moves at a later pass once idle;
@@ -93,12 +93,18 @@ A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no fai
 a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.
 A lead whose task has a PR and a worktree,
 copied on the human's approve,
-its rex-agents record then naming the branched conversation: the pass sets its task's `lead_conversation` to that one (`ledger set t1 --as directory --if ... lead_conversation=<new> lead_profile=`),
-never its owner,
-sends `PR.subscribe` for it with `take: true` and its address,
+its rex-agents record then naming the branched conversation: the pass sends `PR.subscribe` for it with `take: true` and its address,
 then `PR.decline` for the conversation it left,
-and says its task and the PR's wakes follow it;
-with Restate refusing, the pass says the PR's wakes may still go to the old conversation, and why.
+both before it sets its task's `lead_conversation` to the new one (`ledger set t1 --as directory --if ... lead_conversation=<new> lead_profile=`),
+never its owner,
+says its task and the PR's wakes follow it,
+and keeps no rebind in `failover.json`.
+With its record still naming the conversation it left when the move is confirmed, the pass sets nothing, sends nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task and the new conversation);
+the next pass does the same, the first pass after rex-agents rewrites the record sends both and sets `lead_conversation` and drops the rebind, and the pass after that sends and sets nothing.
+With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind;
+the next pass, its board naming the new conversation, sends `PR.subscribe` for the new and `PR.decline` for the old again, sets nothing more and drops it.
+A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, and is dropped; at exactly a day it still waits with no pop-up, and the pass after the pop-up pops up nothing.
+A rebind whose task is done is dropped with nothing set.
 Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked.
 Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
