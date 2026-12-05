@@ -80,6 +80,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   leads included,
   and re-request reviewers on real PRs.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the canary, the Poller's lag, a stuck PR) as inbox items with `cos flag`.
+  `cos board --delta` writes one file, its conversation's cursor under the ledger dir (`<ledger>/board-cursor/<hash>.json`), and nothing else.
 - A probe or live proof you run by hand inherits your session's environment, and a lead's names its real ledger (`LEDGER_DIR`, `LEDGER_AS`), so a script that runs `claim.py` or `cos chief` writes there.
   Point its `LEDGER_DIR` at a ledger and its `COS_STATE` at a state root,
   both under a scratch directory,

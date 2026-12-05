@@ -141,6 +141,15 @@ FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos asker --wait gave it: ask it again with those questions"
 UNTAGGED = "the asker asks only the questions cos asker --wait prints, exactly as printed"
 UNOWNED = "this session is not the ledger's recorded asker (<ledger>/asker.json); nothing recorded"
+# A chief's PreCompact hook prints this, which Claude Code takes as instructions for the compaction summary.
+COMPACT = """This is a cos chief's conversation. Write the summary as pointers; the chief rereads everything else.
+Keep: each open ask for the human; the action in flight, with its ids; every task, request (req-<n>), PR (number or \
+URL), branch and SHA it names, each with a few words on its state; each correction the human gave in this \
+conversation, in their words.
+Drop: brief text, the chief's terms and standing rules, memory notes, board and inbox listings, file contents, and \
+the output of any command the chief can run again (cos board, ledger inbox, cos pr, git, gh). List each user message \
+in one line naming its ids; quote only the human's corrections.
+End with one line: after this summary, run `cos board` and `ledger inbox` before you act."""
 
 
 def state_root():
@@ -887,6 +896,10 @@ def main(kind=None):
     harness = HARNESSES[kind]
     conv = f"{kind}:{hook.get('session_id') or os.environ.get(harness['env']) or ''}"
     event = hook.get("hook_event_name")
+    if event == "PreCompact":
+        if kind == "claude-code" and os.environ.get("COS_ROLE") == "chief" and os.environ.get("LEDGER_DIR"):
+            print(COMPACT)
+        return
     if event == "UserPromptSubmit":
         note = requested(kind, conv, hook)
         if note:
