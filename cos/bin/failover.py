@@ -488,14 +488,13 @@ def rebind(ledger, t, old, r, say):
         url, state = effects.lead_pr(t)
         url = prstate.pr_key(url) if url else None
         fresh = reread(ledger, r["task"]) if url else None  # afresh: it may have changed hands since follow read it
-        gone = fresh is not effects.READ_FAILED and url and changed(old, r, fresh)
-        if gone:
-            say(f"its task no longer follows it: {gone}")
-            return None
         if not url and state is None:
             why.append("its PR cannot be read")
         elif fresh is effects.READ_FAILED:
             why.append("its ledger cannot be read, so cos takes no PR")
+        elif url and (gone := changed(old, r, fresh)):
+            say(f"its task no longer follows it: {gone}")
+            return None
         elif url:
             try:
                 watchdog.subscribe(fresh, url, new, effects.live_workers() or [], take=True)
