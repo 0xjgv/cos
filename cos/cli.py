@@ -1048,8 +1048,9 @@ HELP = (
             "key 1 alone, no Enter, which picks `1. Stop and wait for limit to reset` from any cursor row (inferred "
             "from Claude Code's numbered pickers; that dialog was never probed), only with its own process in front "
             "and registered with the conversation cos found, waiting for no permission prompt, then waits out the idle "
-            "window; another registration gets no key, and a dialog still showing 30 s after the 1 no further key, the "
-            "pass saying why; /exit goes only while that process still registers that conversation",
+            "window; another registration gets no key, and a dialog still showing, or a pane no capture reads, 30 s "
+            "after the 1 no further key, the pass saying which (it says it answered only once a capture shows the "
+            "dialog gone); /exit goes only while that process still registers that conversation",
             "a conversation in more than one pane, counted across every session found, is not moved, with one pop-up "
             "per cap naming its panes; nor is a lead or chief whose copy would overwrite a file there that holds what "
             "the original lacks (an earlier copy, its first bytes, is overwritten), or whose transcript or the "
@@ -1075,31 +1076,33 @@ HELP = (
             "registered with the conversation moved, waiting for a dialog open (a permission prompt behind a stale "
             "screen gets no key), then a last screen read, then the key (a key the human presses after that read "
             "reaches first); a sequence that stops short sends no further key and the session gets a new ask, under a "
-            "new key; a login changed since gets a new ask, and another conversation resumed in that process voids the "
-            "ask and its decision until it runs the one moved again; any other decision of the human's (a bare approve "
-            "too) Esc alone from any row, on the confirmation and then on the copy dialog, which never copies, and "
-            "`cos revive --auto` resumes it on the account it left at its reset (a lead's held_until, written only "
-            "while its task has the lead and owner of its move, a chief's chief.json held, only while that names its "
-            "conversation; no resume path resumes it earlier, and a new lead or owner drops the hold); an ask anyone "
-            "else closed is filed once more for its sessions alone and acts on nothing, and one then running on its "
-            "new account is still moved, its ask ending there; `Change login` is never picked",
+            "new key; a login changed since gets a new ask, and another conversation that process registers, whatever "
+            "its pane shows (a copy made there, a /resume), voids the ask and its decision at once, saved, until it "
+            "runs the one moved again; any other decision of the human's (a bare approve too) Esc alone from any row, "
+            "on the confirmation and then on the copy dialog, which never copies, and `cos revive --auto` resumes it "
+            "on the account it left at its reset (a lead's held_until, written only while its task has the lead and "
+            "owner of its move, a chief's chief.json held, only while that names its conversation; no resume path "
+            "resumes it earlier, and a new lead or owner drops the hold); an ask anyone else closed is filed once more "
+            "for its sessions alone and acts on nothing, and one then running on its new account is still moved, its "
+            "ask ending there; `Change login` is never picked",
             "a failed ledger set of account= or held_until keeps the session pending for the next pass, past its day "
             "too (moved is said only once account= is set, written only while the task has the lead and owner of its "
-            "move, and a read after it still finds the session running there), and an answer to an ask the ledger "
-            "refused is sent again each pass",
+            "move, and a read after it still finds the session running there, and only then does a lead's task get its "
+            "failover: line, once per move), and an answer to an ask the ledger refused is sent again each pass",
             "on a copy, a confirmation with no cursor row yet (Claude Code 2.1.337 draws it 500 ms after the rows) is "
             "read again, half a second apart, up to 30 s; cos types no character into either copy dialog; a session "
             "still pending a day after its resume pops you up once and cos stops watching it",
             "a copied lead is moved once its pane's Claude Code registers the copy's id (or keeps the old one 2 "
             "minutes); whenever the id it registers differs from the one moved or its rex-agents record's, that "
             "conversation, the first the pinned process registers past the one moved, pinned then (its rebind set up "
-            "once, at the first confirmed move, so no retry of account= sets one up for a conversation run since; "
-            "another registered "
-            "later stops it, with no write, no take and one pop-up), takes the wakes of the PR its lead has, recorded "
-            "or found from its branch, at once (PR.subscribe with take, its owner read back; no PR.decline), and its "
-            "task's lead_conversation once its rex-agents record names it; each pass retries what is left, and a day "
-            "after the move pops you up once if it is stale; a task given to another lead, read again just before each "
-            "take, drops it",
+            "at the first confirmed move, saved before account=, so neither a retry of account= nor a pass after one "
+            "that died there sets one up for a conversation run since, and started over by each later decision of the "
+            "human's, so the copy that one makes pins its own and replaces it; another registered later stops it, with "
+            "no write, no take and one pop-up), takes the wakes of the PR its lead has, recorded or found from its "
+            "branch, at once (PR.subscribe with take, its owner read back; no PR.decline), and its task's "
+            "lead_conversation once its rex-agents record names it; each pass retries what is left, and a day after "
+            "the move pops you up once if it is stale; a task given to another lead, read again just before each take, "
+            "drops it",
             "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM only while asker.json still "
             "records the asker found, its pid, start and conversation, read again just before the signal (a failed "
             "signal records no move), and a fresh one opens beside its chief (on any harness) on the next account, "
@@ -1116,7 +1119,11 @@ HELP = (
             "session closes until revived or gets a new ask; another writer or a link on the copy's files while it "
             "runs -> turns lost or a file never compared copied; a pass that dies between saves on a grouped decision "
             "-> that ask can copy a later opening of another member's dialog; the usage cap's 1 is inferred, not "
-            "observed -> a dialog that takes no digit stays, and a stale frame of it puts the 1 in the prompt")),
+            "observed -> a dialog that takes no digit stays, and a stale frame of it puts the 1 in the prompt; the "
+            "dialog changing between cos's last read and its Enter (another login's confirmation, a usage menu "
+            "opening) -> the Enter acts on what is there then, a copy to that login or Add funds included; the same "
+            "instant before a source pane's /exit Enter, which cos restart-stale types the same way -> a dialog "
+            "opening there takes that Enter on its cursor row")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "

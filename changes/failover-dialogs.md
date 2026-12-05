@@ -3,7 +3,7 @@ no Enter,
 which picks "Stop and wait for limit to reset" from any cursor row (inferred from Claude Code 2.1.337's numbered pickers, not observed on that dialog),
 only while the session's own process is in front and Claude Code registers it with the conversation cos found,
 not waiting for a permission prompt,
-and says it answered only once the dialog is gone;
+and says it answered only once a capture of its pane reads and shows the dialog gone;
 it never moves that cursor or presses Enter there, so no stale frame or moved cursor reaches "Add funds";
 its `/exit` keys, a lead's and a chief's (`restart.reopen_chief`, which `cos restart-stale` shares), go only while that process still registers that conversation.
 It reads a dialog only as the complete menu its pane's screen ends with, past its footer (the copy dialog's `Esc to exit` one included) and each line's indent, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
@@ -49,7 +49,10 @@ only while the dialog names the login the ask named,
 which a new ask covers once it changes,
 and while Claude Code there registers that process with the conversation moved,
 waiting for a dialog open: a permission prompt behind a stale screen gets no key,
-and another conversation resumed in that process voids the ask and any decision on it,
+and another conversation that process registers,
+whatever its pane shows (a copy made there, a `/resume`),
+voids the ask and any decision on it at once,
+saved,
 answered that the session changed.
 A sequence that stops short sends no further key, its decision spent: the session gets a new ask under a new key, or is moved once it runs there.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
@@ -58,7 +61,8 @@ busy or shell,
 never waiting,
 and its prompt is the last thing on its screen,
 read so again after the ledger writes the move,
-right before cos says moved,
+right before cos says moved and writes a lead's `failover:` line,
+once per move,
 with nothing below it but Claude Code's footer,
 each line blank or indented,
 so a shell's echo of the reopen line below an old prompt keeps it pending.
@@ -87,10 +91,11 @@ its task follows the conversation its copy continued in,
 the first the pinned process registers past the one moved,
 read each pass and pinned then (once that process registers another, the rebind stops, with no task write, no take and one pop-up),
 whenever that differs from the one moved or the rex-agents record's,
-set up once,
-at the first confirmed move,
-before `account=`,
-so no retry of that write sets one up for a conversation the process ran since,
+set up at the first confirmed move,
+saved before `account=`,
+so neither a retry of that write nor a pass after one that died there sets one up for a conversation the process ran since,
+and started over by each later decision of the human's,
+so the copy it makes pins its own and replaces it,
 and dropped once the task changes hands,
 then takes the wakes of the PR its lead has,
 recorded or found from its branch,
@@ -103,4 +108,6 @@ A take by `PR.subscribe` applies to a conversation the PR lists already, so the 
 Known limits, in README's Account failover, each its trigger and what the human sees: a frame not redrawn on a copy picks Exit Claude Code or Go Back, so the session closes until revived or gets a new ask;
 another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
 a pass that dies between saves on a grouped decision lets that ask copy a later opening of another member's dialog;
-and the usage cap's 1 is inferred, so a dialog that takes no digit stays, and a stale frame of it puts the 1 in the prompt.
+the usage cap's 1 is inferred, so a dialog that takes no digit stays, and a stale frame of it puts the 1 in the prompt;
+the dialog changing between cos's last read and its Enter (another login's confirmation, a usage menu opening) gets that Enter, a copy to that login or Add funds included;
+and the same instant before a source pane's `/exit` Enter, which `cos restart-stale` types the same way, gives that Enter to a dialog that opens there.
