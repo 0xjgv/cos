@@ -933,14 +933,14 @@ def plan(transcript, to):
     directory or anything in it is a link, which cos never follows, or a file there holds what the original does not
     (it is not the original's first bytes, as an earlier copy is) or cannot be compared with it."""
     side = transcript.with_suffix("")
-    found = [transcript, side, *(side.rglob("*") if side.is_dir() and not side.is_symlink() else ())]
-    link = next((f for f in found if f.is_symlink()), None)
+    inside = list(side.rglob("*")) if side.is_dir() and not side.is_symlink() else []
+    link = next((f for f in (transcript, side, *inside) if f.is_symlink()), None)
     if link:
         return None, f"{link} is a link, which cos never follows"
     if not transcript.is_file():
         return None, f"its transcript {transcript} is not a regular file"
     out = []
-    for src in (transcript, *(f for f in found[2:] if f.is_file())):
+    for src in (transcript, *(f for f in inside if f.is_file())):
         dst = home(to) / "projects" / transcript.parent.name / src.relative_to(transcript.parent)
         try:
             size = dst.stat().st_size if dst.exists() else None
