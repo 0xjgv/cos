@@ -1,0 +1,8 @@
+This session belongs to another account
+
+Started as    another account
+Logged in as  juan@corgea.com
+
+❯ Exit Claude Code
+  Change login
+  Copy to juan@corgea.com and continue

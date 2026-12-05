@@ -14,6 +14,8 @@ so nothing real runs.
 each error record verbatim,
 and each `*.transcript.jsonl`,
 its whole transcript without the attachment and request-shape records.
+It also holds the dialogs Claude Code drew in a pane, verbatim from the 2026-12-05 capture: `usage-cap-dialog.2026-12-05.txt`, `copy-dialog.2026-12-05.txt` and `copy-confirm.2026-12-05.txt`, whose capture lost its cursor;
+the pane model draws a dialog over the prompt with its `❯` and a no-break space on its cursor row, moves that row on Down and Up, and records each row Enter picks.
 Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
 the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
@@ -29,6 +31,9 @@ a lead whose registry says idle but not since when waits;
 a human's text in its prompt keeps it where it is;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
+a lead whose pane shows the usage-cap dialog with its cursor on 1 gets Enter alone, which picks `1. Stop and wait for limit to reset`, and the pass says it answered it;
+it then waits out restart-stale's 120 s from that answer, and the pass after moves it;
+with the cursor on 2 or 3 it gets no key, and the pass names the cursor row;
 three capped at once, one busy, each move once to the same account across two passes, while the two moved first read their copied cap and it counts for neither account;
 with every account capped, one pop-up names the earliest reset, its account and the 2 sessions waiting, nothing moves, and the next pass pops up nothing;
 a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;
@@ -48,6 +53,7 @@ then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PR
 with its transcript copied,
 no `rex-agents` and no pop-up;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
+a chief on its usage-cap dialog gets Enter on 1 alone, and moves once idle 120 s after it;
 a chief whose human has text in its prompt gets no key;
 a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
 a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;

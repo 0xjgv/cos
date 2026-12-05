@@ -34,6 +34,15 @@ from revive import now, popup
 USAGE = "usage: cos failover [--dry-run] | cos failover --auto"
 TAIL = 1 << 20  # shortcut: only a transcript's last MiB is read; an assistant record before it reads as no limit
 TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {to}. Continue where you stopped."
+# The dialogs Claude Code shows in a session's pane that cos answers. shows: the lines that tell it, the first its
+# heading (its cursor row is the first ❯ row below the last line that reads it); rows: the rows cos knows, in screen
+# order, each its exact text or a (prefix, suffix) pair; picks: the row cos picks for each answer it gives. A row no
+# answer names is never picked, and the cursor moves only between the rows named, so the usage cap's 3, which spends
+# money, is never reached: its cursor must already be on 1.
+DIALOGS = {
+    "usage-cap": {"shows": ("What do you want to do?", "Stop and wait for limit to reset"),
+                  "rows": {"stop": "1. Stop and wait for limit to reset"}, "picks": {"stop": "stop"}},
+}
 
 
 def classify(record):
@@ -81,6 +90,47 @@ def short(account):
 
 def when(at):
     return time.strftime("%a %H:%M", time.localtime(at))
+
+
+def dialog(pane):
+    """(name, cursor row) of the DIALOGS entry the pane shows, read without its dim runs (restart.undim) and with each
+    no-break space a space, the cursor row stripped ("" when none shows); None when it shows none."""
+    lines = restart.undim(restart.vt(pane)).replace("\xa0", " ").splitlines()
+    for name, d in DIALOGS.items():
+        head = max((i for i, line in enumerate(lines) if d["shows"][0] in line), default=None)
+        if head is not None and all(any(sign in line for line in lines[head:]) for sign in d["shows"][1:]):
+            return name, next((x.strip() for x in lines[head + 1:] if x.lstrip().startswith(restart.PROMPT)), "")
+    return None
+
+
+def row(name, cursor):
+    """The name of DIALOGS[name]'s row that the cursor row reads exactly (❯, a space, the row), else None."""
+    mark = restart.PROMPT + " "
+    text = cursor[len(mark):] if cursor.startswith(mark) else None
+    return next((r for r, want in DIALOGS[name]["rows"].items() if text is not None and (
+        text == want if isinstance(want, str) else text.startswith(want[0]) and text.endswith(want[1]))), None)
+
+
+def answer(pane, name, choice):
+    """Picks DIALOGS[name]'s row for choice in the pane: its cursor moved there a row at a time (down or up), then
+    Enter, each key only once a fresh read shows that dialog with its cursor on a row named there. None once Enter
+    went, else why no further key went."""
+    rows, want = list(DIALOGS[name]["rows"]), DIALOGS[name]["picks"].get(choice)
+    if want is None:
+        return f"cos picks nothing in its {name} dialog for {choice}; no key"
+    for _ in range(2 * len(rows)):
+        shown = dialog(pane)
+        if not shown or shown[0] != name:
+            return f"its pane no longer shows its {name} dialog"
+        at = row(name, shown[1])
+        if at is None:
+            return f"its {name} dialog's cursor row reads {shown[1]!r}, no row cos picks from; no key"
+        if at == want:
+            restart.rex_key(pane, "enter")
+            return None
+        restart.rex_key(pane, "down" if rows.index(want) > rows.index(at) else "up")
+        restart.sleep(restart.STEP_S)
+    return f"its {name} dialog's cursor did not reach its row in {2 * len(rows)} keys"
 
 
 def sessions(timeout=None):
@@ -177,7 +227,12 @@ def move(s, at, uuid, to, moved, save, dry):
         # What reopen runs, as its owner, before leadpane places it.
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
                               *revive.resume_argv(t, text, config)])
-    else:
+    shown = dialog(s["pane"])
+    if shown and shown[0] == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
+        why = answer(s["pane"], "usage-cap", "stop")
+        say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
+        return True
+    if s["kind"] == "chief":
         wait = safe(s)  # restart.reopen_chief checks that it is ready; the idle window comes first
         if wait:
             say(f"waits: {wait}")

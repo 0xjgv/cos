@@ -43,6 +43,11 @@ sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
 
+# Each dialog as Claude Code drew it in the 2026-12-05 capture, verbatim; the confirmation's capture lost its cursor.
+DIALOGS = {name: (FIX / f"{name}.2026-12-05.txt").read_text().splitlines()
+           for name in ("usage-cap-dialog", "copy-dialog", "copy-confirm")}
+
+
 def record(kind):
     return json.loads((FIX / f"{kind}.jsonl").read_text())
 
@@ -123,6 +128,8 @@ class Claude:
         self.idle_s, self.rc = 600, False  # how long its status has held; whether Remote Control is connected
         self.state = "claude"  # claude, shell, gone, or frozen (exited, its pane open with no shell)
         self.start = "s"  # its start as ps prints it
+        # The DIALOGS entry its pane shows over its prompt, the option row its ❯ is on, and each row Enter picked.
+        self.dialog, self.cursor, self.picked = None, 0, []
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": "0123456789abcdef", "session": "session:s", "block": f"block:{pid}"}
         self.log = w.config(account) / "projects" / SLUG / f"{self.sid}.jsonl"
@@ -141,12 +148,20 @@ class Claude:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(reg))
 
+    def rows(self):
+        """The indexes of its dialog's option rows: each line that starts with ❯ or two spaces, then text."""
+        return [i for i, line in enumerate(DIALOGS[self.dialog]) if line[:2] in ("❯ ", "  ") and line[2:3].strip()]
+
     def screen(self):
         if self.state != "claude":
             return "% " + self.shell + "\n"
-        return "\n".join(["❯ hi", "  ⎿  You've hit your 5-hour limit · resets 2:34pm (Europe/Madrid)", RULE,
-                          "❯\xa0" + self.composer, RULE, "  ⚠ Usage limit reached · limit resets 2:34pm",
-                          "    Continuing automatically at 2:34pm · Esc to cancel"]) + "\n"
+        said = ["❯ hi", "  ⎿  You've hit your 5-hour limit · resets 2:34pm (Europe/Madrid)"]
+        if self.dialog:
+            at = self.rows()[self.cursor]
+            return "\n".join(said + [("❯\xa0" if i == at else "  ") + line[2:] if i in self.rows() else line
+                                     for i, line in enumerate(DIALOGS[self.dialog])]) + "\n"
+        return "\n".join(said + [RULE, "❯\xa0" + self.composer, RULE, "  ⚠ Usage limit reached · limit resets 2:34pm",
+                                 "    Continuing automatically at 2:34pm · Esc to cancel"]) + "\n"
 
     def send(self, text):
         self.keys.append(("send", text))
@@ -155,11 +170,35 @@ class Claude:
         else:
             self.shell += text
 
+    def choose(self):
+        """What Enter on its dialog's cursor row does: a row cos must never pick is only recorded."""
+        picked = DIALOGS[self.dialog][self.rows()[self.cursor]][2:]
+        self.picked.append(picked)
+        if picked == "1. Stop and wait for limit to reset":  # its prompt is back, and its idle time starts over
+            self.dialog, self.idle_s = None, 0
+            self.set("idle")
+        elif picked == "Exit Claude Code":
+            (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
+            self.dialog, self.state = None, self.on_exit
+        elif picked.startswith("Copy to "):
+            self.dialog, self.cursor = "copy-confirm", self.w.confirm_at
+        elif picked == "Continue":  # a branched session under a new id, its history copied, on the account it runs
+            self.dialog, self.sid = None, sid(int(self.sid[-12:]) + 500)
+            branch = self.w.config(self.account) / "projects" / SLUG / f"{self.sid}.jsonl"
+            shutil.copyfile(self.log, branch)
+            self.log = branch
+            self.set("idle")
+
     def key(self, name):
         self.keys.append(("key", name))
+        if self.dialog and name in ("down", "up"):
+            self.cursor = max(0, min(len(self.rows()) - 1, self.cursor + (1 if name == "down" else -1)))
+            return
         if name != "enter":
             return
-        if self.state == "claude" and self.composer == "/exit" and self.status == "idle":
+        if self.dialog:
+            self.choose()
+        elif self.state == "claude" and self.composer == "/exit" and self.status == "idle":
             if self.on_exit != "claude":
                 (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
             self.state, self.composer = self.on_exit, ""
@@ -202,6 +241,7 @@ class World(unittest.TestCase):
         self.t = RESET - 3600.0
         self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
         self.refused, self.reused = None, {}  # reused: pid -> the start of a later process that took it
+        self.confirm_at = 0  # the row of the copy confirmation its cursor opens on: 0 Continue, 1 Go Back
         pane = lambda p: next((c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
         patches = [
             mock.patch.object(failover, "now", lambda: self.t),
@@ -375,6 +415,32 @@ class Leads(World):
         c.composer = "half a thought"
         self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+
+    def test_a_lead_on_its_usage_cap_dialog_gets_enter_on_1_then_moves_once_idle_again(self):
+        c = self.lead(1)
+        c.dialog = "usage-cap-dialog"
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([("key", "enter")], ["1. Stop and wait for limit to reset"]))
+        self.assertIn("lead-1: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.assertEqual((self.calls("rex-agents"), self.state_file()["moved"]), ([], {}))
+        self.t += restart.IDLE_S - 1
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: waits: idle {restart.IDLE_S - 1} s of {restart.IDLE_S}", out)
+        self.t += 1
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.keys[1:], [("send", "/exit"), ("key", "enter")])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_usage_cap_dialog_whose_cursor_is_off_1_gets_no_key(self):
+        c = self.lead(1)
+        c.dialog = "usage-cap-dialog"
+        for at, row in ((1, "2. Wait here, then continue automatically at Dec 10 at 10am"),
+                        (2, "3. Add funds to continue with usage credits")):
+            c.cursor = at
+            _, out = self.run_main("--auto")
+            self.assertIn(f"lead-1: waits: its usage-cap dialog's cursor row reads '❯ {row}', no row cos picks from; "
+                          "no key", out)
+        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
 
     def test_transient_errors_move_nothing(self):
         a, b = self.lead(1, transcript="rate"), self.lead(2, transcript="overloaded")
@@ -572,6 +638,17 @@ class Chiefs(World):
         argv = shlex.split(typed.split(" && ", 1)[1])
         self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--settings", settings,
                                                             "--permission-mode", "plan", "--resume", c.sid])
+
+    def test_a_chief_on_its_usage_cap_dialog_gets_enter_on_1_then_moves_once_idle_again(self):
+        c = self.chief()
+        c.dialog = "usage-cap-dialog"
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([("key", "enter")], ["1. Stop and wait for limit to reset"]))
+        self.assertIn("cos-x chief: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.t += restart.IDLE_S
+        _, out = self.run_main("--auto")
+        self.assertEqual(len(self.typed), 1)
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
     def test_a_chief_whose_human_is_typing_is_not_moved(self):
         c = self.chief()

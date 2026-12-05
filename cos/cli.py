@@ -1028,6 +1028,8 @@ HELP = (
             "at a safe point (idle, its prompt empty) it types /exit, copies the transcript to the next account that is "
             "not capped, and resumes the same conversation there: a lead with `rex-agents resume --env "
             "CLAUDE_CONFIG_DIR=...`, a chief with `cos chief --resume` typed into its pane's shell",
+            "a capped session on Claude Code's usage-cap dialog gets Enter only with its cursor on `1. Stop and wait "
+            "for limit to reset`, then waits out the idle window; any other row gets no key and the pass says why",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "
