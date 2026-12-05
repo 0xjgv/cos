@@ -6,29 +6,31 @@ An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (acc
 one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane here), a chief (a ledger's
 chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assistant record of its transcript says whether
 its account is capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is
-not capped (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its
-transcript copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's
-shell (restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move
-rebuilds its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An
-asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker
---wait` keeps a background shell for good) it gets SIGTERM, only while asker.json still records the asker cos found (its
-pid, start and conversation) and that pid is still that process, and a fresh asker opens on the next account beside its
-chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that account
-and Claude Code there registers its pid with the conversation asker.json records.
+not capped (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command, its process
+registered with the conversation cos found, checked before each key): /exit, its transcript copied there, then a lead
+resumes through rex-agents and a chief through cos chief, typed into its pane's shell (restart.reopen_chief, as cos
+restart-stale restarts a chief). It stays there after the reset, since a move rebuilds its prompt cache. With every
+account capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only
+dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for
+good) it gets SIGTERM, only while asker.json still records the asker cos found (its pid, start and conversation) and
+that pid is still that process, and a fresh asker opens on the next account beside its chief, on any harness, in a pane
+Rex has (swap); it is moved once asker.json records that fresh asker on that account and Claude Code there registers its
+pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
 so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to
-reset", and only while its pane's foreground is that session's process; no key on any other row, whose cursor cos never
-moves. Its idle window then starts over. A capped conversation that runs in more than one pane, capped there or not, is
-not moved, and the human gets one pop-up per cap naming its panes (notice); a ledger and a link to it are one. Nor is a
-lead or chief whose copy would overwrite a file in the next account, its transcript or one in the directory of the same
-name beside it, that holds what the original does not, not being its first bytes as an earlier copy is, or whose
-transcript, that directory or anything in it is a link, which cos never follows (plan, checked before /exit and again by
-the copy): the human gets one pop-up per cap naming the file or the link. The copy writes each file beside its place and
-puts it there only while that place is as the check found it: an absent one still absent, one there still the size it
-was and the original's first bytes; one that is the original byte for byte is left as it is (put). A session pending on
-a move (below) is not moved again until that move resolves.
+reset", and only while its pane's foreground is that session's process and Claude Code registers that process with the
+conversation cos found, waiting for no permission prompt, which Enter would approve behind a stale frame of that dialog;
+no key on any other row, whose cursor cos never moves. Its idle window then starts over. A capped conversation that runs
+in more than one pane, capped there or not, is not moved, and the human gets one pop-up per cap naming its panes
+(notice); a ledger and a link to it are one. Nor is a lead or chief whose copy would overwrite a file in the next
+account, its transcript or one in the directory of the same name beside it, that holds what the original does not, not
+being its first bytes as an earlier copy is, or whose transcript, that directory or anything in it is a link, which cos
+never follows (plan, checked before /exit and again by the copy): the human gets one pop-up per cap naming the file or
+the link. The copy writes each file beside its place and puts it there only while that place is as the check found it:
+an absent one still absent, one there still the size it was and the original's first bytes; one that is the original
+byte for byte is left as it is (put). A session pending on a move (below) is not moved again until that move resolves.
 
 A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
 same), until the Claude Code cos resumed there runs on its new account, its registry there waiting for no dialog open,
@@ -963,13 +965,41 @@ def put(tmp, src, dst, size):
     return None
 
 
-def safe(s):
-    """None when the session may take /exit: idle restart.IDLE_S by its registry (restart.settled, as restart-stale
-    waits), then restart.ready (a prompt showing, not vim normal mode); else why not."""
-    config = str(home(s["account"]))
-    reg = restart.registry(s["pid"], config)
+def registered(s):
+    """Claude Code's registry entry for the process of s, a session cos found, under its account, and why no key may go
+    to its pane for s, else None: none is registered, or it names another conversation than s's (a /resume there since
+    cos found it)."""
+    reg = restart.registry(s["pid"], str(home(s["account"])))
     if not reg:
-        return "its registry entry is gone"
+        return None, "its registry entry is gone"
+    if reg["sessionId"] != s["sid"]:
+        return reg, (f"its Claude Code (pid {s['pid']}) runs another conversation now, {reg['sessionId']}, "
+                     f"not {s['sid']}")
+    return reg, None
+
+
+def stoppable(s, start):
+    """None while Enter may answer the usage-cap dialog in the pane of s: its process, by start, is its pane's
+    foreground, and Claude Code registers it with s's conversation, waiting for no permission prompt, which Enter would
+    approve behind a stale frame of that dialog (no probe says what Claude Code registers on it); else why not."""
+    if not same(s["pane"], s["pid"], start):
+        return f"its pane's foreground is not its Claude Code (pid {s['pid']})"
+    reg, why = registered(s)
+    if why:
+        return why
+    if reg.get("waitingFor") == "permission prompt":
+        return "Claude Code registers its process as waiting for a permission prompt, which Enter would answer"
+    return None
+
+
+def safe(s):
+    """None when the session may take /exit: its registry names its conversation (registered) and has said idle
+    restart.IDLE_S (restart.settled, as restart-stale waits), then restart.ready (a prompt showing, not vim normal
+    mode); else why not."""
+    reg, why = registered(s)
+    if why:
+        return why
+    config = str(home(s["account"]))
     wait = restart.settled(restart.session(reg, s["pane"], s["kind"], config), now(), restart.IDLE_S)
     return wait[len("wait: "):] if wait else restart.ready(s["pane"], s["pid"], config)
 
@@ -1017,8 +1047,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         return True
     shown = dialog(s["pane"])
     if shown and shown.name == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
-        why = press(s["pane"], "usage-cap", "stop", lambda: None if same(s["pane"], s["pid"], start) else
-                    f"its pane's foreground is not its Claude Code (pid {s['pid']})")
+        why = press(s["pane"], "usage-cap", "stop", lambda: stoppable(s, start))
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
     if s["kind"] == "asker":

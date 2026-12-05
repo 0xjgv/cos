@@ -645,6 +645,44 @@ class Leads(World):
         self.assertNotIn("3. Add funds to continue with usage credits", c.picked)
         self.assertNotIn("answered its usage-cap dialog", out)
 
+    def test_a_usage_cap_frame_gets_no_enter_while_its_process_registers_a_permission_prompt_or_another_conversation(
+            self):
+        c = self.lead(1)
+        c.dialog = "usage-cap-dialog"  # a frame its pane still shows after Claude Code moved on to a permission prompt
+        path = self.config("default") / "sessions" / f"{c.pid}.json"
+        reg = dict(json.loads(path.read_text()), status="waiting", waitingFor="permission prompt")
+        path.write_text(json.dumps(reg))
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([], []))
+        self.assertIn("lead-1: waits: Claude Code registers its process as waiting for a permission prompt, which "
+                      "Enter would answer; no key", out)
+        c.set("idle")
+        vt = restart.vt
+
+        def resumed(pane):  # a /resume in its pane as cos reads it: its process registers another conversation
+            c.registered = sid(77)
+            c.set("idle")
+            return vt(pane)
+        with mock.patch.object(restart, "vt", resumed):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, c.picked), ([], []))
+        self.assertIn(f"lead-1: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, not "
+                      f"{c.sid}; no key", out)
+
+    def test_a_lead_whose_process_resumes_another_conversation_before_its_exit_gets_no_key(self):
+        c = self.lead(1)
+        vt = restart.vt
+
+        def resumed(pane):  # a /resume in its pane as cos reads it: its process registers another conversation
+            c.registered = sid(77)
+            c.set("idle")
+            return vt(pane)
+        with mock.patch.object(restart, "vt", resumed):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], {}))
+        self.assertIn(f"lead-1: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, not "
+                      f"{c.sid}", out)
+
     def test_an_earlier_usage_menu_above_its_copy_dialog_gets_no_enter(self):
         c = self.lead(1)
         c.dialog, c.cursor = "copy-dialog", 1  # on Change login
@@ -944,6 +982,21 @@ class Chiefs(World):
             _, out = self.run_main("--auto")
         self.assertEqual((c.keys, c.picked), ([], []))
         self.assertIn(f"cos-x chief: waits: its pane's foreground is not its Claude Code (pid {c.pid}); no key", out)
+
+    def test_a_chief_whose_process_resumes_another_conversation_after_its_idle_check_gets_no_exit(self):
+        c = self.chief()
+        screen = restart.screen
+
+        def resumed(pane):  # a /resume in its pane once cos read its prompt: its process registers another conversation
+            got = screen(pane)
+            c.registered = sid(77)
+            c.set("idle")
+            return got
+        with mock.patch.object(restart, "screen", resumed):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.typed, self.state_file()["moved"]), ([], [], {}))
+        self.assertIn(f"cos-x chief: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, "
+                      f"not {c.sid}", out)
 
     def test_a_chief_conversation_whose_other_pane_is_not_capped_still_moves_nowhere(self):
         a = self.chief()

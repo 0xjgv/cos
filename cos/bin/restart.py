@@ -574,7 +574,8 @@ def restart(s, landed, goal):
 def reopen_chief(s, text, stuck, to=None, config=None, after=None, back=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
-    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
+    (type_command) while its own process is its pane's foreground and registers that conversation, checked before each
+    key, then, once its process ended and its pane shows
     its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
     typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
     or back() is truthy when given (cos failover's: its pane shows a dialog or its prompt on the new account), with why
@@ -600,6 +601,9 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None, back=None):
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
             if foreground(pane) != pid:
                 return f"its pane's foreground is not its Claude Code (pid {pid})"
+            reg = registry(pid, s["config"])
+            if reg and reg["sessionId"] != sid:  # a /resume there: /exit would end that one, and line resume sid
+                return f"its Claude Code (pid {pid}) runs another conversation now, {reg['sessionId']}, not {sid}"
             return ready(pane, pid, s["config"])
         ok, why, _ = type_command(pane, pid, "/exit", check)
         if not ok:
