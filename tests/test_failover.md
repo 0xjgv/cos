@@ -39,6 +39,9 @@ Leads: a capped idle lead gets `/exit`, its transcript is copied to the next acc
 then `ledger set <task> --if lead=<its lead> --if owner=<its owner> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
+a copy over a file there that holds what the original lacks, one in the directory beside its transcript, gets no `/exit` and no resume, leaves that file as it was, and pops up the human once per cap naming both files, the pass saying it waits;
+once that file is set aside it moves, overwriting the earlier copy of its transcript there, which held the original's first bytes;
+a file written there while it exits, after that check, is not overwritten either: the pass fails, naming both, with no resume and one pop-up;
 a busy lead gets no key and no record, and moves at a later pass once idle;
 a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
@@ -78,6 +81,7 @@ a chief on its usage-cap dialog gets Enter on 1 alone, and moves once idle 120 s
 a chief whose footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
 a chief whose pane has another program in front gets no Enter on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no key in either, and its transcript there stays as it was;
+once the human closes the second pane on the pop-up naming both, a transcript there that holds a turn the original lacks still gets no key and stays as it was, and the pass says so and pops up the human naming both files;
 a chief found through its ledger and through a link to it runs in one pane and moves;
 one conversation in two chief panes (a second process joined to it in `chief.json`) gets no key in either, the pass says it waits on its two panes, and the human one pop-up naming both, not repeated on the next pass;
 a chief whose human has text in its prompt gets no key;

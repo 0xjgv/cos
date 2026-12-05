@@ -21,8 +21,11 @@ at most and nothing after but its footer; an earlier menu above it, a wrapped he
 so no key. A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to
 reset", and only while its pane's foreground is that session's process; no key on any other row, whose cursor cos never
 moves. Its idle window then starts over. A capped conversation that runs in more than one pane, capped there or not, is
-not moved, and the human gets one pop-up per cap naming its panes (crowd); a ledger and a link to it are one. A session
-pending on a move (below) is not moved again until that move resolves.
+not moved, and the human gets one pop-up per cap naming its panes (notice); a ledger and a link to it are one. Nor is a
+lead or chief whose copy would overwrite a file in the next account, its transcript or one in the directory of the same
+name beside it, that holds what the original does not, not being its first bytes as an earlier copy is (clash, checked
+before /exit and again by the copy): the human gets one pop-up per cap naming both files. A session pending on a move
+(below) is not moved again until that move resolves.
 
 A session is pending from just before its resume launches, a resume that failed included (it may have launched all the
 same), until the Claude Code cos resumed there runs on its new account with its composer the last thing on its screen,
@@ -81,13 +84,14 @@ it was asked again after an ask closed with no decision), reached (whether the h
 since (when it resumed there), told (whether the human got the pop-up to pick a confirmation's row by hand), lead and
 owner (a lead's task's at its move, which its hold, its account= and its rebind need), same (when a copied lead was
 first seen running under the id it was copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to
-send], "crowded": {session id: the reset of the cap whose pop-up about its panes went}, "rebind": {the moved lead's
-session id before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), conv
-(claude-code:<the sessionId the registry of that process names, as the last pass read it>), since (when its move was
-confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known
-by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account
-can carry the same reset. One cos moved a session for counts again only on the account it hit, for another session
-there, a fork that shares its record (acted); one whose record names no account counts again for every other session."""
+send], "crowded": {session id: the reset of the cap whose pop-up about its panes went}, "clashed": {session id: the
+reset of the cap whose pop-up about the file its copy would overwrite went}, "rebind": {the moved lead's session id
+before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), conv (claude-code:<the
+sessionId the registry of that process names, as the last pass read it>), since (when its move was confirmed), took (the
+PR whose wakes conv owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its record's uuid,
+wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account can carry the same
+reset. One cos moved a session for counts again only on the account it hit, for another session there, a fork that
+shares its record (acted); one whose record names no account counts again for every other session."""
 import collections
 import fcntl
 import hashlib
@@ -787,9 +791,39 @@ def target(account, caps):
     return next((a for a in order[i + 1:] + order[:i] if a not in caps), None)
 
 
+def prefix(dst, src):
+    """Whether the file dst holds the first bytes of the file src, or all of them, so a copy of src over it loses
+    nothing."""
+    with open(dst, "rb") as a, open(src, "rb") as b:
+        while chunk := a.read(1 << 20):
+            if b.read(len(chunk)) != chunk:
+                return False
+    return True
+
+
+def clash(transcript, to):
+    """Why copying the transcript into the account to would destroy history there, else None: a file the copy would
+    overwrite, the transcript there or one in the directory of the same name beside it, holds what the original does
+    not (it is not the original's first bytes, as an earlier copy is), or cannot be read."""
+    dest, side = home(to) / "projects" / transcript.parent.name, transcript.with_suffix("")
+    pairs = [(transcript, dest / transcript.name)]
+    pairs += [(f, dest / transcript.stem / f.relative_to(side)) for f in side.rglob("*") if f.is_file()]
+    for src, dst in pairs:
+        try:
+            if dst.exists() and not prefix(dst, src):
+                return f"{dst} holds what {src} does not"
+        except OSError as exc:
+            return f"{dst} cannot be compared with {src} ({exc})"
+    return None
+
+
 def copy(transcript, to):
     """The transcript, and the directory of the same name beside it if any, copied into the account to under the same
-    project directory, private as the original; the original stays as it is. None, or why it failed and what to do."""
+    project directory, private as the original, unless that would destroy history there (clash); the original stays as
+    it is. None, or why it failed and what to do."""
+    why = clash(transcript, to)
+    if why:
+        return f"{why}, so cos copies nothing over it"
     dest = home(to) / "projects" / transcript.parent.name
     try:
         dest.mkdir(parents=True, exist_ok=True)
@@ -1008,20 +1042,16 @@ def landed(sid, p, pending, save):
     return True
 
 
-def crowd(s, panes, at, crowded, dry):
-    """The capped session s runs its conversation in panes, more than one, capped or not, so it does not move: each
-    pane would resume it on the next account, and its transcript there would overwrite another pane's. The human gets
-    one pop-up per cap naming its panes; crowded keeps its reset once it went."""
-    blocks = ", ".join(sorted(panes))
-    print(f"{s['name']}: waits: its conversation runs in {len(panes)} panes ({blocks}), and cos moves one that runs in "
-          "one")
-    text = (f"cos failover: {s['name']} hit {short(s['account'])}'s usage cap, resets {when(at)}, but its conversation "
-            f"runs in {len(panes)} panes ({blocks}), so cos moves it nowhere: close all but one, and its next pass "
-            "moves it.")
+def notice(s, at, why, todo, told, dry):
+    """The capped session s (capped until at) moves nowhere, since why: the human gets one pop-up per cap saying so and
+    what to do (todo); told keeps its reset once it went."""
+    print(f"{s['name']}: waits: {why}")
+    text = (f"cos failover: {s['name']} hit {short(s['account'])}'s usage cap, resets {when(at)}, but {why}, so cos "
+            f"moves it nowhere: {todo}, and its next pass moves it.")
     if dry:
         print("would pop up: " + text)
-    elif crowded.get(s["sid"]) != at and popup(text):
-        crowded[s["sid"]] = at
+    elif told.get(s["sid"]) != at and popup(text):
+        told[s["sid"]] = at
 
 
 def alert(recs, caps, waiting, dry):
@@ -1082,6 +1112,7 @@ def main(argv):
         rebinds = recs["rebind"] = recs.get("rebind") or {}
         answers = recs["answers"] = recs.get("answers") or []
         crowded = recs["crowded"] = {sid: r for sid, r in (recs.get("crowded") or {}).items() if r > t}
+        clashed = recs["clashed"] = {sid: r for sid, r in (recs.get("clashed") or {}).items() if r > t}
         panes, capped = collections.defaultdict(set), {}  # each conversation's panes; each capped one's cap
         for s in found or []:
             panes[s["sid"]].add(s["pane"]["block"])
@@ -1096,8 +1127,12 @@ def main(argv):
             to = target(s["account"], caps)
             if not to or sid in pending:  # one move at a time: the pending one resolves first
                 continue
-            if len(panes[sid]) > 1:
-                crowd(s, panes[sid], at, crowded, dry)
+            if len(panes[sid]) > 1:  # each pane would resume it there, its transcript overwriting another pane's
+                notice(s, at, f"its conversation runs in {len(panes[sid])} panes ({', '.join(sorted(panes[sid]))})",
+                       "close all but one", crowded, dry)
+            elif s["kind"] != "asker" and (why := clash(s["transcript"], to)):  # checked before /exit, and by copy()
+                notice(s, at, why, "copying it there would overwrite that; set that copy aside to keep it", clashed,
+                       dry)
             else:
                 failed += not move(s, at, uuid, to, moved, pending, save, dry)
         if dry:

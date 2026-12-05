@@ -427,6 +427,45 @@ class Leads(World):
         self.assertTrue(side.exists(), "copied, never moved")
         self.assertEqual((moved / f"{c.sid}.jsonl").stat().st_mode & 0o777, 0o600, "as private as the original")
 
+    def test_a_copy_over_a_file_holding_what_the_original_lacks_gets_no_exit_and_one_pop_up_naming_both(self):
+        c = self.lead(1)
+        side = c.log.with_suffix("") / "subagents" / "agent-1.jsonl"
+        side.parent.mkdir(parents=True)
+        side.write_text('{"type": "assistant", "uuid": "a"}\n')
+        moved = Path(self.work) / "projects" / SLUG
+        there = moved / c.sid / "subagents" / "agent-1.jsonl"
+        there.parent.mkdir(parents=True)
+        there.write_text('{"type": "assistant", "uuid": "only-there"}\n')
+        (moved / f"{c.sid}.jsonl").write_bytes(c.log.read_bytes()[:-100])  # an earlier copy: the original's first bytes
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents"), there.read_text()),
+                         ([], [], '{"type": "assistant", "uuid": "only-there"}\n'))
+        self.assertIn(f"lead-1: waits: {there} holds what {side} does not", out)
+        (text,) = self.popups
+        self.assertIn(f"{there} holds what {side} does not, so cos moves it nowhere", text)
+        self.run_main("--auto")
+        self.assertEqual((len(self.popups), c.keys), (1, []), "one pop-up per cap")
+        there.unlink()  # the human sets it aside
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(sha(moved / f"{c.sid}.jsonl"), sha(c.log), "the earlier copy, which it only extends, overwritten")
+
+    def test_a_file_written_there_between_the_check_and_the_copy_is_not_overwritten(self):
+        c = self.lead(1)
+        there = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        real = c.key
+
+        def key(name):  # another pane writes the conversation there while this one exits
+            real(name)
+            there.parent.mkdir(parents=True, exist_ok=True)
+            there.write_text('{"type": "user", "uuid": "only-there"}\n')
+        c.key = key
+        _, out = self.run_main("--auto")
+        self.assertEqual((there.read_text(), self.calls("rex-agents")), ('{"type": "user", "uuid": "only-there"}\n', []))
+        self.assertIn(f"lead-1: failed: {there} holds what {c.log} does not", out)
+        (text,) = self.popups
+        self.assertIn(f"{there} holds what {c.log} does not", text)
+
     def test_a_lead_that_is_not_idle_waits_for_a_later_pass(self):
         c = self.lead(1)
         c.set("busy")
@@ -816,6 +855,25 @@ class Chiefs(World):
         _, out = self.run_main("--auto")
         self.assertEqual((a.keys, b.keys, self.typed, sha(b.log)), ([], [], [], before))
         self.assertIn("cos-x chief: waits: its conversation runs in 2 panes (block:109, block:110)", out)
+
+    def test_a_chief_whose_other_pane_closed_on_its_pop_up_keeps_the_turns_only_that_pane_had(self):
+        a = self.chief()
+        b = Claude(self, 110, 9, self.work, "chief", kind="chief", transcript=None)  # joined on ~/.claude-work
+        self.claudes.append(b)
+        b.log.parent.mkdir(parents=True)
+        b.log.write_bytes(a.log.read_bytes() + json.dumps({"type": "assistant", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "a turn only this pane had"}]}}).encode() + b"\n")
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        rec["procs"].append(dict(rec["procs"][0], pid=110, pane=b.pane["block"], config=self.work))
+        (self.ledger / "chief.json").write_text(json.dumps(rec))
+        before = sha(b.log)
+        self.run_main("--auto")
+        self.assertEqual(len(self.popups), 1, "the pop-up naming its two panes")
+        b.state = "gone"  # the human closes that pane, as the pop-up asks
+        _, out = self.run_main("--auto")
+        self.assertEqual((a.keys, self.typed, sha(b.log)), ([], [], before))
+        self.assertIn(f"cos-x chief: waits: {b.log} holds what {a.log} does not", out)
+        self.assertIn(f"{b.log} holds what {a.log} does not, so cos moves it nowhere", self.popups[1])
 
     def test_a_chief_found_through_its_ledger_and_a_link_to_it_runs_in_one_pane_and_moves(self):
         self.chief()
