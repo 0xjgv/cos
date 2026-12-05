@@ -11,30 +11,39 @@ pops up the human,
 each pass until one pop-up went,
 while that ledger's asker is down,
 cannot be read or is capped,
-and on a later pass chooses "Copy to … and continue" then "Continue" on the human's copy,
+and on a later pass spends the human's decision,
+saved before its first key,
+on one key sequence in that pass,
+never resumed on a later one: "Copy to … and continue" then "Continue" on the human's copy,
 or "Exit Claude Code" on any other decision of the human's,
 a bare approve included,
 holding the session until its account resets;
 an ask anyone else closes is filed once more, for its sessions alone, and acts on nothing, and a session that then runs on its new account is still moved.
-The ask waits until a lead's PR can be read, so it names the PR, and its key covers each session's accounts and cap, so a later move gets a new ask; a session pending on a move is not moved again until that resolves, a resume whose reply is lost included.
-No ask goes before Claude Code on the new account registers the session's process with the conversation moved, and each lead's task is read again just before it: a task that changed hands drops the session, asked nothing.
-A failed `account=` or `held_until` write keeps the session pending for the next pass, past its day too, and a failed answer to an ask is sent again, dropped once a session waits on that ask again.
+The ask waits until a lead's PR can be read, so it names the PR, and its key covers each session's accounts, cap, login and the asks it had before, so a later move, a new login or an ask that ended gets a new ask;
+a session pending on a move is not moved again until that resolves, a resume whose reply is lost included.
+No ask goes before Claude Code on the new account registers the session's process with the conversation moved, waiting for a dialog open, and each lead's task is read again just before it: a task that changed hands drops the session, asked nothing.
+A failed `account=` or `held_until` write keeps the session pending for the next pass, past its day too, and a failed answer to an ask is sent again.
 `account=` is written only while the task has the lead and owner it had at the move, and a PR take only while the task, read again just before it, still has them.
 A conversation that runs in more than one pane, counted across every session found, is not moved, and the human gets one pop-up per cap naming its panes; a copy's branch, ending with the cap it copied, marks no account capped, while a fork left on the capped account keeps its cap.
-A copy never overwrites a file in the next account that holds what the original lacks: such a lead or chief gets no `/exit`, and the human one pop-up per cap naming both files.
-Each key goes only to the Claude Code cos pinned in its pane after the resume,
+A copy never overwrites a file in the next account that holds what the original lacks, and never follows a link: such a lead or chief gets no `/exit`, and the human one pop-up per cap naming the file or the link.
+The copy writes each file beside its place and puts it there only while that place is as its check found it, absent or the same size and still the original's first bytes, and leaves one the original byte for byte as it is, so a file written there meanwhile stops it.
+Each key goes only once the pane shows what the key before led to,
+the cursor on the next row or the dialog an Enter opens with its cursor row drawn (read for up to 30 s, an unreadable screen showing nothing),
+only to the Claude Code cos pinned in its pane after the resume,
 checked in front,
 then the screen read,
 then the key,
 with nothing in between (a key the human presses after that read reaches first),
-and only while the dialog names the login the ask named,
+only while the dialog names the login the ask named,
 which a new ask covers once it changes,
-after each Enter only once a read no longer shows the dialog's cursor on the row Enter went to (Claude Code redraws late; none for 30 s ends that pass's keys),
-and while Claude Code there registers that process with the conversation moved: another conversation resumed in that process voids the ask and any decision on it,
+and while Claude Code there registers that process with the conversation moved,
+waiting for a dialog open: a permission prompt behind a stale screen gets no key,
+and another conversation resumed in that process voids the ask and any decision on it,
 answered that the session changed.
+A sequence that stops short sends no further key, its decision spent: the session gets a new ask under a new key, or is moved once it runs there.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
-A session is moved only once its prompt is the last thing on its screen, with nothing below it but Claude Code's footer, each line blank or indented, so a shell's echo of the reopen line below an old prompt keeps it pending.
-Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: cos reads it again until that row shows, up to 6 reads, then leaves it to the next pass with no key, so a copy sends Up to "Continue" and a wait Enter on "Go Back", then on "Exit Claude Code".
+A session is moved only once Claude Code registers it waiting for no dialog open and its prompt is the last thing on its screen, with nothing below it but Claude Code's footer, each line blank or indented, so a shell's echo of the reopen line below an old prompt keeps it pending.
+Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: cos reads it again until that row shows, for up to 30 s, so a copy sends Up to "Continue" and a wait Enter on "Go Back", then on "Exit Claude Code".
 A session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until`, set only while the task has the lead and owner it had at the move, and a held chief's `chief.json` carries `held`, set only while it names the conversation moved;
 `cos revive --auto` resumes either on the account it left once that account resets,
@@ -55,8 +64,9 @@ no move recorded when the signal fails,
 and moved only once `asker.json` records the fresh one there and Claude Code there registers it;
 `cos revive --auto` opens a dead asker on such an account too.
 A lead that continues as a new conversation stays pending until Claude Code registers the copy's id, or 2 minutes;
-its task follows the conversation the pinned process registers,
-read each pass,
+its task follows the conversation its copy continued in,
+the first the pinned process registers past the one moved,
+read each pass and pinned then (once that process registers another, the rebind stops, with no task write, no take and one pop-up),
 whenever that differs from the one moved or the rex-agents record's,
 set up before `account=` and dropped once the task changes hands,
 then takes the wakes of the PR its lead has,
