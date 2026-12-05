@@ -2630,6 +2630,33 @@ class Copy(World):
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
         self.assertEqual((len(sent), self.state_file()["rebind"]), (2, {}), "no take for it, and no rebind")
 
+    def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.decide("approve", "copy")
+        run = effects.run
+
+        def dies(*argv, **kwargs):  # the pass dies right after the ledger takes account=
+            got = run(*argv, **kwargs)
+            if any(str(a).startswith("account=") for a in argv):
+                raise KeyboardInterrupt
+            return got
+        with mock.patch.object(effects, "run", dies), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        saved = self.state_file()
+        self.assertEqual((saved["pending"][c.sid]["conv"], {k: r["conv"] for k, r in saved["rebind"].items()}),
+                         (self.NEW, {c.sid: self.NEW}))
+        other = f"claude-code:{sid(77)}"
+        new = self.now_on("lead-1")
+        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and no rebind")
+
     def test_a_moved_lead_s_rebind_lets_its_pr_s_end_close_its_task(self):
         """failover's rebind chained into deliver's close path: the PR's end notice goes to its owner, and cos close
         runs only for a close from the conversation the task and its rex-agents record both name."""

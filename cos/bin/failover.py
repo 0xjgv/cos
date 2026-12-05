@@ -511,16 +511,17 @@ def reach(ledger, n, caps):
                  "queue.")
 
 
-def finish(sid, p, reg, t, rebinds):
+def finish(sid, p, reg, t, rebinds, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
     has the lead and owner it had at its move gets, the first time, p["conv"] pinned to the conversation reg names and a
-    rebind to it first (follow), when that is another than sid or its rex-agents record names another, so no failed
-    write below holds it back, and no retry of that write rebinds it to a conversation its process ran since; then
-    account=<to>, written only while the task has them, and a failover: line. One whose task changed hands is moved with
-    its task as it was. Its pane and registry are read again last (landing), since the ledger work can outlast what they
-    showed: moved only while it still runs there. (what cos did, whether a write failed) as step gives it: what cos did
-    once moved, else None, having said why it waits: the account write failed, or it no longer runs there (its process
-    reopened a dialog, say), and the next pass tries again."""
+    rebind to it first (follow), when that is another than sid or its rex-agents record names another, both saved
+    (save) before any ledger write, so no failed write below holds it back, and no retry of that write, nor a pass after
+    one that died in it, rebinds it to a conversation its process ran since; then account=<to>, written only while the
+    task has them, and a failover: line. One whose task changed hands is moved with its task as it was. Its pane and
+    registry are read again last (landing), since the ledger work can outlast what they showed: moved only while it
+    still runs there. (what cos did, whether a write failed) as step gives it: what cos did once moved, else None, having
+    said why it waits: the account write failed, or it no longer runs there (its process reopened a dialog, say), and
+    the next pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
@@ -529,6 +530,7 @@ def finish(sid, p, reg, t, rebinds):
             conv = p["conv"] = f"claude-code:{reg['sessionId']}"
             if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
                 rebinds.setdefault(sid, dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False))
+            save()  # the pin with its rebind, before the first ledger write below
         env = dict(os.environ, LEDGER_DIR=p["ledger"])
         ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
                                  f"owner={p['owner']}", f"account={p['to']}", env=env, timeout=20)
@@ -767,7 +769,7 @@ def step(sid, p, boards, asks, done, rebinds, save):
                 "copied, so cos waits for the copy's id")
             return None, False
     if got and got[0] == "running":
-        return finish(sid, p, got[1], t, rebinds)
+        return finish(sid, p, got[1], t, rebinds, save)
     if got and got[0] == "gone" and spent.get("choice") == "wait":
         gone = changed(sid, p, t)
         if gone:
