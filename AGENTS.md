@@ -62,7 +62,8 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where the canary and every lead meet): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
-- One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
+- One test: `python3.13 scripts/test.py claim.sh`, which runs the unit in `make test`'s junk environment.
+  A bare `bash tests/claim.sh`, `python3.13 -m unittest tests.test_ledger` or `python3.13 -m unittest discover -s tests -p test_chief.py` (one by its file name) inherits yours, which in a lead's session names its real ledger, so a lead runs tests through `scripts/test.py`.
   `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the unit an argument names, else the units whose name holds it (unit names look like `claim.sh` and `test_durable_pr.AckTests`); `make test UNITS="<unit>..."` does the same.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
@@ -79,6 +80,15 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   leads included,
   and re-request reviewers on real PRs.
   `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the canary, the Poller's lag, a stuck PR) as inbox items with `cos flag`.
+- A probe or live proof you run by hand inherits your session's environment, and a lead's names its real ledger (`LEDGER_DIR`, `LEDGER_AS`), so a script that runs `claim.py` or `cos chief` writes there.
+  Point its `LEDGER_DIR` at a ledger and its `COS_STATE` at a state root,
+  both under a scratch directory,
+  unset `LEDGER_AS` and `COS_ROLE`,
+  set `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN` to `http://127.0.0.1:9` as `scripts/test.py` does,
+  and send what it sends over Reason to a scratch session,
+  never to the chief's address.
+  A probe that starts sessions also gives them an empty `ZDOTDIR`, since `~/.zshenv` can export the production `COS_RESTATE_*`, as `tests/live_autonomy.py` does.
+  It unsets `REX_BLOCK` too: with it, `cos chief` opens panes that read the production Restate addresses.
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos revive --auto`,
