@@ -12,7 +12,8 @@ copied there, then a lead resumes through rex-agents and a chief through cos chi
 its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An
 asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its
 `cos asker --wait` keeps a background shell for good) it gets SIGTERM, and a fresh asker opens on the next account
-beside its chief (swap).
+beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker
+running on that account.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on
 one at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no
@@ -828,10 +829,16 @@ def swap(s, at, uuid, to, moved, save, say):
     conversation holds only dialogs, so it is neither copied nor asked about. Its status can stay shell for good (its
     `cos asker --wait` runs in the background), so no idle window and no /exit: SIGTERM, only while its registry reads
     idle or shell (no turn, no hook and no dialog mid-way) and, just before, its pid still has the start asker.json
-    records. False when it failed after the signal."""
+    records. Its chief, on any harness, is found as cos revive --auto finds it (revive.chief_panes). Moved once
+    asker.json records a fresh asker that runs on to. False when it failed after the signal."""
     src, dst = short(s["account"]), short(to)
-    chief = next((c for c in restart.chief_sessions(s["ledger"]) if c["pane"]), None)
-    if chief is None:
+    chief, panes = revive.chief_panes(s["ledger"])
+    try:
+        pane = next((b for b in panes if leadpane.view(b) is not None), None)
+    except leadpane.Error as exc:
+        say(f"waits: Rex cannot be read: {exc}")
+        return True
+    if pane is None:
         say("waits: its chief runs in no Rex pane to open a fresh asker beside")
         return True
     status = (restart.registry(s["pid"], str(home(s["account"]))) or {}).get("status")
@@ -840,7 +847,7 @@ def swap(s, at, uuid, to, moved, save, say):
         return True
     rec, config = asker.recorded(s["ledger"]) or {}, None if to == "default" else to
     start = next((p["start"] for p in rec.get("procs", []) if p["pid"] == s["pid"]), None)
-    cwd = rec.get("cwd") or chief["cwd"] or str(Path.home())
+    cwd = rec.get("cwd") or chief.get("cwd") or str(Path.home())
     by_hand = f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(s['ledger'], config))}"
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to open one on {dst}"
     if not restart.alive(s["pid"], start):
@@ -862,7 +869,7 @@ def swap(s, at, uuid, to, moved, save, say):
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
         return False
     try:
-        block, how = asker.open_pane(s["ledger"], chief["pane"]["block"], cwd, config)
+        block, how = asker.open_pane(s["ledger"], pane, cwd, config)
     except leadpane.Error as exc:
         popup(f"{stuck}, but Rex did not open it ({exc}). By hand: {by_hand}")
         say(f"failed: {exc}")
@@ -870,8 +877,14 @@ def swap(s, at, uuid, to, moved, save, say):
     if how == "running":
         say(f"stopped it (SIGTERM) on {src}, but asker.json records another asker that runs, so cos opened none on "
             f"{dst}")
-    else:
-        say(f"moved from {src} to {dst}: stopped it (SIGTERM) and {how} a fresh one in {block}")
+        return True
+    fresh = lambda: (asker.recorded(s["ledger"]) or {}).get("config", False) == config and asker.live(s["ledger"])
+    if not restart.until(fresh, restart.START_S):
+        popup(f"{stuck}, but no asker on {dst} recorded itself in asker.json within {restart.START_S} s of its pane "
+              f"{block} opening; look at that pane. By hand: {by_hand}")
+        say(f"failed: {how} its pane {block}, but no asker on {dst} recorded itself within {restart.START_S} s")
+        return False
+    say(f"moved from {src} to {dst}: stopped it (SIGTERM) and {how} a fresh one in {block}")
     return True
 
 

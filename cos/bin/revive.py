@@ -565,6 +565,22 @@ def auto_chief(ledger, recs, save, boot):
          f"reopen it by hand: {line}", say)
 
 
+def chief_panes(ledger):
+    """The ledger's chief.json and the Rex pane of each of its chief's live processes, on any harness (in a record
+    from before cos kept one per process, the record's); (None, []) with no record, and no panes while ps cannot be
+    read."""
+    import restart  # here, not at the top: restart imports revive
+    try:
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return None, []
+    if not isinstance(rec, dict):
+        return None, []
+    procs = [p for p in (rec.get("procs") or []) if isinstance(p, dict)
+             and restart.alive(p.get("pid"), str(p.get("start")))]
+    return rec, [b for b in ((p if "pane" in p else rec).get("pane") for p in procs) if b]
+
+
 def auto_asker(ledger, recs, save):
     """One --auto pass over a ledger's asker, keyed by the ledger in recs: while its chief, on any harness, runs in a
     Rex pane Rex has, an asker that does not run is opened beside it as `cos chief` opens it (asker.open_pane), in
@@ -575,15 +591,7 @@ def auto_asker(ledger, recs, save):
     # revive.
     import asker
     import failover
-    import restart
-    try:
-        rec = json.loads((Path(ledger) / "chief.json").read_text())
-    except (OSError, ValueError):
-        return
-    procs = [p for p in (rec.get("procs") or []) if isinstance(p, dict)
-             and restart.alive(p.get("pid"), str(p.get("start")))] if isinstance(rec, dict) else []
-    # Each live process's pane, else, in a record from before cos kept one per process, the record's.
-    panes = [b for b in ((p if "pane" in p else rec).get("pane") for p in procs) if b]
+    rec, panes = chief_panes(ledger)
     if not panes:  # no live chief (or ps unread), or one outside Rex: nothing to open beside
         return
     running = asker.live(ledger)

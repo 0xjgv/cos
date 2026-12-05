@@ -155,11 +155,14 @@ A copy whose registry names the conversation it was copied from on the confirmin
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
-Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked.
+Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked, its fresh asker recording itself in `asker.json` on the config it was opened on;
+Rex has every pane.
 Mid-turn it gets no signal and the pass says it waits;
 once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
 One that outlives its SIGTERM for 30 s pops up the human, opens nothing, and fails the pass.
 One whose fresh asker `asker.open_pane` reports running already (another asker that `asker.json` records) is said to be stopped with none opened on `~/.claude-work`, never "moved" or a block `None`.
+One beside a Codex chief, whose process no Claude Code registry names, opens its fresh asker beside that chief's pane and is moved.
+One whose fresh asker never records itself, or records itself on the default account, is not said moved: the pass fails, saying no asker on `~/.claude-work` recorded itself within 30 s, and pops up the human.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.

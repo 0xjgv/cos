@@ -1068,7 +1068,8 @@ HELP = (
             "once if it is stale",
             "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
             "read again just before the signal (a failed signal records no move), and a fresh one opens beside its "
-            "chief on the next account, unless asker.json records another that runs: no copy, no ask",
+            "chief (on any harness) on the next account, said moved once asker.json records it running there, "
+            "unless asker.json records another that runs: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "

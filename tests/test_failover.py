@@ -1578,7 +1578,9 @@ class Copy(World):
 
 class Askers(World):
     """A ledger's asker on the capped default account, in its Rex pane beside a chief on ~/.claude-work: asker.json
-    records its pid, its start and that pane. SIGTERM ends it as Claude Code exits; asker.open_pane is faked."""
+    records its pid, its start and that pane. SIGTERM ends it as Claude Code exits; asker.open_pane is faked, its
+    fresh asker (pid 301) recording itself in asker.json on the config it was opened on, or on fresh_on, unless
+    launches is false; Rex has every pane."""
 
     def setUp(self):
         super().setUp()
@@ -1587,7 +1589,7 @@ class Askers(World):
         self.claudes.append(self.asker)
         (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 300, "start": "s"}], "conv": "q",
                                                             "pane": "block:300", "cwd": "/repo", "config": None}))
-        self.signals, self.opened, self.exits = [], [], True
+        self.signals, self.opened, self.exits, self.launches, self.fresh_on = [], [], True, True, "asked"
 
         def kill(pid, sig):
             if pid != 300:
@@ -1596,10 +1598,18 @@ class Askers(World):
             if self.exits:
                 (self.config("default") / "sessions" / "300.json").unlink()
                 self.asker.state = "gone"
+        def open_pane(ledger, block, cwd, config):
+            self.opened.append((ledger, block, cwd, config))
+            if self.launches:
+                self.reused[301] = "s"
+                (self.ledger / "asker.json").write_text(json.dumps({
+                    "procs": [{"pid": 301, "start": "s"}], "conv": "q2", "pane": "block:new", "cwd": cwd,
+                    "config": config if self.fresh_on == "asked" else self.fresh_on}))
+            return "block:new", "opened"
         for p in (mock.patch.object(failover.asker, "lstart", lambda pid, timeout=None: identities.lstart(pid)),
                   mock.patch.object(os, "kill", kill),
-                  mock.patch.object(failover.asker, "open_pane", lambda ledger, block, cwd, config: (
-                      self.opened.append((ledger, block, cwd, config)), ("block:new", "opened"))[1])):
+                  mock.patch.object(failover.asker, "open_pane", open_pane),
+                  mock.patch.object(failover.leadpane, "view", lambda target: {"session_id": "session:s"})):
             p.start()
             self.addCleanup(p.stop)
 
@@ -1651,6 +1661,35 @@ class Askers(World):
         self.assertEqual((code, self.signals, self.opened), (1, [signal.SIGTERM], []))
         self.assertIn("it has not exited after 30 s", self.popups[0])
         self.assertIn("cos-x asker: failed: not exited after 30 s of SIGTERM", out)
+
+    def test_one_beside_a_codex_chief_moves_beside_its_pane(self):
+        self.asker.set("shell")
+        self.reused[500] = "s"  # the Codex chief's process: no Claude Code registry names it
+        (self.ledger / "chief.json").write_text(json.dumps({
+            "procs": [{"pid": 500, "start": "s", "pane": "block:500", "session": None, "config": None}],
+            "conv": "codex-thread", "harness": "codex", "pane": "block:500", "cwd": "/repo", "args": []}))
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.opened, [(str(self.ledger), "block:500", "/repo", self.work)])
+        self.assertIn("cos-x asker: moved from default to ~/.claude-work", out)
+
+    def test_one_whose_fresh_asker_never_records_itself_is_not_said_moved(self):
+        self.asker.set("shell")
+        self.launches = False  # its pane opened, and cos asker failed in it
+        code, out = self.run_main()
+        self.assertEqual((code, self.signals), (1, [signal.SIGTERM]))
+        self.assertIn("cos-x asker: failed: opened its pane block:new, but no asker on ~/.claude-work recorded itself "
+                      "within 30 s", out)
+        self.assertNotIn("moved", out)
+        (text,) = self.popups
+        self.assertIn("no asker on ~/.claude-work recorded itself in asker.json", text)
+
+    def test_one_whose_fresh_asker_runs_on_another_account_is_not_said_moved(self):
+        self.asker.set("shell")
+        self.fresh_on = None  # a reused pane's shell ran it on the default account
+        code, out = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("no asker on ~/.claude-work recorded itself within 30 s", out)
+        self.assertNotIn("moved", out)
 
     def test_one_whose_fresh_asker_finds_another_running_says_so_and_opens_none(self):
         self.asker.set("shell")

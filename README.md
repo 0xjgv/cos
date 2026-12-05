@@ -1612,7 +1612,10 @@ after cos saved the move,
 it gets SIGTERM,
 and a fresh asker opens beside its chief on the next account (`asker.open_pane`),
 with no transcript copied and no ask.
-A signal that fails, or a pid that runs another process by then, records no move; one that outlives the signal for 30 s, or a pane Rex does not open, pops you up, and while `asker.json` records another asker that still runs, cos opens none and says so.
+Its chief is found as `cos revive --auto` finds it, on any harness: a live process `chief.json` records, in a pane Rex has.
+It is moved once `asker.json` records the fresh asker running on that account, within 30 s.
+A signal that fails, or a pid that runs another process by then, records no move;
+one that outlives the signal for 30 s, a pane Rex does not open, or a fresh asker that does not record itself on that account in time pops you up, and while `asker.json` records another asker that still runs, cos opens none and says so.
 An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/.claude.json`) or each `~/.claude-*` directory holding a `.claude.json`, such as `~/.claude-work`; `CLAUDE_CONFIG_DIR=~/.claude` is another, unconfigured account, so cos never sets it.
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
