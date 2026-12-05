@@ -656,8 +656,8 @@ def step(sid, p, boards, asks, done, rebinds, save):
     step goes on. The human's decision, read while its pane shows a dialog or no Claude Code, is spent, saved (save)
     before any key: on a dialog it drives one key sequence (press), this pass alone, and one that stops short leaves the
     session to a new ask. An ask, decided or not, ends once its session runs past the dialog it covered, noted in done.
-    One whose pane runs another Claude Code than the one cos pinned there is left alone once the
-    human got one pop-up about it, never asked about. boards: each ledger's board, as this pass read it."""
+    One whose pane runs another Claude Code than the one cos pinned there is left alone once the human got one pop-up
+    about it, never asked about. boards: each ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t = None
     if p["kind"] == "lead":
