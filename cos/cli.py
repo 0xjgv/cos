@@ -1837,8 +1837,8 @@ def _ci_blocked(reads):
     return {f"ci-blocked:{owner}": (
         f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
         f"your spending limit needs to be increased\"); {len(urls)} open PR{'s' if len(urls) > 1 else ''} read it, "
-        f"first {urls[0]}; cos wakes no lead for it, and `cos merge-verified` merges them on `cos check` and "
-        f"`cos evidence`; fix {owner}'s billing on GitHub (Billing & plans) to run CI again")
+        f"first {urls[0]}; cos wakes no lead for it, and `cos queue` gates them on `cos verify` and `cos evidence`; "
+        f"fix {owner}'s billing on GitHub (Billing & plans) to run CI again")
         for owner, urls in sorted(owners.items())}
 
 
