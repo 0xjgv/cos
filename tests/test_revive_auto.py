@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
+import actions  # noqa: E402
 import asker  # noqa: E402
 import claim  # noqa: E402
 import deliver  # noqa: E402
@@ -869,6 +870,28 @@ class Asker(World):
         self.assertEqual(split[split.index("--"):],
                          ["--", "env", "-u", "CLAUDE_CONFIG_DIR", f"COS_STATE={self.tmp}", f"LEDGER_DIR={self.ledger}",
                           "cos", "asker"])
+
+    def test_one_whose_account_cos_failover_holds_capped_opens_on_the_next_uncapped_one_and_all_capped_on_its_own(self):
+        record, caps = Path(self.ledger) / "asker.json", self.tmp / ".sessions" / "failover.json"
+        record.write_text(json.dumps(dict(json.loads(record.read_text()), config="/cfg-a")))
+        caps.parent.mkdir(exist_ok=True)
+        caps.write_text(json.dumps({"caps": {"/cfg-a": self.t + 60 * MIN, "/cfg-b": self.t - 1}}))
+        env = lambda: (lambda split: split[split.index("--") + 1:split.index(f"COS_STATE={self.tmp}")])(
+            self.rex("split")[-1])
+        with mock.patch.object(actions, "accounts", lambda: ["/cfg-a", "/cfg-b"]):
+            self.tick()
+            self.tick(1)
+            self.assertEqual(env(), ["env", "CLAUDE_CONFIG_DIR=/cfg-b"], "its reset passed: /cfg-b is uncapped")
+            # One on the default account, capped: the next is /cfg-a.
+            record.write_text(json.dumps(dict(json.loads(record.read_text()), config=None)))
+            caps.write_text(json.dumps({"caps": {"default": self.t + 60 * MIN}}))
+            self.close_asker()
+            self.tick(1)
+            self.assertEqual(env(), ["env", "CLAUDE_CONFIG_DIR=/cfg-a"])
+            caps.write_text(json.dumps({"caps": {a: self.t + 60 * MIN for a in ("default", "/cfg-a", "/cfg-b")}}))
+            self.close_asker()
+            self.tick(5)
+            self.assertEqual(env(), ["env", "-u", "CLAUDE_CONFIG_DIR"], "every account capped: the one it recorded")
 
     def test_it_opens_beside_the_first_live_chief_process_whose_pane_rex_has(self):
         # Two processes run on the chief's ledger: the first outside Rex, or in a pane gone from it, the second in its

@@ -560,9 +560,12 @@ def auto_asker(ledger, recs, save):
     """One --auto pass over a ledger's asker, keyed by the ledger in recs: while its chief, on any harness, runs in a
     Rex pane Rex has, an asker that does not run is opened beside it as `cos chief` opens it (asker.open_pane), in
     the chief's directory on the Claude config asker.json records, else, for an asker from before it kept one, the
-    one chief.json does."""
-    # Here, not at the top: restart imports revive, and asker imports restart through review_queue.
+    one chief.json does; when cos failover's failover.json holds that account capped, on the next account it does
+    not (failover.target), and with every account capped on that one still."""
+    # Here, not at the top: restart imports revive, asker imports restart through review_queue, and failover imports
+    # revive.
     import asker
+    import failover
     import restart
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
@@ -584,6 +587,11 @@ def auto_asker(ledger, recs, save):
     pane = next((b for b in panes if leadpane.view(b) is not None), panes[0])
     label, cwd = Path(ledger).name, rec.get("cwd") or str(Path.home())
     config = asker.account(ledger, rec.get("config"))
+    caps = {a: r for a, r in (peek("failover.json").get("caps") or {}).items() if r > now()}
+    account = failover.account_of(config)
+    to = account in caps and failover.target(account, caps)
+    if to:
+        config = None if to == "default" else to
     say = lambda msg: print(f"{label} asker: {msg}")
 
     def act(r):

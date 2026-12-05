@@ -118,7 +118,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
-| `cos failover [--dry-run] \| --auto` | Moves a lead or chief whose Claude account hit its usage cap to the next account |
+| `cos failover [--dry-run] \| --auto` | Moves a lead, chief or asker whose Claude account hit its usage cap to the next account |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
@@ -266,7 +266,9 @@ When `claude` fails to start, `cos asker` puts back the record it replaced, so a
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
 After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
-Neither Stale sessions nor Account failover moves the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
+Stale sessions does not restart the asker: it stays on its Claude Code version until it exits.
+Account failover stops one whose account hit its usage cap and opens a fresh one on the next account (see Account failover).
+A reopen starts it on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one, or on the next account when `failover.json` holds that one capped.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -1320,7 +1322,11 @@ in a Rex pane Rex still has,
 and none `asker.json` records does,
 the pass after the one that first saw it so opens the asker as `cos chief` does (`asker.open_pane`),
 beside the first such process,
-in the chief's directory on the Claude config `asker.json` records (`chief.json`'s for an asker from before it recorded one).
+in the chief's directory on the Claude config `asker.json` records (`chief.json`'s for an asker from before it recorded one),
+or,
+while `.sessions/failover.json` holds that account capped,
+on the next account it does not,
+as Account failover picks it (all capped: the recorded one).
 The pass between is for a pane `cos chief` just opened, which records its asker within seconds.
 It keeps a lead's backoff, cap and pop-up, which names the line that starts the asker by hand, and `.sessions/asker-revives.json` is its record.
 A `ps` it cannot read decides nothing, and a chief outside Rex gets no asker from it; `--auto-chief-revive off` leaves it on, `--auto-revive off` stops it.
@@ -1576,6 +1582,13 @@ It names the flags, the age, the bound and how it is made, and the lead's pane a
 It says what to do: the steps its WAKE named (a conflict: merge the base in), or, with no pane, resume the lead (`cos revive`) or reassign the task.
 
 **Account failover.** When a running lead or chief hits its Claude account's usage cap, `cos failover --auto` moves it to your next Claude account and it carries on in the same conversation, with no one typing.
+A ledger's asker in a Rex pane is not resumed,
+since its conversation holds only the dialogs it put to you: once its status reads idle or shell (its `cos asker --wait` keeps a background shell),
+and its pid still has the start `asker.json` records,
+it gets SIGTERM,
+and a fresh asker opens beside its chief on the next account (`asker.open_pane`),
+with no transcript copied and no ask;
+one that outlives the signal for 30 s, or a pane Rex does not open, pops you up.
 An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/.claude.json`) or each `~/.claude-*` directory holding a `.claude.json`, such as `~/.claude-work`; `CLAUDE_CONFIG_DIR=~/.claude` is another, unconfigured account, so cos never sets it.
 A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
 At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.

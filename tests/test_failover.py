@@ -9,6 +9,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -894,6 +895,58 @@ class Copy(World):
         self.assertEqual(c.picked, ["Exit Claude Code"])
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
+
+
+class Askers(World):
+    """A ledger's asker on the capped default account, in its Rex pane beside a chief on ~/.claude-work: asker.json
+    records its pid, its start and that pane. SIGTERM ends it as Claude Code exits; asker.open_pane is faked."""
+
+    def setUp(self):
+        super().setUp()
+        self.chief(account=self.work, transcript=None)
+        self.asker = Claude(self, 300, 30, "default", "asker", kind="asker")
+        self.claudes.append(self.asker)
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 300, "start": "s"}], "conv": "q",
+                                                            "pane": "block:300", "cwd": "/repo", "config": None}))
+        self.signals, self.opened, self.exits = [], [], True
+        real = os.kill
+
+        def kill(pid, sig):
+            if pid != 300:
+                return real(pid, sig)
+            self.signals.append(sig)
+            if self.exits:
+                (self.config("default") / "sessions" / "300.json").unlink()
+                self.asker.state = "gone"
+        for p in (mock.patch.object(failover.asker, "lstart", lambda pid, timeout=None: identities.lstart(pid)),
+                  mock.patch.object(os, "kill", kill),
+                  mock.patch.object(failover.asker, "open_pane", lambda ledger, block, cwd, config: (
+                      self.opened.append((ledger, block, cwd, config)), ("block:new", "opened"))[1])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_a_capped_asker_is_stopped_once_idle_or_shell_and_a_fresh_one_opens_on_the_next_account(self):
+        self.asker.set("busy")
+        _, out = self.run_main("--auto")
+        self.assertEqual((self.signals, self.opened), ([], []))
+        self.assertIn("cos-x asker: waits: mid-turn", out)
+        self.asker.set("shell")  # its cos asker --wait runs in the background
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.signals, [signal.SIGTERM])
+        self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])
+        self.assertIn("cos-x asker: moved from default to ~/.claude-work: stopped it (SIGTERM) and opened a fresh one "
+                      "in block:new", out)
+        self.assertEqual(self.asker.keys, [], "no /exit, no key")
+        self.assertEqual((self.calls("ledger"), self.calls("rex-agents"), self.popups), ([], [], []), "no ask")
+        self.assertFalse((Path(self.work) / "projects").exists(), "no transcript copied")
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_one_that_outlives_its_sigterm_pops_up_the_human_and_opens_nothing(self):
+        self.exits = False
+        code, out = self.run_main()
+        self.assertEqual((code, self.signals, self.opened), (1, [signal.SIGTERM], []))
+        self.assertIn("it has not exited after 30 s", self.popups[0])
+        self.assertIn("cos-x asker: failed: not exited after 30 s of SIGTERM", out)
 
 
 if __name__ == "__main__":

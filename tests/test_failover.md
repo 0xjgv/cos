@@ -91,3 +91,7 @@ A lead the human copied in its own pane runs there with no dialog: it is moved w
 A pane whose Claude Code has another start than the one asked about gets no key.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
 a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`.
+Askers: a ledger's asker on the capped default account, in the Rex pane `asker.json` records beside a chief on `~/.claude-work`, with SIGTERM ending it as Claude Code exits and `asker.open_pane` faked.
+Mid-turn it gets no signal and the pass says it waits;
+once its status reads shell it gets one SIGTERM and no key, a fresh asker opens beside the chief's pane, in the recorded directory, on `~/.claude-work`, and the pass says so, with no ledger call, no rex-agents run, no pop-up, no transcript copied and nothing pending.
+One that outlives its SIGTERM for 30 s pops up the human, opens nothing, and fails the pass.

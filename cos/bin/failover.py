@@ -4,12 +4,15 @@ the same conversation there, or waits on the one decision Claude Code needs from
 
 An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()),
 and a session's account is the one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane
-here) or a chief (a ledger's chief.json). The last assistant record of its transcript says whether its account is
+here), a chief (a ledger's chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assistant record of its transcript says whether its account is
 capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is not capped
 (accounts() order, round), at a safe point (idle, its prompt empty: restart.type_command): /exit, its transcript
 copied there, then a lead resumes through rex-agents and a chief through cos chief, typed into its pane's shell
 (restart.reopen_chief, as cos restart-stale restarts a chief). It stays there after the reset, since a move rebuilds
-its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset.
+its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An
+asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its
+`cos asker --wait` keeps a background shell for good) it gets SIGTERM, and a fresh asker opens on the next account
+beside its chief (swap).
 
 A capped pane on Claude Code's usage-cap dialog gets Enter with its cursor on "1. Stop and wait for limit to reset",
 and no key on any other row (DIALOGS); its idle window then starts over. A resumed session is pending until it runs on
@@ -35,6 +38,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import sys
 import time
 from contextlib import nullcontext
@@ -46,6 +50,7 @@ import deliver
 import effects
 import ideas
 import identities
+import leadpane
 import restart
 import revive
 from revive import now, popup
@@ -110,6 +115,12 @@ def last_limit(path):
 
 def home(account):
     return Path.home() / ".claude" if account == "default" else Path(account)
+
+
+def account_of(config):
+    """The account a Claude Code config directory is: "default" for None or ~/.claude, else its normalized path."""
+    path = os.path.normpath(config) if config else str(home("default"))
+    return "default" if path == str(home("default")) else path
 
 
 def short(account):
@@ -241,7 +252,7 @@ def reach(ledger, n, caps):
     """Pops up the human about ask #n when ledger's asker, which puts the human's decisions to them, does not run or
     runs on a capped account."""
     up = asker.live(ledger)
-    if up and (asker.account(ledger, None) or "default") not in caps:
+    if up and account_of(asker.account(ledger, None)) not in caps:
         return
     popup(f"cos failover: sessions in {Path(ledger).name} moved off a capped Claude account wait on your decision to "
           f"copy them (ask #{n}); its asker {'is down' if not up else 'is capped too'}, so answer it in cos queue.")
@@ -359,14 +370,20 @@ def settle(pending, moved, caps, save):
 
 
 def sessions(timeout=None):
-    """Each lead and chief here that runs Claude Code under an account, as {kind, name, pid, pane, ledger, account,
-    sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
+    """Each lead, chief and asker here that runs Claude Code under an account, as {kind, name, pid, pane, ledger,
+    account, sid, conv, transcript}; None when rex-agents cannot be read within timeout (effects.live_workers')."""
     live = effects.live_workers(timeout=timeout)
     if live is None:
         return None
+    ledgers = effects.ledgers()[1]
     found = [("lead", w["name"], restart.foreground(w), w, None) for w in live]
     found += [("chief", f"{Path(ledger).name} chief", s["pid"], s["pane"], ledger)
-              for ledger in effects.ledgers()[1] for s in restart.chief_sessions(ledger) if s["pane"]]
+              for ledger in ledgers for s in restart.chief_sessions(ledger) if s["pane"]]
+    for ledger in ledgers:
+        block = (asker.recorded(ledger) or {}).get("pane")
+        if block:  # Rex takes a block ID wherever a session goes, as chief.json's
+            found += [("asker", f"{Path(ledger).name} asker", proc["pid"], {"session": block, "block": block}, ledger)
+                      for proc in asker.live(ledger) or []]
     out = []
     for kind, name, pid, pane, ledger in found:
         regs = [(a, restart.registry(pid, str(home(a)))) for a in accounts()] if pid else []
@@ -458,6 +475,8 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         why = answer(s["pane"], "usage-cap", "stop")
         say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
         return True
+    if s["kind"] == "asker":
+        return swap(s, at, uuid, to, moved, save, say)
     if s["kind"] == "chief":
         wait = safe(s)  # restart.reopen_chief checks that it is ready; the idle window comes first
         if wait:
@@ -510,6 +529,46 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     if p["pane"]:
         restart.until(lambda: shows(p, "dialog", "running"), restart.START_S)
     return landed(s["sid"], p, pending, save)
+
+
+def swap(s, at, uuid, to, moved, save, say):
+    """The capped asker s stops and a fresh one opens on the account to beside its chief (asker.open_pane): its
+    conversation holds only dialogs, so it is neither copied nor asked about. Its status can stay shell for good (its
+    `cos asker --wait` runs in the background), so no idle window and no /exit: SIGTERM, only while its registry reads
+    idle or shell (no turn, no hook and no dialog mid-way) and, just before, its pid still has the start asker.json
+    records. False when it failed after the signal."""
+    src, dst = short(s["account"]), short(to)
+    chief = next((c for c in restart.chief_sessions(s["ledger"]) if c["pane"]), None)
+    if chief is None:
+        say("waits: its chief runs in no Rex pane to open a fresh asker beside")
+        return True
+    status = (restart.registry(s["pid"], str(home(s["account"]))) or {}).get("status")
+    if status not in ("idle", "shell"):
+        say("waits: " + restart.BUSY.get(status, f"status {status!r} is neither idle nor shell"))
+        return True
+    rec, config = asker.recorded(s["ledger"]) or {}, None if to == "default" else to
+    start = next((p["start"] for p in rec.get("procs", []) if p["pid"] == s["pid"]), None)
+    cwd = rec.get("cwd") or chief["cwd"] or str(Path.home())
+    by_hand = f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(s['ledger'], config))}"
+    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to open one on {dst}"
+    if not restart.alive(s["pid"], start):
+        say("waits: its pid no longer runs the process asker.json records, or ps cannot read it")
+        return True
+    moved[s["sid"]] = [uuid, at]
+    save()
+    os.kill(s["pid"], signal.SIGTERM)
+    if not restart.until(lambda: not restart.alive(s["pid"], start), restart.EXIT_S):
+        popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
+        say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
+        return False
+    try:
+        block, how = asker.open_pane(s["ledger"], chief["pane"]["block"], cwd, config)
+    except leadpane.Error as exc:
+        popup(f"{stuck}, but Rex did not open it ({exc}). By hand: {by_hand}")
+        say(f"failed: {exc}")
+        return False
+    say(f"moved from {src} to {dst}: stopped it (SIGTERM) and {how} a fresh one in {block}")
+    return True
 
 
 def landed(sid, p, pending, save):

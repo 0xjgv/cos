@@ -1019,10 +1019,11 @@ HELP = (
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
-        ("failover", "[--dry-run] | --auto", "move a lead or chief whose Claude account hit its usage cap to the next one",
+        ("failover", "[--dry-run] | --auto",
+         "move a lead, chief or asker whose Claude account hit its usage cap to the next one",
          "w", ("failover [--dry-run]", "failover --auto"), (
-            "one pass over this machine's leads and chiefs, each moved in the same conversation (README's Account "
-            "failover)",
+            "one pass over this machine's leads, chiefs and askers, a lead or chief moved in the same conversation "
+            "(README's Account failover)",
             "an account is the default (no CLAUDE_CONFIG_DIR) or each ~/.claude-* directory holding .claude.json; a "
             "session is capped when its transcript's last reply is Claude Code's usage-limit error, never a 429 or 529",
             "at a safe point (idle, its prompt empty) it types /exit, copies the transcript to the next account that is "
@@ -1035,6 +1036,8 @@ HELP = (
             "asker is down or capped: copy picks `Copy to ... and continue` and `Continue` for exactly the sessions "
             "named, any other decision `Exit Claude Code`, and `cos revive --auto` resumes it on the account it left at "
             "its reset (a lead's held_until, a chief's chief.json held); `Change login` is never picked",
+            "a capped asker idle or shell (its background `cos asker --wait`) gets SIGTERM, its recorded start "
+            "checked first, and a fresh one opens beside its chief on the next account: no copy, no ask",
             "a session stays on its new account after the reset; with every account capped nothing moves and you get "
             "one pop-up per earliest reset",
             "`--dry-run` prints what it would do and changes nothing; `--auto`, which `cos serve` runs each minute on "
