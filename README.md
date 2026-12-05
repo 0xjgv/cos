@@ -1265,6 +1265,9 @@ A `default` lead that another path resumes from a shell with `CLAUDE_CONFIG_DIR`
 When a lead's PR merges, the chief fast-forwards it, not cos.
 Before `cos decide`'s reject resumes a gone lead, and before `cos start --recover` relaunches one, cos reruns `wt-impl <branch>` from the root, which recopies the include files the root updated since (a worktree copy edited after the root's stays) and fast-forwards the worktree to `origin/<branch>`.
 A failed `wt-impl` costs one stderr line, never the resume.
+In a Cargo repo, `wt-impl` links a worktree's `target/` to the root's, and `cos start` (`--recover` too) replaces that link with a directory of the lead's own: cargo keys a workspace member's artifacts by its relative path and mtime, so leads sharing one target run each other's builds.
+A lead's first build is cold, and its `target/` holds its builds, often several GB, until `cos close` removes the worktree.
+`cos close` stops with `worktree <path> has uncommitted changes` when `git status --porcelain` reports a change, as it does for build files in a `target/` the repo does not ignore.
 
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
 A gone lead stays gone until there is work for it (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.

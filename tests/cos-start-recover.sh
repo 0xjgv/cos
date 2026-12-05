@@ -363,4 +363,28 @@ jq --arg a "$tmp/odd config" '.fields.account = $a' "$tmp/tasks/r.json" >"$tmp/r
 : >"$tmp/workers"
 [[ $(recover 2>&1 | tail -n 1) == "cos-start: rex-agents resume reopened r: nothing to recover" ]] || fail "blank recover, account transcript: not resumed"
 rm -r "$tmp/resumable" "$HOME/.local/state/rex-agents/workers/$my_key/r.json" "$tmp/odd config"
+# A worktree from before cos gave a Cargo lead its own target/ still links the root's: --recover replaces the link.
+printf '[workspace]\n' >"$rwt/Cargo.toml"
+rm -rf "$rwt/target"
+ln -s "$repo/target" "$rwt/target"
+cp "$tmp/r.before" "$tmp/tasks/r.json"
+# A link to anywhere but the root's target/ is the lead's own choice, and stays.
+ln -sfn "$tmp/own-target" "$rwt/target"
+: >"$tmp/workers"
+out=$(recover --dry-run 2>&1) || fail "cargo recover, own link: exited $?: $out"
+! grep -q '&& mkdir ' <<<"$out" || fail "cargo recover, own link: replaced: $out"
+# A target link the branch tracks stays too.
+ln -sfn "$repo/target" "$rwt/target"
+git -C "$rwt" add target
+: >"$tmp/workers"
+out=$(recover --dry-run 2>&1) || fail "cargo recover, tracked link: exited $?: $out"
+! grep -q '&& mkdir ' <<<"$out" || fail "cargo recover, tracked link: replaced: $out"
+git -C "$rwt" rm -q --cached target
+: >"$tmp/workers"
+out=$(recover --dry-run 2>&1) || fail "cargo recover, dry run: exited $?: $out"
+grep -qxF "rm $(printf %q "$rwt/target") && mkdir $(printf %q "$rwt/target")" <<<"$out" || fail "cargo recover, dry run: no target step: $out"
+[[ -L $rwt/target ]] || fail "cargo recover, dry run: replaced the link"
+: >"$tmp/workers"
+recover >/dev/null || fail "cargo recover: exited $?"
+[[ -d $rwt/target && ! -L $rwt/target ]] || fail "cargo recover: the lead's target: $(ls -ld "$rwt/target")"
 echo "cos-start-recover: ok"
