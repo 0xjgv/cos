@@ -241,12 +241,15 @@ class Claude:
 
     def send(self, text):
         """Typed text: on the usage-cap dialog, a digit picks the row it numbers at once, wherever the cursor is, and
-        one that numbers no row does nothing, as Claude Code 2.1.337's numbered pickers took digits in a probe pane;
-        else it goes to the prompt, or the shell."""
+        one that numbers no row does nothing, as Claude Code 2.1.337's numbered pickers took digits in a probe pane; on
+        the copy dialog or its confirmation, which number no row, it confirms nothing and puts the cursor back on the
+        row the dialog opens on, as 2.1.337 did there; else it goes to the prompt, or the shell."""
         self.keys.append(("send", text))
         if self.dialog == "usage-cap-dialog":
             if text.isdigit() and 1 <= int(text) <= len(self.rows()):
                 self.choose(int(text) - 1)
+        elif self.dialog:
+            self.cursor = int(self.dialog == "copy-confirm")
         elif self.state == "claude":
             self.composer += text
         else:
@@ -262,8 +265,7 @@ class Claude:
             self.dialog, self.idle_s = None, 0
             self.set("idle")
         elif picked == "Exit Claude Code":
-            (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
-            self.dialog, self.state = None, self.on_exit
+            self.leave()
         elif picked.startswith("Copy to "):
             self.show("copy-confirm")
         elif picked == "Go Back":
@@ -276,8 +278,21 @@ class Claude:
             self.log = branch
             self.set("idle")
 
+    def leave(self):
+        """Claude Code exits from its copy dialog: its registry entry goes, and its pane closes or shows its shell."""
+        (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
+        self.dialog, self.state = None, self.on_exit
+
     def key(self, name):
+        """A key as Claude Code 2.1.337 took it in a probe pane: Esc exits it from its copy dialog, whatever row the
+        cursor is on, and takes its confirmation back to that dialog, its cursor drawn or not, neither copying."""
         self.keys.append(("key", name))
+        if name == "escape" and self.dialog == "copy-dialog":
+            self.leave()
+            return
+        if name == "escape" and self.dialog == "copy-confirm":
+            self.show("copy-dialog")
+            return
         if self.dialog and name in ("down", "up"):
             self.cursor = max(0, min(len(self.rows()) - 1, self.cursor + (1 if name == "down" else -1)))
             return
@@ -1266,6 +1281,31 @@ class Copy(World):
         self.assertEqual(new.screen(), probe["copy-dialog"], "Go Back: the capture after it is copy-dialog's, byte for "
                                                              "byte")
 
+    def test_the_pane_model_takes_keys_as_claude_code_did(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        probe = {name: (FIX / f"{name}.probe-2.1.337.txt").read_text() for name in PROBES}
+        new.cursor = 2
+        new.send("1")  # it numbers no row: the cursor back on Exit Claude Code, nothing confirmed
+        self.assertEqual(new.screen(), probe["copy-dialog"])
+        new.by_hand("Copy to")
+        new.key("escape")  # unarmed: back to the copy dialog
+        self.assertEqual(new.screen(), probe["copy-dialog"])
+        new.by_hand("Copy to")
+        self.t += self.arm_s
+        new.key("up")
+        new.send("x")  # from Continue back to Go Back
+        self.assertEqual(new.screen(), probe["copy-confirm"])
+        new.key("escape")  # armed: back to the copy dialog
+        self.assertEqual(new.screen(), probe["copy-dialog"])
+        new.cursor = 2
+        new.key("escape")  # from its Copy row: Claude Code exits, copying nothing
+        self.assertEqual((new.state, new.sid), ("gone", c.sid))
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue"] * 2, "the human's, by hand")
+        self.assertEqual(sorted(p.name for p in (Path(self.work) / "projects" / SLUG).iterdir()), [f"{c.sid}.jsonl"])
+        self.assertFalse((self.config(self.work) / "sessions" / f"{new.pid}.json").exists())
+
     def test_the_real_screens_get_down_down_enter_then_up_once_armed_and_enter_on_copy(self):
         c = self.lead(1)
         self.run_main("--auto")
@@ -1453,7 +1493,7 @@ class Copy(World):
         self.assertEqual((new.keys, new.picked), ([("key", "up"), ("key", "enter")], ["Continue"]))
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
-    def test_a_wait_on_its_confirmation_gets_enter_on_go_back_once_armed_then_on_exit_claude_code(self):
+    def test_a_wait_on_its_confirmation_gets_esc_there_then_esc_on_its_copy_dialog(self):
         c = self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
@@ -1461,12 +1501,27 @@ class Copy(World):
         self.decide("approve", "wait")
         with self.keyed(new) as (seen, read):
             _, out = self.run_main("--auto")
-        self.assertEqual(seen, [("copy-confirm", "enter"), ("copy-dialog", "enter")])
-        self.assertIn("copy-confirm-unarmed", read, "read unarmed first, with no key")
-        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Go Back", "Exit Claude Code"])
+        self.assertEqual(seen, [("copy-confirm-unarmed", "escape"), ("copy-dialog", "escape")])
+        self.assertEqual((new.picked, new.state), (["Copy to juan@corgea.com and continue"], "gone"))
         self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
         self.assertIn(f"held_until={RESET}", self.ledger_calls()[-1])
         self.assertNotIn(c.sid, self.state_file()["pending"])
+
+    def test_a_wait_behind_a_stale_frame_of_go_back_with_the_cursor_on_continue_sends_only_esc_and_never_copies(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.by_hand("Copy to")
+        self.t += self.arm_s
+        frame = new.screen()  # armed on Go Back, the frame Rex gives until cos's first key
+        new.cursor = 0  # the human moved it to Continue
+        self.decide("approve", "wait")
+        with mock.patch.object(restart, "vt", lambda p: new.screen() if new.keys else frame):
+            _, out = self.run_main("--auto")
+        self.assertEqual((new.picked, new.sid), (["Copy to juan@corgea.com and continue"], c.sid))
+        self.assertEqual(sorted(p.name for p in (Path(self.work) / "projects" / SLUG).iterdir()), [f"{c.sid}.jsonl"])
+        self.assertEqual(new.keys, [("key", "escape"), ("key", "escape")])
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
 
     def test_a_frame_still_unredrawn_after_enter_ends_the_sequence_and_the_next_pass_presses_nothing_on_it(self):
         """Claude Code redraws its pane some time after Enter, and until then a read gives the screen Enter went to:
@@ -1700,14 +1755,14 @@ class Copy(World):
         (text,) = self.popups
         self.assertIn("(ask #41); its asker is down", text)
 
-    def test_a_wait_picks_exit_claude_code_and_holds_the_lead_until_its_accounts_reset(self):
+    def test_a_wait_with_the_cursor_on_copy_sends_esc_alone_and_holds_the_lead_until_its_accounts_reset(self):
         self.lead(1)
         self.run_main("--auto")
         new = self.now_on("lead-1")
-        new.cursor = 1  # on Change login: cos moves up to Exit Claude Code and never picks it
+        new.cursor = 2  # on Copy to ... and continue
         self.decide("approve", "wait")
         _, out = self.run_main("--auto")
-        self.assertEqual((new.keys, new.picked), ([("key", "up"), ("key", "enter")], ["Exit Claude Code"]))
+        self.assertEqual((new.keys, new.picked, new.state), ([("key", "escape")], [], "gone"))
         self.assertIn("lead-1: closed: the human chose to wait (ask #41); cos revive resumes it on default at its "
                       "reset", out)
         self.assertNotIn("moved", out)
@@ -1722,7 +1777,7 @@ class Copy(World):
         self.tasks[0]["lead"] = "lead-9"  # the chief gave the task to another lead meanwhile
         self.decide("approve", "wait")
         _, out = self.run_main("--auto")
-        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+        self.assertEqual(self.now_on("lead-1").keys, [("key", "escape")])
         self.assertIn("lead-1: closed: the human chose to wait (ask #41), but its task t1 changed hands since its "
                       "move, so cos holds nothing", out)
         self.assertEqual((self.ledger_calls()[1:], self.state_file()["pending"]), ([], {}))
@@ -2018,7 +2073,7 @@ class Copy(World):
         self.run_main("--auto")
         self.decide("reject", "keep it where it is")
         _, out = self.run_main("--auto")
-        self.assertEqual(c.picked, ["Exit Claude Code"])
+        self.assertEqual((c.keys[4:], c.picked, c.state), ([("key", "escape")], [], "shell"))
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
 
@@ -2029,7 +2084,7 @@ class Copy(World):
         (self.ledger / "chief.json").write_text(json.dumps(dict(rec, conv="other")))
         self.decide("reject", "keep it where it is")
         _, out = self.run_main("--auto")
-        self.assertEqual(c.picked, ["Exit Claude Code"])
+        self.assertEqual(c.keys[4:], [("key", "escape")])
         self.assertNotIn("held", json.loads((self.ledger / "chief.json").read_text()))
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41), but cos-x's chief.json names another "
                       "conversation, other, so cos holds nothing", out)
@@ -2051,7 +2106,7 @@ class Copy(World):
         self.run_main("--auto")
         self.decide("approve", "")
         self.run_main("--auto")
-        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+        self.assertEqual(self.now_on("lead-1").keys, [("key", "escape")])
 
     def test_a_pending_lead_whose_pane_rex_cannot_read_stays_pending_with_no_hold_and_no_answer(self):
         c = self.lead(1)
@@ -2066,7 +2121,7 @@ class Copy(World):
                          "the ask alone: no hold and no answer")
         self.unread = False
         _, out = self.run_main("--auto")
-        self.assertEqual(self.now_on("lead-1").picked, ["Exit Claude Code"])
+        self.assertEqual(self.now_on("lead-1").keys, [("key", "escape")])
         self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
 
     def test_a_pending_chief_whose_pane_rex_cannot_read_is_not_held_in_its_chief_json(self):

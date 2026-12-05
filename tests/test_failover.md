@@ -30,6 +30,7 @@ A successful `rex-agents resume` brings the lead back in a new pane on the accou
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation whose transcript is a copy of the old one; Enter on `Exit Claude Code` ends it; a row cos must never pick (`Change login`, `Add funds`) is only recorded.
 `ledger ask` prints the item it filed, #41 for the first and one more for each after it, and a stub call whose arguments hold the test's `STUB_FAIL` fails.
 Enter on `Go Back` in the confirmation shows the copy dialog again, its cursor on `Exit Claude Code`.
+As Claude Code 2.1.337 took keys in a probe pane, Esc on the copy dialog ends it from any row, Esc on the confirmation, armed or not, shows the copy dialog again on `Exit Claude Code`, and a character typed on either confirms nothing and puts the cursor back on the row the dialog opens on.
 Classify: the real cap record is a cap with its `rate_limit_info.resetsAt`;
 the real per-minute 429 is `rate` and the real 529 `overloaded`;
 the reset is `rate_limit_info`'s, not `quotaLimits`', and the text is never read (other words on a cap, and the cap's words on a 429);
@@ -104,6 +105,10 @@ a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.
 Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
 The pane model draws each probe screen byte for byte: the copy dialog on `Exit Claude Code` and on its Copy row, the confirmation just opened and then armed on `Go Back`, and after `Go Back` the copy dialog on `Exit Claude Code` again, which Claude Code's capture after it is too.
+The pane model takes keys as Claude Code did: a digit on the copy dialog's Copy row puts the cursor back on `Exit Claude Code`,
+Esc on the unarmed and then the armed confirmation shows the copy dialog again,
+`x` on the confirmation's `Continue` puts it back on `Go Back`,
+and Esc on the copy dialog's Copy row ends Claude Code with its registry entry gone and nothing copied.
 On those screens a copy gets Down on `Exit Claude Code`, Down, Enter on the Copy row, no key on the unarmed confirmation, then Up on `Go Back` and Enter, and moves, the ask filed on the probe's registry entry with the process's pid and the conversation moved.
 A lead on it is not moved: the pass files `ledger ask - <text> --to human --as failover --json --key failover-copy:<the hash of its id, both accounts, its cap's uuid, its login and the asks it had before, none> --option wait:... --option copy:...`,
 the text naming it,
@@ -127,12 +132,12 @@ answering nothing,
 since the decision closed the ask,
 and pops up no one but about the asker;
 its copy is a new conversation whose transcript still ends with the cap it left, which counts for no account on the pass after.
-On a `wait` with its cursor on `Change login`,
-the pass sends Up and Enter,
-picking `Exit Claude Code`,
+On a `wait` with its cursor on the Copy row,
+the pass sends Esc alone,
+which ends Claude Code,
 says it closed and resumes on `default` at its reset,
 and sets `held_until=<reset>` and `account=default` on its task while it still has the lead and owner it had at its move (`--if lead=lead-1 --if owner=<owner>`);
-a wait on a task given to another lead since its move picks `Exit Claude Code`, sets nothing, and says it holds nothing.
+a wait on a task given to another lead since its move sends Esc alone, sets nothing, and says it holds nothing.
 Two leads on the dialog in one pass share one ask, keyed by the hash of both ids, accounts, caps, logins and asks before, that names each with its task and the one's PR, and an approve moves both.
 With no asker recorded, the ask pops up the human naming the ledger and the ask number; an asker running on `~/.claude-work` pops up no one, and one on the capped default account does.
 A lead the human copied in its own pane runs there with no dialog: it is moved with no key, its ask, still open, is answered that it runs there, and its branch, ending with the cap it copied, marks no account capped and pops up no one.
@@ -160,7 +165,8 @@ A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads,
 One whose task the chief gives, with another PR, to another lead while that PR is looked up gets no ask, its task read again just before the ask: the pass says it is dropped, its task having changed hands, and it leaves `pending` with no key.
 A lead whose unarmed confirmation has its heading wrap below a composer an earlier screen left is not moved, its top border starting its line: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
 A lead first seen on the confirmation is asked about, naming the login its heading names, and on copy gets Up from `Go Back` and Enter on `Continue` and is moved.
-A wait on the confirmation, which a human opened by hand, reads it unarmed first with no key, then sends Enter on `Go Back` on the probe's armed screen and Enter on `Exit Claude Code` on its copy dialog, and holds it.
+A wait on the confirmation, which a human opened by hand, sends Esc on the probe's unarmed screen, with no wait for its cursor row, then Esc on its copy dialog, and holds it.
+A wait whose confirmation the human moved to `Continue`, while the frame cos reads still shows it on `Go Back` until cos's first key, sends Esc and Esc alone, so nothing picks `Continue`: no branch, no copied transcript, and it is held.
 When Claude Code redraws its pane only some time after Enter,
 every read until then giving the screen Enter went to,
 no key goes on such a read: a redraw that takes longer than two passes' `restart.START_S` after the Enter on the Copy row leaves that pass with no further key,
@@ -181,8 +187,8 @@ While `rex-agents` cannot be read the pass fails, but the pop-up about an ask th
 A pop-up about the ask that fails is tried again the next pass, and the one after pops up nothing.
 An asker running on `~/.claude-work` when the ask is filed pops up no one; once it exits, the next pass pops up the human once.
 The ask's options are `wait`, then `copy`, so the asker's question recommends `wait` and nothing marks `copy`, and its text says that only choosing `copy` copies and that any other answer, a bare approve or a reject included, keeps them closed until the account each left resets;
-a bare approve picks `Exit Claude Code`.
-With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait picks `Exit Claude Code` and holds it.
+a bare approve sends Esc alone.
+With every Rex read of its pane failing, a pending lead says Rex cannot read its pane, with its ask open and after a wait, and gets no hold, no answer to its ask and stays pending; once its pane reads again, the wait sends Esc alone and holds it.
 A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
 A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process pinned then, so once its pid runs another process the human's copy sends no key and it is left alone; one whose process ps cannot read when its pane is first listed gets no ask until it can.
 A confirmation still drawn with no `❯` `restart.START_S` after the Copy row's Enter gets no further key: the pass says its pane does not show it with a cursor row and that the decision is spent, nothing pops up, and it stays pending;
@@ -191,8 +197,8 @@ A lead still pending on its ask a day after its resume waits with no pop-up at e
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;
 a chief whose copy continues into a turn whose registry waits for a permission prompt, below the composer its pane still shows, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, it stays pending, and once it is idle the next pass moves it;
-a chief whose copy the human rejects gets `Exit Claude Code` and `held: {until: <reset>, config: null}` in its `chief.json`;
-one whose `chief.json` names another conversation by then gets `Exit Claude Code`, no `held`, and the pass says it holds nothing.
+a chief whose copy the human rejects gets Esc alone, which leaves its shell, and `held: {until: <reset>, config: null}` in its `chief.json`;
+one whose `chief.json` names another conversation by then gets Esc alone, no `held`, and the pass says it holds nothing.
 Rebinds run against a fake Restate whose `PR.subscribe` with `take` makes its conversation the owner and whose `PR.get` reads the owner back; `effects.lead_pr` gives a test's PR, else the task's recorded one, open.
 A lead whose task has a PR and a worktree,
 copied on the human's approve,

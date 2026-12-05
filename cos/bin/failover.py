@@ -52,24 +52,26 @@ cos queue recommends). While the ledger's asker is down, cannot be read or is ca
 an ask they have not decided, until one pop-up went. A later pass reads the human's own decision from the ledger and
 spends it, saved before its first key: it drives one key sequence, in that pass, and no later pass acts on it again.
 copy picks "Copy to ... and continue", then "Continue" on its confirmation (Up from "Go Back", where Claude Code opens
-it), and the session is moved once it runs there; any other, a bare approve included, picks "Exit Claude Code" ("Go
-Back" first on the confirmation), and cos revive --auto resumes it on the account it left once that resets (held_until
-on a lead's task while it has the lead and owner it had at its move, held in a chief's chief.json while it names that
-conversation; none once either changed). An ask anyone else closed decides nothing: its sessions are asked about once
-more, in an ask of their own, then no more, which stops only the asking: one that then runs on its new account is still
-moved. A lead whose PR cannot be read is asked about once it can, so its ask names the PR, and only while its task, read
-afresh just before the ask, has the lead and owner it had at its move: one whose task changed hands is dropped, asked
-nothing. Each key goes only to that pinned process (no ask while ps cannot read it), only while Claude Code on the new
-account registers it as 2.1.337 does on its copy dialog and its confirmation, with the conversation moved, which those
-show before any branch, waiting for a dialog open (no ask while it registers otherwise: a permission prompt behind a
-stale screen, say), and only while the copy names the login the ask named: a session whose copy names another is asked
-about again, and one whose process resumes another conversation on its copy dialog leaves its ask and any decision on it
-(answered "the session changed"), asked about again once it runs the one moved. Before each key cos reads the pane until
-it shows what the key before led to, the cursor on the next row or the dialog an Enter opens with its cursor row drawn
-(Claude Code redraws late, and 2.1.337 draws the confirmation's cursor row 500 ms after its rows), STEP_S apart for up
-to START_S, a screen it cannot read showing nothing; then checks that process is its pane's foreground and what it
-registers, then reads the screen again, which must still show it, then sends the key, nothing in between; a key the
-human presses after that read and before cos's reaches the pane first, a race no screen read closes (known limit).
+it), and the session is moved once it runs there; any other, a bare approve included, gets Esc alone, whatever row the
+cursor is on, which exits Claude Code from its copy dialog (Esc on its confirmation first goes back to that dialog), and
+never copies, and cos revive --auto resumes it on the account it left once that resets (held_until on a lead's task
+while it has the lead and owner it had at its move, held in a chief's chief.json while it names that conversation; none
+once either changed). An ask anyone else closed decides nothing: its sessions are asked about once more, in an ask of
+their own, then no more, which stops only the asking: one that then runs on its new account is still moved. A lead whose
+PR cannot be read is asked about once it can, so its ask names the PR, and only while its task, read afresh just before
+the ask, has the lead and owner it had at its move: one whose task changed hands is dropped, asked nothing. Each key
+goes only to that pinned process (no ask while ps cannot read it), only while Claude Code on the new account registers
+it as 2.1.337 does on its copy dialog and its confirmation, with the conversation moved, which those show before any
+branch, waiting for a dialog open (no ask while it registers otherwise: a permission prompt behind a stale screen, say),
+and only while the copy names the login the ask named: a session whose copy names another is asked about again, and one
+whose process resumes another conversation on its copy dialog leaves its ask and any decision on it (answered "the
+session changed"), asked about again once it runs the one moved. Before each key cos reads the pane until it shows what
+the key before led to: the dialog the next key goes to, for a copy with its cursor drawn on the row the key before
+reached (Claude Code redraws late, and 2.1.337 draws the confirmation's cursor row 500 ms after its rows), STEP_S apart
+for up to START_S, a screen it cannot read showing nothing; then checks that process is its pane's foreground and what
+it registers, then reads the screen again, which must still show it, then sends the key, nothing in between; a key the
+human presses after that read and before cos's reaches the pane first, a race no screen read closes (known limit). cos
+types no character into the copy dialog or its confirmation, which would put the cursor back on the row each opens on.
 "Change login" is never picked. A sequence that stops short, a check failing or the pane not showing in time what a key
 led to, sends no further key, its decision spent all the same: the session gets a new ask, under a new key, or is moved
 once it runs there. A session that runs there with no dialog (the human answered in its pane) is moved, its ask ending;
@@ -97,19 +99,20 @@ no decline. Each pass tries what is left, dropping a rebind whose task changed h
 any PR take, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
 Known limits. A frame Claude Code has not redrawn can show a cursor row its dialog has left, one the human moved before
-the pass or the last one an earlier sequence drew: one Enter then picks the row the cursor is on, Continue on a wait
-(copying the history) or Go Back on a copy, while the registry rightly says its dialog is open, since no read tells that
-frame from a fresh one. The copy assumes nothing else writes the files it copies or replaces while it runs, since Claude
-Code takes no lock cos can hold: a writer that holds a destination file open keeps writing to the file put replaced,
-losing its later turns; a destination replaced while prefix() reads it loses what it then held; a source rewritten in
-place while it is staged can put bytes prefix() never compared; and a link planted on a destination path under the next
-account's projects/, or a source file swapped for a link after plan, is followed. A pass that dies between two saves can
-leave an ask on a session it no longer covers: a retirement it saw (another conversation registered, a login changed)
-not saved yet, or a grouped decision spent on its first member, just before that one's keys, and still attached to the
-others, so it can drive a later opening of a second member's dialog (after the human copied it by hand and its
-conversation reopened, say). The usage cap's 1 is inferred, not observed: Claude Code 2.1.337's numbered pickers took a
-digit so in a probe pane, and no probe reached that dialog; a frame of it Claude Code has left, over its prompt, puts
-that 1 in the prompt, which holds the move until the human clears it.
+the pass or the last one an earlier sequence drew, since no read tells that frame from a fresh one: on a copy, one Enter
+then picks the row the cursor is on, Exit Claude Code, which closes the session until it is revived (cos revive), or Go
+Back, which shows its copy dialog again, which a new ask covers. A wait sends only Esc, which never copies. The copy
+assumes nothing else writes the files it copies or replaces while it runs, since Claude Code takes no lock cos can hold:
+a writer that holds a destination file open keeps writing to the file put replaced, losing its later turns; a
+destination replaced while prefix() reads it loses what it then held; a source rewritten in place while it is staged can
+put bytes prefix() never compared; and a link planted on a destination path under the next account's projects/, or a
+source file swapped for a link after plan, is followed. A pass that dies between two saves can leave an ask on a session
+it no longer covers: a retirement it saw (another conversation registered, a login changed) not saved yet, or a grouped
+decision spent on its first member, just before that one's keys, and still attached to the others, so it can drive a
+later opening of a second member's dialog (after the human copied it by hand and its conversation reopened, say). The
+usage cap's 1 is inferred, not observed: Claude Code 2.1.337's numbered pickers took a digit so in a probe pane, and no
+probe reached that dialog; a frame of it Claude Code has left, over its prompt, puts that 1 in the prompt, which holds
+the move until the human clears it.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -167,11 +170,13 @@ TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {t
 # 2.1.337 indents a dialog 2 columns, a row off its cursor 4) or a (prefix, suffix) pair around a part that varies;
 # keys: for each answer cos gives by one key, whatever row the cursor is on, that key: the usage cap's 1, since a digit
 # picks the row it numbers at once, with no Enter (seen on Claude Code 2.1.337's numbered pickers in a probe pane;
-# inferred for the usage cap, which numbers its rows alike); picks: for each other answer, the row it picks, the cursor
-# moved there a row at a time, then Enter; leads: the dialog an answer opens, for each that opens one (Claude Code
-# 2.1.337 reopens its copy dialog on Go Back with its cursor on Exit Claude Code), any other closing the dialog;
+# inferred for the usage cap, which numbers its rows alike), and a wait's Esc, which 2.1.337 took in a probe pane as an
+# exit from its copy dialog and a way back to it from its confirmation, armed or not, never as a copy; picks: for each
+# other answer, the row it picks, the cursor moved there a row at a time, then Enter (a typed character would put the
+# cursor of these unnumbered dialogs back on the row each opens on, so cos types none there); leads: the dialog an
+# answer opens, for each that opens one (Esc on the confirmation reopens the copy dialog), any other closing the dialog;
 # recipient: what names the login a copy goes to, its heading or one of its rows. A row no answer names is never picked:
-# the usage cap's 3, which spends money, whatever its cursor is on.
+# the usage cap's 3, which spends money, whatever its cursor is on, nor Continue but on the human's copy.
 DIALOGS = {
     "usage-cap": {"head": "What do you want to do?",
                   "rows": {"stop": "1. Stop and wait for limit to reset",
@@ -180,9 +185,9 @@ DIALOGS = {
                   "keys": {"stop": "1"}, "picks": {}, "leads": {}},
     "copy": {"head": "This session belongs to another account",
              "rows": {"exit": "Exit Claude Code", "login": "Change login", "copy": ("Copy to ", " and continue")},
-             "keys": {}, "picks": {"copy": "copy", "wait": "exit"}, "leads": {"copy": "confirm"}, "recipient": "copy"},
+             "keys": {"wait": "escape"}, "picks": {"copy": "copy"}, "leads": {"copy": "confirm"}, "recipient": "copy"},
     "confirm": {"head": ("Copy this session to ", "?"), "rows": {"continue": "Continue", "back": "Go Back"},
-                "keys": {}, "picks": {"copy": "continue", "wait": "back"}, "leads": {"wait": "copy"},
+                "keys": {"wait": "escape"}, "picks": {"copy": "continue"}, "leads": {"wait": "copy"},
                 "recipient": "head"},
 }
 # What may follow a dialog's rows, besides blank lines: the copy dialog's footer (its Esc exits Claude Code), and the
@@ -1276,7 +1281,7 @@ def preview(pending, rebinds, answers):
             say(f"would pick \"Copy to ... and continue\" and \"Continue\" in its pane, on the human's copy (ask "
                 f"#{p['n']}), and move it to {short(p['to'])} once it runs")
         elif choice:
-            say(f"would pick \"Exit Claude Code\" in its pane, on the human's wait (ask #{p['n']}), and hold it until "
+            say(f"would press Esc in its pane, on the human's wait (ask #{p['n']}), and hold it until "
                 f"{short(p['src'])} resets, {when(p['at'])}")
         elif p["n"] and open_ is False:
             say(f"its ask #{p['n']} was closed with no decision of the human's, so cos would " +
