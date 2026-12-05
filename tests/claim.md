@@ -18,10 +18,12 @@ malformed JSON,
 a bad session id,
 an unreadable cwd,
 unbalanced quotes,
+a `PreToolUse` or `PostToolUse` for a tool with no command (Codex's hooks match every tool),
 a push to a non-GitHub remote (an ssh-alias `github.com-work` one sends),
 `main` with no `origin/HEAD` and the branch `origin/HEAD` names send nothing,
 while `main` sends once `origin/HEAD` names another;
 a refusing or unreachable restate-server costs one `.sessions/hook.log` line each and exit 0;
+a payload that is not JSON, the one that makes the hook raise, leaves the traceback in `.sessions/hook.log`, and the other bad payloads leave nothing there;
 the hook prints nothing and never stores or sends the command.
 Against a stub admin `/query` too: a clean `SessionEnd` queries once (`strpos` on the conversation's JSON) and sends `PR.session` with `live: false`,
 no idempotency key,
