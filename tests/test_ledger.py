@@ -129,6 +129,17 @@ class Ledger(unittest.TestCase):
         t = self.json("show", "x")
         self.assertEqual((t["lead"], t["fields"]), (None, {}))
 
+    def test_a_new_lead_or_owner_drops_the_hold_set_for_the_one_before(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("set", "x", "owner=claude-code:c1", "held_until=1900000000", "account=/cfg")
+        self.run_l("set", "x", "lead=bob")
+        self.assertEqual(self.json("show", "x")["fields"], {"owner": "claude-code:c1", "account": "/cfg"})
+        self.run_l("set", "x", "held_until=1900000000")
+        self.run_l("set", "x", "owner=claude-code:c2")
+        self.assertNotIn("held_until", self.json("show", "x")["fields"])
+        self.run_l("set", "x", "lead=cy", "held_until=1900000060")  # a hold set with the new lead is that lead's
+        self.assertEqual(self.json("show", "x")["fields"]["held_until"], "1900000060")
+
     def test_set_if_checks_conditions_before_writing(self):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("new", "y", "Y")

@@ -36,6 +36,7 @@ none for a repository with no GitHub origin or a task with no worktree or branch
 `lead_conversation` refuses a malformed or disputed one;
 `refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an ended PR, named before a clean exit with its `ledger set` line when unrecorded, a clean exit unless `clean=False`);
 a lead whose task holds `held_until` an hour on is refused by `resume_lead`, before its refresh and with no resume, and one whose `held_until` passed is not;
+one held so with no conversation known, neither recorded nor in rex-agents, is refused too, and once its reset passed is not;
 `resume_lead` asks before its refresh,
 touching nothing for an ended PR,
 then reads the task again and asks again,

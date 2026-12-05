@@ -432,6 +432,16 @@ class Guards(unittest.TestCase):
         self.assertIsNone(effects.refusal(self.task(held_until=str(int(time.time()) - 60))),
                           "a reset that passed holds it no more")
 
+    def test_a_held_lead_with_no_conversation_known_is_refused_until_its_reset(self):
+        (self.tmp / "xdg" / "rex-agents" / "workers" / effects.owner_hash(OWNER) / "a.json").unlink()
+        ahead = self.task(held_until=str(int(time.time()) + 3600))
+        self.assertIsNone(effects.lead_conversation(ahead))
+        got = effects.refusal(ahead)
+        self.assertEqual(got[0], "failed")
+        self.assertIn("a's lead is held until", got[1])
+        self.assertIsNone(effects.refusal(self.task(held_until=str(int(time.time()) - 60))),
+                          "past its reset, a resume by name goes on as before")
+
     def test_resume_lead_asks_again_after_its_refresh_and_launches_only_its_conversation(self):
         with mock.patch.object(effects, "refresh_includes", lambda t: None), \
                 mock.patch.object(effects.leadpane, "run", side_effect=AssertionError("resumed")):

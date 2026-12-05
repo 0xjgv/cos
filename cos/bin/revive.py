@@ -161,10 +161,12 @@ def still_due(ledger, t, clean=True):
 
 
 def unhold(ledger, t):
-    """Clears t's held_until while the task still holds the one t does, not one failover set since; whether the
-    ledger took it."""
-    return effects.run("ledger", "set", t["id"], "--as", "revive", "--if",
-                       f"held_until={(t.get('fields') or {}).get('held_until') or ''}", "held_until=",
+    """Clears t's held_until while the task still has t's lead, owner, account and hold, not one failover set since,
+    for another assignment or account; whether the ledger took it."""
+    f = t.get("fields") or {}
+    return effects.run("ledger", "set", t["id"], "--as", "revive", "--if", f"lead={t.get('lead') or ''}", "--if",
+                       f"owner={f.get('owner') or ''}", "--if", f"account={f.get('account') or ''}", "--if",
+                       f"held_until={f.get('held_until') or ''}", "held_until=",
                        env=dict(os.environ, LEDGER_DIR=ledger), timeout=20)[0]
 
 

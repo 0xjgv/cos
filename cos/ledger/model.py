@@ -137,8 +137,8 @@ def _set(s, e, fields):
     t = s.tasks[e["task"]]
     if (("lead" in fields and (fields["lead"] or None) != t["lead"])
             or ("owner" in fields and (fields["owner"] or None) != t["fields"].get("owner"))):
-        t["fields"].pop("lead_conversation", None)
-        t["fields"].pop("lead_profile", None)
+        for key in ("lead_conversation", "lead_profile", "held_until"):  # each belongs to the assignment before
+            t["fields"].pop(key, None)
     f = trigger(t)
     if fields.get(f):
         s.armed[t["id"], f] = e["seq"]

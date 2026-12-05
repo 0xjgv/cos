@@ -443,11 +443,10 @@ def refusal(t, conv=None, elsewhere=True, clean=True):
     its rex-agents record holds (one its task records too), it is held until a reset still ahead (held_until()), it
     exited cleanly, it runs elsewhere on Reason (when elsewhere), or its PR is merged or closed; with clean false, a
     clean exit is no reason (a relaunch is a new conversation). The PR comes first, so its cos close line is always
-    named. Every resume path asks it."""
+    named. Every resume path asks it, one by name with no conversation known too."""
     task, worker = t.get("id"), lead_conversation(t)
-    if not worker and not conv and not (t.get("fields") or {}).get("lead_conversation"):
-        return pr_refusal(t)  # no conversation known: a resume by name finds none, and says the conversation is lost
-    if not worker or conv and conv != worker:
+    known = worker or conv or (t.get("fields") or {}).get("lead_conversation")
+    if known and (not worker or conv and conv != worker):
         return "failed", f"{task}'s task, rex-agents record and conversation disagree, so cos resumes none of them"
     no = pr_refusal(t)
     if no:
@@ -456,6 +455,8 @@ def refusal(t, conv=None, elsewhere=True, clean=True):
     if held and held > time.time():
         return "failed", (f"{task}'s lead is held until {time.strftime('%a %H:%M', time.localtime(held))}, when its "
                           "account's usage cap resets; cos revive --auto resumes it then")
+    if not known:
+        return None  # a resume by name finds no conversation, and says the conversation is lost
     if clean and end_mark(worker).exists():
         return "failed", f"{task}'s lead exited cleanly, so cos never resumes it"
     if elsewhere:

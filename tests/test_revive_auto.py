@@ -417,7 +417,8 @@ class Held(World):
         super().setUp()
         self.reset, self.ran = self.t + 30 * MIN, []
         self.board = {"tasks": [lead_task(fields={"held_until": str(int(self.reset)), "account": "/cfg-src"})]}
-        self.unhold = ["ledger", "set", "a", "--as", "revive", "--if", f"held_until={int(self.reset)}", "held_until="]
+        self.unhold = ["ledger", "set", "a", "--as", "revive", "--if", "lead=a", "--if", f"owner={CHIEF}", "--if",
+                       "account=/cfg-src", "--if", f"held_until={int(self.reset)}", "held_until="]
         p = mock.patch.object(effects, "run", self.ledger_set)
         p.start()
         self.addCleanup(p.stop)
@@ -425,9 +426,10 @@ class Held(World):
     def ledger_set(self, *a, env=None, timeout=None):
         """ledger set as the ledger applies it to the task: each --if KEY=VALUE must hold, or nothing is set."""
         self.ran.append(list(a))
-        fields, words = self.board["tasks"][0]["fields"], list(a[3:])
+        t, words = self.board["tasks"][0], list(a[3:])
+        fields = t["fields"]
         conds = [words[i + 1].split("=", 1) for i, w in enumerate(words) if w == "--if"]
-        if any((fields.get(k) or "") != v for k, v in conds):
+        if any(((t if k == "lead" else fields).get(k) or "") != v for k, v in conds):
             return False, "", "condition_failed"
         fields.update(w.split("=", 1) for i, w in enumerate(words) if "=" in w and words[i - 1] not in ("--if", "--as"))
         return True, "", ""
@@ -469,6 +471,17 @@ class Held(World):
                 mock.patch.object(effects, "read_board", lambda env=None: json.loads(json.dumps(self.board))):
             self.tick(30)
         self.assertEqual((self.ran, self.board["tasks"][0]["fields"]["held_until"]), ([self.unhold], extended))
+
+    def test_a_hold_failover_set_for_another_lead_while_it_resumes_outlives_the_clear(self):
+        def reopen(ledger, t, pane, text, say, config=None):
+            task = self.board["tasks"][0]  # given to another lead meanwhile, which failover held at the same reset
+            task["lead"] = "b"
+            task["fields"].update(owner="claude-code:other-chief", account="/cfg-b")
+            return True
+        with mock.patch.object(revive, "reopen", reopen), \
+                mock.patch.object(effects, "read_board", lambda env=None: json.loads(json.dumps(self.board))):
+            self.tick(30)
+        self.assertEqual(self.board["tasks"][0]["fields"]["held_until"], str(int(self.reset)))
 
     def test_one_held_on_the_default_account_resumes_with_an_empty_config(self):
         self.board["tasks"][0]["fields"]["account"] = "default"

@@ -3,6 +3,8 @@ its `LEDGER_DIR` the repo's `.git/ledger` and Git's repository overrides (`GIT_D
 so a direct run under another checkout's writes only its own ledger: task lifecycle and checked transitions,
 `wait_for` naming a live other task,
 field clears,
+a new lead or owner dropping the `held_until` set for the one before,
+while one set with the new lead stays,
 `set --if` (conditions on state, lead, title and fields, an empty value as unset, a failed one writing nothing),
 inbox routing and answers returned once,
 the `head:` line,
