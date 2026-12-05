@@ -420,8 +420,8 @@ def auto_ledger(ledger, live, recs, save, boot):
             continue
         if held and held > now():
             continue
+        say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         if held is not None:
-            say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
             account = (t.get("fields") or {}).get("account") or ""
             act = lambda r, t=t, pane=pane, say=say, config="" if account == "default" else account: \
                 reopen(ledger, t, pane, HELD_TEXT, say, config) and unhold(ledger, t)
@@ -445,7 +445,6 @@ def auto_ledger(ledger, live, recs, save, boot):
         if running:  # live elsewhere
             alive(recs, key)
             continue
-        say = lambda msg, task=t.get("id"): print(f"{label}/{task}: {msg}")
         if blank:
             first, act = GRACE_S, lambda r, t=t, pane=pane, say=say: recover(ledger, t, pane, say)
             stuck = (f"cos: {label}/{t.get('id')}, a lead killed before it wrote a transcript, is still down after "
