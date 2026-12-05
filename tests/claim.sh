@@ -726,6 +726,7 @@ precompact() {
 out=$(precompact "chief PreCompact" claude-code LEDGER_DIR="$tmp/pc-ledger" COS_ROLE=chief)
 [[ $out == "This is a cos chief's conversation. Write the summary as pointers;"* &&
    $out == *"Keep: each open ask for the human;"* && $out == *"Drop: brief text,"* &&
+   $out == *"List each user message in one line naming its ids; quote only the human's corrections."* &&
    $out == *'run `cos board` and `ledger inbox` before you act.' ]] ||
   fail "chief PreCompact printed '$out'"
 (( ${#out} < 10000 )) || fail "chief PreCompact printed ${#out} characters, over Claude Code's 10,000"
