@@ -517,33 +517,34 @@ def finish(sid, p, reg, t, rebinds, save):
     p["conv"] pinned to the conversation reg names and a rebind to it first (follow), in place of any an earlier copy
     left, when that is another than sid or its rex-agents record names another, both saved (save) before any ledger
     write, so no failed write below holds it back, and no retry of that write, nor a pass after one that died in it,
-    rebinds it to a conversation its process ran since; then account=<to>, written only while the task has them, and a
-    failover: line. One whose task changed hands is moved with its task as it was. Its pane and registry are read again
-    last (landing), since the ledger work can outlast what they showed: moved only while it still runs there. (what cos
-    did, whether a write failed) as step gives it: what cos did once moved, else None, having said why it waits: the
-    account write failed, or it no longer runs there (its process reopened a dialog, say), and the next pass tries
-    again."""
+    rebinds it to a conversation its process ran since; then account=<to>, written only while the task has them. One
+    whose task changed hands is moved with its task as it was. Its pane and registry are read again last (landing),
+    since the ledger work can outlast what they showed: moved only while it still runs there, and only then does a
+    lead's task get its failover: line, so a move says it once. (what cos did, whether a write failed) as step gives
+    it: what cos did once moved, else None, having said why it waits: the account write failed, or it no longer runs
+    there (its process reopened a dialog, say), and the next pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
+    env = dict(os.environ, LEDGER_DIR=p["ledger"])
     if p["kind"] == "lead" and not gone:
         if not p["conv"]:  # pinned once per decision: no retry below rebinds to a conversation its process ran since
             conv = p["conv"] = f"claude-code:{reg['sessionId']}"
             if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
                 rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
             save()  # the pin with its rebind, before the first ledger write below
-        env = dict(os.environ, LEDGER_DIR=p["ledger"])
         ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
                                  f"owner={p['owner']}", f"account={p['to']}", env=env, timeout=20)
         if not ok:
             say(f"waits: it runs on {dst}, but ledger set account={p['to']} failed: {err.strip()}; the next pass tries "
                 "again")
             return None, True
-        effects.run("ledger", "say", p["task"], "--as", "failover",
-                    f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
     if not shows(sid, p, "running"):
         say(f"waits: read again, its pane no longer shows it running on {dst}; the next pass reads it again")
         return None, False
+    if p["kind"] == "lead" and not gone:
+        effects.run("ledger", "say", p["task"], "--as", "failover",
+                    f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}", env=env, timeout=20)
     say(f"moved from {src} to {dst}" + (f", but {gone}, so its task stays as it was" if gone else ""))
     return f"{p['name']} runs on {dst}", False
 

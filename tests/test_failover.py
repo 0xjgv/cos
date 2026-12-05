@@ -1749,6 +1749,28 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual(self.state_file()["pending"], {})
 
+    def test_a_move_whose_last_read_fails_twice_writes_its_failover_line_once_after_the_read_that_finds_it(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        run, waits = effects.run, [2]
+
+        def prompted(*argv, **kwargs):  # twice, a prompt opens in its pane while account= is written
+            got = run(*argv, **kwargs)
+            if waits[0] and any(str(a).startswith("account=") for a in argv):
+                waits[0] -= 1
+                new.set("waiting")
+            return got
+        with mock.patch.object(effects, "run", prompted):
+            for _ in range(3):
+                _, out = self.run_main("--auto")
+                new.set("idle")  # the human answered it
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        writes = [x[1] if x[1] == "say" else "account" for x in self.ledger_calls()
+                  if x[1] == "say" or any(a.startswith("account=") for a in x)]
+        self.assertEqual(writes, ["account"] * 3 + ["say"])
+
     def test_an_answer_the_ledger_refuses_is_kept_and_sent_again_on_the_next_pass(self):
         self.lead(1)
         self.run_main("--auto")
