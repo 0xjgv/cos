@@ -69,6 +69,7 @@ got=$("$root/bin/cos-evidence" a) || fail "valid: exited $?"
 [[ $got == "ok a: 2 criteria pass at $sha
 unverified: brief check: $sha is not a commit in $wt
 review waived by driver: doc-only
+unverified: rules: a's terms predate the rules list
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "valid: got '$got'"
 [[ $(cat "$tmp/token") == tok-o ]] || fail "valid: gh ran as '$(cat "$tmp/token")', want the owner's token"
@@ -98,6 +99,7 @@ unverified: consult: reviewer th-3: copied (no answer to a on that thread in thi
 consult: reviewer th-4: hosted
 unverified: consult: design-advisor th-1: kept (no answer to a on that thread in this machine's teammate log)
 unverified: consult: ../teammates/reviewer th-1: x (no answer to a on that thread in this machine's teammate log)
+unverified: rules: a's terms predate the rules list
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "consults: got '$got'"
 evidence '.consults = []'
@@ -155,6 +157,7 @@ got=$("$root/bin/cos-evidence" a) || fail "independent review at the head: exite
 unverified: brief check: $sha is not a commit in $wt
 independent review: reviewer th-9 (gpt-6.2-astra) at 1111111
 consult: reviewer th-9: fixed one
+unverified: rules: a's terms predate the rules list
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "independent review at the head: got '$got'"
 # A record another ask is still writing (no newline, cut short) leaves the reviewer's earlier answers readable.
@@ -287,6 +290,7 @@ got=$("$root/bin/cos-evidence" a) || fail "passing record: exited $?"
 verify: make test passed at 1111111 ($rec)
 unverified: brief check: $sha is not a commit in $wt
 review waived by driver: doc-only
+unverified: rules: a's terms predate the rules list
 review: bin/x:12: the retry loop ends on the first error
 unproven: not run on Linux" ]] || fail "passing record: got '$got'"
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
@@ -295,6 +299,199 @@ cos-evidence: a: verify: no record; run cos verify"
 echo "$sha" >"$tmp/head"
 rm -r "$COS_STATE/verify"
 task
+
+# The rules list: for a lead whose terms (<brief>.terms.md, as cos start writes them) ask for it, the brief check's file
+# at the PR head names each rule the diff adds or changes, and the evidence carries each UNASKED one by its id.
+brief="$tmp/brief a.md" terms="$tmp/brief a.terms.md" bcf="$wt/.cos/brief-check/$sha.md"
+echo "Ship a." >"$brief"
+echo "Then write <worktree>/.cos/brief-check/<SHA>.md and change no other file." >"$terms"
+retask ".fields.brief = \"$brief\""
+briefcheck() {  # briefcheck <Rules line>...: the brief check's file at the PR head, with those lines under Rules
+  mkdir -p "${bcf%/*}"
+  printf '%s\n' "# sha: $sha" "" "## Rules" "$@" "" "## Writers" "- .fields.state: bin/x:9 now sets done" \
+    "## Deleting paths" "(none)" >"$bcf"
+}
+rules() {  # rules <case>: the run passes, and its rules lines are the ones after the case
+  got=$("$root/bin/cos-evidence" a) || fail "$1: exited $?"
+  [[ $(grep -E '^(unverified: )?(rules|unasked): ' <<<"$got") == "$2" ]] || fail "$1: got '$got'"
+}
+briefcheck '- R1: a retry waits 2s | asked by: "retry a 503 | once"' "- R2: a 404 drops the row | UNASKED"
+evidence
+refuses "an UNASKED rule the evidence lacks" "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
+# Matched by id, never by text: an entry with R2's text under another id carries nothing.
+evidence '.rules = [{id: "R1", rule: "a 404 drops the row", decision: "assumption"}]'
+refuses "an UNASKED rule's text under another id" "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
+got=$("$root/bin/cos-evidence" a) || fail "an UNASKED rule the evidence carries: exited $?"
+[[ $got == "ok a: 2 criteria pass at $sha
+unverified: brief check: $sha is not a commit in $wt
+review waived by driver: doc-only
+rules: 1 asked, 1 unasked
+unasked: R2 (assumption): a 404 drops the row
+review: bin/x:12: the retry loop ends on the first error
+unproven: not run on Linux" ]] || fail "an UNASKED rule the evidence carries: got '$got'"
+# Many rules read in linear time: 200 UNASKED rules, each carried, pass in seconds on macOS's bash 3.2.
+mapfile_rows=() i=0
+while (( i < 200 )); do i=$((i + 1)) mapfile_rows+=("- R$i: rule number $i of a long brief check | UNASKED"); done
+briefcheck "${mapfile_rows[@]}"
+evidence '.rules = [range(1; 201) | {id: "R\(.)", rule: "x", decision: "assumption"}]'
+start=$SECONDS
+got=$("$root/bin/cos-evidence" a) || fail "200 rules: exited $?"
+grep -qx "rules: 0 asked, 200 unasked" <<<"$got" || fail "200 rules: got '$got'"
+(( SECONDS - start < 20 )) || fail "200 rules: took $((SECONDS - start))s"
+briefcheck "- R2: a 404 from the API drops the row | UNASKED" "- R3: an empty page ends the sync | UNASKED"
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "asked #12"},
+  {id: "R3", rule: "an empty page ends the sync", decision: "removed"}]'
+# A rule removed from the diff is gone from the next brief check: one it still names is no removal.
+refuses "a removed rule the brief check still names" "cos-evidence: a: rules: R3 is removed in the evidence, yet the brief \
+check at 1111111 still names it UNASKED: an empty page ends the sync"
+briefcheck "- R2: a 404 from the API drops the row | UNASKED"
+rules "the brief check rewords R2, the evidence keeps its id" "rules: 0 asked, 1 unasked
+unasked: R2 (asked #12): a 404 from the API drops the row"
+briefcheck "(none)"
+evidence
+rules "no rule" "rules: 0 asked, 0 unasked"
+# A second `## Rules` line, fenced or not, could hide a rule: the file holds one alone.
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers" '```' "## Rules" "- R9: an example | UNASKED" '```' \
+  "## Deleting paths" "(none)" >"$bcf"
+refuses "a fenced example under Writers with its own ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line"
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths" "(none)" >"$bcf"
+refuses "a second ## Rules" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's heading after Rules is ## Rules, not ## Writers"
+printf '%s\n' "# sha: $sha" "## Rules " "(none)" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths$(printf '\r')" "(none)" >"$bcf"
+refuses "a second ## Rules, the first with a trailing blank" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's heading after Rules is ## Rules, not ## Writers"
+nbsp=$(printf '\302\240')
+for row in "- R2: a 404 drops the row | asked by: \"$nbsp\"" "- R2: $nbsp | UNASKED"; do  # a no-break space is no text
+  briefcheck "$row"
+  refuses "a Rules line whose text is a no-break space: $row" "cos-evidence: a: rules: $bcf has a Rules line that is \
+neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $row"
+done
+printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404 drops the row | asked by: \"$(printf '\001')\"" "## Writers" "(none)" \
+  "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
+refuses "a citation of a NUL alone" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: \
+<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404 drops the row | asked by: \"\\x00\""
+printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404$(printf '\001') drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
+refuses "a NUL inside rule text" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: \
+<rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: a 404\\x00 drops the row | UNASKED"
+esc=$(printf '\033[0m')
+for row in "- R2: a 404 drops the row | asked by: \"$esc\"" "- R2: $esc | UNASKED"; do  # a terminal escape is no text
+  briefcheck "$row"
+  refuses "a terminal escape in a Rules line: $row" "cos-evidence: a: rules: $bcf has a Rules line that is neither \
+(none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: ${row//$'\033'/\\x1b}"
+done
+briefcheck "- R2: $(printf '\342\200\213') | UNASKED"
+refuses "rule text of a zero-width space" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
+- R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2: $(printf '\342\200\213') | UNASKED"
+printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Writers$(printf '\001')" "- R2: a 404 drops the row | UNASKED" \
+  "## Writers" "(none)" "## Deleting paths" "(none)" | tr '\001' '\000' >"$bcf"
+refuses "a NUL after a ## Writers that ends Rules" "cos-evidence: a: rules: $bcf's heading after Rules is ## Writers\\x00, \
+not ## Writers"
+printf '%s\n' "# sha: $sha" "## Rules" "- R2: a 404 drops the row | UNASKED" "## Writers" "(none)" \
+  "## Deleting paths$nbsp" "(none)" >"$bcf"
+evidence '.rules = [{id: "R2", rule: "x", decision: "assumption"}]'
+(unset LC_ALL; LANG=en_US.UTF-8 refuses "a no-break space after ## Deleting paths, LANG set" \
+  "cos-evidence: a: rules: $bcf lacks its ## Deleting paths line")
+evidence
+for lc in C en_US.UTF-8; do  # a no-break space is no blank to either reader, in any locale
+  printf '%s\n' "# sha: $sha" "## Rules" "(none)" "## Rules$(printf '\302\240')" "- R2: a 404 drops the row | UNASKED" \
+    "## Writers" "(none)" "## Deleting paths" "(none)" >"$bcf"
+  LC_ALL=$lc refuses "a no-break space after a ## Rules ($lc)" "cos-evidence: a: rules: $bcf's heading after Rules is \
+## Rules$(printf '\302\240'), not ## Writers"
+done
+briefcheck "(none)"
+printf '%s\n' "## Writers" "- caf$(printf '\351').py:1 now x" >>"$bcf"
+LC_ALL=C refuses "a byte that is no UTF-8, in the C locale" "cos-evidence: a: rules: $bcf is not UTF-8"
+briefcheck "- R2: a 404 drops the row $(printf '\364\220\200\200') | UNASKED"
+evidence '.rules = [{id: "R2", rule: "x", decision: "assumption"}]'
+LC_ALL=C refuses "a code point past U+10FFFF" "cos-evidence: a: rules: $bcf is not UTF-8
+cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: \
+<rule> | UNASKED: - R2: a 404 drops the row \\udcf4\\udc90\\udc80\\udc80 | UNASKED"
+evidence
+briefcheck $'- R2: a 404 drops the row | UNASKED \r'
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"}]'
+rules "trailing blanks and a CR" "rules: 0 asked, 1 unasked
+unasked: R2 (assumption): a 404 drops the row"
+evidence
+rm "$bcf"
+refuses "no brief check file" "cos-evidence: a: rules: no brief check file at 1111111: $bcf"
+briefcheck "(none)"
+{ echo "# sha: 2222222222222222222222222222222222222222"; tail -n +2 "$bcf"; } >"$tmp/b" && mv "$tmp/b" "$bcf"
+refuses "a brief check file for another head" "cos-evidence: a: rules: $bcf is for another head, not 1111111; rerun the brief check"
+for header in "## Rules" "## Writers" "## Deleting paths"; do
+  briefcheck "(none)"
+  grep -vxF "$header" "$bcf" >"$tmp/b" && mv "$tmp/b" "$bcf"
+  want="cos-evidence: a: rules: $bcf lacks its $header line"
+  # With no Writers header, the Writers lines read as more Rules lines.
+  [[ $header != "## Writers" ]] || want+="
+cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | asked by: \"<line>\" nor - R<n>: \
+<rule> | UNASKED: - .fields.state: bin/x:9 now sets done
+cos-evidence: a: rules: $bcf's heading after Rules is ## Deleting paths, not ## Writers"
+  refuses "a brief check file with no $header" "$want"
+done
+# A citation is a quoted line of the brief or ticket with something in it: an empty or blank quote, or none, is refused.
+for line in "- R3 an empty page ends the sync | UNASKED" "- R3: an empty page ends the sync" "- R3: | UNASKED" \
+  "- 3: an empty page ends the sync | UNASKED" "none" '- R1: a retry waits 2s | asked by: ""' \
+  '- R1: a retry waits 2s | asked by: " "' "- R1: a retry waits 2s | asked by: intended"; do
+  briefcheck "$line"
+  refuses "a Rules line '$line'" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
+- R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: $line"
+done
+briefcheck "- R1: a retry waits 2s | asked by:   "
+refuses "a Rules line citing blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), \
+- R<n>: <rule> | asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R1: a retry waits 2s | asked by:"
+briefcheck
+refuses "a Rules section with no line" "cos-evidence: a: rules: $bcf's Rules hold neither (none) nor a rule line"
+# One id names one rule: a second Rules line under it, or a second entry in the evidence, is refused.
+briefcheck '- R1: a retry waits 2s | asked by: "retry a 503 | once"' "- R1: a 404 drops the row | UNASKED"
+evidence '.rules = [{id: "R1", rule: "a 404 drops the row", decision: "assumption"}]'
+refuses "an id on two Rules lines" "cos-evidence: a: rules: $bcf names R1 on more than one Rules line"
+briefcheck "- R2: a 404 drops the row | UNASKED"
+evidence '.rules = [{id: "R2", rule: "a 404 drops the row", decision: "assumption"},
+  {id: "R2", rule: "a 404 drops the row", decision: "removed"}]'
+refuses "an id in two of the evidence's rules" "cos-evidence: a: rules: the evidence's rules hold R2 more than once"
+# A gated lead's rules list is checked for its shape.
+briefcheck "(none)"
+for bad in '{}' '[1]' '[{id: "R2", rule: "x"}]' '[{id: 2, rule: "x", decision: "assumption"}]' \
+  '[{id: "R2", rule: "x", decision: "maybe"}]' '[{id: "R2", rule: "x", decision: "asked"}]' \
+  '[{id: "R2", rule: "x", decision: "assumption\n"}]' '[{id: "", rule: "x", decision: "assumption"}]' \
+  '[{id: "r2", rule: "x", decision: "assumption"}]' null; do
+  evidence ".rules = $bad"
+  refuses "rules $bad" "cos-evidence: a: rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its \
+decision asked <item>, assumption or removed"
+done
+# Rules after another heading, as behind a fenced example that holds a Rules of its own; a rule of blanks; (none)
+# beside a rule; a removed id still cited.
+printf '%s\n' "# sha: $sha" "## Writers" '```' "## Rules" "(none)" "## Writers" '```' "## Deleting paths" "(none)" \
+  "## Rules" "- R2: a 404 drops the row | UNASKED" >"$bcf"
+evidence
+refuses "Rules after another heading" "cos-evidence: a: rules: $bcf holds more than one ## Rules line
+cos-evidence: a: rules: $bcf's first heading is ## Writers, not ## Rules
+cos-evidence: a: rules: $bcf's Rules hold neither (none) nor a rule line"
+briefcheck "- R2:    | UNASKED"
+refuses "a rule of blanks" "cos-evidence: a: rules: $bcf has a Rules line that is neither (none), - R<n>: <rule> | \
+asked by: \"<line>\" nor - R<n>: <rule> | UNASKED: - R2:    | UNASKED"
+briefcheck "(none)" '- R1: a retry waits 2s | asked by: "retry a 503"'
+refuses "(none) beside a rule" "cos-evidence: a: rules: $bcf's Rules hold (none) beside rule lines"
+briefcheck '- R1: a retry waits 2s | asked by: "retry a 503"'
+evidence '.rules = [{id: "R1", rule: "a retry waits 2s", decision: "removed"}]'
+refuses "a removed id the brief check still cites" "cos-evidence: a: rules: R1 is removed in the evidence, yet the brief \
+check at 1111111 still names it"
+evidence
+# A lead started before the rules list: its terms ask for no brief check file, so none is read, nor the evidence's
+# rules, which may hold anything it wrote there before.
+briefcheck "- R2: a 404 drops the row | UNASKED"
+evidence '.rules = ["legacy note"]'
+echo "Read <brief>, the assigned diff <exact scope>." >"$terms"
+rules "terms that predate the rules list" "unverified: rules: a's terms predate the rules list"
+rm "$terms"
+rules "no terms file" "unverified: rules: a's terms predate the rules list"
+rm -r "${bcf%/*}"
+task
+evidence
 
 echo 2222222222222222222222222222222222222222 >"$tmp/head"
 refuses "stale sha" "cos-evidence: a: stale: evidence at $sha, PR head 2222222222222222222222222222222222222222"

@@ -92,6 +92,62 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
     esac
   fi
 fi
+# The rules list: the brief check writes .cos/brief-check/<head>.md, naming each behaviour rule the diff adds or changes
+# and the brief or ticket line that asks for it, else UNASKED; the evidence's rules carry each UNASKED one by its id,
+# never its text, which a later brief check may reword. Only a lead whose terms file (cos start's, beside its brief)
+# asks for that file is held to it, and to its evidence's rules, one entry per id.
+brief=$(field .fields.brief) rules=
+if [[ -z $brief ]] || ! grep -qF .cos/brief-check/ "${brief%.md}.terms.md" 2>/dev/null; then
+  rules="unverified: rules: $id's terms predate the rules list"$'\n'
+else
+  if ! jq -e '(has("rules") | not) or (.rules | type == "array" and all(.[]; type == "object"
+    and all(.id, .rule, .decision; type == "string") and (.id | test("\\AR[0-9]+\\z")) and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
+    <<<"$doc" >/dev/null 2>&1; then
+    problem "rules: needs a list of {id, rule, decision}, each a string, its id R<n>, its decision asked <item>," \
+      "assumption or removed"
+  else
+    twice=$(jq -r '[(.rules // [])[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<<"$doc")
+    [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
+  fi
+  bc="$wt/.cos/brief-check/$head.md"
+  if [[ ! -f $bc ]]; then
+    problem "rules: no brief check file at ${head:0:7}: $bc"
+  elif ! read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$bc" "$head" 2>&1); then
+    problem "rules: $read_rules"
+  else
+    # briefcheck.py reads the file, as the merge question does; what follows judges its rules against the evidence.
+    asked=0 unasked=0 events=0 ended=
+    while IFS=$'\x1f' read -r kind rid rule; do
+      case $kind in
+        end) ended=$rid ;;
+        head | problem)
+          events=$((events + 1))
+          problem "rules: $bc$rid"
+          ;;
+        asked | unasked)
+          events=$((events + 1))
+          decision=$(jq -r --arg r "$rid" 'first(.rules[]? | select(.id == $r) | .decision) // empty' <<<"$doc" 2>/dev/null)
+          if [[ $kind == asked ]]; then
+            asked=$((asked + 1))
+            [[ $decision != removed ]] ||
+              problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it"
+          elif [[ $decision == removed ]]; then
+            unasked=$((unasked + 1))
+            problem "rules: $rid is removed in the evidence, yet the brief check at ${head:0:7} still names it UNASKED: $rule"
+          elif [[ -n $decision ]]; then
+            unasked=$((unasked + 1)) rules+="unasked: $rid ($decision): $rule"$'\n'
+          else
+            unasked=$((unasked + 1))
+            problem "rules: the evidence's rules lack UNASKED $rid: $rule"
+          fi
+          ;;
+      esac
+    done <<<"$read_rules"
+    # A here-string bash failed to write runs no line, so the report's last line must have been read, after the rest.
+    [[ $ended == "$events" ]] || problem "rules: could not read briefcheck.py's report on $bc"
+    rules="rules: $asked asked, $unasked unasked"$'\n'$rules
+  fi
+fi
 # The independent review: a reviewer's answer (a teammate named reviewer or reviewer-<x>) to a consult the lead lists,
 # by another model family than the task's, at the PR head or at an earlier one whose change the head keeps through
 # merges of the PR's base alone; else review_waived with a reason, set last by driver, the ledger actor of the chief and
@@ -178,5 +234,6 @@ echo "ok $id: $(jq '.criteria | length' <<<"$doc") criteria pass at $sha"
 [[ -z $independent ]] || echo "$independent"
 [[ -z $waiver ]] || echo "$waiver"
 printf '%s' "$consulted"
+printf '%s' "$rules"
 jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.review[] | "review: \(.where | line): \(.why | line)"), (.open_risks[] | "unproven: \(line)")' <<<"$doc"

@@ -801,6 +801,15 @@ HELP = (
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
+            "it fails unless the brief check's file at the PR head (.cos/brief-check/<head>.md: a `# sha: <head>` "
+            "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
+            "gives its Rules as `(none)` or lines `- R<n>: "
+            "<rule> | asked by: \"<line>\"` or `- R<n>: <rule> | UNASKED`, each id once, and the evidence file's "
+            "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
+            "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
+            "(<decision>): <rule>` per UNASKED rule",
+            "a lead whose terms file (<brief>.terms.md) predates the rules list prints `unverified: rules: <task>'s "
+            "terms predate the rules list` and does not fail, whatever its evidence's `rules` hold",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "

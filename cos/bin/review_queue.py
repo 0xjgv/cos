@@ -133,6 +133,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import board
+import briefcheck
 import effects
 import human
 import ingress
@@ -156,7 +157,8 @@ REJECTED_HERE = "rejected in the dialog"
 MERGE = re.compile(r"Merge (?:#\d+|when verified) @([0-9a-f]{7,40})")
 VERIFIED = "Merge when verified"
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
-SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\. ")
+# Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
+SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
 LAPSED = "standing-lapsed:"  # cos merge-verified's note that ends a standing approval: standing-lapsed:<seq>: why
 MERGED = "standing-merged:"  # its note of a merge on approval <seq>, which ends a standing one: standing-merged:<seq>:
 WAITS = "standing-waits:"  # its note of what it waits on: standing-waits:<seq>@<sha7>: why
@@ -792,6 +794,50 @@ def choices(item):
     return got + [reject] if len(got) == 1 else got
 
 
+def unasked(item):
+    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
+    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
+    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
+    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
+    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
+    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
+    and head in the text."""
+    fields = (item.get("t") or {}).get("fields") or {}
+    brief, worktree = fields.get("brief"), fields.get("worktree")
+    missing = " No brief check names this head's rules."
+    if brief is None:
+        return ""
+    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
+        return missing  # the others
+    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
+        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+    except (OSError, ValueError):
+        gated = False
+    if not gated:
+        return ""
+    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
+    # no string must not stop the other items' questions.
+    if not isinstance(worktree, str) or not worktree:
+        return missing
+    try:
+        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
+    except (OSError, ValueError):
+        return missing
+    rules = {}
+    for kind, *ev in events:
+        if kind == "unasked":
+            rule = prstate.one_line(ev[1])
+            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
+    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
+    if not rules:
+        return missing if incomplete else ""
+    shown = list(rules.values())[:3]
+    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
+            f"{'; '.join(shown)}{more}.{partial}")
+
+
 def questions(items):
     """The AskUserQuestion questions that put the first 4 of items to the human, one each, with the item's id tagged
     at the end of its text ([cos <id>]): the asker's hook reads it there to record the answer (dialog)."""
@@ -807,7 +853,7 @@ def questions(items):
                                         "evidence and check pass there"}] if when_verified(i) else []
             # What its answer acts on, whole: dialog records one only while each is the item's still.
             pr = f"{i['pr']} into {i['base']} at {i['sha']}."
-            got.append({"question": f"Merge {ref(i)} {i['title']}?{after} {pr} Type something to send it back to "
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{after}{unasked(i)} {pr} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
                         "options": now + verified + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
                         "multiSelect": False})
