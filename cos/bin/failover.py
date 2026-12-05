@@ -63,8 +63,8 @@ the human got the pop-up about its ask), since (when it resumed there), told (wh
 first seen running under the id it was copied from)}}, "answers": [{ledger, n, text}: an answer to an ask still to
 send], "crowded": {session id: the reset of the cap whose pop-up about its panes went},
 "rebind": {the moved lead's session id before its move: {name, ledger, task, conv (claude-code:<the registry
-sessionId of the Claude Code its pane runs since>), since (when its move was confirmed), took (whether conv owns its
-PR's wakes), told (whether the human got its pop-up)}}}. A cap is known by its
+sessionId of the Claude Code its pane runs since>), since (when its move was confirmed), took (the PR whose wakes conv
+owns, null before), told (whether the human got its pop-up)}}}. A cap is known by its
 record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account can
 carry the same reset."""
 import collections
@@ -393,7 +393,7 @@ def finish(sid, p, reg, rebinds):
     print(f"{p['name']}: moved from {src} to {dst}")
     if p["kind"] == "lead" and reg["sessionId"] != sid:
         rebinds[sid] = {"name": p["name"], "ledger": p["ledger"], "task": p["task"],
-                        "conv": f"claude-code:{reg['sessionId']}", "since": now(), "took": False, "told": False}
+                        "conv": f"claude-code:{reg['sessionId']}", "since": now(), "took": None, "told": False}
     return None
 
 
@@ -401,25 +401,27 @@ def rebind(ledger, t, old, r, say):
     """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its pane runs since it left
     old, the process cos resumed. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch)
     goes first: r["conv"] takes its wakes (PR.subscribe with take), checked by reading the PR's owner back, and
-    r["took"] keeps that done; old gets no decline, its clean exit took it offline. Then, once its rex-agents record
-    names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe only later), the task's
-    lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it), so cos close and cos
-    revive find it. Each step is tried each pass until done, neither waiting on the other. None once done (and said),
+    r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then,
+    once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe
+    only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it),
+    so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None once done (and said),
     else why it waits."""
-    new, why = r["conv"], []
-    url, state = effects.lead_pr(t)
-    url = prstate.pr_key(url) if url else None
-    if not url and state is None:
-        why.append("its PR cannot be read")
-    elif url and not r["took"]:
-        try:
-            watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
-            owner = (ingress.call("PR", url, "get") or {}).get("owner")
-            r["took"] = owner == new
-            if not r["took"]:
-                why.append(f"{url}'s wakes go to {owner or 'no one'}, not {new}, after its take")
-        except ingress.Error as exc:
-            why.append(f"{url}'s wakes may still go to {old}: {exc}")
+    new, why, url = r["conv"], [], r["took"]
+    if not url:
+        url, state = effects.lead_pr(t)
+        url = prstate.pr_key(url) if url else None
+        if not url and state is None:
+            why.append("its PR cannot be read")
+        elif url:
+            try:
+                watchdog.subscribe(t, url, new, effects.live_workers() or [], take=True)
+                owner = (ingress.call("PR", url, "get") or {}).get("owner")
+                if owner == new:
+                    r["took"] = url
+                else:
+                    why.append(f"{url}'s wakes go to {owner or 'no one'}, not {new}, after its take")
+            except ingress.Error as exc:
+                why.append(f"{url}'s wakes may still go to {old}: {exc}")
     record = identities.task_worker(ledger, t)[0]
     if record != new:
         why.append(f"its rex-agents record names {record}" if record else "cos reads no rex-agents record of it")
@@ -945,8 +947,8 @@ def preview(pending, rebinds, answers):
         else:
             say(f"pending on {short(p['to'])} since {when(p['since'])}; a pass reads its pane")
     for r in rebinds.values():
-        print(f"{r['name']}: would have task {r['task']}" + ("" if r["took"] else " and its PR's wakes") +
-              f" follow it to {r['conv']}")
+        print(f"{r['name']}: would have task {r['task']}" + ("" if r["took"] else " and the wakes of any PR its lead has")
+              + f" follow it to {r['conv']}")
     for a in answers:
         print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {a['text']}")
 

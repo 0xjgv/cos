@@ -1466,7 +1466,8 @@ class Copy(World):
         self.assertNotIn("wakes follow it", out)
         self.assertEqual(([a[2] for a in sent], self.rebound()), (["subscribe", "get"], []))
         (kept,) = self.state_file()["rebind"].items()
-        self.assertEqual((kept[0], kept[1]["task"], kept[1]["conv"], kept[1]["took"]), (sid(1), "t1", self.NEW, True))
+        self.assertEqual((kept[0], kept[1]["task"], kept[1]["conv"], kept[1]["took"]),
+                         (sid(1), "t1", self.NEW, self.PR))
         _, out = self.run_main("--auto")
         self.assertIn(f"record names {self.OLD}", out)
         self.assertEqual((self.rebound(), len(sent), len(self.state_file()["rebind"])), ([], 2, 1))
