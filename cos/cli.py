@@ -1043,15 +1043,20 @@ HELP = (
             "above it or a wrapped heading reads as none); a capped session on Claude Code's usage-cap dialog gets "
             "Enter only with its cursor on `1. Stop and wait for limit to reset` and its own process in front, then "
             "waits out the idle window; any other row gets no key and the pass says why",
-            "a resumed session is moved only once it runs there with its prompt showing, and a pane Rex cannot read "
-            "decides nothing; on Claude Code's account-copy dialog it waits on one ask to the human per ledger (key "
-            "failover-copy:<hash>, options wait then copy, so the recommended one is wait), with a pop-up while the "
-            "asker is down, cannot be read or is capped: copy picks `Copy to ... and continue` and `Continue` for "
-            "exactly the sessions and logins named, each key only to the process asked about, read again before "
-            "each, a login changed since gets a new ask; any other decision (a bare approve too) `Exit Claude Code`, "
-            "and `cos revive "
-            "--auto` resumes it on the account it left at its reset (a lead's held_until, a chief's chief.json held); "
-            "`Change login` is never picked",
+            "a conversation in more than one pane is not moved, with one pop-up per cap naming its panes",
+            "a session is pending from just before its resume launches until the process cos resumed runs there with "
+            "its prompt showing, and a pane Rex cannot read, or that runs another Claude Code or none yet, decides "
+            "nothing; on Claude Code's account-copy dialog or its confirmation it waits on one ask to the human per "
+            "ledger (key failover-copy:<hash>, options wait then copy, so the recommended one is wait), with a pop-up "
+            "each pass, until one went, while the asker is down, cannot be read or is capped: copy picks `Copy to "
+            "... and continue` and `Continue` for exactly the sessions and logins named, each key only to the "
+            "process asked about, read again before each, a login changed since gets a new ask; any other decision "
+            "of the human's (a bare approve too) `Exit Claude Code`, `Go Back` first on the confirmation, and `cos "
+            "revive --auto` resumes it on the account it left at its reset (a lead's held_until, a chief's "
+            "chief.json held); an ask anyone else closed is filed once more and acts on nothing; `Change login` is "
+            "never picked",
+            "a failed ledger set of account= or held_until keeps the session pending for the next pass (moved is said "
+            "only once account= is set), and an answer to an ask the ledger refused is sent again each pass",
             "a confirmation drawn with no cursor row gets no key and you one pop-up to pick `Continue` in its pane "
             "(how Claude Code draws that cursor is unverified); a session still pending a day after its resume pops "
             "you up once and cos stops watching it",

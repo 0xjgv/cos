@@ -1620,16 +1620,19 @@ An earlier menu above it, a heading that wrapped, a row missing or a second `❯
 A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) with its cursor on `1. Stop and wait for limit to reset` gets Enter alone, which picks that row, while its pane's foreground is still that session's process, and the pass says so;
 its idle 2 minutes count from then, so a later pass moves it.
 With the cursor on any other row it gets no key and the pass names that row: cos never moves that dialog's cursor, so it never picks `3. Add funds`.
-A resumed session is moved only once the Claude Code cos resumed (once it is asked about, the one its ask names) runs on its new account with its prompt showing, read from its pane for up to 30 s; until then it is pending in `failover.json`, and each pass reads its pane again.
-A pane Rex cannot read, or one that runs another Claude Code, decides nothing: its session stays pending, with no key, no hold and no answer to its ask.
+A conversation that runs in more than one pane (a chief joined from two) is not moved: each pane would resume it, so you get one pop-up per cap naming its panes, and once all but one are closed a pass moves it.
+A resumed session is moved only once the Claude Code cos resumed (once it is asked about, the one its ask names) runs on its new account with its prompt showing, read from its pane for up to 30 s.
+It is pending in `failover.json` from just before its resume launches, so a pass that dies after the launch, or a chief that comes back after its 30 s, leaves it to a later pass, and each pass reads its pane again.
+A pane Rex cannot read, one that runs another Claude Code, or one that runs none yet decides nothing: its session stays pending, with no key, no hold and no answer to its ask.
 One still pending a day after its resume pops you up once, naming it, its ledger and its ask, and cos stops watching it.
-Claude Code may show its account-copy dialog there instead, `This session belongs to another account`: copying a session shares its conversation's history, including the files Claude read, with the new account, which is yours to decide.
+Claude Code may show its account-copy dialog there instead, `This session belongs to another account`, or its confirmation, `Copy this session to <login>?`: copying a session shares its conversation's history, including the files Claude read, with the new account, which is yours to decide.
 The pass then files one ask to you per ledger (`ledger ask - <text> --to human --as failover --key failover-copy:<hash of the sessions' ids and logins>`, options `wait` then `copy`, so the one `cos queue` recommends and Enter takes is `wait`),
 naming each session that showed it in that pass (a lead by name, task and PR, a chief as `<ledger> chief`) with its accounts,
 its reset and the login Claude Code would copy it to,
 saying that only choosing `copy` copies and that any other answer keeps them closed until their account resets,
 and says `<name>: waits on the human's copy decision (ask #<n>)`.
-The asker puts it to you; while that ledger's asker is down, cannot be read, or runs on a capped account (the one `asker.json` records, else its chief's), a pop-up names the ledger and the ask too.
+The asker puts it to you; while that ledger's asker is down, cannot be read, or runs on a capped account (the one `asker.json` records, else its chief's), each pass pops you up about an ask you have not decided, naming the ledger and the ask, until one pop-up went.
+Only your own decision acts: an ask anyone else answers, the chief marking it a duplicate say, is filed once more, then no more, and no key goes.
 An approve with `copy` covers exactly the sessions named: a later pass moves each one's cursor to `Copy to <account> and continue` and presses Enter,
 then Enter on `Continue` in the confirmation,
 and once the session runs there,
@@ -1648,7 +1651,7 @@ Until all of that is done, `failover.json` keeps it under `rebind`, and each pas
 It is dropped once done or once the task closes; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos stops trying.
 Any other decision,
 a bare approve or a reject included,
-picks `Exit Claude Code`: the session stays closed,
+picks `Exit Claude Code` (on the confirmation, `Go Back` first): the session stays closed,
 and `cos revive --auto` resumes it on the account it left once that resets,
 a lead by its task's `held_until=<reset>` (with `account=` the account it left),
 a chief by `held` in its `chief.json` (see Revive on demand).
@@ -1659,7 +1662,11 @@ read again before each key (no ask while ps cannot read them),
 and only while the copy row and the confirmation name the login the ask named;
 cos never picks `Change login`.
 A session whose dialog names another login by then gets no key and a new ask naming that one, and its old ask is answered once none of its sessions waits on it.
-A session that runs on its new account with no dialog (you answered in its pane) is moved, one whose pane runs no Claude Code any more is left alone, and an ask still open once none of its sessions waits is answered with what cos did.
+A session that runs on its new account with no dialog (you answered in its pane) is moved,
+one whose copy dialog showed and whose pane then runs no Claude Code is left alone,
+and an ask still open once none of its sessions waits is answered with what cos did,
+the answer kept in `failover.json` and sent again each pass until the ledger takes it.
+A `ledger set` a step needs that fails, `account=` on a move or `held_until=` on a wait, keeps the session pending, so the next pass tries it again; the pass says moved only once `account=` is set.
 A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
 A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
 its flags (`--model`, `--settings`, ...)
@@ -1673,7 +1680,13 @@ The two accounts are different organizations, so Claude Code drops the earlier t
 When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-failover off` (read each minute, so with no restart) or `COS_AUTO_FAILOVER=0` in its environment switches it off.
 `cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing.
-`<state root>/.sessions/failover.json` holds each capped account's reset, the cap each moved session left, the reset last popped up, and each session pending after its resume, with when it resumed and its ask.
+`<state root>/.sessions/failover.json` holds each capped account's reset,
+the cap records cos acted on (a copy's branch ends with the same record, so it counts for no account),
+the reset last popped up,
+each session pending from its resume,
+with when it resumed and its ask,
+the answers still to send,
+and the caps whose conversations' panes you were popped up about.
 Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.

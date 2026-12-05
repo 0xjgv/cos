@@ -1,15 +1,23 @@
 `cos failover` answers Claude Code's usage-cap dialog with option 1, "Stop and wait for limit to reset", only while its cursor row reads that option and the session's own process is in front, and never sends "Add funds".
 It reads a dialog only as the complete menu its pane's screen ends with, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
-A session resumed onto an account showing "This session belongs to another account" is not reported moved: failover files one ask per pass and ledger naming each such session,
+A session resumed onto an account showing "This session belongs to another account",
+or its confirmation,
+is not reported moved: failover records it pending before the resume launches,
+files one ask per pass and ledger naming each such session,
 its options `wait` then `copy`,
 so the option `cos queue` recommends is `wait`,
 and its text saying that only `copy` copies,
-pops up the human when that ledger's asker is down,
+pops up the human,
+each pass until one pop-up went,
+while that ledger's asker is down,
 cannot be read or is capped,
 and on a later pass chooses "Copy to … and continue" then "Continue" on the human's copy,
-or "Exit Claude Code" on anything else,
+or "Exit Claude Code" on any other decision of the human's,
 a bare approve included,
-holding the session until its account resets.
+holding the session until its account resets;
+an ask anyone else closes is filed once more and acts on nothing.
+A failed `account=` or `held_until` write keeps the session pending for the next pass, and a failed answer to an ask is sent again.
+A conversation that runs in more than one pane is not moved, and the human gets one pop-up per cap naming its panes; a copy's branch, ending with the cap it copied, marks no account capped.
 Each key goes only to the process its pane ran when the ask was filed, read again before each key, and only while the dialog names the login the ask named, which a new ask covers once it changes; a pane Rex cannot read, or one another process runs, decides nothing.
 A confirmation drawn with no cursor row gets no key and the human one pop-up to pick "Continue" in its pane, and a session still pending a day after its resume gets one pop-up and is let go.
 A held lead's task carries `held_until` and a held chief's `chief.json` carries `held`, and `cos revive --auto` resumes either on the account it left once that account resets.
