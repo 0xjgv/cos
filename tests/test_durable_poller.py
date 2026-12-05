@@ -241,6 +241,10 @@ class PollerTests(unittest.TestCase):
             self.h.call("Branch", "o/r feat", "promote", {"url": "https://github.com/o/other/pull/1"})
 
 
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased. Please check the 'Billing & plans' section in your settings")
+
+
 def checks(*nodes, committed="2026-01-01T00:00:00Z"):
     state = "FAILURE" if any(n.get("conclusion") == "FAILURE" for n in nodes) else \
         "PENDING" if any(n.get("status") == "IN_PROGRESS" for n in nodes) else "SUCCESS"
@@ -344,6 +348,17 @@ class BaseTests(unittest.TestCase):
             self.read("red", base, **checks({"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
         self.assertEqual(self.wakes("red"), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
         self.assertEqual(self.h.state("PR", url("red", 1))["last"]["base_sha"], "b3")
+
+    def test_a_check_github_never_started_wakes_nobody_and_a_real_failure_beside_it_still_does(self):
+        scan = {"name": "scan", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "",
+                "annotations": {"nodes": [{"message": BILLING}]}}
+        for base in ("b1", "b2"):
+            self.read("billing", base, **checks(scan))
+        self.assertEqual(self.wakes("billing"), [])
+        self.assertEqual(self.h.state("PR", url("billing", 1))["last"]["checks"]["rollup"], "BLOCKED")
+        for base in ("b3", "b4"):
+            self.read("billing", base, **checks(scan, {"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
+        self.assertEqual(self.wakes("billing"), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
 
 
 if __name__ == "__main__":

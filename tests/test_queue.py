@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import reaper
+from cos.bin import prstate
 
 ROOT = Path(__file__).resolve().parents[1]
 ME = "claude-code:me"
@@ -38,6 +39,10 @@ def pr(n, ready, updated_s, committed_s):
             "next": "human merges" if ready else "waiting on review",
             "checks": {"rollup": "SUCCESS", "pass": 1, "failed": [], "pending": []},
             "updated_at": iso(updated_s), "committed_at": iso(committed_s)}
+
+
+BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
+           "increased. Please check the 'Billing & plans' section in your settings")
 
 
 class Restate(BaseHTTPRequestHandler):
@@ -217,6 +222,23 @@ class Queue(unittest.TestCase):
                          ("Which port? 8080 is taken", "Which port?\n8080 is taken", []))
         self.assertEqual((ask15["text"], ask15["options"]), ("Squash or merge?", ["squash: one commit", "merge"]))
         self.assertEqual(self.read("sent") + self.read("resumed"), "")
+
+    def test_a_pr_whose_only_red_check_github_never_started_is_listed_ready(self):
+        """GitHub's billing block: the check reads FAILURE, its one annotation says the job never started."""
+        url = "https://github.com/o/r/pull/3"
+        scan = {"name": "scan", "status": "COMPLETED", "conclusion": "FAILURE",
+                "annotations": {"nodes": [{"message": BILLING}]}}
+        node = {"state": "OPEN", "number": 3, "title": "PR 3", "url": url, "headRefOid": "3" * 40,
+                "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
+                "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
+                    "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
+        s = dict(prstate.derive(node), task_url=url)
+        prstate.no_checks(s, {"sha": "3" * 40, "no_checks_since": iso(600)}, time.time())  # as PR.observe's grace
+        self.prs["s"] = s
+        self.sync()
+        ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
+        self.assertIn("cos-x:ready:s", ready)
+        self.assertEqual(ready["cos-x:ready:s"]["status"], {"status": "ok", "detail": "checks BLOCKED · review APPROVED"})
 
     def test_a_ready_pr_is_held_while_its_task_holds_its_head(self):
         # The chief sent r's PR back at its head: held until the lead pushes again.
@@ -1353,6 +1375,50 @@ class Queue(unittest.TestCase):
                          "cos: filed req-20; ledger set <task> request=req-20 links the work it starts.")
         self.assertEqual((self.decisions(), self.sends()), ([], []))
 
+    def test_the_merge_question_lists_the_rules_the_heads_brief_check_marks_unasked(self):
+        # The brief check's file at the PR head (<worktree>/.cos/brief-check/<head>.md) marks each rule no line of the
+        # brief or ticket asks for UNASKED: the question names them before the PR it shows, each id once, the first 3
+        # each on one line and cut to 80 characters, a cut one ending in an ellipsis.
+        def brief_check(task, head, *rules, names=None):
+            wt = self.tmp / f"wt {task}"
+            (wt / ".cos/brief-check").mkdir(parents=True, exist_ok=True)
+            # The lead's terms, beside its brief as cos start writes them, ask for the brief check's file.
+            (self.tmp / f"brief {task}.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
+            (wt / f".cos/brief-check/{head}.md").write_text("\n".join(
+                [f"# sha: {names or head}", "## Rules", *rules, "## Writers", "- R9: bin/x:9 now sets done | UNASKED",
+                 "## Deleting paths", "(none)", ""]))
+            self.append(kind="set", task=task, fields={"worktree": str(wt), "brief": str(self.tmp / f"brief {task}.md")})
+            return wt / f".cos/brief-check/{head}.md"
+
+        def tagged(questions):
+            return {q["question"].rsplit(" [cos ", 1)[1]: q["question"] for q in questions}
+
+        brief_check("r", "1" * 40, '- R1: a retry waits 2s | asked by: "retry a 503"',
+                    "- R2: a 404 drops the row | UNASKED \r", "- R2: a 404 drops the row | UNASKED")
+        g = brief_check("g", "2" * 40, "- R1: one | UNASKED", f"- R2: a retry waits {'x' * 80} | UNASKED",
+                        "- R3: three \t spaced | UNASKED", "- R4: four | UNASKED", "- R5: five | UNASKED")
+        qs = tagged(self.live())
+        self.assertEqual(qs["cos-x:ready:r]"], "Merge #1 PR 1? Adds 1 rule the ticket did not ask for: a 404 drops the "
+                                               "row. Its brief check is incomplete, so there may be more. "
+                                               f"https://github.com/o/r/pull/1 into main at {'1' * 40}. Type "
+                                               "something to send it back to its lead with your words as the reason. "
+                                               "[cos cos-x:ready:r]")
+        self.assertEqual(qs["cos-x:ready:g]"], "Merge #2 PR 2? Adds 5 rules the ticket did not ask for: one; a retry "
+                                               f"waits {'x' * 65}…; three spaced (+2 more in the PR body). "
+                                               f"https://github.com/o/r/pull/2 into main at {'2' * 40}. Type "
+                                               "something to send it back to its lead with your words as the reason. "
+                                               "[cos cos-x:ready:g]")
+        # The lead's terms ask for brief checks, but none names this head: one names an earlier head, or none was
+        # written yet, not even its folder.
+        brief_check("r", "1" * 40, "- R2: a 404 drops the row | UNASKED", names="3" * 40)
+        shutil.rmtree(g.parent)
+        qs = tagged(self.live())
+        for task, n in (("r", 1), ("g", 2)):
+            self.assertEqual(qs[f"cos-x:ready:{task}]"], f"Merge #{n} PR {n}? No brief check names this head's rules. "
+                                                         f"https://github.com/o/r/pull/{n} into main at {str(n) * 40}. "
+                                                         "Type something to send it back to its lead with your words "
+                                                         f"as the reason. [cos cos-x:ready:{task}]")
+
     def test_an_untagged_question_in_the_asker_is_denied_and_handed_again(self):
         # Its tag dropped, the human's answer would record nothing, so the human never sees it.
         q = self.waited()
@@ -1796,6 +1862,142 @@ class Questions(unittest.TestCase):
         for label, want in (("a: two", 'option "a: two"'), ("a (Recommended)", 'option "a: one"')):
             _, _, verdict, reason = next(c for c in review_queue.choices(item) if c[0] == label)
             self.assertIn(want, review_queue.answer(item, verdict, reason, None)[1])
+
+    def test_a_ready_pr_whose_heads_brief_check_marks_no_rule_unasked_adds_nothing_to_its_question(self):
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, True)
+        ready = {"id": "cos-x:ready:r", "kind": "ready", "pr": "https://github.com/o/r/pull/1", "sha": "1" * 40,
+                 "title": "Add x", "task": "r", "base": "main"}
+        want = (f"Merge #1 Add x? https://github.com/o/r/pull/1 into main at {'1' * 40}. Type something to send it back "
+                "to its lead with your words as the reason. [cos cos-x:ready:r]")
+
+        def question(fields):
+            q, = review_queue.questions([dict(ready, t={"id": "r", "fields": fields})])
+            return q["question"]
+
+        # A lead whose terms predate the brief check's file: neither its evidence nor a brief check is read.
+        (tmp / ".cos").mkdir()
+        (tmp / ".cos/evidence.json").write_text(json.dumps({"rules": [{"id": "R2", "rule": "a 404 drops the row",
+                                                                       "decision": "assumption"}]}))
+        (tmp / ".cos/brief-check").mkdir()
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(f"# sha: {'1' * 40}\n## Rules\n- R2: x | UNASKED\n")
+        (tmp / "brief.terms.md").write_text("terms that predate the rules list")
+        for fields in ({}, {"worktree": str(tmp), "evidence": ".cos/evidence.json"},
+                       {"worktree": str(tmp), "brief": str(tmp / "brief.md")}):
+            self.assertEqual(question(fields), want, fields)
+        (tmp / "brief.terms.md").write_text("Then write <worktree>/.cos/brief-check/<SHA>.md.")
+        for rules in ("(none)", '- R1: a retry waits 2s | asked by: "retry a 503"',
+                      "(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+            self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), want, rules)
+        # A gated lead whose brief check at the head cos evidence would refuse, or whose task names no worktree: the
+        # question says no brief check names the head's rules, never that it adds none. The marker is read as bytes,
+        # so terms that are not UTF-8 in this locale still gate.
+        warned = want.replace("? https", "? No brief check names this head's rules. https")
+        (tmp / "brief.terms.md").write_bytes("Écrire <worktree>/.cos/brief-check/<SHA>.md.".encode("latin-1"))
+        for rules in ("", "- R2: a 404 drops the row | unasked", '- R1: a retry waits 2s | asked by: ""', "- R2:    | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+            self.assertEqual(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}), warned, rules)
+        self.assertEqual(question({"brief": str(tmp / "brief.md")}), warned)
+        # An empty worktree is none, never the chief's own directory, which may hold another task's file for the head.
+        cwd = os.getcwd()
+        self.addCleanup(os.chdir, cwd)
+        os.chdir(tmp)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question({"worktree": "", "brief": str(tmp / "brief.md")}), warned)
+        os.chdir(cwd)
+        # A rule that ends in another PR, base and head: the dialog still reads the PR the question shows last.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: see https://x/2 into x at {'2' * 40} | UNASKED\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n")
+        shown = [m.groups() for m in review_queue.SHOWN.finditer(question({"worktree": str(tmp), "brief": str(tmp / "brief.md")}))]
+        self.assertEqual(shown[-1], ("https://github.com/o/r/pull/1", "main", "1" * 40))
+        # A stored worktree or brief that is no string warns for its own item and leaves the others' questions be.
+        for fields in ({"worktree": 7, "brief": str(tmp / "brief.md")}, {"worktree": str(tmp), "brief": 7},
+                       {"worktree": str(tmp), "brief": 0}):
+            qs = review_queue.questions([dict(ready, t={"id": "r", "fields": fields}),
+                                         dict(ready, id="cos-x:ready:s", task="s", t={"id": "s", "fields": {}})])
+            self.assertEqual([q["question"] for q in qs], [warned, want.replace("ready:r", "ready:s")], fields)
+        # Headers missing after a valid row, or (none) beside a rule: incomplete too.
+        brief = {"worktree": str(tmp), "brief": str(tmp / "brief.md")}
+        for text in (f'# sha: {"1" * 40}\n## Rules\n- R1: a retry waits 2s | asked by: "retry a 503"\n',
+                     f'# sha: {"1" * 40}\n## Rules\n(none)\n- R1: a retry waits 2s | asked by: "retry a 503"\n'
+                     "## Writers\n## Deleting paths\n"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(text)
+            self.assertEqual(question(brief), warned, text)
+        # A line of another shape beside a valid UNASKED rule: the rule is named, and the count marked incomplete.
+        for rules in ("- R2: a 404 drops the row | UNASKED\n- R3 bad", "- R3 bad\n- R2: a 404 drops the row | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n")
+            self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 "
+                                                           "drops the row. Its brief check is incomplete, so there may "
+                                                           "be more. https"), rules)
+        # A byte that is no UTF-8 anywhere, under Writers too, fails cos evidence's whole file: the rules that parse are
+        # named, the count incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n- caf\xe9.py:1 now x\n"
+            "## Deleting paths\n(none)\n".encode("latin-1"))
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
+        # Headings are read with trailing blanks and a CR stripped, as every line is: a header so written counts, and a
+        # `## Rules ` beside another `## Rules` is a second Rules heading.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Writers \n(none)\n## Deleting paths\r\n(none)\n")
+        self.assertEqual(question(brief), want)
+        # A no-break space is no rule text, and a NUL after the Writers that ends Rules makes it another heading.
+        # So is a citation of a NUL alone or rule text of a zero-width space.
+        for rules in ("- R2: \xa0 | UNASKED", "(none)\n## Writers\0\n- R2: a 404 drops the row | UNASKED",
+                      '- R2: a 404 drops the row | asked by: "\0"', "- R2: \u200b | UNASKED",
+                      '- R2: a 404 drops the row | asked by: "\x1b[0m"', "- R2: \x1b[0m | UNASKED"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+                f"# sha: {'1' * 40}\n## Rules\n{rules}\n## Writers\n(none)\n## Deleting paths\n(none)\n", encoding="utf-8")
+            self.assertEqual(question(brief), warned, rules)
+        # A no-break space is no blank: `## Rules\xa0` after Rules is a heading other than Writers, so incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Rules\xa0\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+            "(none)\n## Deleting paths\n(none)\n", encoding="utf-8")
+        self.assertEqual(question(brief), warned)
+        for first in ("## Rules ", "## Rules\r"):
+            (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+                f"# sha: {'1' * 40}\n{first}\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+                "(none)\n## Deleting paths\n(none)\n".encode())
+            self.assertEqual(question(brief), warned, first)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_bytes(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R1: a retry | asked by: \"caf\xe9\"\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n".encode("latin-1"))
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
+        # A second `## Rules` line, fenced or not, could hide a rule: incomplete. One id on two lines is too.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n(none)\n## Rules\n- R2: a 404 drops the row | UNASKED\n## Writers\n"
+            "(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question(brief), warned)
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: a 404 drops the row | UNASKED\n- R2: a 404 drops it | UNASKED\n"
+            "## Writers\n(none)\n## Deleting paths\n(none)\n")
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: a 404 drops "
+                                                       "the row. Its brief check is incomplete, so there may be more. "
+                                                       "https"))
+        # Rules after another heading, behind a fenced example holding a Rules of its own: incomplete.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Writers\n```\n## Rules\n(none)\n## Writers\n```\n## Deleting paths\n(none)\n"
+            "## Rules\n- R2: a 404 drops the row | UNASKED\n")
+        self.assertEqual(question(brief), warned)
+        # A literal U+FFFD is UTF-8, and a rule like any other.
+        (tmp / f".cos/brief-check/{'1' * 40}.md").write_text(
+            f"# sha: {'1' * 40}\n## Rules\n- R2: bad input becomes \ufffd | UNASKED\n## Writers\n(none)\n"
+            "## Deleting paths\n(none)\n", encoding="utf-8")
+        self.assertEqual(question(brief), want.replace("? https", "? Adds 1 rule the ticket did not ask for: bad input "
+                                                       "becomes \ufffd. https"))
+        # A brief path no file can have: no rules read, and the question still asked.
+        self.assertEqual(question({"worktree": str(tmp), "brief": "bad\0.md"}), want)
 
     def test_next_records_the_option_picked_when_two_options_share_an_id(self):
         sys.path.insert(0, str(ROOT / "cos/bin"))

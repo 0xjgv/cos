@@ -11,7 +11,12 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names, `review_queue.py` and `side.py`, whose pane it opens below; `cos chief` and `revive.py` import it to open its pane),
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`, and `review_queue.py` inside its call, for what a PR merging when verified waits on),
-`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief, `human.py`, the human check `cos/ledger/` loads by its path for `ledger decide`, and `verify.py` for a ready PR's record),
+`cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief,
+`briefcheck.py`,
+the one reader of a brief check's file that `cos evidence` runs too,
+`human.py`,
+the human check `cos/ledger/` loads by its path for `ledger decide`,
+and `verify.py` for a ready PR's record),
 `cos verify` runs `verify.py` (which imports `profiles.py`;
 its `read` is the one reader of a record, for its `judge` (a record's verdict and the record a pass read, from one read, whose notes and base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound;
 `cos evidence` runs `judge` as `verify.py --judge`),
