@@ -1393,6 +1393,39 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
 
+    def test_a_cursorless_confirmation_naming_another_login_gets_no_pop_up_to_pick_continue(self):
+        self.lead(1)
+        self.confirm_cursor, self.logins["copy-confirm"] = False, "other@corgea.com"
+        self.run_main("--auto")
+        popped = len(self.popups)  # the asker's
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("its confirm dialog copies it to other@corgea.com, not juan@corgea.com", out)
+        self.assertEqual(self.popups[popped:], [], "nothing tells the human to copy it to another login")
+
+    def test_a_wait_on_a_cursorless_confirmation_pops_up_go_back_then_exits_once_it_shows_the_copy_dialog(self):
+        self.lead(1)
+        self.confirm_cursor = False
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        popped = len(self.popups)  # the asker's
+        new.cursor = 2
+        new.choose()  # Copy to ..., by hand: its confirmation shows, with no cursor drawn
+        self.decide("approve", "wait")
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.keys, [])
+        self.assertIn("lead-1: waits: its confirm dialog shows no cursor row; no key", out)
+        (text,) = self.popups[popped:]
+        self.assertIn(f"pane {new.pane['block']}", text)
+        self.assertIn('pick "Go Back"', text)
+        new.cursor = 1
+        new.choose()  # Go Back, by hand: the copy dialog again, its cursor on Copy
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked[-1]), ([("key", "up"), ("key", "up"), ("key", "enter")],
+                                                      "Exit Claude Code"))
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+        self.assertEqual((len(self.popups[popped:]), self.state_file()["pending"]), (1, {}))
+
     def test_a_confirmation_drawn_with_no_cursor_gets_no_key_and_one_pop_up_to_pick_continue_by_hand(self):
         c = self.lead(1)
         self.confirm_cursor = False

@@ -136,6 +136,8 @@ A lead whose pane `rex-agents` lists only on the pass after its resume is asked 
 A confirmation drawn with its rows but no `❯` gets no key after the Copy row's Enter: the pass says it shows no cursor row, the human gets one pop-up naming the lead, its ledger and its pane and asking them to pick `Continue` there, and it stays pending;
 the next pass sends no key and pops up nothing;
 once the human picks `Continue` in its pane, the pass after moves it.
+One whose confirmation, drawn so, names another login than the ask gets no such pop-up.
+A wait on a confirmation drawn so, which the human opened by hand, gets no key and one pop-up naming its pane and asking the human to pick `Go Back` there; once they do, the next pass sends Up, Up and Enter on `Exit Claude Code` and holds it.
 A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` its confirmation, opened on `Go Back`, gets Up before Enter on `Continue`;

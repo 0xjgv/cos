@@ -43,12 +43,14 @@ cannot read it), and only while the copy names the login the ask named: a sessio
 about again. Before each key cos checks that process is its pane's foreground, then reads the screen, which must show
 that dialog with its cursor on a row, then sends the key, nothing in between; a key the human presses after that read
 and before cos's reaches the pane first, a race no screen read closes (known limit). "Change login" is never picked. A
-confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up to pick "Continue" in its pane.
-A session that runs there with no dialog (the human answered in its pane) is moved; one whose copy dialog showed and
-whose pane then runs no Claude Code is left alone. A ledger write a step needs (account= on a move, held_until on a
-wait) that fails keeps the session pending, and the next pass tries again. One still pending PENDING_S after its resume
-is let go once the human got one pop-up naming it, its ledger and its ask. An ask still open once none of its sessions
-waits on it is answered with what cos did, kept until the ledger takes the answer.
+confirmation drawn with its rows but no cursor row gets no key, and the human one pop-up, while its pane runs that
+process and it names the login asked about, to pick "Continue" there on a copy, or "Go Back" on a wait, whose copy
+dialog a later pass answers with "Exit Claude Code". A session that runs there with no dialog (the human answered in its
+pane) is moved; one whose copy dialog showed and whose pane then runs no Claude Code is left alone. A ledger write a
+step needs (account= on a move, held_until on a wait) that fails keeps the session pending, and the next pass tries
+again. One still pending PENDING_S after its resume is let go once the human got one pop-up naming it, its ledger and
+its ask. An ask still open once none of its sessions waits on it is answered with what cos did, kept until the ledger
+takes the answer.
 
 A copied lead stays pending while its pane's Claude Code registers the id it was copied from, up to SAME_S, since
 Claude Code may register the conversation a copy branches into late; one that keeps that id is then moved as is. A
@@ -575,13 +577,15 @@ def step(sid, p, boards, asks, done, rebinds):
         p["n"], p["refiled"] = None, True
     if choice and menu:
         why = drive(sid, p, choice)
+        # A confirmation with no cursor drawn: the human picks the row by hand, told so once, only while its pane runs
+        # the process they were asked about and it copies to the login they were asked about.
+        shown = None if not why or p["told"] or guard(p) else dialog(p["pane"])
+        if shown and shown.name == "confirm" and shown.at is None and shown.recipient == p["recipient"]:
+            row, then = ("Continue", "") if choice == "copy" else ("Go Back", "; cos then picks \"Exit Claude Code\"")
+            p["told"] = popup(f"cos failover: {p['name']} in {Path(p['ledger']).name} waits on Claude Code's copy "
+                              f"confirmation in pane {p['pane']['block']}: you chose {choice} (ask #{p['n']}), but cos "
+                              f"cannot see its cursor there, so it pressed no key: pick \"{row}\" in that pane{then}.")
         if why:
-            shown = dialog(p["pane"])
-            if choice == "copy" and not p["told"] and shown and shown.name == "confirm" and shown.at is None:
-                p["told"] = popup(f"cos failover: {p['name']} in {Path(p['ledger']).name} waits on Claude Code's copy "
-                                  f"confirmation in pane {p['pane']['block']}: you chose copy (ask #{p['n']}), but cos "
-                                  f"cannot see its cursor there, so it pressed no key. To copy it, pick \"Continue\" "
-                                  f"in that pane.")
             say(f"waits: {why}")
             return None, False
         got = restart.until(lambda: shows(sid, p, "running", "gone"), restart.START_S) or landing(sid, p)
