@@ -1953,6 +1953,53 @@ class Copy(World):
         self.assertEqual(c.picked, ["Copy to juan@corgea.com and continue", "Continue"])
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
+    def test_a_chief_whose_claude_code_registers_a_permission_prompt_below_its_old_composer_is_not_moved(self):
+        c = self.chief()
+        first = c.sid
+        self.run_main("--auto")
+        self.decide("approve", "copy")
+        choose = c.choose
+
+        def prompted():  # its copy continues, and its first turn waits on a permission prompt the pane has not drawn
+            choose()
+            if c.dialog is None:
+                path = self.config(self.work) / "sessions" / f"{c.pid}.json"
+                reg = dict(json.loads(path.read_text()), status="waiting", waitingFor="permission prompt")
+                path.write_text(json.dumps(reg))
+        c.choose = prompted
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertNotIn("moved", out)
+        self.assertIn("cos-x chief: waits: its pane shows neither its prompt nor a dialog cos knows", out)
+        self.assertEqual(list(self.state_file()["pending"]), [first])
+        c.set("idle")  # the human answered it
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_lead_whose_process_reopens_the_conversation_moved_during_its_account_write_is_not_moved(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        run = effects.run
+
+        def reopened(*argv, **kwargs):  # /resume of the conversation moved in that process while account= is written
+            got = run(*argv, **kwargs)
+            if argv[:2] == ("ledger", "set") and any(a.startswith("account=") for a in argv):
+                new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+                new.show("copy-dialog")
+            return got
+        with mock.patch.object(effects, "run", reopened):
+            _, out = self.run_main("--auto")
+        self.assertEqual(new.picked, ["Copy to juan@corgea.com and continue", "Continue"])
+        self.assertNotIn("moved", out)
+        self.assertIn("lead-1: waits: read again, its pane no longer shows it running on ~/.claude-work; the next pass "
+                      "reads it again", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
     def test_a_chief_the_human_rejects_copying_exits_and_is_held_in_chief_json(self):
         c = self.chief()
         self.run_main("--auto")
