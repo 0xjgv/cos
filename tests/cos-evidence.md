@@ -34,6 +34,18 @@ and evidence at a 7-character or a 6-character SHA of the head fails (`sha: evid
 It judges an answer at an earlier head against the base it is given, not GitHub's `baseRefOid`: the answer at the change kept through a merge of main against that main, and refused against main's commit that edits the changed line.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 No task, two tasks, `--strict` with no head, PR, base or task, a head or base that is not 40 hex digits, or another flag before the task prints the usage line, `cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>`.
+The rules list: a task whose terms file (`<brief>.terms.md`, its brief's name with `.md` replaced) holds `.cos/brief-check/` is gated on the brief check's file at the PR head, `.cos/brief-check/<head>.md`.
+It refuses an UNASKED rule there that the evidence's `rules` lack, one whose text the evidence carries under another id, and one the evidence marks `removed` that the head's brief check still names;
+no file;
+a file whose `# sha:` line names another head;
+a file without its `## Rules`, `## Writers` or `## Deleting paths` line;
+a Rules line that is neither `(none)`, `- R<n>: <rule> | asked by: "<line>"` nor `- R<n>: <rule> | UNASKED` (no colon, no `|` part, an empty rule, no `R`, a bare word, a citation that is empty, blank, unquoted or only trailing blanks);
+a Rules section with no line;
+an id on two Rules lines;
+and an id in two of the evidence's `rules`.
+It passes an UNASKED rule the evidence carries by its id, a `rules: <n> asked, <m> unasked` line then one `unasked: <id> (<decision>): <rule>` line each, the rule as the file words it, so a brief check that rewords a rule keeps its id's entry; and a file whose Rules hold `(none)`.
+A gated task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
+A task with no brief, no terms file or terms without `.cos/brief-check/` passes with `unverified: rules: <task>'s terms predate the rules list`, its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
 With a `check` field (each record it writes beside `<sha>.running`, the marker a run makes before its record) it refuses a PR head with no `cos verify` record under `COS_STATE`,
 a failed record (its first why),
 a record for another command,
@@ -42,3 +54,18 @@ and a run in progress at the head (`verify: <why>; run cos verify`),
 and passes a passing record at the head with a `verify: <cmd> passed at <sha7> (<record>)` line after the `ok` line;
 a record `cos verify` itself wrote passes, end to end, the base fetched from an `origin` added for that case alone.
 A last log record still being written (cut short, no newline) leaves the reviewer's earlier answer counted.
+It refuses an evidence id not of the form `R<n>` (blank, lowercase), a rule of blanks, `(none)` beside a rule line, and an id the evidence marks `removed` that an `asked by` line still names.
+It refuses a file with more than one `## Rules` line, fenced under Writers or not.
+It refuses a brief-check file whose first heading is not `## Rules` (Rules behind a fenced example under Writers), so a later `## Rules` can hide no rule.
+It refuses a brief-check file that is not UTF-8, in the C locale too, a code point past U+10FFFF included (Python's decoder, the one the merge question reads it with), as `cos serve` may run it.
+Headings are read with trailing blanks and a CR stripped: a `## Rules ` beside a `## Rules` is a second Rules heading and fails.
+`briefcheck.py` reads the file for both the gate and the merge question,
+so neither depends on the locale: blanks are ASCII alone,
+a heading after Rules that is not exactly `## Writers` (a no-break space or a NUL after it) fails,
+as does a header with a no-break space under `LANG=en_US.UTF-8`,
+and rule text or a citation that is only a no-break space,
+a zero-width space or a NUL,
+or a control character but tab (a NUL, a terminal escape) anywhere in a Rules line,
+is a malformed line,
+echoed with each control character as `\xNN`;
+200 rules read in a few seconds, since the gate reads briefcheck.py's report in one pass and checks its last `end` line.

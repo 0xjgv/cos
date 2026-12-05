@@ -125,7 +125,8 @@ HELP = (
             "reported as another build",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint and its commit, paused invocations but not backing-off ones) and distill and the canary "
-            "there, elsewhere the orchestrator's ingress and commit, and, "
+            "there, and the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
+            "owner, however many PRs), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
             "machine.json's notify person, else this machine's) "
             "once per problem, again only once it has cleared and come back",
@@ -133,7 +134,7 @@ HELP = (
             "flag`, in a chief's inbox (the cos ledger's, `cos flag cos`, for the canary and the Poller, the task's "
             "ledger's for a stuck PR), keyed canary:<sha7>:<verdict> (defect, load or unknown), poller-lag or "
             "stuck:<hash of the PR and head>, instead of popping you up; a failed Restate admin read keeps the "
-            "poller-lag and stuck keys",
+            "poller-lag, stuck and ci-blocked keys",
             "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
             "com.0xjgv.cos-doctor runs it too, and those inbox items",
             "the com.0xjgv.cos-doctor job runs `--alert` every 15 minutes outside `cos serve`, so a hung or dead "
@@ -800,6 +801,15 @@ HELP = (
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
+            "it fails unless the brief check's file at the PR head (.cos/brief-check/<head>.md: a `# sha: <head>` "
+            "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
+            "gives its Rules as `(none)` or lines `- R<n>: "
+            "<rule> | asked by: \"<line>\"` or `- R<n>: <rule> | UNASKED`, each id once, and the evidence file's "
+            "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
+            "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
+            "(<decision>): <rule>` per UNASKED rule",
+            "a lead whose terms file (<brief>.terms.md) predates the rules list prints `unverified: rules: <task>'s "
+            "terms predate the rules list` and does not fail, whatever its evidence's `rules` hold",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -1815,9 +1825,10 @@ def _canary_problems():
 
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
-    here, as problems for a chief, {key: (flag target, text, None)}: the Poller behind (poller-lag, for the cos
-    ledger's chief) and each PR whose flags stand with no push past its bound, its lead not waiting on a teammate's
-    answer (stuck:<hash of the PR and head>, for its task's chief). None when Restate does not answer, which
+    here, as (problems for a chief, problems for the human): {key: (flag target, text, None)} for the Poller behind
+    (poller-lag, for the cos ledger's chief) and each PR whose flags stand with no push past its bound, its lead not
+    waiting on a teammate's answer (stuck:<hash of the PR and head>, for its task's chief), and {key: text} for GitHub
+    Actions starting no job on an owner's PRs (ci-blocked:<owner>). None when Restate does not answer, which
     _restate_problems names: this run read no PR."""
     sys.path.insert(0, str(PKG / "bin"))
     import board
@@ -1833,7 +1844,24 @@ def _pr_problems():
     except board.ingress.Error:
         return None
     reads, now = [(ledger, t, board.last(objects, t["fields"]["pr"])) for ledger, t in tasks], time.time()
-    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}
+    return {**_poller_lag(reads, now), **_stuck(reads, objects, now)}, _ci_blocked(reads)
+
+
+def _ci_blocked(reads):
+    """One problem per GitHub owner whose open PRs' last reads hold a check GitHub never started for the account's
+    billing (prstate.BILLING), keyed ci-blocked:<owner>: the account is the human's to fix, and no lead can."""
+    owners = {}
+    for _, t, s in reads:
+        if (s or {}).get("state") == "OPEN" and prstate.blocked(s):
+            url = prstate.pr_key(s.get("url")) or prstate.pr_key(t["fields"]["pr"])
+            urls = owners.setdefault(prstate.URL.search(url)[1], [])
+            urls += [] if url in urls else [url]
+    return {f"ci-blocked:{owner}": (
+        f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
+        f"your spending limit needs to be increased\"); {len(urls)} open PR{'s' if len(urls) > 1 else ''} read it, "
+        f"first {urls[0]}; cos wakes no lead for it, and `cos merge-verified` merges them only once `cos verify` and "
+        f"`cos evidence` pass; fix {owner}'s billing on GitHub (Billing & plans) to run CI again")
+        for owner, urls in sorted(owners.items())}
 
 
 def _poller_lag(reads, now):
@@ -2097,12 +2125,13 @@ def doctor(args):
         return 2
     orchestrator = _role() == "orchestrator"
     if args:
-        procs, prs = _processes(), _pr_problems() if orchestrator else {}
+        procs, prs = _processes(), _pr_problems() if orchestrator else ({}, {})
+        routed, human = prs or ({}, {})
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
                        **_machine_problems(procs), **_sweep_problems(),
-                       **(_distill_problems() if orchestrator else {})},
-                      {**_canary_problems(), **(prs or {})} if orchestrator else {},
-                      ("poller-lag", "stuck:") if prs is None else ())
+                       **(_distill_problems() if orchestrator else {}), **human},
+                      {**_canary_problems(), **routed} if orchestrator else {},
+                      ("poller-lag", "stuck:", "ci-blocked:") if prs is None else ())
     problems = []
 
     def line(text, problem=False):
@@ -2204,7 +2233,8 @@ def doctor(args):
     for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
                  **(_distill_problems() if orchestrator else {})}.values():
         line(text, problem=True)
-    for _, text, _ in ((_pr_problems() if orchestrator else None) or {}).values():
+    routed, human = (_pr_problems() if orchestrator else None) or ({}, {})
+    for text in [text for _, text, _ in routed.values()] + list(human.values()):
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

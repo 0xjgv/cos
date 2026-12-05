@@ -281,6 +281,21 @@ The chief cannot call `AskUserQuestion` (`cos chief` launches Claude Code with `
 
 An ask shows its whole text and its options as filed, the pick of whoever filed it first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>`, `Merge when verified @<sha7>` (its repo on the merge list, below) and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
+When the brief check at the PR's head marks rules UNASKED,
+which no line of the ticket asks for (Rules list, under [Leads](#leads)),
+the text names them before the PR,
+`Adds <n> rules the ticket did not ask for: <r1>; <r2>; <r3> (+<k> more in the PR body).`,
+each id once,
+each cut to 80 characters with `…` marking a cut.
+It reads `<worktree>/.cos/brief-check/<head>.md`, not the lead's evidence, so it shows the head's own rules in the check's words.
+When the lead's terms ask for brief checks,
+as `cos evidence` gates them,
+but no file at this head lists its rules in a shape `cos evidence` takes (none there, or any reason the Rules list below names for `cos evidence` to refuse it),
+the text says `No brief check names this head's rules.`,
+or,
+after the UNASKED rules that did parse,
+`Its brief check is incomplete, so there may be more.`;
+a lead started before the rules list has terms that ask for none, and its question says nothing of rules.
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
@@ -981,15 +996,15 @@ Other tools read it through the admin SQL API:
 | `mergeable`, `merge_state`, `review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `requested` | Logins and team slugs with a pending review request |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
-| `checks` | `rollup` (GitHub's state, or `NONE` while no check has registered on the head), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names) |
-| `no_checks_since` | While `rollup` is `NONE`: when the `PR` object first read this head with no checks. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state |
+| `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`) |
+| `no_checks_since` | While `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
 | `head_repo`, `merged_by`, `merged_at`, `viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |
 | `comments[]` | The unanswered PR conversation comment and review body (each the newest from someone but the PR's author, with text): `kind` (`comment` or `review`), `id`, `author`, `body` (first line), `url`, `bot`. Newer than the head commit and than the author's newest comment; a bot's conversation comment is left out |
 | `flags` | Subset of `conflict`, `ci-failed`, `changes-requested`, `review-threads`, `pr-comments`, in that order |
-| `ready` | Approved or no review required, checks green (or none for 2 minutes), mergeable, no open threads |
-| `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `human merges` or `waiting on review` |
+| `ready` | Approved or no review required, checks green (or none, or `BLOCKED`, for 2 minutes), mergeable, no open threads |
+| `next` | `close`, `lead fixing`, `CI running`, `no checks yet`, `CI blocked: billing` (a blocked head in its grace), `human merges` or `waiting on review` |
 | `rerequest` | Logins to re-request now |
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments`: what a wake was sent for |
 
@@ -1047,7 +1062,13 @@ An `outcome` line has `v`, `kind` (`outcome`) and `at`, and:
 | `next` | Only when a wake on the same head and flags replaced it (another thread, a reviewer's reply, a new owner) and that wake's line was written: its `id` |
 
 **Wake rule.** The actionable flags are `conflict` (mergeable is CONFLICTING),
-`ci-failed`,
+`ci-failed` (a check failed;
+not one GitHub Actions never started for the account's billing,
+its one annotation "The job was not started because recent account payments have failed or your spending limit needs to be increased": that one reads `BLOCKED`,
+wakes no lead,
+gates the PR as one with no checks and shows as `CI blocked: billing` in `cos board` and `cos pr`,
+and `cos doctor --alert` pops the human up once per GitHub owner,
+until a job runs again),
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
 a bot's conversation comment, such as a coverage report, never counts, a bot's review body does).
@@ -1665,13 +1686,43 @@ it prints `ok` only when that file parses,
 matches the task's PR and its current head (a SHA of 7 or more characters matches as a prefix),
 every criterion passed,
 it names its review places,
-the lead's transcript shows a fresh-context `Agent` call after that SHA was committed and the head had an independent review or the chief's waiver (below),
+the lead's transcript shows a fresh-context `Agent` call after that SHA was committed,
+the evidence carries each rule the brief check marked UNASKED (Rules list, below) and the head had an independent review or the chief's waiver (below),
 then a `brief check: <subagent_type> <file>:<line>` line (or `unverified: brief check: <why>` when it cannot read the transcript or the commit here),
 an `independent review: <teammate> <thread> (<model>) at <sha7>` or `review waived by <actor>: <reason>` line,
 one `consult: <teammate> <thread>: <outcome>` line per teammate consult the lead lists in `consults` (`unverified: consult: …`, with the outcome, when this machine's teammate log has no answer to the task on that thread),
+a `rules: <n> asked, <m> unasked` line and one `unasked: <id> (<decision>): <rule>` line per UNASKED rule (or `unverified: rules: <task>'s terms predate the rules list`),
 one `review: <where>: <why>` line per place and one `unproven: <risk>` line per open risk;
 else one line per problem.
 The commit time is the mark because leads change code through Bash and scripts as often as through `Edit`: any change that reaches the head moves it, so a fix after the brief check needs another check, after each review round too.
+
+**Rules list.** A behaviour rule a lead invents must not reach your merge looking like the spec.
+The brief check writes `.cos/brief-check/<head>.md` in the worktree at every head: a `# sha: <head>` line,
+then `## Rules`,
+one line per behaviour rule the PR's whole diff against its base adds or changes,
+so a maintenance push keeps an earlier commit's rules,
+`- R<n>: <rule> | asked by: "<the brief or ticket line>"` or `- R<n>: <rule> | UNASKED`;
+`## Writers`, each writer of a stored field or state transition whose meaning changed;
+and `## Deleting paths`, the inputs that reach each path that deletes or overwrites data, with `(none)` in a section that has nothing.
+An `asked by` quotes the original brief or ticket, or a decision the chief or you gave, never the lead's own words, which a recovered brief carries too.
+The lead carries each UNASKED rule into the evidence's `rules` by its id,
+`{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
+its decision `asked <item>` (a product rule it asked its chief),
+`assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
+`cos evidence` fails when that file is missing at the head,
+names another head,
+lacks one of the three headers,
+is not UTF-8,
+holds a second `## Rules` heading,
+opens with another one or follows Rules with one other than `## Writers` (headings read with trailing ASCII blanks stripped, in any locale),
+holds no line under `## Rules`,
+a Rules line of another shape (an `asked by` that quotes nothing, a control character but tab anywhere in it (a NUL or a terminal escape), or rule text or a citation with no visible character, such as blanks or a zero-width space alone) or one id on two lines,
+and when the evidence's `rules` hold an id twice,
+lack an UNASKED rule's id or mark it `removed` while the head's brief check still names it;
+it matches by id, never by text, so a brief check that rewords a rule keeps its entry.
+It reads the Writers and Deleting paths sections' headers alone, not what they say.
+It holds a lead to the file and the evidence's `rules` only when its terms file, `<brief>.terms.md` as `cos start` writes it, names `.cos/brief-check/`; a lead started before the rules list passes with `unverified: rules: <task>'s terms predate the rules list`, whatever its evidence's `rules` hold.
+The asker's merge question lists the UNASKED rules of the head's brief check ([The asker](#the-asker)).
 
 **Independent review.** Every PR head needs a review by another model family than its lead's, which `cos evidence` reads from this machine's teammate log, not from the lead's word.
 Only a reviewer reviews: a teammate named `reviewer` or `reviewer-<x>` (a codex lead asks `reviewer-claude`, say), so an answer from `design-advisor` or `optimizer` is no review.

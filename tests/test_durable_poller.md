@@ -18,4 +18,5 @@ at the hot one for a branch with no PR pushed now and the cold one for a branch 
 and a wake held to settle on a cold owner read again at the hot delay (`Poller.hurry`) and sent once.
 With `COS_ACK_S=600`, so the session holds each WAKE unacked as a lead at work does, and `baseRefOid` held at `b0` as GitHub holds a conflicting PR's, a conflicting PR whose base branch's head moves to `b1`, `b2` and `b3` is woken once per head, each packet's `conflict:` line naming it;
 a PR with a failed check and no conflict whose base head moves the same way is woken once, for the check, and its `PR.last` reads `base_sha` `b3`.
+A PR whose only red check GitHub never started for billing wakes nobody over two reads and reads `BLOCKED`; a real failure beside it wakes once, for that check alone.
 Skipped without `restate-server` on PATH.
