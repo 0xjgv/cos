@@ -778,6 +778,8 @@ def step(sid, p, boards, asks, answers, rebinds, save):
         say(f"left alone: its pane runs another Claude Code (pid {got[1]}) than the one cos resumed")
         return f"{p['name']} left alone: its pane runs another Claude Code than the one cos resumed", False
     menu = got[1] if got and got[0] == "dialog" else None
+    if menu:  # a copy from it is a new one: SAME_S counts from that copy's own first run under the id it copied
+        p["same"] = None
     if menu and DIALOGS[menu.name].get("recipient") and menu.recipient != p["recipient"]:
         if p["n"]:  # the human was asked about another login: that ask covers it no more
             why = (f"Claude Code would now copy it to {menu.recipient}, not {p['recipient']}, so cos asks the human "

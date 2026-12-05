@@ -236,6 +236,7 @@ A PR its lead opened but did not record on its task, which `effects.lead_pr` fin
 A copy whose registry names the conversation it was copied from on the confirming pass stays pending, with no move and no rebind, and the pass after its registry names the copy moves it and rebinds its task and PR; one whose registry keeps that id for `SAME_S` is moved then with no rebind.
 One whose registry still names that id after `SAME_S` while its rex-agents record names the copy's is moved, and its rebind waits, with no take and nothing set, the pass saying Claude Code still registers it as the conversation it ran before its move;
 once the registry names the copy's, the next pass takes the PR, sets `lead_conversation` and drops it.
+A second copy, approved `SAME_S` after the first, which registered the id it was copied from, reopened the conversation moved onto its copy dialog, and registered so too, is not moved on its first look: it waits for the copy's id, still pending, its wait timed from its own run.
 A task the chief gave to another lead, with another PR, while its ask was open is copied on the human's approve and said moved, but its task stays as it was: no `account=`, no PR take, no rebind.
 A rebind whose task changed hands after the move takes no PR on the next pass and is dropped, the pass saying its task no longer follows it.
 So is one whose task changes hands while its PR is looked up for the take, the task read again just before it.

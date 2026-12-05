@@ -2587,6 +2587,28 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
 
+    def test_a_second_copy_registered_late_waits_for_its_own_id_past_the_first_copy_s_settling_time(self):
+        self.lag = True
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        self.assertIn("Claude Code still registers it as the conversation it copied", out)
+        new.registered, new.sid = None, c.sid  # /resume of the one moved, in the same process: its copy dialog again
+        new.log = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+        self.t += failover.SAME_S
+        self.decide("approve", "copy", n=42)
+        _, out = self.run_main("--auto")
+        self.assertEqual(new.picked.count("Continue"), 2)
+        self.assertNotIn("moved", out)
+        self.assertIn("lead-1: waits: it runs on ~/.claude-work, but Claude Code still registers it as the conversation "
+                      "it copied, so cos waits for the copy's id", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+
     def test_a_rebind_still_stale_a_day_after_the_move_pops_up_the_human_once_and_is_tried_on(self):
         self.copied(self.restate([]), rewritten=False)
         popped = len(self.popups)
