@@ -143,12 +143,12 @@ hold, on the pass that holds it too. The rebind's conversation is the first one 
 registry of the process cos resumed names, read each pass and pinned then, once it is a copy's branch; nothing follows
 while that registry still names the one moved, a change waits while the move is still pending, whose pin decides it, and
 once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the rebind stops,
-with no task write and no PR take, once the human got one pop-up; until then it takes the wakes of the PR its lead has
-(PR.subscribe with take, its owner read back) at once, and becomes the task's lead_conversation once its rex-agents
-record names it too; the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose
-task changed hands, its task read again just before any PR take and its conversation's transcript just before any write
-(branch: none while it shows no copy), and REBIND_S after the move the human gets one pop-up naming the task and what is
-stale.
+with no task write and no PR take, once the human got one pop-up. Only once its rex-agents record names it, the one tie
+between that copy and the worker cos resumed, does it take the wakes of the PR its lead has (PR.subscribe with take, its
+owner read back) and become the task's lead_conversation, that process's registry read again just before the first
+write; the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose task changed
+hands, its task read again just before any PR take and its conversation's transcript just before any write (branch: none
+while it shows no copy), and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
 Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
 runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
@@ -767,15 +767,17 @@ def rebind(ledger, t, old, r, say, settling):
     r["conv"]. A change waits while the transcript does not tell (branch), and while the move is settling (settling, its
     pending entry while still pending, else None), whose pin decides it. Before any write, a retry for the conversation
     pinned included, branch reads r["conv"]'s transcript again: while it does not show a copy (a second file of that id
-    there since, say), nothing is written. The PR its lead has (effects.lead_pr, recorded
-    on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the
-    task, read afresh just before, has the lead and owner it had at the move, checked by reading the PR's owner back,
-    and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the take makes r["conv"] the
-    owner. Then, once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the
-    conversation, maybe only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos
-    start records it), so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on
-    the other. None once done, stopped or its task changed hands (and said), else why it waits."""
-    reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
+    there since, say), nothing is written. Nor is anything while its rex-agents record names another conversation
+    (rex-agents rewrites it when a copy branches the conversation in the worker cos resumed, maybe only later), the one
+    tie between that copy and that worker, so a fork that only shares its label takes nothing; nor while its process,
+    read again just before the first write, runs another conversation (a /resume meanwhile). The PR its lead has
+    (effects.lead_pr, recorded on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe
+    with take), only while the task, read afresh just before, has the lead and owner it had at the move, checked by
+    reading the PR's owner back, and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the
+    take makes r["conv"] the owner. Then the task's lead_conversation becomes r["conv"] (identities.remember_worker, as
+    cos start records it), so cos close and cos revive find it. Each write is tried each pass until done, neither
+    waiting on the other. None once done, stopped or its task changed hands (and said), else why it waits."""
+    reg = registered_now(r)
     seen = f"claude-code:{reg['sessionId']}" if reg else None
     if (r["expect"] or settling and settling["expect"]) and seen in (None, r["conv"]):
         return (f"Claude Code registers it as {seen}" if seen else "cos reads no registry entry of its process") + \
@@ -805,6 +807,10 @@ def rebind(ledger, t, old, r, say, settling):
         return f"Claude Code still registers it as {old}, the conversation it ran before its move"
     if not branch(r, {"sessionId": new.removeprefix("claude-code:")}):  # read again: another file of it may be there
         return f"the transcript of {new} does not show it is a copy of {old} now, so cos writes nothing for it"
+    record = identities.task_worker(ledger, t)[0]
+    if record != new:  # the one gate for both writes below
+        return f"its rex-agents record names {record}" if record else "cos reads no rex-agents record of it"
+    take = None
     if not url:
         url, state = effects.lead_pr(t)
         url = prstate.pr_key(url) if url else None
@@ -817,24 +823,32 @@ def rebind(ledger, t, old, r, say, settling):
             say(f"its task no longer follows it: {gone}")
             return None
         elif url:
-            try:
-                watchdog.subscribe(fresh, url, new, effects.live_workers() or [], take=True)
-                owner = (ingress.call("PR", url, "get") or {}).get("owner")
-                if owner == new:
-                    r["took"] = url
-                else:
-                    why.append(f"{url}'s wakes go to {owner or 'no one'}, not {new}, after its take")
-            except ingress.Error as exc:
-                why.append(f"{url}'s wakes may still go to {old}: {exc}")
-    record = identities.task_worker(ledger, t)[0]
-    if record != new:
-        why.append(f"its rex-agents record names {record}" if record else "cos reads no rex-agents record of it")
-    elif not identities.remember_worker(ledger, t, expect=new):
+            take = fresh
+    reg = registered_now(r)  # read last, just before the first write: a /resume may have left the copy since
+    if reg and f"claude-code:{reg['sessionId']}" != new:
+        return f"its process runs claude-code:{reg['sessionId']} now, read just before cos writes for {new}"
+    if take:
+        try:
+            watchdog.subscribe(take, url, new, effects.live_workers() or [], take=True)
+            owner = (ingress.call("PR", url, "get") or {}).get("owner")
+            if owner == new:
+                r["took"] = url
+            else:
+                why.append(f"{url}'s wakes go to {owner or 'no one'}, not {new}, after its take")
+        except ingress.Error as exc:
+            why.append(f"{url}'s wakes may still go to {old}: {exc}")
+    if not identities.remember_worker(ledger, t, expect=new):
         why.append(f"its rex-agents record no longer names {new}, or ledger set lead_conversation={new} failed")
     if why:
         return "; ".join(why)
     say(f"its task and {url}'s wakes follow it to {new}" if url else f"its task follows it to {new}")
     return None
+
+
+def registered_now(r):
+    """Claude Code's registry entry under r["to"] for r's pinned process (its pid and start) while ps reads it running,
+    else None."""
+    return restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
 
 
 def follow(rebinds, pending, save):

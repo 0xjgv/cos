@@ -3210,25 +3210,56 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertEqual([a[2] for a in sent], ["subscribe", "get"] * 2, "the next pass takes it again")
 
-    def test_a_record_rex_agents_has_not_rewritten_yet_gets_the_wakes_at_once_and_the_task_once_it_has(self):
+    def test_a_record_rex_agents_has_not_rewritten_yet_holds_back_the_wakes_and_the_task_until_it_has(self):
         sent = []
         out = self.copied(self.restate(sent), rewritten=False)
         self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its rex-agents record names {self.OLD}", out)
         self.assertNotIn("wakes follow it", out)
-        self.assertEqual(([a[2] for a in sent], self.rebound()), (["subscribe", "get"], []))
+        self.assertEqual((sent, self.rebound()), ([], []), "no PR take and no task write before its record names it")
         (kept,) = self.state_file()["rebind"].items()
-        self.assertEqual((kept[0], kept[1]["task"], kept[1]["conv"], kept[1]["took"]),
-                         (sid(1), "t1", self.NEW, self.PR))
+        self.assertEqual((kept[0], kept[1]["task"], kept[1]["conv"], kept[1]["took"]), (sid(1), "t1", self.NEW, None))
         _, out = self.run_main("--auto")
         self.assertIn(f"record names {self.OLD}", out)
-        self.assertEqual((self.rebound(), len(sent), len(self.state_file()["rebind"])), ([], 2, 1))
+        self.assertEqual((self.rebound(), sent, len(self.state_file()["rebind"])), ([], [], 1))
         self.worker(sid(501))
         _, out = self.run_main("--auto")
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
-        self.assertEqual((len(self.rebound()), len(sent), self.state_file()["rebind"]), (1, 2, {}))
+        self.assertEqual((len(self.rebound()), [a[2] for a in sent], self.state_file()["rebind"]),
+                         (1, ["subscribe", "get"], {}))
         _, out = self.run_main("--auto")
         self.assertEqual((len(sent), len(self.rebound())), (2, 1))
         self.assertNotIn("follow it", out)
+
+    def test_a_fork_sharing_the_lead_s_label_takes_no_pr_while_its_rex_agents_record_names_another_conversation(self):
+        sent = []
+        self.listed_late = True  # the lead cos resumed stays unlisted on its copy dialog
+        self.wired(self.restate(sent))
+        self.worker(sid(1))  # lead-1's rex-agents record names the conversation moved
+        fork = Claude(self, 888, 888, self.work, "lead-1", transcript=None)  # a fork made after the move's inventory,
+        shutil.copyfile(self.now_on("lead-1").log, fork.log)  # its history holding the cap record the move was for
+        self.claudes.append(fork)
+        _, out = self.run_main("--auto")
+        fork_conv = f"claude-code:{fork.sid}"
+        self.assertEqual([a for a in sent if a[2] == "subscribe"], [], "no PR take for the fork")
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={fork_conv}" in x], [])
+        self.assertIn(f"lead-1: its task waits to follow it to {fork_conv}: its rex-agents record names {self.OLD}",
+                      out)
+
+    def test_a_resume_while_a_rebind_looks_up_its_pr_takes_no_pr_for_the_copy_its_process_left(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))  # rex-agents names the copy's conversation
+        self.copy()
+        new, real = self.now_on("lead-1"), effects.lead_pr
+
+        def lookup(t, timeout=30):  # a /resume of another task's conversation lands in that process meanwhile
+            new.resume(sid(77))
+            return real(t, timeout=timeout)
+        with mock.patch.object(effects, "lead_pr", lookup):
+            _, out = self.run_main("--auto")
+        self.assertEqual(([a for a in sent if a[2] == "subscribe"], self.rebound()), ([], []), "no take, no task write")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its process runs claude-code:{sid(77)} now",
+                      out)
 
     def test_a_restate_that_refuses_the_handover_keeps_the_rebind_and_the_next_pass_retries_it(self):
         def refuse(*a, **k):
@@ -3396,7 +3427,7 @@ class Copy(World):
         self.assertEqual(code, 0)
         self.assertIn("lead-2: would pop up the human to copy it in its pane (ask #42), and would move it to "
                       "~/.claude-work once it runs there", out)
-        self.assertIn(f"lead-1: would have task t1 follow it to {self.NEW}", out)
+        self.assertIn(f"lead-1: would have task t1 and the wakes of any PR its lead has follow it to {self.NEW}", out)
         self.assertEqual(self.now_on("lead-2").keys, [])
         self.assertEqual((self.state_file(), len(self.ledger_calls()), len(sent)), before)
 
@@ -3613,7 +3644,7 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task no longer follows it: its process runs {self.NEW} now, not {second}", out)
-        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.takes(sent), [], "neither copy's rex-agents record named it")
         self.assertEqual(self.rebound(), [])
 
     def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
@@ -3667,7 +3698,7 @@ class Copy(World):
         self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
                           if a.startswith("lead_conversation=") and c[i - 1] != "--if"],
                          [f"lead_conversation={second}"], "never the first copy's")
-        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.takes(sent), [second], "none for the first copy, its record never naming it")
         self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
 
     def reopened(self, c):
@@ -3707,7 +3738,7 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
-        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW], "none for it")
+        self.assertEqual(self.takes(sent), [], "none for it, and none for the first copy its record never named")
 
     def test_a_second_copy_the_human_makes_in_its_pane_takes_the_task_and_pr_to_its_own_branch(self):
         sent = []
@@ -3722,7 +3753,7 @@ class Copy(World):
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
         self.assertEqual([a for x in self.ledger_calls() for i, a in enumerate(x)
                           if a.startswith("lead_conversation=") and x[i - 1] != "--if"], [f"lead_conversation={second}"])
-        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.takes(sent), [second], "none for the first copy, its record never naming it")
 
     def test_the_copy_pop_up_goes_once_its_opening_is_saved_so_the_copy_it_asks_for_takes_the_task_and_pr(self):
         sent = []
@@ -3747,7 +3778,7 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
-        self.assertEqual(self.takes(sent), [self.NEW, second])
+        self.assertEqual(self.takes(sent), [second], "none for the first copy, its record never naming it")
 
     def test_a_rebind_takes_nothing_while_its_pending_move_expects_a_copy_and_its_registry_cannot_be_read(self):
         c = self.wired(self.restate([]))
@@ -3780,7 +3811,7 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
-        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.takes(sent), [second], "none for the first copy, its record never naming it")
 
     def second(self, c):
         """wired()'s lead-1 copied into NEW, which its task and PR follow, its account= refused; then its process
@@ -3903,21 +3934,21 @@ class Copy(World):
 
     def test_a_rebind_whose_process_then_runs_another_conversation_writes_nothing_and_pops_up_once(self):
         sent = []
-        self.copied(self.restate(sent), rewritten=False)  # PR 7's wakes went to the copy; its task waits on rex-agents
-        self.assertEqual(self.state_file()["rebind"][sid(1)]["took"], self.PR)
+        self.copied(self.restate(sent), rewritten=False)  # its PR take and its task wait on rex-agents
+        self.assertEqual((sent, self.state_file()["rebind"][sid(1)]["took"]), ([], None))
         popped, other = len(self.popups), f"claude-code:{sid(77)}"
         new = self.now_on("lead-1")
         new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
-        self.assertEqual((len(sent), self.state_file()["rebind"]), (2, {}), "no take, and the rebind stops")
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take, and the rebind stops")
         self.assertIn(f"lead-1: its task no longer follows it: its process runs {other} now, not {self.NEW}, the "
                       "conversation its copy continued in", out)
         (text,) = self.popups[popped:]
         self.assertIn("task t1 in cos-x follow neither", text)
         self.run_main("--auto")
-        self.assertEqual((len(self.popups[popped:]), len(sent)), (1, 2))
+        self.assertEqual((len(self.popups[popped:]), sent), (1, []))
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
 
 
@@ -4059,7 +4090,7 @@ class Copy(World):
         self.worker(sid(501))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
-        self.assertEqual(self.takes(sent), [self.NEW, second])
+        self.assertEqual(self.takes(sent), [], "neither copy's rex-agents record named it")
         self.assertEqual(self.rebound(), [])
 
     def test_an_unreadable_registry_while_a_second_copy_is_expected_takes_nothing_and_keeps_the_rebind(self):

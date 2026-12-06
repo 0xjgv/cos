@@ -208,11 +208,12 @@ waiting with no take and no drop while the registry cannot be read or names the 
 while the move is pending the rebind waits on any change, and after it another conversation, or a first one that is no copy, stops it, with no task write, no take and one pop-up;
 while a later move of that session is pending and expects a copy, the earlier rebind takes nothing while the registry cannot be read or names the branch pinned;
 a later wait whose Esc went stops it before its hold, on the pass that holds it too, and a task that changes hands drops it;
+once the rex-agents record names its conversation,
 the rebind takes the wakes of the PR its lead has,
 recorded or found from its branch,
-at once,
 checked by reading the PR's owner back,
-and its task's `lead_conversation` once the rex-agents record names it,
+and its task's `lead_conversation`,
+its process's registry read again just before the first write,
 retried each pass from `failover.json`,
 its transcript read again before each write,
 until the task and the PR both name the live session,

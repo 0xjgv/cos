@@ -361,11 +361,16 @@ never sets its owner,
 says its task and the PR's wakes follow it,
 and keeps no rebind in `failover.json`.
 A take the PR does not apply, `PR.get` still naming the old conversation, keeps the rebind, the pass saying whom the wakes go to, declines no one, and the next pass takes it again.
-With its record still naming the conversation it left when the move is confirmed, the pass takes the PR at once, sets nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task, the new conversation and `took`);
-the next pass calls nothing and sets nothing, the first pass after rex-agents rewrites the record sets `lead_conversation` and drops the rebind, and the pass after that calls and sets nothing.
+With its record still naming the conversation it left when the move is confirmed, the pass takes no PR, sets nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task, the new conversation and no `took`);
+the next pass calls nothing and sets nothing, the first pass after rex-agents rewrites the record takes the PR, sets `lead_conversation` and drops the rebind, and the pass after that calls and sets nothing.
+A fork made after the move's inventory that shares the lead's label and owner,
+its transcript holding the cap record the move was for,
+is pinned while the lead cos resumed is not listed,
+but it takes no PR and gets no `lead_conversation` while the lead's rex-agents record names the conversation moved: the pass says its task waits on that record.
+A `/resume` of another task's conversation in the copy's process while its rebind looks up its PR, its record naming the copy, takes no PR and sets no `lead_conversation`: the pass reads that process's registry again just before the first write and says it runs that conversation now.
 With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind; the next pass, its board naming the new conversation, takes the PR, sets nothing more and drops it.
 A copy pinned while its transcript was the one file of its id,
-whose PR take Restate refused and whose rex-agents record still named the old conversation,
+which took no PR while its rex-agents record still named the old conversation,
 takes no PR and sets no `lead_conversation` on the next pass,
 Restate up and the record rewritten,
 while a second file of its id sits in another project directory there: the pass says its transcript does not show it is a copy now;
@@ -408,14 +413,16 @@ A second copy the human makes,
 after the first copy's `account=` failed while its rebind waited on rex-agents and its process reopened the conversation moved,
 gets its own conversation pinned and its own rebind in place of the first's,
 which a pass that died before reading it left in `failover.json`: the task's `lead_conversation` and the PR's wakes go to the second copy,
-and `lead_conversation` is never set to the first.
+and neither `lead_conversation` nor the PR is ever given to the first.
 After that same first copy,
 a wait the human decides on the reopened dialog whose pane Rex then captures no more gets no Esc,
 the pass saying the next pass tries again,
 and keeps the first copy's conversation pinned,
 so once the process resumes another task's conversation,
 which rex-agents records,
-the pass that moves it takes no PR for that conversation and sets no `lead_conversation` to it.
+the pass that moves it takes no PR for that conversation,
+nor ever for the first copy,
+and sets no `lead_conversation` to it.
 One whose Esc went, after a pass that found the reopened dialog died before reading the first copy's rebind, holds it, and that rebind stops: no `lead_conversation` is set to the first copy, which rex-agents names by then, after the hold.
 So does one whose pass dies right after its Esc closed the session: the next pass stops that rebind before it writes the hold, so the hold is the last ledger write and no `lead_conversation` follows it.
 A second copy the human makes in its pane once its process shows the copy dialog again takes the task and the PR's wakes to its own branch, whose transcript holds the cap record the move was for, in place of the first copy's pin and rebind, and `lead_conversation` is set to that branch alone.
@@ -425,7 +432,7 @@ One whose transcript Claude Code writes only after the next read is not moved on
 once the transcript is there, the pass after moves it, and the task and the PR's wakes follow the second copy.
 A copy whose transcript is empty when read is not moved either, the pass saying it runs the copy, whose transcript does not tell cos yet whether it is a copy; once it is written, the pass after moves it, and the task and the PR's wakes follow it.
 After that second copy, its `account=` refused and its rebind waiting on rex-agents, a `/resume` of the first copy in that process takes back neither the task nor the PR: the pass moves it, and the rebind stops, saying its process runs the first copy now, not the second.
-So does a `/resume` of the first copy once the conversation moved shows its copy dialog yet again, the second copy's `account=` still refused: the pass moves it, the PR taken only for the first copy and then the second, and `lead_conversation` is never set to the first.
+So does a `/resume` of the first copy once the conversation moved shows its copy dialog yet again, the second copy's `account=` still refused: the pass moves it, the PR never taken, since no copy's rex-agents record named it, and `lead_conversation` is never set to the first.
 A second copy, made once the task and the PR's wakes followed the first and its `account=` was refused, that Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting while Claude Code still registers the conversation moved;
 once it registers the second copy, the task and the PR's wakes follow that copy and the rebind is done.
 With that rebind waiting for the second copy, a pass that reads no registry entry for its process, while its rex-agents record names the first copy again, takes nothing and keeps the rebind waiting for the second copy, saying its task waits as cos reads no registry entry;
@@ -439,7 +446,7 @@ The pass says that, read once more, its pane no longer shows it running the copy
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
-A rebind whose PR take went to the copy and whose task waits on its rex-agents record,
+A rebind whose PR take and task wait on its rex-agents record,
 once its process runs another task's conversation that rex-agents then records,
 sets no `lead_conversation`,
 takes no PR and stops: the pass says its task no longer follows it,

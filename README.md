@@ -1852,11 +1852,14 @@ While a later move of that session is pending and expects a copy, its earlier re
 After it, once that process registers another than the pinned one, or a first one that is no copy (a `/resume` there), the rebind stops, with no task write and no PR take, and you get one pop-up.
 A later wait whose Esc went, or whose session had closed, stops that rebind before its hold, on the pass that holds it too.
 For the PR its lead has (recorded on its task, else the one GitHub has from its branch, `effects.lead_pr`),
-that conversation takes the PR's wakes at once (`PR.subscribe` with `take`, which applies to a session the PR lists already),
+once its rex-agents record names that conversation,
+the one tie between the copy and the worker cos resumed,
+it takes the PR's wakes (`PR.subscribe` with `take`, which applies to a session the PR lists already),
 read back from the PR's owner (`PR.get`),
 so its WAKEs and the PR's end notice reach it;
 the conversation it left gets no `PR.decline`: the take makes the new one the PR's owner.
-Once its rex-agents record names it too, it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
+Then it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
+Just before the first of those writes, cos reads that process's registry again: while it names another conversation (a `/resume` meanwhile), nothing is written.
 Before each step that writes, a retry included, its transcript is read again as above: while it shows no copy (a second file of its id there since, say), nothing is written.
 Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes each step left and prints why it waits: a record rex-agents has not rewritten yet, a PR that cannot be read, a refusal from Restate or a take it did not apply, or a failed `ledger set`.
 It is dropped once done, once the task closes, or once the task has another lead or owner than at the move, read again just before each take; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
@@ -1955,6 +1958,7 @@ Known limits, each its trigger and what you see:
 - The usage-cap dialog's Esc, read from Claude Code's bundle and not run live there: if another live prompt takes it first (a survey question, say), the dialog stays and each pass says so;
   a frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an automatic continue, say).
 - A copy made entirely within cos's `account=` write, after an earlier copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow that copy, since adopting a copy unseen would also adopt a `/resume` of the earlier one.
+- A copy whose lead's rex-agents record is rewritten late, or never: the PR's wakes, like its task, stay with the conversation it left until that record names the copy; a day after the move you get one pop-up naming the task.
 - A copy whose transcript drops the cap record's uuid, which the branch test assumes Claude Code keeps (the copies tested here keep it): the session is moved, and its task and PR stay with the conversation moved.
   So does a copy whose transcript, when cos reads it, ends on a whole line before the cap record.
 - A reopened chief whose `cos chief` never records a live process for its conversation in `chief.json` on its new account,
