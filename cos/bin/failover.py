@@ -8,7 +8,8 @@ chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assista
 its account is capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is
 not capped (accounts() order, round), at a safe point (idle restart.IDLE_S, its registry naming the conversation cos
 found): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its process is its
-pane's foreground and still the one cos found (stop); then its transcript is copied there, and a lead resumes through
+pane's foreground and still the one cos found (stop); once ps says it ended, its conversation is marked as a clean exit
+marks it, so cos revive --auto leaves it to the move; then its transcript is copied there, and a lead resumes through
 rex-agents, a chief through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive
 --auto reopens a chief), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening),
 its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account
@@ -183,6 +184,7 @@ from pathlib import Path
 
 import actions
 import asker
+import claim
 import deliver
 import effects
 import ideas
@@ -1206,9 +1208,11 @@ def stop(s, start, check, cap, moved, save, say, stuck):
     """Ends the process of s, which started at start, for its move, by SIGTERM, which types nothing, so no dialog that
     opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
     ends with this cap, which is not its new account's: acted), and the signal goes only while that process is its
-    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once ps
-    says it ended within restart.EXIT_S; else move's result, said: True when no signal went (cap no longer recorded),
-    False when it outlived its SIGTERM (the human popped up: stuck)."""
+    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once
+    ps says it ended within restart.EXIT_S, its conversation then marked as a clean exit marks it (claim.end_mark),
+    since SIGTERM's SessionEnd is no clean one, so cos revive --auto leaves it to this move, as after /exit; else
+    move's result, said: True when no signal went (cap no longer recorded), False when it outlived its SIGTERM (the
+    human popped up: stuck)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1228,6 +1232,12 @@ def stop(s, start, check, cap, moved, save, say, stuck):
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
         return False
+    mark = claim.end_mark(f"claude-code:{s['sid']}")
+    try:
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.write_text("failover")
+    except OSError as exc:
+        say(f"its end mark was not written ({exc}): cos revive --auto may resume it should this move fail")
     return None
 
 

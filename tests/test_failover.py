@@ -1306,6 +1306,8 @@ class Chiefs(World):
         self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'repo'))} && ", text)
         self.assertIn(f"cos chief --resume {c.sid}", text)
         self.assertIn("cos-x chief: failed: copying its transcript there failed", out)
+        # Marked as a clean exit marks it, as /exit left it: cos revive --auto does not reopen it on the capped account.
+        self.assertEqual(revive.end_mark(f"claude-code:{c.sid}").read_text(), "failover")
 
     def test_a_chief_another_pass_is_reopening_waits_with_no_signal_and_moves_on_the_next_pass(self):
         c = self.chief()
@@ -1314,6 +1316,7 @@ class Chiefs(World):
             _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits: another pass is reopening it", out)
         self.assertEqual((c.keys, self.popups, self.state_file()["moved"]), ([], [], {}))
+        self.assertFalse(revive.end_mark(f"claude-code:{c.sid}").exists(), "no signal, no end mark")
         self.run_main("--auto")
         self.assertEqual(len(self.launched), 1)
 
