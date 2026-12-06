@@ -29,6 +29,23 @@ def alive(pids):
     return [p for p in pids if subprocess.run(["kill", "-0", str(p)], capture_output=True).returncode == 0]
 
 
+class RequiredTests(unittest.TestCase):
+    """CI sets COS_REQUIRE_DURABLE=1: a machine that cannot run the durable tests fails them there, never skips them."""
+
+    def reason(self, **env):
+        # An empty PATH holds no restate-server, wherever this machine keeps one.
+        code = "import sys; sys.path.insert(0, 'tests'); import durable_harness; print(durable_harness.skip_reason())"
+        return subprocess.run([sys.executable, "-c", code], cwd=durable_harness.ROOT, capture_output=True, text=True,
+                              env={"PATH": "/nonexistent", **env}, timeout=60)
+
+    def test_without_restate_server_the_tests_skip_but_raise_when_required(self):
+        skipped = self.reason()
+        self.assertEqual((skipped.returncode, skipped.stdout), (0, "restate-server is not on PATH\n"), skipped.stderr)
+        required = self.reason(COS_REQUIRE_DURABLE="1")
+        self.assertEqual(required.returncode, 1, required.stdout)
+        self.assertIn("RuntimeError: COS_REQUIRE_DURABLE=1, but restate-server is not on PATH", required.stderr)
+
+
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class HarnessChildrenTests(unittest.TestCase):
     def spawned(self):

@@ -606,7 +606,7 @@ def hook_session_start():
         text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
                 f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
-    except Exception:
+    except Exception:  # noqa: S110 - a missing ledger context never fails a session's start, and this file has no log
         pass
     return 0
 

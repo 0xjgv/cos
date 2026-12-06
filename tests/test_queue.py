@@ -552,7 +552,7 @@ class Queue(unittest.TestCase):
 
     def test_approve_a_ready_pr_merges_it_at_the_head_shown(self):
         out = self.decide("cos-x:ready:r", "approve")
-        self.assertIn(f"merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
         merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
         self.assertEqual(self.decision()["sha"], "1" * 40)
@@ -1263,9 +1263,6 @@ class Queue(unittest.TestCase):
 
     def question(self, qid):
         return next(q for q in self.live() if q["question"].endswith(f"[cos {qid}]"))
-
-    def merges(self):
-        return [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
 
     def ask(self, event, questions, tid, answers=None, env=None):
         """The asker's AskUserQuestion call tid as Claude Code hands it to a PreToolUse or PostToolUse hook."""

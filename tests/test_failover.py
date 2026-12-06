@@ -1041,7 +1041,7 @@ class Leads(World):
         self.assertIn("lead-2: moved from default to ~/.claude-work", out)
 
     def test_a_receipt_that_names_no_account_holds_back_its_own_session_alone(self):
-        a, b = self.lead(1), self.lead(2)  # b's transcript ends with the same cap record, a fork's
+        a, _ = self.lead(1), self.lead(2)  # lead-2's transcript ends with the same cap record, a fork's
         path = self.state / ".sessions" / "failover.json"
         path.parent.mkdir(parents=True)
         path.write_text(json.dumps({"moved": {a.sid: [CAP, RESET]}}))  # as cos wrote it before it kept the account
@@ -1396,7 +1396,7 @@ class Leads(World):
         self.assertEqual(self.handed, [], "no PR.session(live=False), as after an unclean exit")
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
-        a, b = self.lead(1), self.lead(2)
+        a, _ = self.lead(1), self.lead(2)
         real = shutil.copyfile
 
         def full(src, dst, **kwargs):
@@ -2848,7 +2848,7 @@ class Copy(World):
         self.assertIn("lead-1 left alone", self.ledger_calls()[1][3])
 
     def test_a_chief_on_the_copy_dialog_is_asked_about_by_its_ledgers_name_and_moves_once_copied(self):
-        c = self.chief()
+        self.chief()
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
         (ask,) = self.ledger_calls()
@@ -4129,7 +4129,6 @@ class Copy(World):
         new = self.reopened(c)
         self.run_main("--auto")  # its copy dialog again
         new.by_hand("Copy to", "Continue")  # the second copy
-        second = f"claude-code:{new.sid}"
         os.environ["STUB_FAIL"] = "account="
         self.run_main("--auto")
         new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"

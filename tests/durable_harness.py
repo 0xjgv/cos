@@ -177,11 +177,16 @@ def python_argv():
 
 
 def skip_reason():
+    """Why the durable tests cannot run here, else None; CI sets COS_REQUIRE_DURABLE=1, so a reason raises there."""
     if not shutil.which("restate-server"):
-        return "restate-server is not on PATH"
-    if not python_argv():
-        return "neither restate-sdk nor uv is installed"
-    return None
+        reason = "restate-server is not on PATH"
+    elif not python_argv():
+        reason = "neither restate-sdk nor uv is installed"
+    else:
+        return None
+    if os.environ.get("COS_REQUIRE_DURABLE") == "1":
+        raise RuntimeError(f"COS_REQUIRE_DURABLE=1, but {reason}")
+    return reason
 
 
 def wait_until(pred, timeout=15, every=0.1):

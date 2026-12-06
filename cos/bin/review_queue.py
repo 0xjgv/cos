@@ -141,7 +141,7 @@ import prstate
 import restart
 import verify
 from effects import read_json, run
-from identities import HARNESSES, owner_hash, worker_conversation
+from identities import HARNESSES, owner_hash
 
 RANK = {"prompt": 1, "ask": 2, "ready": 3, "stalled": 4, "merging": 5}  # merging: a ready item cos merges
 TOLD = "decision:"  # the key prefix of an answer's inbox item for its asker

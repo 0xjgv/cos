@@ -20,7 +20,6 @@ import effects  # noqa: E402
 import identities  # noqa: E402
 import restart  # noqa: E402
 import review_queue  # noqa: E402
-import revive  # noqa: E402
 
 REAL_REGISTRY = restart.registry
 REAL_TRANSCRIPT = restart.transcript
