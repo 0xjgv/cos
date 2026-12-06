@@ -11,26 +11,30 @@ found, nothing in its prompt: one holding text, a draft or the "continue" Claude
 dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane, never what it
 holds): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its prompt, read again
 first (draft), is still empty, and then its process is its pane's foreground, still the one cos found and registered
-idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did, its registry entry gone,
-its pane ready (its shell, or a lead's closed by Rex) or ps reading its pid gone or another process's start (a ps that
-cannot be read says nothing; with nothing showing it, the human gets one pop-up and nothing is marked, copied or
-resumed, its cap kept, so no pass stops it again for that cap), its conversation is marked as a clean exit's SessionEnd
-hook marks it (claim.end_mark), so cos revive --auto leaves it to the move, and its PRs are told it went offline as that
-hook tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
-and no process that runs has that conversation (live: a pid Claude Code registers it for that ps reads running, started
-no later than that entry, or whose start ps does not give), else a wake it holds waits out its acknowledgement, as after
-an unclean exit; then its transcript is copied there, and a lead resumes through rex-agents, a chief through cos chief
-run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read there
-alone (chief_pane: the process chief.json records on that account in the session Rex's reply to the launch named, once
-Claude Code there registers it with the conversation moved, pinned, so its screen is read only while that process is in
-front), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left
-as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing
-moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not
-resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM
-(stop), only while asker.json still records the asker cos found (its pid, start and conversation), that process is its
-pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside its chief, on
-any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that account and Claude
-Code there registers its pid with the conversation asker.json records.
+idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did, ps reading its pid gone or
+another process's start, its registry entry gone, or its pane ready (its shell, or a lead's closed by Rex, which Rex no
+longer finds) (a ps or registry that cannot be read says nothing, ps reading that process still there outweighs every
+other sign, ps and the rex-agents listing get only what is left of that window, and a sign read after it says nothing;
+with nothing showing it, the human gets one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass
+stops it again for that cap), its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so
+cos revive --auto leaves it to the move, and its PRs are told it went offline as that hook tells them (claim.ended), so
+a wake it holds goes on, only once ps showed it ended and a read of every registry entry finds no process that may run
+that conversation (live: a pid Claude Code registers it for that ps reads running, unless the entry's procStart and
+startedAt both show a later process holds it, or whose start ps does not give; a directory or entry that cannot be read
+counts as one), else a wake it holds waits out its acknowledgement, as after an unclean exit; then its transcript is
+copied there, and a lead resumes through rex-agents (its pane closed first, unless its process runs there, ps reading it
+or, ps unread, Rex reading it in front: then nothing is closed or resumed, and the human gets a pop-up), a chief through
+cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read
+there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch named, once it
+runs on that account and Claude Code there registers it with the conversation moved, pinned, so its screen is read only
+while that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds too
+(restart.reopening), its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache.
+With every account capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds
+only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell
+for good) it gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid, start and
+conversation), that process is its pane's foreground and that pid is still that process, and a fresh asker opens on the
+next account beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh
+asker on that account and Claude Code there registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -108,33 +112,35 @@ account=<to> only while it has the lead and owner it had at its move; one that c
 task as it was. A moved lead whose registry names another conversation than the one moved (a copy continues as a new
 one), or whose rex-agents record names another than its registry, has its task follow the conversation it runs (rebind).
 Any conversation other than the one moved is pinned, or taken by a rebind, only as a copy's branch, the first one too:
-its transcript (the one file of that name in any directory under the new account's projects/; two or more decide nothing
-yet) holds the cap record the move was for, a record whose uuid is the cap's and that classify reads as a cap, as a
-copy's history does and no other conversation's (branch); a line that only quotes that uuid is none, so a /resume of
-another task's conversation takes nothing; and never one known: one with a transcript in any of those directories before
-the move, or a branch pinned before, so an earlier copy takes nothing. A lead whose inventory of those directories
-cannot be taken (one cos cannot list, which glob would skip in silence) is not moved: it waits, saying why. While the
-transcript of a conversation it newly sees does not tell (none there, an empty one, one whose last line has no newline
-yet, or a cap record whose uuid is no string), finish waits with no write, and a rebind waits. The pin and its rebind
-are made when the move is first confirmed, or, for a copy's branch, on the pass that first sees it run, its ledger read
-or not, and saved before account= is written, so a failed write holds them back no more, and neither a retry of that
-write nor a pass after one that died in it makes one for a conversation its process ran since; finish pins again from
-its read after that write, so a copy Claude Code registered meanwhile is pinned before cos says moved, and a copy dialog
-that read shows arms expect, saved before it returns. A branch replaces an earlier branch's pin and its rebind only
-while pending's expect is set, which either copy dialog sets while guard holds, never a usage-cap menu, and each branch
-pin consumes. A move that ends with expect still set and a branch pinned leaves its rebind expecting a copy: it waits
-while that registry names the one moved or the branch pinned, or cannot be read, taking nothing and dropping nothing,
-and takes the first branch it names that is not known, which the task and PR then follow; while the move is still
-pending, a rebind waits so whenever pending's expect is set. A wait whose Esc went, or whose session had closed, stops
-an earlier copy's rebind before its hold, on the pass that holds it too. The rebind's conversation is the first one
-other than the one moved that the registry of the process cos resumed names, read each pass and pinned then, once it is
-a copy's branch; nothing follows while that registry still names the one moved, a change waits while the move is still
-pending, whose pin decides it, and once it names another than the one pinned, or a first one that is no copy (a /resume
-in that process), the rebind stops, with no task write and no PR take, once the human got one pop-up; until then it
-takes the wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
-lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
-what is left, dropping a rebind whose task changed hands, its task read again just before any PR take, and REBIND_S
-after the move the human gets one pop-up naming the task and what is stale.
+its transcript (the one regular file of that name, by device and inode, in any directory under the new account's
+projects/, a link to it or a directory of that name none; two or more decide nothing yet) holds the cap record the move
+was for, a record whose uuid is the cap's and that classify reads as a cap, as a copy's history does and no other
+conversation's (branch); a line that only quotes that uuid is none, so a /resume of another task's conversation takes
+nothing; and never one known: one with a transcript in any of those directories before the move, or a branch pinned
+before, so an earlier copy takes nothing. A lead whose inventory of those directories cannot be taken (one cos cannot
+list, which glob would skip in silence) is not moved: it waits, saying why. While the transcript of a conversation it
+newly sees does not tell (none there, an empty one, one whose last line has no newline yet, or a cap record whose uuid
+is no string), finish waits with no write, and a rebind waits. The pin and its rebind are made when the move is first
+confirmed, or, for a copy's branch, on the pass that first sees it run, its ledger read or not, and saved before
+account= is written, so a failed write holds them back no more, and neither a retry of that write nor a pass after one
+that died in it makes one for a conversation its process ran since; finish pins again from its read after that write, so
+a copy Claude Code registered meanwhile is pinned before cos says moved, and a copy dialog that read shows arms expect,
+saved before it returns. A branch replaces an earlier branch's pin and its rebind only while pending's expect is set,
+which either copy dialog sets while guard holds, never a usage-cap menu, and each branch pin consumes. A move that ends
+with expect still set and a branch pinned leaves its rebind expecting a copy: it waits while that registry names the one
+moved or the branch pinned, or cannot be read, taking nothing and dropping nothing, and takes the first branch it names
+that is not known, which the task and PR then follow; while the move is still pending, a rebind waits so whenever
+pending's expect is set. A wait whose Esc went, or whose session had closed, stops an earlier copy's rebind before its
+hold, on the pass that holds it too. The rebind's conversation is the first one other than the one moved that the
+registry of the process cos resumed names, read each pass and pinned then, once it is a copy's branch; nothing follows
+while that registry still names the one moved, a change waits while the move is still pending, whose pin decides it, and
+once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the rebind stops,
+with no task write and no PR take, once the human got one pop-up; until then it takes the wakes of the PR its lead has
+(PR.subscribe with take, its owner read back) at once, and becomes the task's lead_conversation once its rex-agents
+record names it too; the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose
+task changed hands, its task read again just before any PR take and its conversation's transcript just before any write
+(branch: none while it shows no copy), and REBIND_S after the move the human gets one pop-up naming the task and what is
+stale.
 
 Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
 runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
@@ -150,15 +156,17 @@ saw its dialog open, so its task and PR do not follow it, since adopting a copy 
 earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
 drops it is moved with its task and PR left on the conversation moved. So is one whose transcript, when cos reads it,
 ends on a whole line before the cap record. A reopened chief whose cos chief never records a live process for its
-conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, whose process
-Claude Code there never registers with that conversation, or whose launch reply Rex lost, has no pane cos reads: it
-stays pending until PENDING_S. So does a chief the human brings up by hand after Rex refused its rex new: cos has no Rex
-session to read it in, so its copy dialog gets no ask. An ask whose ledger ask committed but whose reply was lost,
-retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's copy
-pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
+conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or two there,
+whose process Claude Code there never registers with that conversation, or whose launch reply Rex lost, has no pane cos
+reads: it stays pending until PENDING_S. So does a chief the human brings up by hand after Rex refused its rex new: cos
+has no Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger ask committed but whose reply was
+lost, retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's
+copy pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
 confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
-one failover: line key, so the second line is never said. Text typed into a capped session's prompt between cos's last
-read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
+one failover: line key, so the second line is never said. A session whose end nothing shows within EXIT_S of its SIGTERM
+is never stopped again for that cap: the human gets one pop-up, and one that ended later is resumed by cos revive --auto
+on the account it hit and moves on its next cap there. Text typed into a capped session's prompt between cos's last read
+of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,

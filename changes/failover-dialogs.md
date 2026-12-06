@@ -16,19 +16,28 @@ is still empty,
 and then that process is its pane's foreground,
 still the one found,
 and registered idle with the conversation cos found,
-and once its end shows within 30 s as an `/exit`'s did (its registry entry gone, its pane on its shell or closed by Rex, or `ps` reading its pid gone) marks its conversation as a clean exit's hook does,
+and once its end shows within 30 s as an `/exit`'s did (`ps` reading its pid gone, its registry entry gone, or its pane on its shell or closed by Rex, which Rex itself no longer finds) marks its conversation as a clean exit's hook does,
 so `cos revive --auto` leaves it to the move,
-and tells its PRs it went offline only once its own registry entry or `ps` showed it ended and no running process has that conversation (one `ps` cannot read counts as running),
+and tells its PRs it went offline only once `ps` showed it ended and a read of every registry entry finds no running process that may have that conversation (one `ps` cannot read,
+one whose `procStart` and `startedAt` do not both show a later process holds its pid,
+or a directory or entry cos cannot read,
+counts as one),
 so a wake it holds goes on at once;
-a `ps` that cannot be read says nothing, and with nothing showing its end the human gets one pop-up, nothing moves and its cap stays recorded;
+a `ps` or registry that cannot be read says nothing,
+`ps` reading its process still there outweighs every other sign,
+`ps` and the `rex-agents` listing get only what is left of the 30 s,
+a sign read later counts for nothing,
+and with nothing showing its end the human gets one pop-up,
+nothing moves and its cap stays recorded;
+a lead's pane Rex left open is closed before its resume only while its process does not run there (`ps`, or Rex reading it in front), else nothing is closed or resumed and the human gets a pop-up;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,
 under its ledger's `chief.reopen.lock`,
 so failover types nothing into any pane,
 and its pane is read only in that session,
-from a live process `chief.json` records on its new account,
-registered there with its conversation,
+from the one live process `chief.json` records in that session,
+on its new account and registered there with its conversation,
 while that process is its pane's foreground.
 Each line `restart.type_command` types (`cos restart-stale`'s `/exit` and `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it,
 its cursor on "Add funds" or a numbered option row with no cursor drawn say,
@@ -130,7 +139,9 @@ A lead that continues as a new conversation stays pending until Claude Code regi
 its task follows the conversation its copy continued in, the first the pinned process registers past the one moved, read each pass and pinned then, whenever that differs from the one moved or the rex-agents record's;
 a conversation other than the one moved counts only as a copy's branch,
 the first one too: its transcript,
-the one file of that name in any project directory under the new account,
+the one regular file of that name,
+by device and inode,
+in any project directory under the new account (a link to it, or a directory of that name, is no second one),
 two or more keeping it pending,
 holds the move's cap record (a record with the cap's uuid that reads as a cap, not a line that quotes it),
 and never one with a transcript there before the move or one pinned before,
@@ -160,7 +171,9 @@ recorded or found from its branch,
 at once,
 checked by reading the PR's owner back,
 and its task's `lead_conversation` once the rex-agents record names it,
-retried each pass from `failover.json` until the task and the PR both name the live session,
+retried each pass from `failover.json`,
+its transcript read again before each write,
+until the task and the PR both name the live session,
 so its wakes and `cos close` reach it.
 A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.
 Known limits, in README's Account failover, each its trigger and what the human sees: another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
@@ -169,6 +182,7 @@ a copy made entirely within the `account=` write, after an earlier copy's branch
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
 a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account,
 in the Rex session its launch named,
+or two there,
 whose process Claude Code there never registers with its conversation,
 or whose launch reply Rex lost,
 has no pane cos reads and stays pending until its day's pop-up;
@@ -176,5 +190,6 @@ a chief the human brings up by hand after Rex refused its `rex new` is not adopt
 an ask whose committed reply was lost, retried once its task names another PR, names the first PR while the human's copy pop-up names the later one;
 a copy of a session whose cap record has no uuid, or one that is no string, is never confirmed and stays pending until its day's pop-up;
 two moves of one session on cap records with no uuid share one `failover:` line;
+a session nothing shows ended within 30 s of its SIGTERM is never signalled again for that cap, the human getting one pop-up, and one that ended later resumes on the account it hit and moves on its next cap there;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 and a dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of their `/exit` or reopen line, as on main.

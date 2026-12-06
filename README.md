@@ -1672,17 +1672,21 @@ idle,
 with the conversation cos found,
 so a `/resume` there since gets none),
 then,
-once its end shows within 30 s as an `/exit`'s did (its registry entry gone, its pane on its shell or a lead's pane closed by Rex, or `ps` reading its pid gone or another process's start),
+once its end shows within 30 s as an `/exit`'s did (`ps` reading its pid gone or another process's start, its registry entry gone, or its pane on its shell or a lead's pane closed by Rex, which Rex itself no longer finds, since one `rex-agents` listing can miss a pane),
 marks its conversation as a clean exit marks it,
 since SIGTERM's end is no clean one,
 so `cos revive --auto` leaves it to the move,
 and tells its PRs it went offline as a clean exit's `SessionEnd` hook does,
 so a wake it holds goes on at once,
-only once its own registry entry or `ps` showed it ended and no process that runs has that conversation (one Claude Code registers it for, started no later than that registry entry, or one `ps` cannot read);
+only once `ps` showed it ended and a read of every registry entry under every account finds no process that may run that conversation (one Claude Code registers it for whose pid `ps` reads running,
+unless the `procStart` and the `startedAt` that entry gives both show a later process holds that pid,
+or one `ps` cannot read;
+a `sessions` directory cos cannot list, or an entry it cannot read, may hide one);
 else a wake it holds waits out its acknowledgement, as after an unclean exit;
 then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory;
 the original stays as it was.
-A `ps` that cannot be read says nothing.
+A `ps` that cannot be read, or a registry cos cannot look in, says nothing, and `ps` reading its process still there outweighs every other sign, so a registry entry gone or a pane a listing missed then shows nothing.
+`ps` and the `rex-agents` listing get only what is left of the 30 s, and a sign read once the 30 s are up shows nothing.
 When nothing shows its end within 30 s, cos marks, copies and resumes nothing and pops you up once; the cap stays recorded, so no pass stops it again for that cap.
 A lead or chief whose prompt holds text,
 a draft or the `continue` Claude Code may leave there once its usage-cap dialog closes,
@@ -1792,7 +1796,9 @@ A conversation other than the one moved is pinned,
 or taken by a rebind,
 only as a copy's branch,
 the first one too: its transcript,
-the one file of that name in any project directory under the new account (Claude Code may file a copy under another one than the moved transcript's),
+the one regular file of that name in any project directory under the new account (Claude Code may file a copy under another one than the moved transcript's),
+counted by device and inode,
+so a link to it or to its directory is that file again and a directory of that name is none,
 two or more keeping it pending,
 whichever holds the cap,
 holds the cap record the move was for,
@@ -1830,6 +1836,7 @@ read back from the PR's owner (`PR.get`),
 so its WAKEs and the PR's end notice reach it;
 the conversation it left gets no `PR.decline`: the take makes the new one the PR's owner.
 Once its rex-agents record names it too, it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
+Before each step that writes, a retry included, its transcript is read again as above: while it shows no copy (a second file of its id there since, say), nothing is written.
 Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes each step left and prints why it waits: a record rex-agents has not rewritten yet, a PR that cannot be read, a refusal from Restate or a take it did not apply, or a failed `ledger set`.
 It is dropped once done, once the task closes, or once the task has another lead or owner than at the move, read again just before each take; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
 Any other decision, a bare approve or a reject included, gets Esc alone on each pass that finds either copy dialog, whatever row the cursor is on, drawn or not: on the confirmation Esc goes back to the copy dialog, which then gets Esc too, and on the copy dialog Esc exits Claude Code;
@@ -1861,16 +1868,16 @@ in its directory (`rex new <its ledger's name> --interactive --keep-open -c <cwd
 so nothing is typed into any pane and its old pane stays as it is,
 under its ledger's `chief.reopen.lock`,
 so `chief.json` records its new account and its new pane,
-which cos then reads only from a live process,
+which cos then reads only from the one live process,
 by pid and start,
-that `chief.json` records on that account in the Rex session the launch's `--json` reply named,
-once Claude Code there registers it with its conversation,
+that `chief.json` records in the Rex session the launch's `--json` reply named,
+once it runs on that account and Claude Code there registers it with its conversation,
 and only while that process is its pane's foreground,
-so a chief restarted meanwhile elsewhere is never read as the one reopened;
+so neither a chief restarted meanwhile elsewhere nor a second one joined in that session is read as the one reopened;
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
-A lead's pane that Rex has not closed after its SIGTERM is closed before the resume, so a lead never has two.
+A lead's pane that Rex has not closed after its SIGTERM is closed before the resume, so a lead never has two, but not while its process runs there (`ps` reads it, or, `ps` unread, Rex reads it in the pane's front): then nothing is closed or resumed, and you get a pop-up naming that pane.
 A session whose end nothing shows within 30 s of its SIGTERM, a transcript copy that fails, a Rex session Rex does not open, a chief not back within 30 s and a resume that fails each pop you up, with the exact command when one is left to run.
 A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
@@ -1913,12 +1920,15 @@ Known limits, each its trigger and what you see:
   So does a copy whose transcript, when cos reads it, ends on a whole line before the cap record.
 - A reopened chief whose `cos chief` never records a live process for its conversation in `chief.json` on its new account,
   in the Rex session its launch named,
+  one beside which `chief.json` records a second live process in that session,
   whose process Claude Code there never registers with that conversation,
   or whose launch reply Rex lost: cos has no pane to read,
   so it stays pending until the day's pop-up.
 - A chief you bring up by hand on its new account, as the pop-up says, after Rex refused its `rex new`: cos has no Rex session to read it in, so it is not adopted, its copy dialog gets no ask, and it stays pending until the day's pop-up.
 - An ask whose `ledger ask` committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask, which names the first PR, and the pop-up on your copy names the later one.
 - A cap record with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until the day's pop-up; two moves of one session on cap records with no uuid share one `failover:` line key, so the second move's line is never said.
+- A session whose end nothing shows within 30 s of its SIGTERM: cos never signals it again for that cap, since a SIGTERM each pass to a process that outlived one is worse;
+  you get the one pop-up, and one that ended later is resumed by `cos revive --auto` on the account it hit and moves on its next cap there.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it, as on main: their `/exit` and reopen line each still end with Enter, which that dialog's cursor row takes (failover types neither: it stops a chief by SIGTERM and reopens it in a Rex session of its own).
