@@ -1910,6 +1910,7 @@ Known gaps: a session resumed on an account whose `settings.json` lacks Rex's Se
 Known limits, each its trigger and what you see:
 
 - Another writer on the copy's files while it runs (a destination held open, replaced while cos compares it, a source rewritten in place, a link planted or swapped in): the moved session lacks the turns written meanwhile, or holds a file cos never compared.
+  So does a copy's transcript replaced, or a second one of its id added, between the rebind's read of it and the write that read allowed (its PR take, its `lead_conversation`), or between that read's count of its file and its open: the write goes through on what the read showed.
 - The usage-cap dialog's Esc, read from Claude Code's bundle and not run live there: if another live prompt takes it first (a survey question, say), the dialog stays and each pass says so;
   a frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an automatic continue, say).
 - A copy made entirely within cos's `account=` write, after an earlier copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow that copy, since adopting a copy unseen would also adopt a `/resume` of the earlier one.
@@ -1926,13 +1927,17 @@ Known limits, each its trigger and what you see:
 - An ask whose `ledger ask` committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask, which names the first PR, and the pop-up on your copy names the later one.
 - A cap record with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until the day's pop-up; two moves of one session on cap records with no uuid share one `failover:` line key, so the second move's line is never said.
 - A session whose end no strong evidence shows within 30 s of its SIGTERM: cos never signals it again for that cap, since a SIGTERM each pass to a process that outlived one is worse;
-  you get the one pop-up, and one that ended later is resumed by `cos revive --auto` on the account it hit and moves on its next cap there.
+  you get the one pop-up;
+  a lead or chief that ended later is resumed by `cos revive --auto` on the account it hit, and moves on its next cap there, while an asker that ended later gets a fresh asker from `cos revive --auto` on the next account that is not capped.
+- A read of a SIGTERM's end (`ps`, the `rex-agents` listing, Rex) still running when its 30 s are up: the pass, and the lock it holds, wait for it, and its late answer counts for nothing.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
 - A lead's old pane that Rex still has once its process ended: cos closes no pane, and rex-agents refuses to resume a lead while a pane carries its label (`already has a Rex pane`), so you get the pop-up naming that pane with the line to run once you closed it;
   if rex-agents reads that pane as the lead running, cos waits on it until the day's pop-up.
-- A dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it, as on main: their `/exit` and reopen line each still end with Enter, which that dialog's cursor row takes (failover types neither: it stops a chief by SIGTERM and reopens it in a Rex session of its own).
+- A dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it,
+  as on main: a chief's `/exit` and reopen line and a lead's `/restart` each still end with Enter,
+  which that dialog's cursor row takes (failover types none of them: it stops a session by SIGTERM, and reopens a chief in a Rex session of its own).
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.

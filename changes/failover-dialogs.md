@@ -187,7 +187,10 @@ its transcript read again before each write,
 until the task and the PR both name the live session,
 so its wakes and `cos close` reach it.
 A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.
-Known limits, in README's Account failover, each its trigger and what the human sees: another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
+Known limits,
+in README's Account failover,
+each its trigger and what the human sees: another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared,
+and a copy's transcript replaced or a second one added between the rebind's read of it and its write lets that write (its PR take, its `lead_conversation`) go through;
 the usage cap's Esc rests on Claude Code's bundle, not a live run, so a dialog whose Esc another live prompt takes first stays, and a stale frame of it gives a live prompt the Esc, which cancels what Esc cancels there (an automatic continue, say);
 a copy made entirely within the `account=` write, after an earlier copy's branch was pinned, is not followed by its task or PR;
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
@@ -201,6 +204,11 @@ a chief the human brings up by hand after Rex refused its `rex new` is not adopt
 an ask whose committed reply was lost, retried once its task names another PR, names the first PR while the human's copy pop-up names the later one;
 a copy of a session whose cap record has no uuid, or one that is no string, is never confirmed and stays pending until its day's pop-up;
 two moves of one session on cap records with no uuid share one `failover:` line;
-a session no strong evidence shows ended within 30 s of its SIGTERM is never signalled again for that cap, the human getting one pop-up, and one that ended later resumes on the account it hit and moves on its next cap there;
+a session no strong evidence shows ended within 30 s of its SIGTERM is never signalled again for that cap,
+the human getting one pop-up,
+and a lead or chief that ended later resumes on the account it hit and moves on its next cap there,
+while an asker that ended later gets a fresh asker on the next account not capped;
+a read of a SIGTERM's end still running when its 30 s are up holds the pass until it answers, and that answer counts for nothing;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
-and a dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of their `/exit` or reopen line, as on main.
+a lead's old pane Rex still has once its process ended is not closed, and rex-agents refuses the resume while it carries the lead's label, so the human gets one pop-up naming it with the line to run once it is closed;
+and a dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of a chief's `/exit` or reopen line or a lead's `/restart`, as on main.

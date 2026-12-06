@@ -144,29 +144,36 @@ stale.
 Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
 runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
 source rewritten in place while staged, a link planted under the next account's projects/ or swapped in after plan): the
-moved session lacks the turns written meanwhile, or holds a file prefix() never compared. The usage cap's Esc: Claude
-Code 2.1.337's bundle binds Esc on that dialog to its cancel, which logs and closes it as "Stop and wait" does, and a
-probe pane saw Esc take that path from any row on its copy dialog, built the same way, but nothing ran live on the
-usage-cap dialog, where another live UI (a survey prompt, say) could take the Esc first: the dialog then stays and each
-pass says so. A frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an
-automatic continue, say). With tengu_jade_anvil_4 on, its rows come in another order, which cos does not read as that
-dialog: no key. A copy made entirely within cos's account= write, after an earlier copy's branch was pinned: cos never
-saw its dialog open, so its task and PR do not follow it, since adopting a copy unseen would also adopt a /resume of the
-earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
-drops it is moved with its task and PR left on the conversation moved. So is one whose transcript, when cos reads it,
-ends on a whole line before the cap record. A reopened chief whose cos chief never records a live process for its
-conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or two there
-(one ps cannot read counting), whose process Claude Code there never registers with that conversation, or whose launch
-reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does a chief the human brings up by hand
-after Rex refused its rex new: cos has no Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger
-ask committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask,
-naming the first PR, and the human's copy pop-up names the later one. A cap record with no uuid, or one that is no
-string: a copy of its session is never confirmed as one, so it stays pending until PENDING_S; and two moves of one
-session on cap records with no uuid share one failover: line key, so the second line is never said. A session whose end
-no strong evidence shows within EXIT_S of its SIGTERM is never stopped again for that cap: the human gets one pop-up,
-and one that ended later is resumed by cos revive --auto on the account it hit and moves on its next cap there. Text
-typed into a capped session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the
-resumed one's prompt is empty.
+moved session lacks the turns written meanwhile, or holds a file prefix() never compared. So does a copy's transcript
+replaced, or a second one of its id added, between rebind's read of it (branch) and the write that read allowed (its PR
+take, its lead_conversation), or between branch's count of its file and its open: the write goes through on what the
+read showed. The usage cap's Esc: Claude Code 2.1.337's bundle binds Esc on that dialog to its cancel, which logs and
+closes it as "Stop and wait" does, and a probe pane saw Esc take that path from any row on its copy dialog, built the
+same way, but nothing ran live on the usage-cap dialog, where another live UI (a survey prompt, say) could take the Esc
+first: the dialog then stays and each pass says so. A frame of it left over a live prompt gives that prompt the Esc,
+which cancels what Esc cancels there (an automatic continue, say). With tengu_jade_anvil_4 on, its rows come in another
+order, which cos does not read as that dialog: no key. A copy made entirely within cos's account= write, after an
+earlier copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow it, since adopting a
+copy unseen would also adopt a /resume of the earlier one. branch assumes Claude Code's copy keeps the cap record's
+uuid, as the test model's copy does: a copy that drops it is moved with its task and PR left on the conversation moved.
+So is one whose transcript, when cos reads it, ends on a whole line before the cap record. A reopened chief whose cos
+chief never records a live process for its conversation in chief.json, on the account it moved to and in the Rex session
+the launch's reply named, or two there (one ps cannot read counting), whose process Claude Code there never registers
+with that conversation, or whose launch reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does
+a chief the human brings up by hand after Rex refused its rex new: cos has no Rex session to read it in, so its copy
+dialog gets no ask. An ask whose ledger ask committed but whose reply was lost, retried once its task names another PR:
+the ledger hands back the first ask, naming the first PR, and the human's copy pop-up names the later one. A cap record
+with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until
+PENDING_S; and two moves of one session on cap records with no uuid share one failover: line key, so the second line is
+never said. A session whose end no strong evidence shows within EXIT_S of its SIGTERM is never stopped again for that
+cap: the human gets one pop-up, and a lead or chief that ended later is resumed by cos revive --auto on the account it
+hit and moves on its next cap there, while an asker that ended later gets a fresh asker from cos revive --auto on the
+next account not capped. A read of a SIGTERM's end (ps, the rex-agents listing, Rex) still running when EXIT_S is up
+holds the pass, and its lock, until it answers, and that answer counts for nothing. A lead's old pane Rex still has once
+its process ended is never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets
+the pop-up naming it with the line to run once it is closed, or, if rex-agents reads that pane as the lead running, cos
+waits on it until PENDING_S. Text typed into a capped session's prompt between cos's last read of it (draft) and its
+SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
