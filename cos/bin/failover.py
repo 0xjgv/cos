@@ -108,31 +108,30 @@ account=<to> only while it has the lead and owner it had at its move; one that c
 task as it was. A moved lead whose registry names another conversation than the one moved (a copy continues as a new
 one), or whose rex-agents record names another than its registry, has its task follow the conversation it runs (rebind).
 Any conversation other than the one moved is pinned, or taken by a rebind, only as a copy's branch, the first one too:
-its transcript (the one in the directory named after the cwd that process's registry names, project, else the only one
-of that name in any directory under the new account's projects/; two or more, none its own, decide nothing yet) holds
-the cap record the move was for, a record whose uuid is the cap's and that classify reads as a cap, as a copy's history
-does and no other conversation's (branch); a line that only quotes that uuid is none, so a /resume of another task's
-conversation takes nothing; and never one known: one with a transcript in any of those directories before the move, or a
-branch pinned before, so an earlier copy takes nothing. A lead whose inventory of those directories cannot be taken (one
-cos cannot list, which glob would skip in silence) is not moved: it waits, saying why. While the transcript of a
-conversation it newly sees does not tell (none there, an empty one, one whose last line has no newline yet, or a cap
-record whose uuid is no string), finish waits with no write, and a rebind waits. The pin and its rebind are made when
-the move is first confirmed, or, for a copy's branch, on the pass that first sees it run, its ledger read or not, and
-saved before account= is written, so a failed write holds them back no more, and neither a retry of that write nor a
-pass after one that died in it makes one for a conversation its process ran since; finish pins again from its read after
-that write, so a copy Claude Code registered meanwhile is pinned before cos says moved, and a copy dialog that read
-shows arms expect, saved before it returns. A branch replaces an earlier branch's pin and its rebind only while
-pending's expect is set, which either copy dialog sets while guard holds, never a usage-cap menu, and each branch pin
-consumes. A move that ends with expect still set and a branch pinned leaves its rebind expecting a copy: it waits while
-that registry names the one moved or the branch pinned, or cannot be read, taking nothing and dropping nothing, and
-takes the first branch it names that is not known, which the task and PR then follow; while the move is still pending, a
-rebind waits so whenever pending's expect is set. A wait whose Esc went, or whose session had closed, stops an earlier
-copy's rebind before its hold, on the pass that holds it too. The rebind's conversation is the first one other than the
-one moved that the registry of the process cos resumed names, read each pass and pinned then, once it is a copy's
-branch; nothing follows while that registry still names the one moved, a change waits while the move is still pending,
-whose pin decides it, and once it names another than the one pinned, or a first one that is no copy (a /resume in that
-process), the rebind stops, with no task write and no PR take, once the human got one pop-up; until then it takes the
-wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
+its transcript (the one file of that name in any directory under the new account's projects/; two or more decide nothing
+yet) holds the cap record the move was for, a record whose uuid is the cap's and that classify reads as a cap, as a
+copy's history does and no other conversation's (branch); a line that only quotes that uuid is none, so a /resume of
+another task's conversation takes nothing; and never one known: one with a transcript in any of those directories before
+the move, or a branch pinned before, so an earlier copy takes nothing. A lead whose inventory of those directories
+cannot be taken (one cos cannot list, which glob would skip in silence) is not moved: it waits, saying why. While the
+transcript of a conversation it newly sees does not tell (none there, an empty one, one whose last line has no newline
+yet, or a cap record whose uuid is no string), finish waits with no write, and a rebind waits. The pin and its rebind
+are made when the move is first confirmed, or, for a copy's branch, on the pass that first sees it run, its ledger read
+or not, and saved before account= is written, so a failed write holds them back no more, and neither a retry of that
+write nor a pass after one that died in it makes one for a conversation its process ran since; finish pins again from
+its read after that write, so a copy Claude Code registered meanwhile is pinned before cos says moved, and a copy dialog
+that read shows arms expect, saved before it returns. A branch replaces an earlier branch's pin and its rebind only
+while pending's expect is set, which either copy dialog sets while guard holds, never a usage-cap menu, and each branch
+pin consumes. A move that ends with expect still set and a branch pinned leaves its rebind expecting a copy: it waits
+while that registry names the one moved or the branch pinned, or cannot be read, taking nothing and dropping nothing,
+and takes the first branch it names that is not known, which the task and PR then follow; while the move is still
+pending, a rebind waits so whenever pending's expect is set. A wait whose Esc went, or whose session had closed, stops
+an earlier copy's rebind before its hold, on the pass that holds it too. The rebind's conversation is the first one
+other than the one moved that the registry of the process cos resumed names, read each pass and pinned then, once it is
+a copy's branch; nothing follows while that registry still names the one moved, a change waits while the move is still
+pending, whose pin decides it, and once it names another than the one pinned, or a first one that is no copy (a /resume
+in that process), the rebind stops, with no task write and no PR take, once the human got one pop-up; until then it
+takes the wakes of the PR its lead has (PR.subscribe with take, its owner read back) at once, and becomes the task's
 lead_conversation once its rex-agents record names it too; the conversation it left gets no decline. Each pass tries
 what is left, dropping a rebind whose task changed hands, its task read again just before any PR take, and REBIND_S
 after the move the human gets one pop-up naming the task and what is stale.
@@ -194,7 +193,6 @@ import fcntl
 import hashlib
 import json
 import os
-import re
 import shlex
 import shutil
 import signal
@@ -661,19 +659,18 @@ def branch(p, reg):
     """Whether the conversation reg, the registry entry of p's process, names is a copy of the one p moved: its
     transcript holds the cap record p moved for, a record whose uuid is p["uuid"] that classify reads as a cap, which a
     copy's history carries (acted) and no other conversation's does. A line that only quotes that uuid is none. Its
-    transcript is the one in a directory under p["to"]'s projects/ (projects): the one in that process's own project
-    directory (project), else the only one there is. None while that tells nothing: no transcript of it there can be
-    read, more than one and none in its own project directory (another conversation's file of that name would decide
-    it), it is empty or its last line has no newline yet (Claude Code still writes it), or p["uuid"] is no string."""
+    transcript is the one file of its name in a directory under p["to"]'s projects/ (projects). None while that tells
+    nothing: no transcript of it there can be read, there is more than one (two histories of one id, of which cos cannot
+    tell the copy's), it is empty or its last line has no newline yet (Claude Code still writes it), or p["uuid"] is no
+    string."""
     if not isinstance(p["uuid"], str) or not p["uuid"]:
         return None
     conv, key, last = reg["sessionId"], p["uuid"].encode(), None
     try:
         found = [d / f"{conv}.jsonl" for d in projects(p["to"]) if (d / f"{conv}.jsonl").exists()]
-        path = next((f for f in found if f.parent.name == project(reg)), found[0] if len(found) == 1 else None)
-        if path is None:
+        if len(found) != 1:
             return None
-        with open(path, "rb") as f:
+        with open(found[0], "rb") as f:
             for line in f:
                 last = line
                 if key not in line:
@@ -688,13 +685,6 @@ def branch(p, reg):
     except OSError:
         return None
     return None if last is None or not last.endswith(b"\n") else False
-
-
-def project(reg):
-    """The name of the directory under projects/ where Claude Code keeps the transcripts of the process reg registers:
-    the cwd reg names, each character but a letter or digit a dash, as cos/memory.py names it; None with no cwd."""
-    cwd = reg.get("cwd")
-    return re.sub(r"[^A-Za-z0-9]", "-", cwd) if isinstance(cwd, str) and cwd else None
 
 
 def projects(account):

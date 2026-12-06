@@ -3459,28 +3459,25 @@ class Copy(World):
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
         self.assertEqual(self.takes(sent), [self.NEW])
 
-    def test_a_copy_is_read_in_its_own_project_directory_so_a_file_of_its_name_elsewhere_decides_nothing(self):
+    def test_a_copy_whose_id_names_two_transcripts_waits_though_the_one_in_its_own_project_holds_the_cap(self):
         sent = []
         self.wired(self.restate(sent))
         self.worker(sid(501))
         self.copy()
         new = self.now_on("lead-1")
-        new.cwd = "/tmp/proj"  # its project directory, SLUG, holds its transcript, with no cap record
+        new.cwd = "/tmp/proj"  # its project directory, SLUG, holds its transcript: the copy, with the cap record
         new.set("idle")
-        new.log.write_text(json.dumps({"type": "user", "uuid": "turn-1", "sessionId": new.sid,
-                                       "message": {"role": "user", "content": "hi"}}) + "\n")
-        other = Path(self.work) / "projects" / "-tmp-aaa" / new.log.name  # another conversation's, with the cap record
+        other = Path(self.work) / "projects" / "-tmp-aaa" / new.log.name  # another history of that id, with no cap
         other.parent.mkdir()
-        shutil.copyfile(FIX / "cap.transcript.jsonl", other)
-        real = failover.projects
-        first = lambda account: sorted(real(account), key=lambda d: d != other.parent)  # os.scandir's order, fixed
-        with mock.patch.object(failover, "projects", first):
-            _, out = self.run_main("--auto")
-        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
-        self.assertEqual(self.takes(sent), [], "no take for it")
-        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={self.NEW}" in x], [])
+        other.write_text(json.dumps({"type": "user", "uuid": "turn-1", "sessionId": new.sid,
+                                     "message": {"role": "user", "content": "hi"}}) + "\n")
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: it runs {self.NEW} on ~/.claude-work, whose transcript does not tell cos yet", out)
+        self.assertEqual((self.takes(sent), list(self.state_file()["pending"])), ([], [sid(1)]), "no take")
+        self.assertEqual([x for x in self.ledger_calls() if "lead_conversation=" in x], [])
 
-    def test_a_copy_whose_project_directory_cannot_be_told_and_whose_id_names_two_files_waits(self):
+    def test_a_copy_whose_id_names_two_files_alike_waits(self):
         sent = []
         self.wired(self.restate(sent))
         self.worker(sid(501))

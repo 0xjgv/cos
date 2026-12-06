@@ -279,8 +279,8 @@ A `/resume` of that branch is then moved with no PR take and no `lead_conversati
 Nor does a branch made before the move, holding the cap record the move was for: a lead back on its prompt, its `account=` refused, whose process resumes that branch is moved with no PR take at all and no `lead_conversation` for it.
 So does one made before the move in another directory under the next account's `projects/`.
 A copy Claude Code writes in another directory under `projects/` than the moved transcript's (its cwd's, say) is still found: the lead is moved, and its task and PR follow that copy.
-A copy is read in its own project directory, named after the cwd its registry names, first: a file of its name in another directory there, listed first and holding the cap record its own file lacks, decides nothing, and the lead is moved with no take and no `lead_conversation` for it.
-A copy whose registry names no cwd and whose id names a file in two directories there waits, its transcript telling cos nothing: not moved, no take.
+A copy whose id names a file in two directories there waits, its transcript telling cos nothing: not moved, no take and no `lead_conversation` for it, though the one in its own project directory, named after the cwd its registry names, holds the cap record and the other does not;
+so does one whose registry names no cwd and whose two files are alike.
 A lead whose copy Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting on the copy's id;
 a `/resume` of another task's conversation before that id shows stops the rebind, saying its process runs that conversation, which is no copy of the one moved, with no take and no `lead_conversation` for it.
 A pass that dies right after the save that pins the branch of a lead the human copied in its pane,
