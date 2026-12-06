@@ -532,7 +532,7 @@ class DoctorTests(unittest.TestCase):
                                   'ledger "$@"')
 
     def cos_chief(self):
-        """The cos ledger, cos-cos, and cos-a, whose chiefs both work in the cos repo (COS_SRC): `cos flag <repo>`
+        """The cos ledger, cos-cos, and cos-a, whose chiefs both work in the cos repo: `cos flag <repo>`
         refuses a repo two ledgers share, so only the ledger's name reaches the cos chief."""
         self.real_ledger()
         src = self.dir / "cos-src"
@@ -541,7 +541,6 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-cos/events.jsonl").write_text("")
         for ledger in ("cos-cos", "cos-a"):
             (self.state / ledger / "chief.json").write_text(json.dumps({"cwd": str(src), "procs": []}))
-        self.env["COS_SRC"] = str(src)
 
     def inbox(self, ledger="cos-cos"):
         got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
@@ -808,7 +807,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
         for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES",
-                    "COS_AUTO_CANARY", "COS_AUTO_MERGE"):
+                    "COS_AUTO_MERGE"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
@@ -817,11 +816,10 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos watchdog --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos failover --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: on (default)\n", got.stdout)
-        self.assertIn("cos serve runs the canary: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos merge-verified --auto: on (default)\n", got.stdout)
         (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
                                                              '"auto_failover": "off", "auto_promises": "off", '
-                                                             '"auto_canary": "off", "auto_merge": "off"}')
+                                                             '"auto_merge": "off"}')
         # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
@@ -835,12 +833,10 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos watchdog --auto: off (machine.json auto_watchdog)\n", got.stdout)
         self.assertIn("cos serve runs cos failover --auto: off (machine.json auto_failover)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
-        self.assertIn("cos serve runs the canary: off (machine.json auto_canary)\n", got.stdout)
         self.assertIn("cos serve runs cos merge-verified --auto: off (machine.json auto_merge)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
         (self.state / "machine.json").write_text(LAPTOP)
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertNotIn("the canary", got.stdout, "only the orchestrator runs the canary")
         self.assertNotIn("merge-verified", got.stdout, "only the orchestrator merges when verified")
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
@@ -1256,43 +1252,6 @@ class DoctorTests(unittest.TestCase):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
                 self.assertEqual(list(cli._sweep_problems()), want, up)
-
-    def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_filed_once_for_the_cos_chief(self):
-        self.cos_chief()
-        (self.state / "cos-cos").rename(self.dir / "cos-cos")
-        record = self.state / ".canary/result.json"
-        record.parent.mkdir()
-
-        def write(**fields):
-            record.write_text(json.dumps({"version": __version__, "sha": "a" * 40, "exit": 0, "log": "/c/x.log",
-                                          "at": "2026-12-02T00:00:00Z", **fields}))
-        write()
-        self.assertIn(f"\ncanary: the installed cos check ({__version__}) passes on main @ aaaaaaa\n",
-                      self.doctor().stdout)
-        self.assertEqual(self.doctor("--alert").stdout, "")
-        write(exit=2)
-        problem = f"the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
-        got = self.doctor("--alert")
-        self.assertEqual((got.stdout, self.alerted()), (f"PROBLEM {problem}\n", None), "no cos ledger yet")
-        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for canary:aaaaaaa:unknown (cos flag: "
-                                              "no ledger for cos on this machine "), got.stderr)
-        (self.dir / "cos-cos").rename(self.state / "cos-cos")
-        for _ in range(2):
-            got = self.doctor("--alert")
-            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, f"PROBLEM {problem}\n", ""))
-        [item] = self.inbox()
-        self.assertEqual((item["key"], item["status"], item["from"]), ("canary:aaaaaaa:unknown", "open", "flag"))
-        self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ") and item["text"].endswith(f": {problem}"),
-                        item["text"])
-        self.assertEqual((self.pops(), self.alerted()), ([], ["canary:aaaaaaa:unknown"]),
-                         "the chief's, not the human's")
-        self.assertIn(f"PROBLEM {problem}", self.problems(self.doctor()))
-        write(exit=2, version="0.0.1-old")
-        self.assertEqual(self.doctor("--alert").stdout, "", "another version's failure waits for the next pass")
-        self.assertEqual(self.alerted(), [], "a problem that clears leaves the record")
-        write(exit=2)
-        (self.state / "machine.json").write_text(LAPTOP)
-        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs the canary")
 
     def test_alert_with_an_unwritable_state_root_prints_and_pops_up_unlocked(self):
         self.env["COS_RESTATE_ADMIN"] = closed_port()

@@ -17,7 +17,7 @@ import uuid
 import webbrowser
 from pathlib import Path
 
-from . import __commit__, __version__, canary
+from . import __commit__, __version__
 from . import serve as serve_loop
 from . import teammate as teammate_loop
 from .bin import ingress, prstate, waiting
@@ -62,17 +62,16 @@ HELP = (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
             "`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto`, "
-            "`cos promises --auto` and, on the orchestrator, the canary and `cos merge-verified --auto`, and why: "
-            "COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES, "
-            "COS_AUTO_CANARY or COS_AUTO_MERGE in its installed com.0xjgv.cos "
+            "`cos promises --auto` and, on the orchestrator, `cos merge-verified --auto`, and why: "
+            "COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, COS_AUTO_FAILOVER, COS_AUTO_PROMISES "
+            "or COS_AUTO_MERGE in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
             "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, "
-            "the canary's failing `cos check` on main or no "
-            "main fetched for an hour, an open task's PR the Poller has not read for two of its reads, a PR whose "
+            "an open task's PR the Poller has not read for two of its reads, a PR whose "
             "flags have stood with no push past its bound; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
             "orchestrator running another commit than this machine",
@@ -88,10 +87,6 @@ HELP = (
             "each paused or backing-off invocation is a problem line with its target, attempts, last failure and the "
             "`restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch "
             "wait behind it",
-            "the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
-            "unit alone up to 3 times found (a unit that fails alone 3 of 3 times is a defect, shown with the end of "
-            "its output and the `make test UNITS=` line to reproduce it; each passing alone once is load or a flake, "
-            "with the loads) and the log, a pass is a plain line",
             "on the orchestrator, every ledger's open tasks with a PR against their PR objects: PRs not read in full "
             "for two of the Poller's reads (2 × COS_POLL_S) are one poller-lag problem naming the stalest and the "
             "load on the cores (at or over them: shed load; under: look at the Poller); a PR read on time whose flags "
@@ -122,15 +117,15 @@ HELP = (
             "two builds can fail with no error: update the orchestrator first; an ingress that does not answer is not "
             "reported as another build",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint and its commit, paused invocations but not backing-off ones) and the canary "
+            "the endpoint and its commit, paused invocations but not backing-off ones) "
             "there, and the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
             "owner, however many PRs), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
             "machine.json's notify person, else this machine's) "
             "once per problem, again only once it has cleared and come back",
-            "the canary, poller lag and stuck PRs are a chief's to act on, so `--alert` files each once, with `cos "
-            "flag`, in a chief's inbox (the cos ledger's, `cos flag cos`, for the canary and the Poller, the task's "
-            "ledger's for a stuck PR), keyed canary:<sha7>:<verdict> (defect, load or unknown), poller-lag or "
+            "poller lag and stuck PRs are a chief's to act on, so `--alert` files each once, with `cos "
+            "flag`, in a chief's inbox (the cos ledger's, `cos flag cos`, for the Poller, the task's "
+            "ledger's for a stuck PR), keyed poller-lag or "
             "stuck:<hash of the PR and head>, instead of popping you up; a failed Restate admin read keeps the "
             "poller-lag, stuck and ci-blocked keys",
             "`--alert` writes only <state root>/.doctor-alerted.json, under a lock beside it, since "
@@ -142,12 +137,12 @@ HELP = (
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
         ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-failover|--auto-promises|--auto-canary|--auto-merge|--auto-chief-revive|"
+                    "--auto-failover|--auto-promises|--auto-merge|--auto-chief-revive|"
                     "--merge-repos <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
           "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] "
-          "[--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
+          "[--auto-merge on|off] [--auto-chief-revive on|off] "
           "[--merge-repos <owner>/<repo>,...|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
@@ -167,9 +162,6 @@ HELP = (
             "`cos watchdog --auto`, `cos failover --auto` and `cos promises --auto` here from its next minute, with "
             "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG, "
             "COS_AUTO_FAILOVER or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch",
-            "`--auto-canary off` (auto_canary), on the orchestrator, stops `cos serve`'s canary (`make test` on each "
-            "new cos main or release) the same way, from its next minute; COS_AUTO_CANARY at 1 or 0 overrides it "
-            "(README's Canary)",
             "`--auto-merge off` (auto_merge), on the orchestrator, stops `cos serve` running `cos merge-verified "
             "--auto` the same way, so a standing approval waits until it is on again or you run it; COS_AUTO_MERGE "
             "at 1 or 0 overrides it",
@@ -215,15 +207,12 @@ HELP = (
             "each minute after that first wait unless switched off, a switch read anew each minute (see "
             "`cos machine`; README's Revive on demand, Stale sessions, Lead watchdog, Account failover and Promise "
             "triggers)",
-            "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
-            "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
-            "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log (README's Canary)",
             "on the orchestrator also `cos merge-verified --auto` each minute unless switched off (see "
             "`cos merge-verified`)",
             "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
             "`cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
-            "deadline in seconds (900; the doctor's 2700, the canary's 5400) and the uptime at the pass, on a clock "
+            "deadline in seconds (900; the doctor's 2700) and the uptime at the pass, on a clock "
             "that stops in sleep and restarts at boot (macOS CLOCK_UPTIME_RAW, else CLOCK_MONOTONIC); "
             "`cos doctor` reports one late past its deadline",
             "exits 1 when any part stops, so launchd (com.0xjgv.cos) starts it again, at most every 10 s; launchd "
@@ -767,7 +756,7 @@ HELP = (
             "`bash -o pipefail -c \"<check>\"`, by default $LEDGER_AS's; "
             "refuses a done or dropped task, and a dirty worktree: commit first",
             "writes .cos/check/<sha>.log: sha, tree, command, host, start time, the output, then the exit and wall "
-            "seconds; for development and the canary: `cos evidence` reads `cos verify`'s record instead",
+            "seconds; for development: `cos evidence` reads `cos verify`'s record instead",
             "adds .cos/ to the repo's info/exclude; the log goes through a temp file, so a killed run writes none "
             "and leaves an earlier log at the SHA as it was",
             "exits with the check's exit, or 1 when the check moved HEAD or left the worktree dirty")),
@@ -1081,7 +1070,6 @@ ENV = """the environment cos reads
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
                           copies it into com.0xjgv.cos, whose host replies to the orchestrator's there
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
-  COS_SRC                 the cos source repo the canary clones (default ~/Code/cos)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
@@ -1652,81 +1640,6 @@ def _sweep_problems():
                      f"restart it with {KICK}"}
 
 
-def _canary():
-    """The canary's state (cos/canary.py) as (key, text, log), or None: its last pass for the installed cos failing
-    (canary:<sha7>:<verdict>, so a new verdict at one SHA is a new problem), else no main fetched for
-    canary.UNFETCHED_S (canary:unfetched, no log), else that pass passing (key None); none yet, or one for another
-    version, which the next pass replaces, says nothing."""
-    record = canary.result()
-    record = record if record and record.get("version") == __version__ else None
-    sha = str((record or {}).get("sha"))[:7]
-    if record and record.get("exit") != 0:
-        verdict, text = _canary_failure(record, sha)
-        return f"canary:{sha}:{verdict}", text, record.get("log")
-    if (unfetched := canary.unfetched()) and time.time() - unfetched[0] > canary.UNFETCHED_S:
-        since = time.strftime("%Y-%m-%d %H:%M", time.localtime(unfetched[0]))
-        return ("canary:unfetched", f"the canary has not fetched main from {canary.src()} since {since}: "
-                                    f"{unfetched[1]}", None)
-    return (None, f"canary: the installed cos check ({__version__}) passes on main @ {sha}", record.get("log")) \
-        if record else None
-
-
-def _canary_failure(record, sha):
-    """A failed pass's verdict and text, by its triage (canary.triage, each failed unit rerun alone up to
-    canary.RERUNS times): defect, a unit whose exits hold canary.RERUNS completed failing reruns, shown with the end of
-    its last; load, every one passing a rerun (a flake too); unknown, no triage (the pass's log), a unit with no
-    verdict, one that failed fewer reruns (an entry from before RERUNS, with no exits, too), or the check
-    interrupted."""
-    head, log = f"the installed cos check ({__version__}) fails on main @ {sha}", record.get("log")
-    reruns = [e for e in record.get("triage") or [] if isinstance(e, dict)]
-    alone = [e for e in reruns if isinstance(e.get("exits"), list) and len(e["exits"]) == canary.RERUNS
-             and all(isinstance(x, int) and x != 0 for x in e["exits"])]
-    passed = [e for e in reruns if e.get("exit") == 0]
-    left = [str(e.get("unit")) for e in reruns if e not in alone and e.get("exit") != 0]
-    if alone:
-        first = alone[0]
-        try:
-            tail = Path(first["log"]).read_text(errors="replace").splitlines()[-20:]
-        except (OSError, TypeError):
-            tail = []
-        return "defect", (
-            f"{head}: a defect: {', '.join(str(e.get('unit')) for e in alone)} "
-            f"fail{'s' if len(alone) == 1 else ''} run alone {canary.RERUNS} of {canary.RERUNS} times; reproduce it "
-            f"with `make test UNITS={first['unit']}` in a cos checkout at {sha} and fix it on main; its rerun's log "
-            f"{first['log']}, the pass's {log}; its rerun ends:" + "".join(f"\n  {line}" for line in tail))
-    if not reruns:
-        return "unknown", f"{head}; log {log}"
-    rerun = f"`rm {canary.home() / 'result.json'}` reruns the pass; log {log}"
-    try:
-        interrupted = bool(canary.INTERRUPTED.search(Path(log).read_text(errors="replace")))
-    except (OSError, TypeError):
-        interrupted = False
-    if left or interrupted:
-        was = "was" if len(left) == 1 else "were"
-        why = (f"{', '.join(left)} {was} not run alone to the end {canary.RERUNS} times" if left
-               else "the check was interrupted before it ran every unit")
-        return "unknown", (
-            f"{head}; {len(passed)} of its {len(reruns)} failed units {'passes' if len(passed) == 1 else 'pass'} "
-            f"run alone ({', '.join(str(e.get('unit')) for e in passed) or 'none'}), and {why}, so it may still be a "
-            f"defect; load {record.get('load')} on {os.cpu_count()} cores when the check started; {rerun}, and a unit "
-            f"that fails again run alone is the defect")
-    return "load", (
-        f"{head}, but load or a flake, not a defect: each of its {len(passed)} failed units passes run alone; "
-        f"load {record.get('load')} on {os.cpu_count()} cores when the check started, "
-        f"{', '.join(str(e.get('load')) for e in passed)} before each rerun; nothing to fix in cos: if it recurs, "
-        f"shed load (fewer leads or checks) on this machine; {rerun}")
-
-
-def _canary_problems():
-    """The canary's problem, filed for the cos ledger's chief: {key: ("cos", text, its log or None)}. `cos flag
-    cos` names the ledger cos or cos-cos; it refuses a repo two ledgers share, as the cos repo may be."""
-    found = _canary()
-    if not (found and found[0]):
-        return {}
-    key, text, log = found
-    return {key: ("cos", text, log if log and os.path.isfile(log) else None)}
-
-
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
     here, as (problems for a chief, problems for the human): {key: (flag target, text, None)} for the Poller behind
@@ -1780,7 +1693,7 @@ def _poller_lag(reads, now):
     if not late:
         return {}
     url, at = min(late.items(), key=lambda read: read[1])
-    load, cores = canary.load(), os.cpu_count() or 1
+    load, cores = _load(), os.cpu_count() or 1
     why = (f"the machine is overloaded (load {load} on {cores} cores): reads queue behind it; shed load (fewer "
            "leads or checks) first; reads still behind once load is under the cores are the Poller's: look for a paused "
            "or backing-off Poller invocation (`cos doctor`)" if load >= cores else "the Poller is not reading: look for a paused or "
@@ -1791,6 +1704,11 @@ def _poller_lag(reads, now):
         f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
         f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
         f"read {prstate.ago(now - at)} ago; {why}"), None)}
+
+
+def _load():
+    """This machine's load average over the last minute."""
+    return round(os.getloadavg()[0], 2)
 
 
 def _check_seconds(sha):
@@ -2033,7 +1951,7 @@ def doctor(args):
         routed, human = prs or ({}, {})
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
                        **_machine_problems(procs), **_sweep_problems(), **human},
-                      {**_canary_problems(), **routed} if orchestrator else {},
+                      routed,
                       ("poller-lag", "stuck:", "ci-blocked:") if prs is None else ())
     problems = []
 
@@ -2109,12 +2027,10 @@ def doctor(args):
     loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
              "auto_watchdog": "cos watchdog --auto", "auto_failover": "cos failover --auto",
              "auto_promises": "cos promises --auto",
-             **({"auto_canary": "the canary", "auto_merge": "cos merge-verified --auto"} if orchestrator else {})}
+             **({"auto_merge": "cos merge-verified --auto"} if orchestrator else {})}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)
         line(f"cos serve runs {what}: {'on' if on else 'off'} ({why})")
-    if orchestrator and (found := _canary()):
-        line(found[1], problem=bool(found[0]))
     rex = shutil.which("rex")
     line(f"rex: {rex}" if rex else "rex: not on PATH", problem=not rex)
     reason = Path.home() / ".reason/bin/reason-network"

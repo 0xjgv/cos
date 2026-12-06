@@ -3,9 +3,9 @@
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
 runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
 machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
-else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "auto_promises", "auto_canary" and
+else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "auto_promises" and
 "auto_merge": <off: `cos serve` stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`,
-`cos failover --auto`, `cos promises --auto`, the canary or `cos merge-verified --auto`; else on>, "auto_chief_revive":
+`cos failover --auto`, `cos promises --auto` or `cos merge-verified --auto`; else on>, "auto_chief_revive":
 <off: `cos revive --auto` reopens no dead chief; else on>, "merge_repos": <the repos, <owner>/<repo> comma-separated,
 whose PRs the human may approve to merge when verified and `cos merge-verified` merges (human.merge_repos), never a
 Corgea one, which a write refuses; off or null: none; a write that adds one passes human.not_human, one that removes
@@ -13,7 +13,7 @@ them does not>}, kept in <state root>/machine.json so the hooks and the host nam
 A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so the merge list
 check judges the file it replaces.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
 """
 import fcntl
 import json
@@ -28,13 +28,13 @@ from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
          "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] "
-         "[--auto-promises on|off] [--auto-canary on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
+         "[--auto-promises on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
          "[--merge-repos <owner>/<repo>,...|off]]")
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_failover",
-         "auto_promises", "auto_canary", "auto_merge", "auto_chief_revive", "merge_repos")
+         "auto_promises", "auto_merge", "auto_chief_revive", "merge_repos")
 CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
            "auto_watchdog": ("on", "off"), "auto_failover": ("on", "off"), "auto_promises": ("on", "off"),
-           "auto_canary": ("on", "off"), "auto_merge": ("on", "off"), "auto_chief_revive": ("on", "off")}
+           "auto_merge": ("on", "off"), "auto_chief_revive": ("on", "off")}
 
 
 def flag(key):
@@ -52,7 +52,7 @@ def valid(m):
 
 def read():
     """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
-    auto_watchdog, auto_failover, auto_promises, auto_canary, auto_merge, auto_chief_revive, merge_repos}, or None when
+    auto_watchdog, auto_failover, auto_promises, auto_merge, auto_chief_revive, merge_repos}, or None when
     it is missing or malformed."""
     try:
         m = json.loads(path().read_text())

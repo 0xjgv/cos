@@ -108,18 +108,6 @@ class SweepStampTests(unittest.TestCase):
         self.assertEqual(self.ran, [("doctor", "--alert")])
         self.assertEqual(self.stamp("doctor")[0], "2700")
 
-    def test_a_canary_pass_runs_unless_machine_json_switches_it_off_and_its_stamp_outlasts_a_pass(self):
-        for key in ("LEDGER_DIR", "COS_AUTO_CANARY"):
-            os.environ.pop(key, None)
-        for value, ran in ((None, 1), ("off", 0)):
-            with self.subTest(value=value), mock.patch.object(serve, "canary_pass") as canary_pass:
-                (self.state / "machine.json").write_text(json.dumps({"reason": "air", "auto_canary": value}))
-                serve.time.sleep.side_effect = [None, Stop]
-                with self.assertRaises(Stop):
-                    serve.canary()
-                self.assertEqual(canary_pass.call_count, ran)
-                self.assertEqual(self.stamp("canary")[0], "5400", "twice the wait plus the pass's limit")
-
     def test_each_loop_stamps_before_its_first_wait(self):
         """So a new cos serve's first doctor run reads its own stamps, not ones the last process left long ago."""
         for name, deadline, loop in (("doctor", "2700", serve.doctor),
@@ -161,7 +149,7 @@ class ServeTests(unittest.TestCase):
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
                                                          "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
-                                                         "COS_AUTO_FAILOVER", "COS_AUTO_CANARY", "COS_AUTO_PROMISES",
+                                                         "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES",
                                                          "COS_AUTO_MERGE")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
@@ -182,7 +170,8 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
-        # The canary's and the merger's stamps from when this machine was the orchestrator, which no loop here renews.
+        # Stamps no loop here renews: the canary's, from an older cos serve, and the merger's, from when this machine
+        # was the orchestrator.
         (self.dir / "state/.sweeps").mkdir(parents=True)
         for name in ("canary", "merge-verified"):
             (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
@@ -194,8 +183,7 @@ class ServeTests(unittest.TestCase):
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
         for name in ("canary", "merge-verified"):
-            self.assertFalse((self.dir / "state/.sweeps" / name).exists(),
-                             f"{name} runs only on the orchestrator, and its old stamp goes")
+            self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
         proc = self.spawn("--host-only")
@@ -214,7 +202,7 @@ class ServeTests(unittest.TestCase):
 
     def test_the_orchestrator_also_runs_the_endpoint(self):
         log = self.dir / "ran.log"
-        want = ["canary", "doctor --alert", "endpoint 19080", "failover --auto", "merge-verified --auto",
+        want = ["doctor --alert", "endpoint 19080", "failover --auto", "merge-verified --auto",
                 "promises --auto", "revive --auto", "watchdog --auto"]
         code = f"""import sys, threading, time, types
 from pathlib import Path
@@ -233,15 +221,18 @@ app = types.ModuleType("cos.durable.app")
 app.serve = endpoint
 sys.modules["cos.durable.app"] = app
 serve.cos, serve.DOCTOR_FIRST_S = run, 0
-serve.canary_pass = lambda: run("canary")
 teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
         self.env["COS_AUTO_RESTART"] = "0"
+        # The canary's stamp, from an older cos serve, which no loop here renews.
+        (self.dir / "state/.sweeps").mkdir(parents=True)
+        (self.dir / "state/.sweeps/canary").write_text("5400 0\n")
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()), want)
+        self.assertFalse((self.dir / "state/.sweeps/canary").exists(), "the canary's old stamp goes")
 
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
         listening = lambda: {"listen --as teammates", "listen --as cos-actions"} <= {" ".join(c.split()[:3])

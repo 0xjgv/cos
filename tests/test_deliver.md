@@ -69,7 +69,6 @@ and `cos machine --write --orchestrator <person>`,
 `--auto-watchdog on|off`,
 `--auto-failover on|off`,
 `--auto-promises on|off`,
-`--auto-canary on|off`,
 `--auto-merge on|off`,
 `--auto-chief-revive on|off` and `--merge-repos <owner>/<repo>,...|off` (the one value that may hold a `/`; none or a leading `-` refused) recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
@@ -79,7 +78,6 @@ bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-watchdog` with no value or `0`;
 `--auto-failover no`;
 `--auto-promises` with no value or `1`;
-`--auto-canary` with no value or `1`;
 `--auto-merge yes`;
 `--auto-chief-revive` with no value or `yes`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;

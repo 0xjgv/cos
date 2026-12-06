@@ -71,7 +71,7 @@ def units(env, root=ROOT):
 
 def slot():
     """The fd of a free one of the machine's slots, one per core, locked until it closes (or this process dies);
-    None while every runner's units hold them all. They live under HOME, which every lead and the canary share and
+    None while every runner's units hold them all. They live under HOME, which every lead shares and
     a runner inside a unit, with that unit's temp HOME, does not."""
     slots = Path.home() / ".cache" / "cos-test-slots"
     slots.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,7 @@ def slot():
 
 
 def run(todo, jobs, done, env):
-    """Units stay in this process's group, so the canary's group kill ends them; an interrupt ends them here."""
+    """Units stay in this process's group, so `cos verify`'s group kill ends them; an interrupt ends them here."""
     running = []
     try:
         while todo or running:

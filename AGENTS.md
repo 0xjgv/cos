@@ -35,9 +35,7 @@ and `cos teammate host` imports `deliver.py` (its deliver action, which imports 
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
-`cos doctor --alert`,
-`cos revive --auto`,
-and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's main);
+`cos doctor --alert` and `cos revive --auto`;
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
@@ -56,7 +54,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   and `REASON_NETWORK` to a path that does not exist,
   so a test that forgets its Reason stub sends nothing and never pops up the human.
   A variable a test needs goes in `PASSED` or `JUNK`, never through the runner's environment.
-  Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where the canary and every lead meet): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
+  Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where every lead meets): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
   Both set `COS_REQUIRE_DURABLE=1`, so a durable test that would skip there (`tests/durable_harness.py`'s `skip_reason()`) fails instead; a local `make test` without `restate-server` still skips them.
@@ -77,7 +75,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   and never let a test call the real `launchctl` or write `/Library/LaunchDaemons` (stub `launchctl` and patch `cli.LAUNCH_DAEMONS`, as `tests/test_cli.py` does): the `PR` and `Owner` objects there wake real sessions,
   leads included,
   and re-request reviewers on real PRs.
-  `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the canary, the Poller's lag, a stuck PR) as inbox items with `cos flag`.
+  `cos board`, `cos pr` and `cos doctor` are read-only on GitHub and the ledger (`cos board --live` writes nothing either); `cos doctor --alert` alone writes, filing the faults a chief owns (the Poller's lag, a stuck PR) as inbox items with `cos flag`.
   `cos board --delta` writes one file, its conversation's cursor under the ledger dir (`<ledger>/board-cursor/<hash>.json`), and nothing else.
 - A probe or live proof you run by hand inherits your session's environment, and a lead's names its real ledger (`LEDGER_DIR`, `LEDGER_AS`), so a script that runs `claim.py` or `cos chief` writes there.
   Point its `LEDGER_DIR` at a ledger and its `COS_STATE` at a state root,

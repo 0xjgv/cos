@@ -9,7 +9,6 @@ from pathlib import Path
 from . import teammate
 from .bin import ingress
 from .bin import profiles
-from .canary import TIMEOUT_S as CANARY_TIMEOUT_S, run as canary_pass
 
 USAGE = "usage: cos serve [--host-only]"
 DOCTOR_S = 900
@@ -64,8 +63,8 @@ def machine():
 
 
 def supervised(key, env=os.environ):
-    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover, auto_promises,
-    auto_canary or auto_merge, and why: COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
+    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover, auto_promises or
+    auto_merge, and why: COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -83,23 +82,6 @@ def supervise(key, *args):
             cos(*args)
         stamp(args[0], SWEEP_DEADLINE_S)
         time.sleep(REVIVE_S)
-
-
-def canary():
-    """Run a canary pass (cos/canary.py) every DOCTOR_S on the orchestrator while `supervised("auto_canary")` says on.
-    Its stamp's deadline outlasts the wait and the longest pass with a wait to spare; a write the pass cannot make
-    costs it one line."""
-    deadline = 2 * DOCTOR_S + CANARY_TIMEOUT_S
-    stamp("canary", deadline)
-    time.sleep(DOCTOR_FIRST_S)
-    while True:
-        if supervised("auto_canary")[0]:
-            try:
-                canary_pass()
-            except OSError as e:
-                print(f"cos serve: canary: {e}", file=sys.stderr, flush=True)
-        stamp("canary", deadline)
-        time.sleep(DOCTOR_S)
 
 
 def keep(name, target):
@@ -126,10 +108,10 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
-    if args:
-        # A machine that was the orchestrator keeps the canary's and the merger's stamps, which no loop here renews.
-        for name in ("canary", "merge-verified"):
-            (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
+    # Stamps no loop here renews: the canary's, a loop older cos serves ran on the orchestrator, and on a machine that
+    # was the orchestrator, the merger's.
+    for name in ("canary", *(["merge-verified"] if args else [])):
+        (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started
@@ -143,8 +125,6 @@ def main(args):
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
     if args:
         threading.Event().wait()
-    # `cos machine --write --auto-canary off` stops it: each new main or release runs `make test` for minutes.
-    keep("canary", canary)
     # Orchestrator only: `cos machine --write --auto-merge off` stops it.
     keep("merge-verified", lambda: supervise("auto_merge", "merge-verified", "--auto"))
     from .durable.app import serve

@@ -1788,7 +1788,7 @@ and lapses on a failed one or one of another command,
 and `cos queue` lists a ready PR at such a head as stalled,
 `not verified at <sha7>: <why>`,
 so the chief never asks it.
-`cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development and the canary; nothing reads that log as evidence.
+`cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
 the record is a file the lead's own Unix user can write, so a lead that forges one on purpose passes;
@@ -1838,45 +1838,12 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 `after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering only a standing approval ([The asker](#the-asker)); it does not park a lead.
 A task without a PR must be marked done by its owner after verifying the result.
 
-## Canary
-
-`cos serve` on the orchestrator runs the installed `cos check` contract, `make test` as a lead's check runs it, on the cos repo's main every 15 minutes, once per installed cos version and main SHA, so a release or a main that breaks a lead's check shows before a lead hits it.
-It keeps its own clone of `$COS_SRC` (default `~/Code/cos`, which it never writes in) in `<state root>/.canary/repo`,
-fetches `main` from that repo's `origin`,
-checks it out detached and clean (`git clean -ffdx`),
-makes a fresh ledger in `.canary/ledger` with one task,
-`canary` (`check=make test`, its worktree the clone),
-and runs the installed `cos check canary`,
-all within an hour with its reruns.
-A failed test is not by itself a defect, so a failed check is triaged: each unit its log's last `FAILED:` line names (`scripts/test.py`'s) is rerun alone, one after another, through `make test UNITS=<unit>` in the clone, so `make test`'s environment applies;
-each up to 3 times, stopping at its first pass;
-a name that is not a unit's never reaches make, and a unit with no time left in the pass is not rerun.
-`.canary/result.json` records `{version, sha, exit, log, at, load, triage}`.
-`load` is the 1-minute load average when the check started,
-and `triage` holds `{unit, load, exit, exits, log}` per failed unit: the load before its first rerun,
-each rerun's exit in `exits` (null for a rerun that did not run its unit to the end: interrupted, or killed before scripts/test.py's `1 units, ` summary),
-`exit` 0 when a rerun passed or the failing exit when all 3 ran and failed (else null),
-and every rerun's output in `.canary/logs/<version>-<sha7>.<unit>.log` (all null and `exits` empty for a unit not rerun).
-`.canary/logs/<version>-<sha7>.log` holds what `cos check` printed and the check's own log; a setup step that fails is recorded the same way with its output, and a failed fetch records no result.
-A clone or fetch that fails writes its line to `.canary/unfetched` unless that file exists, so its mtime is the first failure, and a fetch removes it; `cos doctor` reports it once it is an hour old.
-Each command a pass runs, `cos check` included, runs in its own process group, whose id and the pass's end are in `.canary/running` while it runs;
-a `cos serve` restart mid-pass leaves the group running and the file behind, and each pass after skips, with one line, while that group lives, until a pass past that end kills the group and runs.
-A version and SHA the record holds runs no more, passed or failed; delete `result.json` to run it again.
-`cos doctor` on the orchestrator prints the last pass for the installed version.
-A failure is a problem keyed `canary:<sha7>:<verdict>` that says what the triage found, so its reader need not open the log: a unit that fails alone 3 of 3 times is a defect (`defect`), named with the `make test UNITS=<unit>` line that reproduces it, its log and the last 20 lines of its output;
-every unit passing one rerun alone is load or a flake (`load`), not a defect, with the pass's load, the cores, each rerun's load and the `rm` line that reruns the pass;
-a unit with no verdict (not rerun, or no rerun passing and one not run to the end), or a check interrupted before it ran every unit, leaves it open (`unknown`), and so does a failure with no `FAILED:` line, which names its log.
-A new verdict at the same SHA is a new key, so a pass rerun with `rm` that turns load into a defect is filed again.
-`--alert` files it once for the cos ledger's chief, as Stuck PRs and a late Poller says, with `cos flag cos` and the pass's log as evidence; no main fetched for an hour is filed the same way, keyed `canary:unfetched`.
-`cos machine --write --auto-canary off`, or `COS_AUTO_CANARY=0` in `cos serve`'s environment, stops it.
-
 ## Files
 
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `ack`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
-| `cos/serve.py` | `cos serve`: the endpoint, the host, the doctor and the canary as threads of the one process launchd keeps alive |
-| `cos/canary.py` | The canary `cos serve` runs on the orchestrator: the installed `cos check` on the cos repo's main, each failed unit rerun alone, and the record `cos doctor` reads |
+| `cos/serve.py` | `cos serve`: the endpoint, the host and the doctor as threads of the one process launchd keeps alive |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its subscribe, wake order, report, failover, session, ack and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
 | `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue`, `cos merge-verified` and `cos doctor` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
