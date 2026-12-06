@@ -51,6 +51,7 @@ under its ledger's `chief.reopen.lock`,
 so failover types nothing into any pane,
 and its pane is read only in that session,
 from the one live process `chief.json` records in that session,
+none adopted beside one `ps` cannot read or one recorded with no start,
 on its new account and registered there with its conversation,
 while that process is its pane's foreground.
 Each line `restart.type_command` types (`cos restart-stale`'s `/exit` and `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it,
@@ -199,7 +200,7 @@ a copy made entirely within the `account=` write, after an earlier copy's branch
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
 a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account,
 in the Rex session its launch named,
-or two there (one `ps` cannot read counting),
+or two there (one `ps` cannot read, or recorded with no start, counting),
 whose process Claude Code there never registers with its conversation,
 or whose launch reply Rex lost,
 has no pane cos reads and stays pending until its day's pop-up;

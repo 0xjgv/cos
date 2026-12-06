@@ -257,6 +257,7 @@ the pass fails,
 saying `cos chief` did not bring it back,
 and it stays pending with no pane.
 Nor is one ps cannot read beside a second chief process `chief.json` records joined there, idle with its conversation: neither that pass nor the next says moved, and it stays pending with no pane.
+Nor is one `chief.json` records with no start, as `cos chief` records one when its own ps fails, beside such a joined process, once ps reads it running: neither the pass while ps cannot read it nor the next says moved, no ask is filed, and it stays pending with no pane.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.

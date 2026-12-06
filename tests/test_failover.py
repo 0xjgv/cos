@@ -2126,6 +2126,22 @@ class Copy(World):
         self.assertNotIn("moved", out + again)
         self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
 
+    def test_a_chief_joined_beside_one_ps_reads_running_that_chief_json_records_with_no_start_is_never_adopted(self):
+        old = self.chief()
+
+        def unseen(new):  # ps cannot read the one cos reopened yet, and cos chief recorded it with no start
+            new.start = None
+            rec = json.loads((self.ledger / "chief.json").read_text())
+            rec["procs"][0]["start"] = ""
+            (self.ledger / "chief.json").write_text(json.dumps(rec))
+        self.joined(unseen)
+        _, out = self.run_main("--auto")
+        self.now_on("chief").start = "s"  # ps reads it running now
+        _, again = self.run_main("--auto")
+        self.assertNotIn("moved", out + again)
+        self.assertEqual(self.ledger_calls(), [], "no ask filed")
+        self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
+
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)
         self.run_main("--auto")

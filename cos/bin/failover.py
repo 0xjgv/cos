@@ -160,7 +160,8 @@ copy unseen would also adopt a /resume of the earlier one. branch assumes Claude
 uuid, as the test model's copy does: a copy that drops it is moved with its task and PR left on the conversation moved.
 So is one whose transcript, when cos reads it, ends on a whole line before the cap record. A reopened chief whose cos
 chief never records a live process for its conversation in chief.json, on the account it moved to and in the Rex session
-the launch's reply named, or two there (one ps cannot read counting), whose process Claude Code there never registers
+the launch's reply named, or two there (one ps cannot read, or recorded with no start, counting), whose process Claude
+Code there never registers
 with that conversation, or whose launch reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does
 a chief the human brings up by hand after Rex refused its rex new: cos has no Rex session to read it in, so its copy
 dialog gets no ask. An ask whose ledger ask committed but whose reply was lost, retried once its task names another PR:
@@ -1623,7 +1624,9 @@ def chief_pane(sid, p):
     only while that process is in front, and its first screen only after its registry named the conversation moved;
     None until then, so a chief started meanwhile on another account or in another Rex session, one that runs another
     conversation, or one of two live in that session (one joined there, say), is never read as the one cos reopened. A
-    recorded process ps cannot read may run, so it counts as one there: none is adopted beside it until ps reads it."""
+    recorded process ps cannot read, or one ps reads running that chief.json records with no start (cos chief records ""
+    when its own ps fails), may run as the one recorded, so it counts as one there: none is adopted beside it, nor it,
+    until ps reads it against a recorded start."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1632,11 +1635,13 @@ def chief_pane(sid, p):
         return None
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
-    procs = []  # each recorded process that may run, with what ps reads for it: its start, or None
+    procs = []  # each recorded process that may run, with its start once ps reads it as the one recorded, else None
     for x in rec.get("procs") or []:
         if isinstance(x, dict) and x.get("pane"):
-            ps = identities.lstart(x.get("pid"))
-            if ps is None or x.get("start") and ps == str(x["start"]):
+            ps, start = identities.lstart(x.get("pid")), str(x.get("start") or "")
+            if ps is None or ps and not start:  # ps cannot read it, or no start recorded tells which process runs
+                procs.append((x, None))
+            elif ps == start:
                 procs.append((x, ps))
     try:
         mine = [(x, ps) for x, ps in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
