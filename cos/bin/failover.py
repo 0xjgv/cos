@@ -1642,7 +1642,8 @@ def reopen(s, stop_it, text, p, pending, save, say, stuck):
 def chief_pane(sid, p):
     """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
     chief.json records, while that names sid, in the Rex session cos reopened it in (p["session"], as Rex's reply to the
-    launch names it, its blocks read in one inspection of it), as cos chief records itself before it becomes Claude
+    launch names it, its blocks read in one inspection of it, which decides nothing while its windows, their layers or
+    their blocks are no lists of objects or a block has no id), as cos chief records itself before it becomes Claude
     Code, once that process is on p["to"] and Claude Code there registers it with sid, with that process pinned (p's pid
     and start), so landing reads its screen only while that process is in front, and its first screen only after its
     registry named the conversation moved; None until then, so a chief started meanwhile on another account or in
@@ -1664,8 +1665,12 @@ def chief_pane(sid, p):
         there = leadpane.view(p["session"]) or {}  # read once: a process recorded in a block outside it never counts
     except leadpane.Error:
         return None
-    blocks = {b.get("block_id") for w in there.get("windows", []) for layer in w.get("layers", [])
-              for b in layer.get("blocks", [])}
+    try:  # windows, layers and blocks lists of objects, each block with its id, or the read decides nothing
+        blocks = {b["block_id"] for w in there["windows"] for layer in w["layers"] for b in layer["blocks"]}
+    except (KeyError, TypeError):
+        return None
+    if not all(isinstance(b, str) for b in blocks):
+        return None
     mine = []  # each process recorded there that may run, and whether ps proves it the one recorded
     for x in rec.get("procs") or []:
         if isinstance(x, dict) and x.get("pane") in blocks:

@@ -287,6 +287,7 @@ saying `cos chief` did not bring it back,
 and it stays pending with no pane.
 Nor is one ps cannot read beside a second chief process `chief.json` records joined there, idle with its conversation: neither that pass nor the next says moved, and it stays pending with no pane.
 Nor is one `chief.json` records with no start, as `cos chief` records one when its own ps fails, beside such a joined process, once ps reads it running: neither the pass while ps cannot read it nor the next says moved, no ask is filed, and it stays pending with no pane.
+A chief reopened on its copy dialog whose Rex session's inspection lists no layers raises nothing on two passes and stays pending with no pane, while a lead moved in the same pass gets its ask, #41; once the inspection lists its blocks, the next pass asks the human about the chief, #42.
 A process `chief.json` records with no start in the reopened chief's own block that ps reads gone holds nothing back: the reopened chief is adopted, its pid and start pinned, and the pass asks the human about its copy dialog.
 A process `chief.json` also records, live, in a block outside the Rex session the chief was reopened in, whose block Rex fails to read, holds nothing back: the reopened chief is adopted in that session, its pane recorded pending, and the pass asks the human about its copy dialog.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.

@@ -2321,6 +2321,24 @@ class Copy(World):
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
         self.assertEqual([self.state_file()["pending"][old.sid][k] for k in ("pid", "start")], [1109, "s"])
 
+    def test_an_incomplete_inspection_of_a_reopened_chief_s_rex_session_keeps_it_pending_and_the_pass_goes_on(self):
+        self.lead(1)
+        old = self.chief()
+        rex = self.rex
+
+        def incomplete(*args, **kwargs):  # Rex's inspection of the session it reopened the chief in lists no layers
+            if args[:3] == ("session", "inspect", "session:new"):
+                return {"session_id": "session:new", "windows": [{"layers": None}]}
+            return rex(*args, **kwargs)
+        with mock.patch.object(leadpane, "rex", incomplete):
+            _, first = self.run_main("--auto")
+            _, second = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", first)
+        self.assertNotIn("cos-x chief: waits on", first + second)
+        self.assertIsNone(self.state_file()["pending"][old.sid]["pane"])
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #42)", out)
+
     def test_a_chief_recorded_outside_the_rex_session_it_was_reopened_in_holds_back_nothing_though_rex_fails_on_it(
             self):
         old = self.chief()
