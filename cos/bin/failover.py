@@ -166,25 +166,25 @@ copy unseen would also adopt a /resume of the earlier one. branch assumes Claude
 uuid, as the test model's copy does: a copy that drops it is moved with its task and PR left on the conversation moved.
 So is one whose transcript, when cos reads it, ends on a whole line before the cap record. A reopened chief whose cos
 chief never records a live process for its conversation in chief.json, on the account it moved to and in the Rex session
-the launch's reply named, or two there (one ps cannot read, or recorded with no start, counting), whose process Claude
-Code there never registers
-with that conversation, or whose launch reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does
-a chief the human brings up by hand after Rex refused its rex new: cos has no Rex session to read it in, so its copy
-dialog gets no ask. An ask whose ledger ask committed but whose reply was lost, retried once its task names another PR:
-the ledger hands back the first ask, naming the first PR, and the human's copy pop-up names the later one. A cap record
-with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until
-PENDING_S; and two moves of one session on cap records with no uuid share one failover: line key, so the second line is
-never said. A session whose end no strong evidence shows within EXIT_S of its SIGTERM is never stopped again for that
-cap: the human gets one pop-up, and a lead or chief that ended later is resumed by cos revive --auto on the account it
-hit and moves on its next cap there, while an asker that ended later gets a fresh asker from cos revive --auto on the
-next account not capped. A read of a SIGTERM's end (ps, Rex) still running when EXIT_S is up holds the pass, and its
-lock, until it answers, and that answer counts for nothing. A lead's old pane Rex still has once its process ended is
-never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets the pop-up naming it
-with the line to run once it is closed, a resume rex-agents read as live by that pane alone included, and no pass takes
-that pane for the one it resumed in. A program that takes over a lead's husk pane between cos's husk read and its close
-inside rex-agents' placement is closed with it, as cos revive --auto closes a husk (effects.resume_placed); passing no
-pane would fail every move whose old pane Rex left a husk. Text typed into a capped session's prompt between cos's
-last read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
+the launch's reply named, or two there (one ps cannot read, or one that runs recorded with no start, counting), whose
+process Claude Code there never registers with that conversation, or whose launch reply Rex lost, has no pane cos reads:
+it stays pending until PENDING_S. So does a chief the human brings up by hand after Rex refused its rex new: cos has no
+Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger ask committed but whose reply was lost,
+retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's copy
+pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
+confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
+one failover: line key, so the second line is never said. A session whose end no strong evidence shows within EXIT_S of
+its SIGTERM is never stopped again for that cap: the human gets one pop-up, and a lead or chief that ended later is
+resumed by cos revive --auto on the account it hit and moves on its next cap there, while an asker that ended later gets
+a fresh asker from cos revive --auto on the next account not capped. A read of a SIGTERM's end (ps, Rex) still running
+when EXIT_S is up holds the pass, and its lock, until it answers, and that answer counts for nothing. A lead's old pane
+Rex still has once its process ended is never closed: rex-agents refuses the resume while it carries the lead's label,
+so the human gets the pop-up naming it with the line to run once it is closed, a resume rex-agents read as live by that
+pane alone included, and no pass takes that pane for the one it resumed in. A program that takes over a lead's husk pane
+between cos's husk read and its close inside rex-agents' placement is closed with it, as cos revive --auto closes a husk
+(effects.resume_placed); passing no pane would fail every move whose old pane Rex left a husk. Text typed into a capped
+session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the resumed one's
+prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1635,10 +1635,12 @@ def chief_pane(sid, p):
     and start), so landing reads its screen only while that process is in front, and its first screen only after its
     registry named the conversation moved; None until then, so a chief started meanwhile on another account or in
     another Rex session, one that runs another conversation, or one of two live in that session (one joined there, say),
-    is never read as the one cos reopened. A recorded process ps cannot read, or one ps reads running that chief.json
-    records with no start (cos chief records "" when its own ps fails), may run as the one recorded, so it counts as one
-    there: none is adopted beside it, nor it, until ps reads it against a recorded start."""
-    if p["pane"] or not p["session"]:
+    is never read as the one cos reopened. Each recorded process is read as cos chief's own check reads it
+    (identities.recorded_proc): one ps reads gone drops out, whatever start chief.json records; one ps cannot read, or
+    one ps reads running that chief.json records with no start (cos chief records "" when its own ps fails), may run as
+    the one recorded, so it counts as one there: none is adopted beside it, nor it, until ps reads it against a recorded
+    start, the one proof of its identity."""
+    if p["start"] or not p["session"]:
         return p["pane"]
     try:
         rec = json.loads((Path(p["ledger"]) / "chief.json").read_text())
@@ -1652,15 +1654,13 @@ def chief_pane(sid, p):
         return None
     blocks = {b.get("block_id") for w in there.get("windows", []) for layer in w.get("layers", [])
               for b in layer.get("blocks", [])}
-    mine = []  # each process recorded there that may run, and its start once ps reads it as that one, else None
+    mine = []  # each process recorded there that may run, and whether ps proves it the one recorded
     for x in rec.get("procs") or []:
         if isinstance(x, dict) and x.get("pane") in blocks:
-            ps, start = identities.lstart(x.get("pid")), str(x.get("start") or "")
-            if ps is None or ps and not start:  # ps cannot read it, or no start recorded tells which process runs
-                mine.append((x, None))
-            elif ps == start:
-                mine.append((x, ps))
-    if len(mine) != 1 or mine[0][1] is None:  # the one process in that session that may run, ps reading it running
+            seen = identities.recorded_proc(x.get("pid"), str(x.get("start") or ""))
+            if seen != "gone":
+                mine.append((x, seen == "same"))
+    if len(mine) != 1 or not mine[0][1]:  # the one process in that session that may run, ps reading it as recorded
         return None
     x = mine[0][0]
     reg = restart.registry(x["pid"], str(home(p["to"]))) or {}

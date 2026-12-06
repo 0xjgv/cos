@@ -23,6 +23,7 @@ One chief per ledger, with Reason's `who` stubbed and the chief's process real (
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
 a program in an exited chief's old pane does not block;
+a check beside a live recorded process keeps a second one that runs (the test's parent pid) recorded with no start, as when its `cos chief`'s own `ps` failed: the chief is refused and `chief.json` keeps both;
 `ps` failing warns and starts, leaving the record and without naming the override;
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;

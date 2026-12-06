@@ -311,7 +311,9 @@ HELP = (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset), LEDGER_AS=driver "
             "and COS_ROLE=chief for its session",
             "one chief per ledger: <ledger>/chief.json records the chief's processes (pid and start time), "
-            "conversation, Rex pane, directory and its own flags; a second is refused while that process runs, "
+            "conversation, Rex pane, directory and its own flags; a second is refused while that process runs (one "
+            "recorded with no start, when its cos chief's own ps failed, counts as running while ps reads its pid "
+            "running, and no check prunes it), "
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
@@ -1174,7 +1176,7 @@ HELP = (
             "not follow it; a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, "
             "or one read while it ends on a whole line before that record -> moved, its task and PR left behind; a "
             "reopened chief whose cos chief records no live process for it in chief.json on its new account in the Rex "
-            "session its launch named, or two there (one ps cannot read, or recorded with no start, counting), whose "
+            "session its launch named, or two there (one ps cannot read, or one that runs recorded with no start, counting), whose "
             "process Claude Code there "
             "never registers with its conversation, or whose launch reply Rex lost -> no pane read, pending until its "
             "day's pop-up; a chief brought up by hand after Rex refused its rex new -> not adopted, its copy dialog "

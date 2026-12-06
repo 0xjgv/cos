@@ -1900,7 +1900,9 @@ so neither a chief restarted meanwhile elsewhere nor a second one joined in that
 and a process `chief.json` records there that `ps` cannot read,
 or one `ps` reads running that `chief.json` records with no start (`cos chief` records none when its own `ps` fails),
 counts as one that may run,
-so neither it nor one beside it is adopted until `ps` reads it against a recorded start;
+so neither it nor one beside it is adopted until `ps` reads it against a recorded start,
+while one `ps` reads gone drops out whatever start `chief.json` records;
+`cos chief`'s own check reads each recorded process the same way (`identities.recorded_proc`), so it never prunes one that runs with no start recorded;
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
@@ -1956,7 +1958,7 @@ Known limits, each its trigger and what you see:
 - A reopened chief whose `cos chief` never records a live process for its conversation in `chief.json` on its new account,
   in the Rex session its launch named,
   one beside which `chief.json` records a second live process in that session,
-  or one `ps` cannot read or that is recorded with no start,
+  or one `ps` cannot read or that runs recorded with no start,
   whose process Claude Code there never registers with that conversation,
   or whose launch reply Rex lost: cos has no pane to read,
   so it stays pending until the day's pop-up.

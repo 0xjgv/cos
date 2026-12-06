@@ -2210,6 +2210,22 @@ class Copy(World):
         self.assertEqual(self.ledger_calls(), [], "no ask filed")
         self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
 
+    def test_a_process_chief_json_records_with_no_start_that_ps_reads_gone_holds_back_nothing_beside_the_one_reopened(
+            self):
+        old = self.chief()
+        back = self.back
+
+        def ended(account):  # chief.json also records, in that pane, an earlier process with no start that ended
+            new = back(account)
+            rec = json.loads((self.ledger / "chief.json").read_text())
+            proc = {"pid": 4242, "start": "", "pane": new.pane["block"], "session": None, "config": account}
+            (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[proc] + rec["procs"])))
+            return new
+        self.back = ended
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual([self.state_file()["pending"][old.sid][k] for k in ("pid", "start")], [1109, "s"])
+
     def test_a_chief_recorded_outside_the_rex_session_it_was_reopened_in_holds_back_nothing_though_rex_fails_on_it(
             self):
         old = self.chief()

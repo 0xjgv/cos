@@ -170,6 +170,19 @@ def lstart(pid, timeout=None):
     return done.stdout.strip() if done.returncode == 0 else "" if done.returncode == 1 and not done.stdout else None
 
 
+def recorded_proc(pid, start, timeout=None):
+    """How ps reads a process a record names by pid and start (chief.json's): "same" when ps reads pid with that start,
+    the one proof it is that process; "unresolved" when a process runs as pid and the record holds no start (its
+    writer's own ps failed), so nothing tells whether it is that one; "gone" when no process runs as pid, or one with
+    another start (the pid reused); None when ps cannot be read."""
+    ps = lstart(pid, timeout)
+    if ps is None:
+        return None
+    if ps and not start:
+        return "unresolved"
+    return "same" if ps and ps == start else "gone"
+
+
 def current_ledger():
     if ledger := os.environ.get("LEDGER_DIR"):
         return ledger
