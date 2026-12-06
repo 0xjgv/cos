@@ -1294,8 +1294,8 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     registry entry for its pid gone, its pane ready (exited: its shell, or a lead's closed by Rex), or ps reading its
     pid gone or another process's start (a ps that cannot be read, or a registry cos cannot look in, tells nothing); ps
     reading that process still there outweighs the rest, so a registry entry gone or a pane missing from a listing then
-    shows nothing. None once one shows it, its
-    conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
+    shows nothing. ps and the rex-agents listing are each given no more time than is left of that window, and a read
+    that answers after it shows nothing. None once one shows it, its conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
     one, so cos revive --auto leaves it to this move, as after /exit; and its PRs told it went offline as that hook
     tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
     and no process that runs has that conversation (live), else a wake it holds waits out its acknowledgement, as after
@@ -1318,9 +1318,11 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         say(f"waits: no SIGTERM went: {why}")
         return True
     own = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
+    end = restart.now() + restart.EXIT_S
+    left = lambda: max(0.0, end - restart.now())
 
     def ended():  # what shows it ended: its own registry entry gone or ps ("own"), else its pane alone ("pane")
-        ps = identities.lstart(pid)
+        ps = identities.lstart(pid, timeout=left())
         if ps == start:  # it runs, whatever else shows
             return None
         if ps is not None:
@@ -1330,8 +1332,12 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
                 return "own"
         except OSError:  # an entry cos cannot look up shows nothing; its pane still may
             pass
-        return "pane" if exited(s) else None
-    how = restart.until(ended, restart.EXIT_S)
+        return "pane" if exited(s, left()) else None
+
+    def by_end():  # what ended() shows, unless it answers after end: then nothing
+        how = ended()
+        return how if restart.now() <= end else None
+    how = restart.until(by_end, restart.EXIT_S)
     if not how:
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
         say(f"failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM")
@@ -1372,13 +1378,14 @@ def live(sid):
     return None
 
 
-def exited(s):
+def exited(s, timeout=None):
     """Whether the session's pane is ready for its next step once it ended: a shell, or for a lead closed by Rex,
-    which closes a rex-agents worker's pane with its process: rex-agents lists it no more and Rex itself finds no such
-    block, since one listing can miss a pane Rex still has."""
+    which closes a rex-agents worker's pane with its process: rex-agents, read within timeout (effects.live_workers'
+    default for None), lists it no more and Rex itself finds no such block, since one listing can miss a pane Rex still
+    has."""
     if effects.husk(s["pane"]):
         return True
-    live = effects.live_workers() if s["kind"] == "lead" else None
+    live = effects.live_workers(timeout=timeout) if s["kind"] == "lead" else None
     if live is None or any(w["block"] == s["pane"]["block"] for w in live):
         return False
     try:

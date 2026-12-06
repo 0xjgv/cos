@@ -391,9 +391,8 @@ class World(unittest.TestCase):
             mock.patch.object(restart, "vt", lambda p: pane(p).screen() if pane(p) else ""),
             mock.patch.object(restart, "rex_send", lambda p, text: pane(p).send(text)),
             mock.patch.object(restart, "rex_key", lambda p, key: pane(p).key(key)),
-            mock.patch.object(identities, "lstart", lambda pid: next((c.start for c in self.claudes
-                                                                  if c.pid == pid and c.state == "claude"),
-                                                                 self.reused.get(pid, ""))),
+            mock.patch.object(identities, "lstart", lambda pid, timeout=None: next(
+                (c.start for c in self.claudes if c.pid == pid and c.state == "claude"), self.reused.get(pid, ""))),
             mock.patch.object(effects, "husk", lambda p: (lambda c: None if c is None else c.state == "shell")(pane(p))),
             mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: [
                 c.pane for c in self.claudes if c.kind == "lead" and c.state != "gone" and c.listed]),
@@ -1260,6 +1259,37 @@ class Leads(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists())
         self.assertIn("lead-1: its PRs are not told it went offline: only its pane shows it ended", out)
+
+    def test_an_end_whose_read_answers_after_the_exit_window_shows_nothing_and_each_read_asks_only_the_time_left(self):
+        c = self.lead(1)
+        signalled, reads = [], []
+
+        def term():  # Rex closes its pane, ps reads nothing for its pid, and its registry entry stays
+            c.keys.append(("signal", "SIGTERM"))
+            c.state, self.reused[c.pid] = "gone", None
+            signalled.append((self.t, len(reads)))
+        c.term = term
+        rex, listed, ps = self.rex, effects.live_workers, identities.lstart
+
+        def slow(*args, **kwargs):  # Rex answers an inspect 40 s late
+            if args[:2] == ("session", "inspect"):
+                self.t += 40
+            return rex(*args, **kwargs)
+
+        def timed(read):  # read, noting when it was asked and the time it was given
+            def call(*args, timeout=None, **kwargs):
+                reads.append((self.t, timeout))
+                return read(*args, timeout=timeout, **kwargs)
+            return call
+        with mock.patch.object(leadpane, "rex", slow), mock.patch.object(effects, "live_workers", timed(listed)), \
+                mock.patch.object(identities, "lstart", timed(ps)):
+            _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
+        ((at, first),) = signalled
+        self.assertEqual([timeout is not None and t + timeout <= at + restart.EXIT_S for t, timeout in reads[first:]],
+                         [True, True], "ps and the listing, each given only the time left")
 
     def test_a_lead_ended_by_its_sigterm_hands_its_pr_s_wakes_on_as_a_clean_exit_does_though_its_resume_fails(self):
         c, other, pr = self.lead(1), "claude-code:5e551011-0000-4000-8000-0000000000ff", "https://github.com/o/r/pull/7"
