@@ -11,6 +11,7 @@ the rolling 4 weeks,
 transcript coverage from the earliest call or transcript file (one untouched since, older than the window, included, and `--weeks 1` and `--weeks 2` agreeing) but no earlier than `cleanupPeriodDays`,
 a turn before its first reply counted,
 a rerun after sessions were deleted keeping the week measured whole and every earlier week of its rolling total,
+a rerun that reads a new transcript home (an Orca profile home) measuring the week again,
 one file per week and a paginated search;
 an unreadable transcript reported, coverage `incomplete` and exit 1.
 The join rules on their own: distinct CVE titles and dated branches apart,

@@ -378,6 +378,7 @@ def metrics(args):
     now = time.time()
     starts = week_starts(n + 3, now)
     repos, teams = config()
+    homes = actions.transcript_homes()
     product = frozenset(r.lower() for r in repos)
     turns, calls, first_call, unreadable = read(starts[0])
     first = covered_from(first_call, now)
@@ -425,13 +426,16 @@ def metrics(args):
         measured = {}
     for k, w in weeks.items():
         old = measured.get(k) if isinstance(measured.get(k), dict) else {}
-        if old.get("transcripts") == "full" and w["transcripts"] != "full" and old.get("product_repos") == repos:
+        # a measurement before transcript_homes() covered homes(): one that missed a home now read is not kept
+        if old.get("transcripts") == "full" and w["transcripts"] != "full" and old.get("product_repos") == repos \
+                and set(homes) <= set(old.get("homes", actions.homes())):
             w.update(transcripts="full", product_turns=old["product_turns"], overhead_turns=old["overhead_turns"],
                      accepted_suggestions=old["accepted_suggestions"], turns_measured=old["turns_measured"],
                      units={s: {"units": old["units"][s]} for s in ("product", "overhead")})
         else:
             w["turns_measured"] = day(now)
-        measured[k] = {"transcripts": w["transcripts"], "product_repos": repos, "turns_measured": w["turns_measured"],
+        measured[k] = {"transcripts": w["transcripts"], "product_repos": repos, "homes": homes,
+                       "turns_measured": w["turns_measured"],
                        "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
                        "accepted_suggestions": w["accepted_suggestions"],
                        "units": {s: w["units"][s]["units"] for s in ("product", "overhead")}}
@@ -512,7 +516,7 @@ def rules(root):
     """(the global and repository CLAUDE.md and AGENTS.md, line-numbered, as one block of text, and {name: lines
     shown} for each). A repository's file counts only when it resolves inside the repository, so a symlink a repo
     plants cannot send another local file to the model."""
-    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in actions.transcript_homes()]
+    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in actions.homes()]
     paths += [(os.path.join(root, f), False) for f in ("CLAUDE.md", "AGENTS.md")] if root else []
     inside = os.path.realpath(root) + os.sep if root else ""
     seen, out, shown = set(), [], {}

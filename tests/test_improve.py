@@ -247,6 +247,21 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         self.assertEqual((again["transcripts"], again["product_turns"], again["overhead_turns"]), ("full", 4, 2))
         self.assertEqual(again["guardrails"]["units"], first["guardrails"]["units"])
 
+    def test_a_rerun_that_reads_a_new_transcript_home_measures_the_week_again(self):
+        self.sessions(LAST)
+        self.keep(365)
+        old = monday(9) + timedelta(days=1)
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        f = self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json"
+        self.assertEqual(json.loads(f.read_text())["product_turns"], 4)
+        orca = "home/.orca/claude-profiles/p1/home"  # an Orca profile home that keeps transcripts for less time
+        self.transcript(orca, "s7", [user("u9", "add a chart", self.wt, "feat-x", LAST)])
+        (self.tmp / orca / "settings.json").write_text(json.dumps({"cleanupPeriodDays": 1}))
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        again = json.loads(f.read_text())
+        self.assertEqual((again["transcripts"] == "full", again["product_turns"]), (False, 5))
+
     def test_a_rerun_keeps_every_week_of_a_rolling_total(self):
         self.sessions(LAST)
         self.keep(365)
