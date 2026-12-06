@@ -245,7 +245,13 @@ while an asker that ended later gets a fresh asker on the next account not cappe
 with `cos machine --write --auto-revive off` a session held after the human's wait,
 or a lead or chief whose end showed only after its 30 s,
 stays closed until the human runs `cos revive --auto`,
-through which both resume (plain `cos revive` reopens no chief, and refuses a held lead until its reset);
+through which both resume (plain `cos revive` reopens no chief, and refuses a held lead until its reset),
+save a chief whose end showed late,
+which `cos revive --auto` reopens only once a lead wrote to it,
+so the human runs `cos chief` in its repo,
+and with `--auto-chief-revive off` `cos revive --auto` reopens no chief,
+held or not,
+so the human runs `cos chief`;
 a Rex read of a SIGTERM's end still running when its 30 s are up holds the pass until Rex answers or its call times out, and that answer counts for nothing, while `ps` gets only what is left;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 a lead's old pane Rex still has once its process ended that is no husk is not closed,

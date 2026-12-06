@@ -805,6 +805,15 @@ class Chief(ChiefWorld):
         (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
         self.never()
 
+    def test_the_switch_off_reopens_no_held_chief_past_its_reset(self):
+        (self.tmp / "machine.json").write_text(json.dumps({"reason": "m", "auto_chief_revive": "off"}))
+        self.chief({"config": "/cfg-to", "held": {"until": self.t + 10 * MIN, "config": str(self.home)}})
+        self.inbox = []
+        self.end(CHIEF)
+        for _ in range(20):
+            self.tick(1)
+        self.assertEqual(self.opened, [])
+
     def test_a_held_chief_stays_down_until_its_reset_then_reopens_at_once_on_the_config_it_was_held_on(self):
         # cos failover moved it to /cfg-to, where it closed on the human's wait; its transcript is on self.home.
         self.chief({"config": "/cfg-to", "held": {"until": self.t + 10 * MIN, "config": str(self.home)}})

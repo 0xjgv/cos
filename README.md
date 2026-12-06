@@ -1975,7 +1975,11 @@ Known limits, each its trigger and what you see:
   you get the one pop-up;
   a lead or chief that ended later is resumed by `cos revive --auto` on the account it hit, and moves on its next cap there, while an asker that ended later gets a fresh asker from `cos revive --auto` on the next account that is not capped.
 - `cos machine --write --auto-revive off` (or `COS_AUTO_REVIVE=0`): failover's hold after your wait and the resume of a lead or chief whose end showed only after its 30 s both run through `cos revive --auto`,
-  so such a session stays closed until you run `cos revive --auto` yourself (plain `cos revive` reopens no chief, and refuses a held lead until its reset).
+  so such a session stays closed until you run `cos revive --auto` yourself (plain `cos revive` reopens no chief, and refuses a held lead until its reset),
+  save a chief whose end showed late,
+  which `cos revive --auto` reopens only once a lead wrote to it since: run `cos chief` in its repo,
+  which resumes it on the account it ran on.
+  With `cos machine --write --auto-chief-revive off`, auto-revive on or off, `cos revive --auto` reopens no chief at all, held or not, so such a chief stays closed until you run `cos chief`.
 - A Rex read of a SIGTERM's end (its pane's shell, its block) still running when its 30 s are up: the pass, and the lock it holds, wait until Rex answers or its call times out, and its late answer counts for nothing; `ps` gets only what is left of the 30 s.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
