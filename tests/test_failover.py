@@ -168,6 +168,7 @@ class Claude:
         self.dialog, self.cursor, self.picked = None, 0, []
         self.above, self.heading, self.arms = [], None, 0
         self.listed = True  # whether rex-agents lists its pane
+        self.cwd = None  # the cwd its registry names, when the test sets one
         self.registered = None  # the session id its registry names instead of its own, as one lagging behind a copy
         self.on_exit = "shell" if kind == "chief" else "gone"
         self.pane = {"name": name, "owner": identities.owner_hash(CHIEF), "session": "session:s", "block": f"block:{pid}"}
@@ -186,6 +187,8 @@ class Claude:
                "statusUpdatedAt": int((self.w.t - self.idle_s) * 1000), "kind": "interactive"}
         if self.rc:
             reg["bridgeSessionId"] = "session_01abc"
+        if self.cwd:
+            reg["cwd"] = self.cwd
         if self.dialog in ("copy-dialog", "copy-confirm"):
             reg = dict(REGISTRY, pid=self.pid, sessionId=self.registered or self.sid)
         path = self.w.config(self.account) / "sessions" / f"{self.pid}.json"
@@ -3371,6 +3374,41 @@ class Copy(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
         self.assertEqual(self.takes(sent), [self.NEW])
+
+    def test_a_copy_is_read_in_its_own_project_directory_so_a_file_of_its_name_elsewhere_decides_nothing(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        new = self.now_on("lead-1")
+        new.cwd = "/tmp/proj"  # its project directory, SLUG, holds its transcript, with no cap record
+        new.set("idle")
+        new.log.write_text(json.dumps({"type": "user", "uuid": "turn-1", "sessionId": new.sid,
+                                       "message": {"role": "user", "content": "hi"}}) + "\n")
+        other = Path(self.work) / "projects" / "-tmp-aaa" / new.log.name  # another conversation's, with the cap record
+        other.parent.mkdir()
+        shutil.copyfile(FIX / "cap.transcript.jsonl", other)
+        real = failover.projects
+        first = lambda account: sorted(real(account), key=lambda d: d != other.parent)  # os.scandir's order, fixed
+        with mock.patch.object(failover, "projects", first):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.takes(sent), [], "no take for it")
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={self.NEW}" in x], [])
+
+    def test_a_copy_whose_project_directory_cannot_be_told_and_whose_id_names_two_files_waits(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        new = self.now_on("lead-1")  # its registry names no cwd
+        other = Path(self.work) / "projects" / "-tmp-aaa" / new.log.name
+        other.parent.mkdir()
+        shutil.copyfile(new.log, other)
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: it runs {self.NEW} on ~/.claude-work, whose transcript does not tell cos yet", out)
+        self.assertEqual((self.takes(sent), list(self.state_file()["pending"])), ([], [sid(1)]))
 
     def test_a_branch_there_before_the_move_in_another_projects_directory_takes_neither_the_task_nor_the_pr(self):
         sent = []

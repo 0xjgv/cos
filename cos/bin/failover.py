@@ -180,6 +180,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -621,7 +622,7 @@ def pin(sid, p, reg, t, rebinds):
     if conv != moved:
         if conv in p["known"] or p["conv"] not in (None, moved) and not p["expect"]:
             return False
-        copy = branch(p, reg["sessionId"])
+        copy = branch(p, reg)
         if not copy:
             return copy  # None while its transcript does not tell
         p["expect"] = False
@@ -632,17 +633,20 @@ def pin(sid, p, reg, t, rebinds):
     return True
 
 
-def branch(p, conv):
-    """Whether the conversation conv is a copy of the one p moved: its transcript in a directory under p["to"]'s
-    projects/ (projects) holds the cap record p moved for, a record whose uuid is p["uuid"] that classify reads as a
-    cap, which a copy's history carries (acted) and no other conversation's does. A line that only quotes that uuid is
-    none. None while that tells nothing: no transcript of conv there can be read, it is empty or its last line has no
-    newline yet (Claude Code still writes it), or p["uuid"] is no string."""
+def branch(p, reg):
+    """Whether the conversation reg, the registry entry of p's process, names is a copy of the one p moved: its
+    transcript holds the cap record p moved for, a record whose uuid is p["uuid"] that classify reads as a cap, which a
+    copy's history carries (acted) and no other conversation's does. A line that only quotes that uuid is none. Its
+    transcript is the one in a directory under p["to"]'s projects/ (projects): the one in that process's own project
+    directory (project), else the only one there is. None while that tells nothing: no transcript of it there can be
+    read, more than one and none in its own project directory (another conversation's file of that name would decide
+    it), it is empty or its last line has no newline yet (Claude Code still writes it), or p["uuid"] is no string."""
     if not isinstance(p["uuid"], str) or not p["uuid"]:
         return None
-    key, last = p["uuid"].encode(), None
+    conv, key, last = reg["sessionId"], p["uuid"].encode(), None
     try:
-        path = next((d / f"{conv}.jsonl" for d in projects(p["to"]) if (d / f"{conv}.jsonl").exists()), None)
+        found = [d / f"{conv}.jsonl" for d in projects(p["to"]) if (d / f"{conv}.jsonl").exists()]
+        path = next((f for f in found if f.parent.name == project(reg)), found[0] if len(found) == 1 else None)
         if path is None:
             return None
         with open(path, "rb") as f:
@@ -660,6 +664,13 @@ def branch(p, conv):
     except OSError:
         return None
     return None if last is None or not last.endswith(b"\n") else False
+
+
+def project(reg):
+    """The name of the directory under projects/ where Claude Code keeps the transcripts of the process reg registers:
+    the cwd reg names, each character but a letter or digit a dash, as cos/memory.py names it; None with no cwd."""
+    cwd = reg.get("cwd")
+    return re.sub(r"[^A-Za-z0-9]", "-", cwd) if isinstance(cwd, str) and cwd else None
 
 
 def projects(account):
@@ -714,7 +725,7 @@ def rebind(ledger, t, old, r, say, settling):
             return f"its process runs {seen} now, and its move is not confirmed yet"
         if seen == old and r["expect"]:
             return f"Claude Code still registers it as {old}, the conversation it copied"
-        copy = seen != old and seen not in r["known"] and branch(r, reg["sessionId"])
+        copy = seen != old and seen not in r["known"] and branch(r, reg)
         if copy is None:
             return (f"the transcript of {seen}, the conversation its process runs now, does not tell cos yet whether "
                     "it is a copy")
