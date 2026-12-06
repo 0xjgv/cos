@@ -545,6 +545,13 @@ class World(unittest.TestCase):
         with mock.patch.object(effects, "run", say):
             yield
 
+    def edit_pending(self, change):
+        """failover.json with change(its pending entries) applied, as an earlier cos might have left them."""
+        path = self.state / ".sessions" / "failover.json"
+        recs = json.loads(path.read_text())
+        change(recs["pending"])
+        path.write_text(json.dumps(recs))
+
     def with_reset(self, c, at=None, uuid=None):
         """c's transcript with its cap record's reset moved to at, or its uuid made uuid: each session's own cap record
         has its own."""
@@ -1580,48 +1587,27 @@ class Leads(World):
             self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
         self.assertEqual([x["argv"][2] for x in self.calls("ledger") if x["argv"][1] == "set"], ["t1", "t2"])
 
-    def edit_pending(self, change):
-        """failover.json with change(its pending entries) applied, as an earlier cos might have left them."""
-        path = self.state / ".sessions" / "failover.json"
-        recs = json.loads(path.read_text())
-        change(recs["pending"])
-        path.write_text(json.dumps(recs))
-
-    def test_a_pending_entry_from_an_earlier_cos_with_no_old_pane_is_looked_for_again_and_aborts_no_pass(self):
+    def test_cos_takes_no_step_on_a_pending_entry_an_earlier_cos_wrote_until_the_day_s_pop_up_lets_it_go(self):
         self.listed_late = True
         c, _ = self.lead(1), self.lead(2)
         self.run_main("--auto")
         self.edit_pending(lambda pending: pending[c.sid].pop("old"))  # written before cos recorded the pane it left
+        saved = self.state_file()["pending"][c.sid]
         for name in ("lead-1", "lead-2"):
             self.now_on(name).listed = True
-        _, out = self.run_main("--auto")
-        self.assertEqual(out.count("its pending entry is from an earlier cos"), 1)
-        self.assertIn("lead-1: its pending entry is from an earlier cos, so cos trusts no pane it names", out)
-        for name in ("lead-1", "lead-2"):
-            self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
-        _, out = self.run_main("--auto")
-        self.assertEqual(self.state_file()["pending"], {})
-
-    def test_a_pane_a_pending_entry_from_an_earlier_cos_names_is_not_trusted(self):
-        self.listed_late = True
-        c = self.lead(1)
-        self.run_main("--auto")
-        self.now_on("lead-1").state = "gone"  # the resumed one never came up
-        other = Claude(self, 777, 77, self.work, "lead-1", transcript=None)  # another conversation now runs in the
-        other.pane = dict(c.pane)  # pane it left, unregistered at first, then idle with a transcript of its own
-        (self.config(self.work) / "sessions" / f"{other.pid}.json").unlink()
-        self.claudes.append(other)
-
-        def legacy(pending):  # written before cos recorded the pane it left, that pane cached as its own
-            del pending[c.sid]["old"]
-            pending[c.sid]["pane"] = dict(c.pane)
-        self.edit_pending(legacy)
         _, first = self.run_main("--auto")
-        other.resume(other.sid)
         _, second = self.run_main("--auto")
-        self.assertNotIn("moved", first + second)
-        self.assertEqual(([x["argv"][1] for x in self.calls("ledger")], other.keys), ([], []), "no account=, no key")
-        self.assertEqual([self.state_file()["pending"][c.sid][k] for k in ("pane", "pid", "start")], [None] * 3)
+        self.assertIn("lead-2: moved from default to ~/.claude-work", first)
+        self.assertNotIn("lead-1: moved", first + second)
+        self.assertEqual([x["argv"][2] for x in self.calls("ledger") if x["argv"][1] == "set"], ["t2"], "none for t1")
+        self.assertEqual((self.now_on("lead-1").keys, self.state_file()["pending"]), ([], {c.sid: saved}))
+        for out in (first, second):
+            self.assertEqual(out.count("lead-1: its pending entry is from an earlier cos, so cos takes no step"), 1)
+        self.t += failover.PENDING_S + 1
+        self.run_main("--auto")
+        (text,) = self.popups
+        self.assertIn("lead-1 in cos-x still waits on ~/.claude-work", text)
+        self.assertEqual(self.state_file()["pending"], {})
 
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
@@ -2857,6 +2843,41 @@ class Copy(World):
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+
+    def test_a_wait_on_an_entry_an_earlier_cos_wrote_sends_no_key_to_its_conversation_in_the_pane_it_left(self):
+        c = self.lead(1)
+        self.run_main("--auto")  # on its copy dialog: ask #41
+        self.decide("approve", "wait")
+        self.now_on("lead-1").state = "gone"  # the Claude Code cos resumed closed with its pane
+        other = Claude(self, 777, 1, self.work, "lead-1", transcript=None)  # its conversation on ~/.claude-work in
+        other.pane = dict(c.pane)  # the pane it left, another process, on its copy dialog
+        other.show("copy-dialog")
+        self.claudes.append(other)
+        self.edit_pending(lambda pending: pending[c.sid].pop("old"))  # written before cos recorded the pane it left
+        _, out = self.run_main("--auto")
+        self.assertEqual((other.keys, other.state), ([], "claude"), "no Esc")
+        self.assertEqual([x for x in self.ledger_calls() if x[1] == "set"], [], "no hold")
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        self.assertIn("lead-1: its pending entry is from an earlier cos, so cos takes no step on it", out)
+
+    def test_an_entry_an_earlier_cos_wrote_keeps_the_copy_it_pinned_as_saved_until_the_day_s_pop_up(self):
+        c = self.wired(self.restate([]))
+        self.worker(sid(1))  # rex-agents has not rewritten its record
+        self.copy()
+        os.environ["STUB_FAIL"] = "account="  # the copy is pinned, and its account= fails
+        self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.edit_pending(lambda pending: pending[c.sid].pop("old"))  # written before cos recorded the pane it left
+        saved, calls = self.state_file()["pending"][c.sid], len(self.ledger_calls())
+        self.assertEqual(saved["conv"], self.NEW)
+        _, out = self.run_main("--auto")
+        self.assertEqual([x for x in self.ledger_calls()[calls:] if f"account={self.work}" in x], [], "no account=")
+        self.assertEqual(self.state_file()["pending"][c.sid], saved, "its pane, process and copy kept as saved")
+        self.assertIn("lead-1: its pending entry is from an earlier cos, so cos takes no step on it", out)
+        self.t += failover.PENDING_S + 1
+        self.run_main("--auto")
+        self.assertEqual(len([x for x in self.popups if "lead-1 in cos-x still waits on ~/.claude-work" in x]), 1)
+        self.assertEqual(self.state_file()["pending"], {})
 
     def test_a_chief_the_human_rejects_copying_exits_and_is_held_in_chief_json(self):
         self.chief()

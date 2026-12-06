@@ -193,8 +193,14 @@ each pass saying cos found no pane where it runs: no `account=`,
 no key,
 and no pane in their pending entries;
 once `rex-agents` lists the panes they resumed in, the next pass moves both, `account=` on each task;
-a pending lead whose entry an earlier cos wrote with no `old`, beside a second pending lead, gets one line saying cos trusts no pane it names once both panes are listed, and that pass moves both and the next raises nothing;
-one whose entry, with no `old`, names the pane it left as its own, where another conversation then runs, unregistered and then idle with a transcript of its own, is not moved on two passes: no `account=`, no key, and its entry names no pane or process;
+a pending lead whose entry an earlier cos wrote with no `old`,
+beside a second pending lead,
+gets one line on each pass saying cos takes no step on it once both panes are listed: the second moves,
+and the first gets no key,
+no `account=` and no change to its entry,
+until,
+a day after its resume,
+the pop-up naming it lets it go;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.
@@ -330,6 +336,8 @@ With every Rex read of its pane failing, a pending lead says Rex cannot read its
 A pending chief whose pane Rex cannot read gets no `held` in its `chief.json` on a reject, and stays pending.
 A lead whose pane `rex-agents` lists only on the pass after its resume is asked about then, its process pinned then, so once its pid runs another process the human's copy sends no key and it is left alone; one whose process ps cannot read when its pane is first listed gets no ask until it can.
 A lead still pending on its ask a day after its resume waits with no pop-up at exactly a day; a second later the human gets one pop-up naming it, its ledger and its ask, it leaves `pending`, and its open ask is answered; the pass after pops up and files nothing.
+A lead on the human's wait whose entry an earlier cos wrote with no `old`, the Claude Code cos resumed gone and another process on its copy dialog with its conversation on `~/.claude-work` in the pane it left, gets no step: no Esc, no hold, and it stays pending.
+One whose entry an earlier cos wrote with no `old` once its copy was pinned and its `account=` failed gets no `account=` and keeps its entry as saved, its pane, process and copy included, until a day after its resume one pop-up naming it lets it go.
 An asker ps cannot read pops up the human with the ask, saying its asker cannot be read; an asker whose `asker.json` records no account runs on its chief's (`chief.json`'s `config`, `~/.claude-work` here, not capped), so the ask pops up no one.
 A chief on the dialog is asked about as `cos-x chief`, its reopen pops up no failure, and on `copy: go ahead` it gets no key, and once the human copies it in its pane it is moved;
 a chief whose copy continues into a turn whose registry waits for a permission prompt, below the composer its pane still shows, is not moved: the pass says its pane shows neither its prompt nor a dialog cos knows, it stays pending, and once it is idle the next pass moves it;

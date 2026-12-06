@@ -205,7 +205,7 @@ replaced only by a later copy's branch while expect is set), pr (its lead's PR a
 known (a lead's: claude-code:<each id with a transcript in a directory under to's projects/ before its move>, then each
 branch pinned since), session (a chief's: the Rex session its launch's reply named, where chief_pane reads its pane,
 null before or for a lead), old (the block of the pane it left, which a lead's pane lookup never takes: lead_pane); an
-entry with no old or session, an earlier cos's, keeps no pane or process it names, and its pane is looked for again
+entry with no old, an earlier cos's, gets no step, each pass saying so, and PENDING_S after its resume lets it go
 (settle)}}, "answers": [{ledger, n, did}: an answer to an ask still to send, did a line per session it covered of what
 cos did], "notices": [{ledger, task, text, key}: a moved lead's failover: line still to say on its task, text ending
 with (key), key the move's, "move <a hash of the cap's uuid and its session id>"; a say on that task by failover whose
@@ -1057,16 +1057,17 @@ def settle(pending, rebinds, answers, notices, save):
     the answer it owes the ask on it (owe) and any failover: line its move queued (finish), so no ledger call comes
     between the read that confirmed a move and that save. Then files one ask per ledger for those this pass found on the
     copy dialog with none yet, and one per closed ask for those asked about once more, each lead's task read afresh just
-    before: one whose task changed hands since its move is dropped, asked nothing. An entry an earlier cos wrote, with no
-    old or session, keeps no pane or pinned process it names, one line saying so, and its pane is looked for again
-    (lead_pane, chief_pane), so it stays pending and its peers go on. The number that failed."""
+    before: one whose task changed hands since its move is dropped, asked nothing. An entry an earlier cos wrote, with
+    no old, gets no step: no key, no write and no look for its pane, one line each pass saying so, until PENDING_S lets
+    it go; its peers go on. The number that failed."""
     boards, asks, failed = {}, {}, 0
     for sid, p in list(pending.items()):
-        if "old" not in p or "session" not in p:  # an earlier cos's, which took and pinned a pane on less evidence
-            print(f"{p['name']}: its pending entry is from an earlier cos, so cos trusts no pane it names and looks for "
-                  "its pane again")
-            p.update(old=p.get("old"), session=p.get("session"), pane=None, pid=None, start=None)
-        did, bad = step(sid, p, boards, asks, answers, notices, rebinds, save)
+        if "old" in p:
+            did, bad = step(sid, p, boards, asks, answers, notices, rebinds, save)
+        else:  # an earlier cos's, which took and pinned a pane on less evidence
+            print(f"{p['name']}: its pending entry is from an earlier cos, so cos takes no step on it; the day's "
+                  "pop-up lets it go")
+            did, bad = None, False
         failed += bad
         if not did and not bad and now() - p["since"] > PENDING_S:
             asked = f", on your copy decision (ask #{p['n']})" if p["n"] else ""

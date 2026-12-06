@@ -131,7 +131,7 @@ with nothing in between: a permission prompt behind a stale screen gets no key,
 and an Esc that stops short sends no further key that pass,
 and the next pass tries again.
 A pane Rex or ps cannot read, or a shell in front of that process while ps says it runs, decides nothing; one that runs another Claude Code is left alone after one pop-up.
-A pending entry an earlier build wrote without the block it left, or without a chief's Rex session, keeps no pane or process it names, one line saying so, and its pane is looked for again, so it never aborts a pass and its peers go on.
+cos takes no step on a pending entry an earlier build wrote without the block it left: no key, no write and no look for its pane, one line each pass saying so, until the day's pop-up lets it go, so it never aborts a pass and its peers go on.
 A session is moved only once Claude Code registers it idle,
 busy or shell,
 never waiting,
