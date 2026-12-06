@@ -1677,15 +1677,18 @@ So a file written or grown there meanwhile is never overwritten: the copy stops 
 cos reads a dialog only as the menu its pane's screen ends with: its heading, then each of its rows, with `❯` on one at most and nothing after them but its footer, each line read past its indent.
 The copy dialog below ends with `Enter to confirm · Esc to exit`, the others with `Enter to confirm · Esc to cancel`.
 An earlier menu above it, a heading that wrapped, a row missing or a second `❯` reads as no dialog, so it gets no key.
-A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) gets the key `1` alone,
-with no Enter,
-which picks `1. Stop and wait for limit to reset` whatever row its cursor is on,
+A capped session whose pane shows Claude Code's usage-cap dialog (`What do you want to do?`) gets Esc alone,
+the dialog's cancel,
+which stops and waits as `1. Stop and wait for limit to reset` does and picks no row,
+whatever row its cursor is on and whatever order its rows are in,
 while its pane's foreground is still that session's process and Claude Code registers it with the conversation cos found,
 not waiting for a permission prompt (a key would answer one behind a stale frame of the dialog);
-cos never moves that dialog's cursor and never presses Enter there, so neither a stale frame nor a cursor you moved can pick `3. Add funds`.
-Claude Code 2.1.337's bundle draws the usage-cap dialog with the same numbered Select component as its login picker, where a digit confirmed the row it numbers at once, from any cursor row, in a probe pane; nothing ran live on the usage-cap dialog itself.
-`Stop and wait` is its row 1 unless the feature flag `tengu_jade_anvil_4` puts the extra-usage row first, an order on which cos sends nothing, since it reads each row exactly; a re-render between cos's last read and its `1` can still put that row first.
-Once a capture of its pane reads and shows the dialog gone the pass says it answered it, and its idle 2 minutes count from then, so a later pass moves it; a dialog still showing 30 s after the `1`, or a pane no capture reads by then, gets no further key that pass, and the pass says which.
+cos never moves that dialog's cursor, types no digit and never presses Enter there, so neither a stale frame, a cursor you moved, nor rows that reorder as the key lands can pick `Add funds`.
+A digit would confirm whichever row holds its number at that instant, and with the feature flag `tengu_jade_anvil_4` on the extra-usage row comes first and the order can change while the dialog shows.
+Claude Code 2.1.337's bundle binds Esc on that dialog to the dialog's own cancel, which logs and closes it as `Stop and wait` does, not to the picker inside it; a probe pane saw Esc take that path, from its Copy row, on the copy dialog below, which is built the same way.
+Nothing ran live on the usage-cap dialog itself.
+With `tengu_jade_anvil_4` on, its rows come in another order, which cos does not read as that dialog, so it gets no key.
+Once a capture of its pane reads and shows the dialog gone the pass says it answered it, and its idle 2 minutes count from then, so a later pass moves it; a dialog still showing 30 s after the Esc, or a pane no capture reads by then, gets no further key that pass, and the pass says which.
 A conversation that runs in more than one pane (a chief joined from two, its panes counted across every session the pass finds, a ledger and a link to it as one),
 capped in any of them,
 is not moved: each pane would resume it,
@@ -1832,9 +1835,8 @@ Known limits, each its trigger and what you see:
 - A dialog that opens in a source pane in the instant between cos's last read and the Enter of its `/exit`, which `cos restart-stale` types the same way (a usage menu, a copy confirmation): it takes that Enter on its cursor row, `Add funds` or `Continue` included;
   one already drawn below the prompt by that read gets no Enter.
 - Another writer on the copy's files while it runs (a destination held open, replaced while cos compares it, a source rewritten in place, a link planted or swapped in): the moved session lacks the turns written meanwhile, or holds a file cos never compared.
-- The usage-cap dialog's `1`, read from Claude Code's bundle and not run live there: if it takes no digit, its dialog stays and each pass says so;
-  a frame of it left over a live prompt puts the `1` in the prompt, which holds the move until you clear it;
-  with `tengu_jade_anvil_4` on, a re-render just before the `1` can put the extra-usage row first, and the `1` picks it.
+- The usage-cap dialog's Esc, read from Claude Code's bundle and not run live there: if another live prompt takes it first (a survey question, say), the dialog stays and each pass says so;
+  a frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an automatic continue, say).
 - A copy made entirely within cos's `account=` write, after an earlier copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow that copy, since adopting a copy unseen would also adopt a `/resume` of the earlier one.
 - A copy whose transcript drops the cap record's uuid, which the branch test assumes Claude Code keeps (the copies tested here keep it): the session is moved, and its task and PR stay with the conversation moved.
 - A chief whose reopen line never went, its shell check unreadable: it stays pending, and a Claude Code someone starts in its pane before that one registers is pinned and reported as the chief moved.

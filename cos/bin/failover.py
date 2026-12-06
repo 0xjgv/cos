@@ -20,10 +20,11 @@ asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
-so no key. A capped pane on Claude Code's usage-cap dialog gets the key 1 alone, which picks "1. Stop and wait for limit
-to reset" whatever row its cursor is on, with no Enter, and only while its pane's foreground is that session's process
-and Claude Code registers that process with the conversation cos found, waiting for no permission prompt, which a key
-would answer behind a stale frame of that dialog; cos never moves that cursor. Its idle window then starts over; it is
+so no key. A capped pane on Claude Code's usage-cap dialog gets Esc alone, the dialog's cancel, which stops and waits as
+"Stop and wait for limit to reset" does and picks no row, whatever row its cursor is on and whatever order its rows are
+in, and only while its pane's foreground is that session's process and Claude Code registers that process with the
+conversation cos found, waiting for no permission prompt, which a key would answer behind a stale frame of that dialog;
+cos never moves that cursor, types no digit and presses no Enter there. Its idle window then starts over; it is
 said answered only once a capture of its pane reads and ends with no usage-cap menu, and one still showing, or a pane no
 capture reads, START_S later gets no further key that pass. A capped conversation that runs in more than one pane,
 capped there or not, is not moved, and the human gets one pop-up per cap naming its panes (notice); a ledger and a link
@@ -117,12 +118,12 @@ drawn below the prompt by that read gets no Enter (restart.prompt_row). Another 
 replaces while it runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while
 prefix() reads it, a source rewritten in place while staged, a link planted under the next account's projects/ or
 swapped in after plan): the moved session lacks the turns written meanwhile, or holds a file prefix() never compared.
-The usage cap's 1: Claude Code 2.1.337's bundle draws that dialog with the same numbered Select component as its login
-picker, where a probe pane saw a digit confirm the row it numbers at once, but nothing ran live on that dialog; "Stop
-and wait" is its row 1 unless the feature flag tengu_jade_anvil_4 puts the extra-usage row first, an order on which cos
-sends nothing, and a re-render between cos's last read and its 1 can still put that row first, which the 1 then picks.
-One that takes no digit stays and each pass says so, and a frame of it left over a live prompt puts the 1 in the prompt,
-which holds the move until the human clears it. A copy made entirely within cos's account= write, after an earlier
+The usage cap's Esc: Claude Code 2.1.337's bundle binds Esc on that dialog to its cancel, which logs and closes it as
+"Stop and wait" does, and a probe pane saw Esc take that path from any row on its copy dialog, built the same way, but
+nothing ran live on the usage-cap dialog, where another live UI (a survey prompt, say) could take the Esc first: the
+dialog then stays and each pass says so. A frame of it left over a live prompt gives that prompt the Esc, which cancels
+what Esc cancels there (an automatic continue, say). With tengu_jade_anvil_4 on, its rows come in another order,
+which cos does not read as that dialog: no key. A copy made entirely within cos's account= write, after an earlier
 copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow it, since adopting a copy
 unseen would also adopt a /resume of the earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as
 the test model's copy does: a copy that drops it is moved with its task and PR left on the conversation moved. A chief

@@ -1,10 +1,12 @@
-`cos failover` answers Claude Code's usage-cap dialog with the key 1 alone,
-no Enter,
-which picks "Stop and wait for limit to reset" from any cursor row (Claude Code 2.1.337's bundle draws that dialog with the numbered picker whose digit a probe pane saw confirm its row at once; nothing ran live on that dialog),
+`cos failover` answers Claude Code's usage-cap dialog with Esc alone,
+its cancel,
+which stops and waits as "Stop and wait for limit to reset" does and picks no row,
+from any cursor row and in any row order (Claude Code 2.1.337's bundle binds Esc there to the dialog's cancel, not to the picker inside it, and a probe pane saw Esc take that path on the copy dialog, built the same way; nothing ran live on the usage-cap dialog),
 only while the session's own process is in front and Claude Code registers it with the conversation cos found,
 not waiting for a permission prompt,
 and says it answered only once a capture of its pane reads and shows the dialog gone;
-it never moves that cursor or presses Enter there, so no stale frame or moved cursor reaches "Add funds";
+it never moves that cursor, types a digit or presses Enter there, so no stale frame, moved cursor or reordered row reaches "Add funds";
+a digit confirms whichever row holds its number as the key lands, and with `tengu_jade_anvil_4` on "Add funds" comes first and the order can change while the dialog shows;
 its `/exit` keys, a lead's and a chief's (`restart.reopen_chief`, which `cos restart-stale` shares), go only while that process still registers that conversation, and a chief's reopen line follows a read of its pane as a shell made after its transcript is copied.
 Each line `restart.type_command` types (`/exit`, `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it, its cursor on "Add funds" say, gets no Enter, and the reason says no prompt shows as the last control.
 It reads a dialog only as the complete menu its pane's screen ends with, past its footer (the copy dialog's `Esc to exit` one included) and each line's indent, so an earlier menu above it, a wrapped heading or a second cursor row gets no key.
@@ -115,7 +117,7 @@ retried each pass from `failover.json` until the task and the PR both name the l
 so its wakes and `cos close` reach it.
 A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.
 Known limits, in README's Account failover, each its trigger and what the human sees: another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
-the usage cap's 1 rests on Claude Code's bundle, not a live run, so a dialog that takes no digit stays, a stale frame of it puts the 1 in the prompt, and with `tengu_jade_anvil_4` on a re-render just before the 1 can put the extra-usage row first, which the 1 picks;
+the usage cap's Esc rests on Claude Code's bundle, not a live run, so a dialog whose Esc another live prompt takes first stays, and a stale frame of it gives a live prompt the Esc, which cancels what Esc cancels there (an automatic continue, say);
 a dialog that opens in the instant before a source pane's `/exit` Enter, which `cos restart-stale` types the same way, takes that Enter;
 a copy made entirely within the `account=` write, after an earlier copy's branch was pinned, is not followed by its task or PR;
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved;
