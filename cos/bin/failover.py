@@ -998,7 +998,7 @@ def tend(pending, caps, answers, notices, save):
             print(f"cos failover: ledger say on {x['task']} in {Path(x['ledger']).name} failed; the next pass tries "
                   "again")
     for a in list(answers):
-        if any((q["ledger"], q["n"]) == (a["ledger"], a["n"]) for q in pending.values()):
+        if waits(pending, a):
             continue
         open_ = decided(a["ledger"], a["n"])[1]
         text = "cos failover: " + "; ".join(a["did"]) + "."
@@ -1008,6 +1008,11 @@ def tend(pending, caps, answers, notices, save):
         elif open_ is not None:
             answers.remove(a)
     save()
+
+
+def waits(pending, a):
+    """Whether a session in pending still waits on the ask the answer a is owed to, which is sent only once none does."""
+    return any((p["ledger"], p["n"]) == (a["ledger"], a["n"]) for p in pending.values())
 
 
 def said(x):
@@ -1424,8 +1429,8 @@ def alert(recs, caps, waiting, dry):
 
 def preview(pending, rebinds, answers, notices):
     """What --dry-run says of the work failover.json holds, from it and each ask's ledger, with no pane read: each
-    pending session's next step by its ask, each rebind still to do, and each answer and failover: line still to
-    send."""
+    pending session's next step by its ask, each rebind still to do, each answer no pending session waits on still to
+    send (waits), and each failover: line still to say."""
     for p in pending.values():
         say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
         choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
@@ -1446,7 +1451,8 @@ def preview(pending, rebinds, answers, notices):
         prs = "" if r["took"] else " and the wakes of any PR its lead has"
         print(f"{r['name']}: would have task {r['task']}{prs} follow it to {r['conv']}")
     for a in answers:
-        print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {'; '.join(a['did'])}")
+        if not waits(pending, a):
+            print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {'; '.join(a['did'])}")
     for x in notices:
         print(f"would say on task {x['task']} in {Path(x['ledger']).name}: {x['text']}")
 

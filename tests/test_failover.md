@@ -179,6 +179,7 @@ So is one whose echo is indented as Claude Code's footer is, its registry alread
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.
+With two leads named in ask #41, one the human copies in its pane is moved and the answer it owes the ask is kept, unsent while the other waits on it, and `--dry-run` says the other waits on ask #41 and predicts no answer to it.
 A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads, the next pass files the ask, naming the PR.
 One whose task the chief gives, with another PR, to another lead while that PR is looked up gets no ask, its task read again just before the ask: the pass says it is dropped, its task having changed hands, and it leaves `pending` with no key.
 A lead whose unarmed confirmation has its heading wrap below a composer an earlier screen left is not moved, its top border starting its line: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.

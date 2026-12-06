@@ -1977,6 +1977,19 @@ class Copy(World):
         for name in ("lead-1", "lead-2"):
             self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
 
+    def test_dry_run_predicts_no_answer_to_an_ask_another_of_its_sessions_still_waits_on(self):
+        self.lead(1)
+        self.lead(2)
+        self.run_main("--auto")  # one ask, #41, naming both
+        self.now_on("lead-1").by_hand("Copy to", "Continue")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(([a["n"] for a in self.state_file()["answers"]], [x[1] for x in self.ledger_calls()]),
+                         ([41], ["ask", "set", "say"]), "lead-2 still waits on it: no answer yet")
+        _, out = self.run_main("--dry-run")
+        self.assertIn("lead-2: waits on the human's copy decision (ask #41)", out)
+        self.assertNotIn("would answer ask #41", out)
+
     def test_the_human_is_popped_up_about_the_ask_while_the_ledgers_asker_is_down(self):
         self.lead(1)
         self.run_main("--auto")
