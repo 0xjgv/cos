@@ -1494,7 +1494,8 @@ class Leads(World):
         os.environ["STUB_FAIL"] = "lead-1"  # rex-agents refuses its resume beside that label
         _, out = self.run_main("--auto")
         del os.environ["STUB_FAIL"]
-        self.assertIn("lead-1: failed: failed: rex-agents resume failed; it stays pending", out)
+        self.assertIn("lead-1: failed: rex-agents refused it, and cos finds no pane but the one it left, block:101, "
+                      "where Claude Code on ~/.claude-work runs it; it stays pending", out)
         (text,) = self.popups
         self.assertIn("its resume failed", text)
         self.assertIn("Its old pane block:101 is still open", text)
@@ -1532,7 +1533,7 @@ class Leads(World):
         self.assertIn("Its old pane block:102 is still open: look at it.", text)
         self.assertEqual(self.calls("rex"), [], "no rex block close")
 
-    def test_a_resume_rex_agents_reads_live_in_a_new_pane_fails_nothing_though_the_next_listing_fails(self):
+    def test_a_resume_rex_agents_reads_live_whose_new_pane_the_next_listing_cannot_show_fails_and_moves_later(self):
         c = self.lead(1)
         placed, listed = [], effects.live_workers
 
@@ -1549,12 +1550,34 @@ class Leads(World):
             return listed(env=env, timeout=timeout)
         with mock.patch.object(leadpane, "run", lost), mock.patch.object(effects, "live_workers", flaky):
             code, out = self.run_main()
-        self.assertEqual((code, self.popups), (0, []))
-        self.assertNotIn("failed", out)
+        self.assertEqual(code, 1)
+        (text,) = self.popups
+        self.assertIn("its resume failed: rex-agents refused it, and cos finds no pane but the one it left", text)
         self.assertNotIn("moved", out)
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_refused_resume_beside_a_lagging_listing_of_the_pane_it_left_and_a_worker_sharing_its_label_fails(self):
+        c = self.lead(1)
+        old = dict(c.pane)
+        other = Claude(self, 777, 77, self.work, "lead-1", transcript=None)  # another worker with its label and owner
+        self.claudes.append(other)
+        listed = effects.live_workers
+
+        def lagging(env=None, timeout=None):  # the listing names the pane it left once Rex closed it
+            return listed(env=env, timeout=timeout) + ([old] if c.state == "gone" else [])
+        os.environ["STUB_FAIL"] = "resume --name lead-1"  # rex-agents refuses its resume
+        with mock.patch.object(effects, "live_workers", lagging):
+            code, out = self.run_main()
+        del os.environ["STUB_FAIL"]
+        self.assertEqual(code, 1)
+        (text,) = self.popups
+        self.assertIn("its resume failed", text)
+        self.assertIn("By hand: env -u CLAUDE_CONFIG_DIR", text)
+        self.assertIn("rex-agents resume --name lead-1", text)
+        self.assertEqual(self.state_file()["pending"][c.sid]["pane"], None)
+        self.assertEqual(other.keys, [])
 
     def test_a_worker_that_only_shares_a_lead_s_label_and_owner_is_never_taken_for_the_pane_it_resumed_in(self):
         self.listed_late = True  # rex-agents lists each resumed pane only once the test says so

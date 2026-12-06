@@ -58,7 +58,7 @@ stays as it is,
 with one pop-up naming it as Rex's own read of that block once the resume ran finds it,
 failed or not,
 still open (a husk its placement did not close too) or unreadable;
-a refused resume counts as live only by a pane other than the one it left, so a listing that fails after the one that found that pane fails nothing;
+a resume `rex-agents` refuses while a pane it lists runs the lead counts only once cos finds the lead's new pane, never the one it left, else it fails with the pop-up and stays pending;
 its new pane is the one `rex-agents` lists for it,
 never the one it left,
 whose Claude Code `ps` reads and Claude Code on the new account registers with the conversation moved or a copy's branch,
@@ -251,4 +251,5 @@ so the human gets one pop-up naming it with the line to run once it is closed,
 a resume read as live by that pane alone included,
 and no pass takes that pane for the one it resumed in;
 a program that takes over a lead's husk pane between cos's husk read and its close inside rex-agents' placement closes with that pane, as `cos revive --auto` closes a husk the same way, since passing no pane would fail every move whose old pane Rex left as a husk;
+a resume whose reply `rex-agents` lost, read as live, whose new pane the listing right after does not show, pops up its failure though it runs, and a later pass moves it;
 and a dialog that opens in a pane after `cos restart-stale`, `restart-me` or the doorbell last read it takes the Enter of a chief's `/exit` or reopen line, a lead's `/restart`, or the doorbell's ring in an agy chief's pane that a Claude Code took over, as on main.

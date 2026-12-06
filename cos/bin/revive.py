@@ -79,14 +79,14 @@ def resume_argv(t, text, config=None):
     return argv + ["--env", f"CLAUDE_CONFIG_DIR={config}"] if config is not None else argv
 
 
-def reopen(ledger, t, pane, text, say, config=None, old=None):
+def reopen(ledger, t, pane, text, say, config=None):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
     resumed, here or by another reviver since effects.look() saw it gone. A lead whose recorded model is retired is
     not resumed, since its conversation reruns that model: the human is asked for another. Nor is one whose
     rex-agents record runs another model or effort than its task's (the human's pick): cos start --recover relaunches
     it on the task's. Either way its husk pane is closed, since that relaunch refuses a lead rex-agents still lists.
     config: the Claude Code config dir it resumes on from now, "" for the default account (none); None keeps the one
-    rex-agents recorded. old: the block of a pane it left, never read as it running (effects.resume_placed)."""
+    rex-agents recorded."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner, model, effort, task = f["owner"], f.get("model") or "", f.get("effort") or "", t.get("id")
     if config is not None:
@@ -106,7 +106,7 @@ def reopen(ledger, t, pane, text, say, config=None, old=None):
         say(f"failed: {stop}" + (f"; {husk_err}" if husk_err else ""))
         return False
     try:
-        got, err = effects.resume_placed(ledger, t, resume_argv(t, text, config), pane, env, deliver.RESUME_S, old)
+        got, err = effects.resume_placed(ledger, t, resume_argv(t, text, config), pane, env, deliver.RESUME_S)
     except (leadpane.Error, OSError) as exc:
         say(f"failed: no place in the playground: {exc}")
         return False

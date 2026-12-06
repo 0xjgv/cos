@@ -28,7 +28,7 @@ copied there, and a lead resumes through rex-agents as cos revive --auto resumes
 is a husk (effects.husk: a bare shell with no agent status records), as cos revive closes one (any other pane Rex still
 has once it ended, or one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of
 its block once the resume ran, failed or not: still open, a husk its placement did not close included, or unreadable; a
-refused resume is live only by a pane other than the one it left), a chief through cos chief run as the command of a Rex
+refused resume read live counts only by a pane lead_pane finds), a chief through cos chief run as the command of a Rex
 session of its own (revive.open_chief, as cos revive --auto reopens a chief), read there alone (chief_pane: the one live
 process chief.json records in the session Rex's reply to the launch named, once it runs on that account and Claude Code
 there registers it with the conversation moved, pinned, so its screen is read only while that process is in front),
@@ -188,7 +188,8 @@ live by that pane alone included, and no pass takes that pane for the one it res
 lead's husk pane between cos's husk read and its close inside rex-agents' placement is closed with it, as cos revive
 --auto closes a husk (effects.resume_placed); passing no pane would fail every move whose old pane Rex left a husk. Text
 typed into a capped session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the
-resumed one's prompt is empty.
+resumed one's prompt is empty. A resume whose reply rex-agents lost, which it then read as live, and whose new pane the
+listing right after does not show: the human gets the failure pop-up though it runs, and a later pass moves it.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1447,11 +1448,12 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     pane only when it is a husk (effects.husk true), as cos revive does; any other pane Rex still has once it ended, or
     one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block once
     the resume ran, whether it failed or not (still open, a husk its placement did not close included, or Rex cannot
-    read it), never by an earlier one. A refused resume reads as live only by a pane other than the one it left
-    (revive.reopen's old), so one refused beside that pane's label fails, and a listing that fails after the read that
-    found it live fails nothing: it stays pending. Its pane after is never the one it left (lead_pane). It is recorded
-    pending just before its resume launches, so a pass that dies after the launch leaves it to the next, then again with
-    what its pane shows within restart.START_S. False when it failed after the signal went."""
+    read it), never by an earlier one. A resume rex-agents refused while a pane it lists runs the lead, which
+    revive.reopen reads as live, counts only once lead_pane finds the lead's new pane, never the one it left, whose
+    label outlives it: else it failed, said so with the pop-up, and stays pending, so a later pass that finds its pane
+    takes it on. Its pane after is never the one it left (lead_pane). It is recorded pending just before its resume
+    launches, so a pass that dies after the launch leaves it to the next, then again with what its pane shows within
+    restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1532,8 +1534,11 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
-    # A refused resume is live only by a pane other than the one it left, whose label outlives it.
-    resumed = revive.reopen(ledger, t, husk, text, notes.append, config, old=p["old"])
+    resumed = revive.reopen(ledger, t, husk, text, notes.append, config)
+    live = resumed and notes[-1:] != ["resumed"]  # refused while a pane rex-agents lists runs it: maybe its old one
+    if live and not lead_pane(s["sid"], t, p):
+        resumed, notes[-1:] = False, [f"rex-agents refused it, and cos finds no pane but the one it left, {p['old']}, "
+                                      f"where Claude Code on {dst} runs it"]
     try:  # what the human is told of the pane it left: Rex's own read of its block once the resume ran
         why = None if inspect(p["old"]) is None else f"its old pane {p['old']} is still open"
     except leadpane.Error as exc:
@@ -1549,7 +1554,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     if left:
         popup(f"{stuck}; its resume: {notes[-1] if notes else 'done'}.{left}")
         say(f"{why}{tail}")
-    if lead_pane(s["sid"], t, p):
+    if live or lead_pane(s["sid"], t, p):
         restart.until(lambda: shows(s["sid"], p, "dialog", "running"), restart.START_S)
     return landed(s["sid"], p, pending, save)
 

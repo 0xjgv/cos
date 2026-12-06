@@ -292,14 +292,12 @@ def close_husk(pane, env=None):
     return "" if ok else f"closing its husk: {' '.join(err.split())}"
 
 
-def resume_placed(ledger, t, argv, pane, env=None, timeout=None, old=None):
+def resume_placed(ledger, t, argv, pane, env=None, timeout=None):
     """(resumed | live | failed, rex-agents' stderr or why) of argv, a rex-agents resume of t's lead, placed by
     leadpane in its owner's playground and run as the owner (env its base) once pane, the lead's husk if any, is
     closed: after placement, so a lead with nowhere to go keeps its husk, and never placed beside it, since rex-agents
     refuses a worker any pane is labelled with (`already has a Rex pane`). live: it failed while the lead's pane runs,
-    so another resume reopened it after its caller saw it gone; a refusal over a pane that runs nothing fails. old: the
-    block of a pane the lead left (cos failover's), whose label outlives it, so it never shows the lead running: a
-    refusal while it alone runs fails."""
+    so another resume reopened it after its caller saw it gone; a refusal over a pane that runs nothing fails."""
     owner = t["fields"]["owner"]
 
     def execute(placed):
@@ -309,8 +307,7 @@ def resume_placed(ledger, t, argv, pane, env=None, timeout=None, old=None):
     if ok:
         return "resumed", err
     live = live_workers()
-    return ("live" if live is not None and look(t, [w for w in live if w["block"] != old])[0] == "live"
-            else "failed"), err
+    return ("live" if live is not None and look(t, live)[0] == "live" else "failed"), err
 
 
 def resume_lead(ledger, t, text, conv, timeout=None):

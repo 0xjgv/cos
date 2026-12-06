@@ -1913,7 +1913,7 @@ and you get one pop-up naming it,
 by Rex's own read of that block once the resume ran,
 whether it failed or not: still open (a husk its placement did not close too),
 or that Rex cannot read it.
-A resume `rex-agents` refuses counts as live only by a pane other than the one the lead left, whose label outlives it, so a listing that fails after the one that found that pane fails nothing, and the lead stays pending.
+A resume `rex-agents` refuses while a pane it lists runs the lead counts only once cos finds the lead's new pane, never the one it left, whose label outlives it: until then it fails with the pop-up, and the lead stays pending, so a later pass that finds that pane moves it.
 A session whose end nothing shows within 30 s of its SIGTERM, a transcript copy that fails, a Rex session Rex does not open, a chief not back within 30 s and a resume that fails each pop you up, with the exact command when one is left to run.
 A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
@@ -1983,6 +1983,7 @@ Known limits, each its trigger and what you see:
   no pass takes that pane for the one the lead resumed in.
 - A program that takes over a lead's husk pane between cos's read of it as a husk and its close inside rex-agents' placement: the pane closes with that program in it, as `cos revive --auto` closes a husk the same way (`effects.resume_placed`);
   passing no pane instead would fail every move whose old pane Rex left as a husk, since rex-agents refuses a resume beside its label.
+- A resume whose reply `rex-agents` lost, which it then read as live, and whose new pane the listing right after does not show: you get the pop-up saying its resume failed, with the line to run, though it runs; it stays pending, and a later pass moves it.
 - A dialog that opens in a pane after `cos restart-stale`,
   `restart-me` or the doorbell last read it,
   as on main: a chief's `/exit` and reopen line,

@@ -1062,8 +1062,9 @@ HELP = (
             "`cos revive --auto` resumes one, cos closing its old pane only when it is a husk (a bare shell with no "
             "agent status records), as `cos revive` does (any other pane Rex still has once its process ended stays "
             "as it is, with one pop-up naming it as Rex's own read of that block once the resume ran, failed or not, "
-            "finds it, still open, a husk its placement left included, or unreadable; a refused resume is live "
-            "only by a pane other than the one it left), "
+            "finds it, still open, a husk its placement left included, or unreadable; a resume rex-agents refuses "
+            "while a pane it lists runs the lead counts only once cos finds the lead's new pane, never the one it "
+            "left, else it fails with the pop-up), "
             "a chief with `cos chief --resume` run as the command "
             "of a new Rex session (as `cos revive --auto` reopens one), its pane read only in that session, from the "
             "one live process chief.json "
@@ -1202,7 +1203,9 @@ HELP = (
             "run once it is closed, a resume read as live by that pane alone included, and no pass takes that pane "
             "for the one it resumed in; a program that takes over a lead's husk pane between cos's husk read and its "
             "close inside rex-agents' placement -> closed with it, as `cos revive --auto` closes a husk, since "
-            "passing no pane would fail every move whose old pane Rex left a husk")),
+            "passing no pane would fail every move whose old pane Rex left a husk; a resume whose reply rex-agents "
+            "lost, read as live, whose new pane the listing right after does not show -> the failure pop-up though "
+            "it runs, and a later pass moves it")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "
