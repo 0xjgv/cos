@@ -1385,6 +1385,23 @@ class Chiefs(World):
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
+    def test_a_chief_whose_pane_has_another_process_in_front_than_the_one_chief_json_records_is_not_moved(self):
+        self.chief()
+        back = self.back
+
+        def recorded_behind(account):  # chief.json records a live pid 1149 in the new pane, whose foreground is 1109
+            new = back(account)
+            rec = json.loads((self.ledger / "chief.json").read_text())
+            (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[dict(rec["procs"][0], pid=1149)])))
+            self.reused[1149] = "s"
+            return new
+        self.back = recorded_behind
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"cos-x chief: left alone: its pane runs another Claude Code (pid {self.now_on('chief').pid}) "
+                      "than the one cos resumed", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
     def test_a_chief_with_a_draft_in_its_prompt_gets_no_signal_and_no_rex_session_and_one_pop_up(self):
         c = self.chief()
         c.composer = "a reply half written"

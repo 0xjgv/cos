@@ -1568,8 +1568,9 @@ def reopen(s, stop_it, text, p, pending, save, say, stuck):
 def chief_pane(sid, p):
     """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
     chief.json records on p["to"] while that names sid, as cos chief records itself before it becomes Claude Code, in
-    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it); None until then, so a
-    chief started meanwhile on another account or in another Rex session is never read as the one cos reopened."""
+    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it), with that process pinned
+    (p's pid and start), so landing reads its screen only while that process is in front; None until then, so a chief
+    started meanwhile on another account or in another Rex session is never read as the one cos reopened."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1578,14 +1579,15 @@ def chief_pane(sid, p):
         return None
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
-    blocks = [x["pane"] for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
-              and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))]
+    procs = [x for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
+             and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))]
     try:
-        mine = [b for b in blocks if (leadpane.view(b) or {}).get("session_id") == p["session"]]
+        mine = [x for x in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
     except leadpane.Error:
         return None
-    if len(mine) == 1:
-        p["pane"] = {"session": p["session"], "block": mine[0]}
+    if len(mine) == 1:  # that process is the one pinned: landing accepts no other in front
+        p["pane"] = {"session": p["session"], "block": mine[0]["pane"]}
+        p["pid"], p["start"] = mine[0]["pid"], str(mine[0]["start"])
     return p["pane"]
 
 
