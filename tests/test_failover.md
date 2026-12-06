@@ -123,7 +123,8 @@ a chief on its usage-cap dialog gets Esc alone, and moves once idle 120 s after 
 a chief whose new Claude Code's footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
 a chief whose new Claude Code's footer holds a numbered status line (`1. Review queue · idle`), no menu, moves;
 one whose footer holds that usage menu, or one numbered line above a menu's footer (`Enter to confirm · Esc to cancel`), is not moved, its registry idle all the same;
-a chief whose new pane has another Claude Code in front than the live process `chief.json` records there is not moved: that pane is left alone, with one pop-up;
+a chief whose new pane has another Claude Code in front than the live process `chief.json` records there, which Claude Code registers with the chief's conversation, is not moved: that pane is left alone, with one pop-up;
+a reopened chief whose process `chief.json` records registers another conversation is not moved and its pane is not read, and once it registers the conversation moved the next pass moves it;
 a chief with a draft in its prompt gets no signal and no Rex session, and the human one pop-up naming its pane, and once its prompt is empty it moves;
 a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 a chief whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no Rex session and no move recorded, the pass saying no SIGTERM went and naming that conversation;

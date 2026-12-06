@@ -1380,12 +1380,34 @@ class Chiefs(World):
             rec = json.loads((self.ledger / "chief.json").read_text())
             (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[dict(rec["procs"][0], pid=1149)])))
             self.reused[1149] = "s"
+            reg = {"pid": 1149, "sessionId": new.sid, "status": "idle"}  # Claude Code registers it with the chief's
+            (self.config(account) / "sessions" / "1149.json").write_text(json.dumps(reg))
             return new
         self.back = recorded_behind
         _, out = self.run_main("--auto")
         self.assertNotIn("moved", out)
         self.assertIn(f"cos-x chief: left alone: its pane runs another Claude Code (pid {self.now_on('chief').pid}) "
                       "than the one cos resumed", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_reopened_chief_is_read_only_once_its_process_registers_the_conversation_moved(self):
+        c = self.chief()
+        back = self.back
+
+        def elsewhere(account):  # the process chief.json records registers another conversation from the first read
+            new = back(account)
+            new.registered = sid(77)
+            new.set("idle")
+            return new
+        self.back = elsewhere
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIsNone(self.state_file()["pending"][c.sid]["pane"], "its pane is not read")
+        new = self.now_on("chief")
+        new.registered = None  # it registers the conversation moved
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
         self.assertEqual(self.state_file()["pending"], {})
 
     def test_a_chief_whose_footer_holds_a_cursorless_usage_menu_or_a_menu_footer_is_not_moved(self):

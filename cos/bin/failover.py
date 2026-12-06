@@ -19,15 +19,15 @@ offline, as a clean exit's SessionEnd hook does (claim.end_mark, claim.ended), s
 move and a wake it holds goes on; then its transcript is copied there, and a lead resumes through rex-agents, a chief
 through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
 chief), read there alone (chief_pane: the process chief.json records on that account in the session Rex's reply to the
-launch named, pinned, so its screen is read only while that process is in front), under the ledger's chief.reopen.lock,
-which cos restart-stale holds too (restart.reopening), its old pane left as it is. It stays there after the reset, since
-a move rebuilds its prompt cache. With every account capped nothing moves, and the human gets one pop-up per earliest
-reset. An asker's conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its `cos
-asker --wait` keeps a background shell for good) it gets SIGTERM (stop), only while asker.json still records the asker
-cos found (its pid, start and conversation), that process is its pane's foreground and that pid is still that process,
-and a fresh asker opens on the next account beside its chief, on any harness, in a pane Rex has (swap); it is moved once
-asker.json records that fresh asker on that account and Claude Code there registers its pid with the conversation
-asker.json records.
+launch named, once Claude Code there registers it with the conversation moved, pinned, so its screen is read only while
+that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening),
+its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account
+capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so
+it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it
+gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid, start and conversation), that
+process is its pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside
+its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that
+account and Claude Code there registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -148,13 +148,14 @@ saw its dialog open, so its task and PR do not follow it, since adopting a copy 
 earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
 drops it is moved with its task and PR left on the conversation moved. So is one whose transcript, when cos reads it,
 ends on a whole line before the cap record. A reopened chief whose cos chief never records a live process for its
-conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or whose launch
-reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does a chief the human brings up by hand
-after Rex refused its rex new: cos has no Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger
-ask committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask,
-naming the first PR, and the human's copy pop-up names the later one. A cap record with no uuid, or one that is no
-string: a copy of its session is never confirmed as one, so it stays pending until PENDING_S; and two moves of one
-session on cap records with no uuid share one failover: line key, so the second line is never said.
+conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, whose process
+Claude Code there never registers with that conversation, or whose launch reply Rex lost, has no pane cos reads: it
+stays pending until PENDING_S. So does a chief the human brings up by hand after Rex refused its rex new: cos has no Rex
+session to read it in, so its copy dialog gets no ask. An ask whose ledger ask committed but whose reply was lost,
+retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's copy
+pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
+confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
+one failover: line key, so the second line is never said.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1554,9 +1555,11 @@ def reopen(s, stop_it, text, p, pending, save, say, stuck):
 def chief_pane(sid, p):
     """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
     chief.json records on p["to"] while that names sid, as cos chief records itself before it becomes Claude Code, in
-    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it), with that process pinned
-    (p's pid and start), so landing reads its screen only while that process is in front; None until then, so a chief
-    started meanwhile on another account or in another Rex session is never read as the one cos reopened."""
+    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it), once Claude Code there
+    registers that process with sid, with that process pinned (p's pid and start), so landing reads its screen only
+    while that process is in front, and its first screen only after its registry named the conversation moved; None
+    until then, so a chief started meanwhile on another account or in another Rex session, or one that runs another
+    conversation, is never read as the one cos reopened."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1566,7 +1569,8 @@ def chief_pane(sid, p):
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
     procs = [x for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
-             and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))]
+             and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))
+             and (restart.registry(x["pid"], str(home(p["to"]))) or {}).get("sessionId") == sid]
     try:
         mine = [x for x in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
     except leadpane.Error:
