@@ -1027,6 +1027,28 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups), c.keys), (1, [("signal", "SIGTERM")]))
 
+    def test_a_lead_ps_cannot_read_after_its_sigterm_is_not_taken_for_ended_and_the_next_pass_stops_it_again(self):
+        c = self.lead(1)
+        c.on_exit, signalled = "claude", c.term  # it outlives its SIGTERM, and ps then reads nothing for its pid
+
+        def term():
+            signalled()
+            c.start = None
+        c.term = term
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next "
+                      "pass looks again", out)
+        self.assertNotIn("moved", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents"), self.popups), ([], [], []),
+                         "its pane is not closed and nothing resumes it")
+        self.assertEqual((self.state_file()["moved"], self.state_file()["pending"]), ({}, {}))
+        c.start, c.on_exit, c.term = "s", "gone", signalled  # ps reads it again: it still runs, and exits this time
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.now_on("lead-1").keys, [])
+        self.assertEqual(c.keys, [("signal", "SIGTERM")] * 2)
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
         real = shutil.copyfile

@@ -88,6 +88,7 @@ a moved session's copied cap is known by its record's uuid, so a fresh cap on it
 a copied branch that hits a fresh cap of its own, under another uuid, before its move is confirmed is moved, and the pass after marks its new account capped too;
 once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
+a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume, no move recorded and no pop-up, the pass saying ps cannot tell, and the next pass, ps reading it again still running, signals it again and moves it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;

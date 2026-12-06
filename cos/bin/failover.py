@@ -1209,13 +1209,14 @@ def stop(s, start, check, cap, moved, save, say, stuck):
     opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
     ends with this cap, which is not its new account's: acted), and the signal goes only while that process is its
     pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once
-    ps says it ended within restart.EXIT_S, its conversation then marked as a clean exit marks it (claim.end_mark),
-    since SIGTERM's SessionEnd is no clean one, so cos revive --auto leaves it to this move, as after /exit; else
-    move's result, said: True when no signal went (cap no longer recorded), False when it outlived its SIGTERM (the
-    human popped up: stuck)."""
+    ps says it ended within restart.EXIT_S, pid gone or another process's start, its conversation then marked as a
+    clean exit marks it (claim.end_mark), since SIGTERM's SessionEnd is no clean one, so cos revive --auto leaves it to
+    this move, as after /exit; else move's result, said: True when no signal went, or ps could not tell whether it
+    ended, which proves nothing (cap no longer recorded, so a pass that finds it running stops it again), False when
+    it outlived its SIGTERM (the human popped up: stuck)."""
     moved[s["sid"]] = cap
     save()
-    pid = s["pid"]
+    pid, read = s["pid"], None  # read: what ps last printed for pid
     why = (f"its pane's foreground is not its Claude Code (pid {pid})" if restart.foreground(s["pane"]) != pid else
            None if restart.alive(pid, start) else f"pid {pid} no longer runs the process cos found") or check()
     if not why:
@@ -1223,12 +1224,20 @@ def stop(s, start, check, cap, moved, save, say, stuck):
             os.kill(pid, signal.SIGTERM)
         except OSError as exc:
             why = str(exc)
+    why = why and f"no SIGTERM went: {why}"
+
+    def ended():  # only a read of ps tells: pid gone, or another process's start
+        nonlocal read
+        read = identities.lstart(pid)
+        return read not in (None, start)
+    if not why and not restart.until(ended, restart.EXIT_S) and read is None:
+        why = f"ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next pass looks again"
     if why:
         del moved[s["sid"]]
         save()
-        say(f"waits: no SIGTERM went: {why}")
+        say(f"waits: {why}")
         return True
-    if not restart.until(lambda: not restart.alive(pid, start), restart.EXIT_S):
+    if read == start:
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
         return False
