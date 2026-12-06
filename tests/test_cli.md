@@ -89,6 +89,7 @@ the stalest PR and its age and the load on the cores,
 filed once for the cos ledger and printed by plain `cos doctor` too,
 while a read 5 minutes ago,
 a PR never read and another machine are none;
+with no cos ledger yet, `--alert` prints the lag, writes one stderr line naming the flag's failure and no record, so the run after the cos ledger appears files the item once, with no pop-up;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;

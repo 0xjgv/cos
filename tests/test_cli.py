@@ -587,6 +587,24 @@ class DoctorTests(unittest.TestCase):
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator reads Restate's PRs")
 
+    def test_a_flag_that_finds_no_cos_ledger_is_one_line_and_no_record_so_the_next_run_files_it(self):
+        self.cos_chief()
+        (self.state / "cos-cos").rename(self.dir / "cos-cos")
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
+        got = self.doctor("--alert")
+        self.assertTrue(got.stdout.startswith("PROBLEM the Poller is behind: "), got.stdout)
+        self.assertEqual(self.alerted(), None, "no cos ledger yet")
+        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for poller-lag (cos flag: "
+                                              "no ledger for cos on this machine "), got.stderr)
+        (self.dir / "cos-cos").rename(self.state / "cos-cos")
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stderr), (1, ""))
+        [item] = self.inbox()
+        self.assertEqual((item["key"], item["status"], item["from"]), ("poller-lag", "open", "flag"))
+        self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]), "the chief's, not the human's")
+
     def test_an_item_is_filed_under_the_state_root_its_ledgers_were_read_from(self):
         """LEDGER_DIR names the state root the ledgers are read from (claim.state_root), over COS_STATE: cos flag
         files under that root too, not under COS_STATE's."""
