@@ -30,6 +30,8 @@ and tells its PRs nothing,
 as after an unclean exit,
 so a wake it holds waits for the resumed session,
 whose `SessionStart` hook gets it again in the same conversation,
+unless an earlier delivery already marked that wake started (the delivery resumed a session with it, or a session start printed it once),
+when that hook prints nothing and the wake keeps the timer that delivery armed,
 or for a copy's take,
 which is offered it,
 else its acknowledgement timeout hands it on;
@@ -228,4 +230,5 @@ and rex-agents refuses the resume while it carries the lead's label,
 so the human gets one pop-up naming it with the line to run once it is closed,
 a resume read as live by that pane alone included,
 and no pass takes that pane for the one it resumed in;
+a program that takes over a lead's husk pane between cos's husk read and its close inside rex-agents' placement closes with that pane, as `cos revive --auto` closes a husk the same way, since passing no pane would fail every move whose old pane Rex left as a husk;
 and a dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of a chief's `/exit` or reopen line or a lead's `/restart`, as on main.

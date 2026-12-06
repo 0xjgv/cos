@@ -20,7 +20,9 @@ read after it says nothing; with weak, unknown or no evidence, the human gets
 one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then
 its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it
 to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose
-SessionStart hook, in the same conversation, gets it again (claim.resumed), or for the take of a copy's rebind, which is
+SessionStart hook, in the same conversation, gets it again (claim.resumed; one an earlier delivery marked started, by
+resuming a session with it or by a session start that printed it, is not printed again and keeps that delivery's
+timer), or for the take of a copy's rebind, which is
 offered it, else its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes
 through rex-agents as cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare
 shell with no agent status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex
@@ -176,8 +178,10 @@ next account not capped. A read of a SIGTERM's end (ps, Rex) still running when 
 lock, until it answers, and that answer counts for nothing. A lead's old pane Rex still has once its process ended is
 never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets the pop-up naming it
 with the line to run once it is closed, a resume rex-agents read as live by that pane alone included, and no pass takes
-that pane for the one it resumed in. Text typed into a capped session's prompt between cos's last read of it (draft) and
-its SIGTERM is lost with the session: the resumed one's prompt is empty.
+that pane for the one it resumed in. A program that takes over a lead's husk pane between cos's husk read and its close
+inside rex-agents' placement is closed with it, as cos revive --auto closes a husk (effects.resume_placed); passing no
+pane would fail every move whose old pane Rex left a husk. Text typed into a capped session's prompt between cos's
+last read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,

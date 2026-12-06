@@ -1051,7 +1051,9 @@ HELP = (
             "later counts for nothing, and with weak, unknown or no evidence you get one pop-up, nothing moves and its "
             "cap stays recorded) only then marks its conversation, as a clean exit's hook does (so `cos "
             "revive --auto` leaves it), tells its PRs nothing, as after an unclean exit, so a wake it holds waits for "
-            "the resumed session, whose SessionStart hook gets it again in the same conversation, or for a copy's "
+            "the resumed session, whose SessionStart hook gets it again in the same conversation unless an earlier "
+            "delivery already marked it started (it resumed a session, or a session start printed it): then "
+            "nothing prints and it keeps that delivery's ack timer, or for a copy's "
             "take, which is offered it, else its ack timeout hands it on, copies the transcript to the next account "
             "that is not capped, and "
             "resumes the same conversation there: a lead with `rex-agents resume --env CLAUDE_CONFIG_DIR=...`, as "
@@ -1185,7 +1187,9 @@ HELP = (
             "rex-agents "
             "refusing the resume while that pane carries the lead's label, so one pop-up naming it with the line to "
             "run once it is closed, a resume read as live by that pane alone included, and no pass takes that pane "
-            "for the one it resumed in")),
+            "for the one it resumed in; a program that takes over a lead's husk pane between cos's husk read and its "
+            "close inside rex-agents' placement -> closed with it, as `cos revive --auto` closes a husk, since "
+            "passing no pane would fail every move whose old pane Rex left a husk")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "

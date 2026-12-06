@@ -1687,7 +1687,12 @@ both together),
 only then marks its conversation as a clean exit marks it,
 since SIGTERM's end is no clean one,
 so `cos revive --auto` leaves it to the move;
-it tells its PRs nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose `SessionStart` hook gets it again in the same conversation (session hooks, above), or for the take of a copy's branch below, which is offered it, else its acknowledgement timeout hands it on;
+it tells its PRs nothing,
+as after an unclean exit,
+so a wake it holds waits for the resumed session,
+whose `SessionStart` hook gets it again in the same conversation (session hooks, above),
+unless an earlier delivery already marked that wake started (the delivery resumed a session with it, or a session start printed it once): then that hook prints nothing and the wake keeps the acknowledgement timer that delivery armed;
+or for the take of a copy's branch below, which is offered it, else its acknowledgement timeout hands it on;
 then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory;
 the original stays as it was.
 A registry entry gone alone, or a pane alone, is weak evidence, and a registry entry whose `stat` fails otherwise (a permission, a link loop) is unknown: neither shows its end;
@@ -1961,6 +1966,8 @@ Known limits, each its trigger and what you see:
   so you get the pop-up naming that pane with the line to run once you closed it,
   a resume rex-agents reads as live by that pane alone included;
   no pass takes that pane for the one the lead resumed in.
+- A program that takes over a lead's husk pane between cos's read of it as a husk and its close inside rex-agents' placement: the pane closes with that program in it, as `cos revive --auto` closes a husk the same way (`effects.resume_placed`);
+  passing no pane instead would fail every move whose old pane Rex left as a husk, since rex-agents refuses a resume beside its label.
 - A dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it,
   as on main: a chief's `/exit` and reopen line and a lead's `/restart` each still end with Enter,
   which that dialog's cursor row takes (failover types none of them: it stops a session by SIGTERM, and reopens a chief in a Rex session of its own).
