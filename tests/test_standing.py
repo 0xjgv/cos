@@ -695,7 +695,7 @@ class MergeVerified(unittest.TestCase):
         self.evidence("a", 1, h2)
         self.read(1, h2)
         self.assertEqual(self.verdicts(), {"a": f"merge: verified at {h2[:7]}"})
-        # git fails walking from the reviewed head to h2, which only that review's --covers does: it exits 2, which is
+        # git fails walking from the reviewed head to h2, which only covers.py judging that review does: it exits 2, which is
         # no verdict on the review.
         bin_ = self.tmp / "sys"
         bin_.mkdir()
@@ -708,7 +708,7 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual(r.stderr,
                          f"cos merge-verified: cos-x a {url}: wait: cos evidence could not read the PR, the task or the "
                          f"repo: cos-evidence: a: independent review: could not judge the answer at {self.head[:7]}: "
-                         "cos merge-verified --covers: git rev-list failed: cannot walk\n")
+                         "covers.py: git rev-list failed: cannot walk\n")
         self.assertEqual([e["text"] for e in self.log() if e["kind"] in ("say", "ask")],
                          [f"standing-waits:{seq}@{h2[:7]}: cos evidence could not read the PR, the task or the repo"])
         self.assertEqual(self.merges(), [])
@@ -1097,203 +1097,6 @@ class MergeVerified(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertEqual(self.merges(), [])
 
-    def test_covers_says_keep_or_void_from_git_alone_for_an_approved_head_and_a_later_one(self):
-        # A lead's shell: agent markers, no terminal, no restate-server, no ledger; the repo is the one it runs in.
-        lead = dict(self.env, CLAUDECODE="1", LEDGER_AS="a", COS_ROLE="lead", FAKE_PS_TTY="??",
-                    COS_RESTATE_ADMIN="http://127.0.0.1:9", LEDGER_DIR="/nonexistent/x",
-                    GIT_CEILING_DIRECTORIES=str(self.tmp))
-        wt, c = self.tmp / "a", self.head
-
-        def covers(*args, where=wt):
-            r = self.cos("merge-verified", "--covers", *args, env=lead, cwd=where)
-            return r.returncode, r.stdout, r.stderr
-
-        def keep(head, *args, where=wt, approved=c):
-            self.assertEqual(covers(approved, head, *args, where=where),
-                             (0, f"keep: {self.git(where, 'rev-parse', head)[:7]} keeps the approval at "
-                                 f"{approved[:7]}\n", ""))
-
-        def void(head, why, *args, where=wt, approved=c):
-            self.assertEqual(covers(approved, head, *args, where=where), (1, f"void: {why}\n", ""))
-        keep(c)
-        self.base("b.txt", 8, "main's change")
-        clean = self.merge_base(wt, 1)
-        keep(clean)
-        keep(clean, approved=c[:7])
-        keep("HEAD", "--base", self.git(self.main, "rev-parse", "HEAD"))
-        # The evil merge: it also changes a path with no conflict.
-        self.base("b.txt", 7, "main's next change")
-        evil = self.merge_base(wt, 1, also={"b.txt": (2, "slipped in")})
-        void(evil, f"landing {evil[:7]} on origin/HEAD: b.txt is not as git merges {c[:7]} with origin/HEAD")
-        self.git(wt, "checkout", "-q", "-B", "feat-a", clean)
-        # A conflict beside the PR's change, resolved keeping both, keeps it; one in its own change does not.
-        self.base("a.txt", 2, "main's change")
-        beside = (self.tmp / "main/a.txt").read_text().replace("a.txt line 1", "a's change")
-        resolved = self.merge_base(wt, 1, resolve={"a.txt": beside})
-        keep(resolved)
-        self.git(wt, "checkout", "-q", "-B", "feat-a", clean)
-        self.base("a.txt", 1, "main's other change")
-        both = (self.tmp / "main/a.txt").read_text().replace("main's other change", "both changes")
-        rewritten = self.merge_base(wt, 1, resolve={"a.txt": both})
-        void(rewritten, f"landing {rewritten[:7]} on origin/HEAD: a.txt conflicts where both sides change the same "
-                         "lines")
-        # A commit of the lead's own, even once its PR merged into the base.
-        self.git(wt, "checkout", "-q", "-B", "feat-a", clean)
-        self.edit(wt, "a.txt", 5, "a later change")
-        own = self.push(wt, 1)
-        void(own, f"its lead committed {own[:7]}")
-        self.git(self.main, "fetch", "-q", "origin", "refs/pull/1/head")
-        self.git(self.main, "merge", "-q", "--no-ff", "--no-edit", "-X", "ours", "FETCH_HEAD")
-        self.git(self.main, "push", "-q", "origin", "main")
-        self.git(wt, "fetch", "-q", "origin", "main")
-        void(own, f"its lead committed {own[:7]}")
-        # A replace ref in the lead's repo that dresses its own commit as a clean merge of the base changes nothing.
-        fake = self.git(wt, "commit-tree", self.git(wt, "merge-tree", "--write-tree", clean, f"{clean}^2"),
-                        "-p", clean, "-p", f"{clean}^2", "-m", "Merge main")
-        self.git(wt, "replace", own, fake)
-        void(own, f"its lead committed {own[:7]}")
-        self.git(wt, "replace", "-d", own)
-        # The PR's change, an insertion, kept as it was against the base but moved past a line of it: the base's
-        # change, seen from the approved head, is not what the merge adds.
-        x = self.plumb([self.git(self.main, "rev-parse", "HEAD")], {"f": "a\nb\n"})
-        inserted, moved = self.plumb([x], {"f": "a\nP\nb\n"}), self.plumb([x], {"f": "a\nb\nM\n"})
-        self.git(self.main, "update-ref", "refs/heads/m2", moved)
-        honest = self.plumb([inserted, moved], {"f": "a\nP\nb\nM\n"})
-        keep(honest, "--base", "m2", where=self.main, approved=inserted)
-        shifted = self.plumb([inserted, moved], {"f": "a\nb\nP\nM\n"})
-        void(shifted, f"landing {shifted[:7]} on m2: f is not as git merges {inserted[:7]} with m2", "--base", "m2",
-             where=self.main, approved=inserted)
-        # A commit the repo does not hold, as a review of a head force-pushed away.
-        void(clean, f"fffffff is not in {clean[:7]}: its branch was rewritten", approved="f" * 40)
-        # A base or head git cannot read, no repo here, or bad usage: 2.
-        (self.tmp / "norepo").mkdir()
-        for args, where in (((c, clean, "--base", "no-such-ref"), wt), ((c, "no-such-ref"), wt),
-                            ((c, clean), self.tmp / "norepo"), ((c,), wt)):
-            with self.subTest(args=args):
-                code, out, err = covers(*args, where=where)
-                self.assertEqual((code, out), (2, ""))
-                self.assertTrue(err.strip(), args)
-        self.assertEqual(self.merges(), [])
-
-    def test_covers_keeps_a_merge_alone_that_is_gits_merge_and_both_sides_line_edits_where_git_conflicts(self):
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
-        root = self.git(self.main, "rev-parse", "HEAD")
-
-        def fork(fork, pr, base):
-            """The PR's head H and the base's commit M (refs/heads/m), each with its files set on a fork of main."""
-            f = self.plumb([root], fork)
-            h, m = self.plumb([f], pr), self.plumb([f], base)
-            self.git(self.main, "update-ref", "refs/heads/m", m)
-            return h, m
-
-        def covers(h, m, files):
-            """--covers' exit code and output for the PR at h and a merge of m into it, its tree h's with files set,
-            what it lands on m: H for h's abbreviation."""
-            c = self.plumb([h, m], files)
-            r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
-            keep = f"keep: {c[:7]} keeps the approval at {h[:7]}\n"
-            out = r.stdout.replace(keep, "keep\n").replace(f"void: landing {c[:7]} on m: ", "void: ")
-            return r.returncode, out.replace(h[:7], "H"), r.stderr
-
-        def conflicts(h, m):
-            return subprocess.run(["git", "-C", str(self.main), "merge-tree", "--write-tree", h, m], capture_output=True,
-                                  env=self.env).returncode == 1
-        # The base adds a line inside an if the PR wraps in another: git's merge keeps it inside; a merge that moves
-        # it one fi lower, out of the auth check, holds the same hunks once their line numbers go.
-        auth = 'if [ "$authed" = 1 ]; then\nif [ "$admin" = 1 ]; then\ndrop_db\nfi\n'
-        h, m = fork({"run.sh": auth + "fi\n"}, {"run.sh": 'if [ "$maintenance" = 0 ]; then\n' + auth + "fi\nfi\n"},
-                    {"run.sh": auth + 'reset_password "$user"\nfi\n'})
-        self.assertFalse(conflicts(h, m))
-        wrapped = 'if [ "$maintenance" = 0 ]; then\n' + auth
-        self.assertEqual(covers(h, m, {"run.sh": wrapped + 'reset_password "$user"\nfi\nfi\n'}), (0, "keep\n", ""))
-        self.assertEqual(covers(h, m, {"run.sh": wrapped + 'fi\nreset_password "$user"\nfi\n'}),
-                         (1, "void: run.sh is not as git merges H with m\n", ""))
-        # The PR repeats a line the base adds another before: git puts the base's first.
-        h, m = fork({"f": "a\n"}, {"f": "a\na\n"}, {"f": "b\na\n"})
-        self.assertEqual(covers(h, m, {"f": "b\na\na\n"}), (0, "keep\n", ""))
-        self.assertEqual(covers(h, m, {"f": "a\nb\na\n"}), (1, "void: f is not as git merges H with m\n", ""))
-        # An evil merge: a path git merges cleanly changed, added or dropped.
-        h, m = fork({"f": "1\n", "g": "x\n"}, {"f": "P\n"}, {"g": "y\n", "n": "new\n"})
-        self.assertEqual(covers(h, m, {"g": "y\n", "n": "new\n"}), (0, "keep\n", ""))
-        for files, path in (({"g": "z\n", "n": "new\n"}, "g"), ({"g": "y\n", "n": "new\n", "x": "\n"}, "x"),
-                            ({"g": "y\n"}, "n")):
-            with self.subTest(path=path):
-                self.assertEqual(covers(h, m, files), (1, f"void: {path} is not as git merges H with m\n", ""))
-        # Edits to adjacent lines, which git calls a conflict: both applied keep it, any other resolution voids.
-        h, m = fork({"f": "1\n2\n3\n"}, {"f": "1\nP\n3\n"}, {"f": "1\n2\nM\n"})
-        self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": "1\nP\nM\n"}), (0, "keep\n", ""))
-        for text in ("1\nP\n3\n", "1\n2\nM\n", "1\nM\nP\n", "1\nP\nM\n\n"):
-            with self.subTest(text=text):
-                self.assertEqual(covers(h, m, {"f": text}),
-                                 (1, "void: f is not both sides' changes applied to their merge-base\n", ""))
-        # Edits to the same line, or insertions at the same place, void however sensibly resolved.
-        for pr, base, text in (("1\nP\n3\n", "1\nM\n3\n", "1\nP and M\n3\n"), ("1\nP\n3\n", "1\nM\n3\n", "1\nP\nM\n3\n"),
-                               ("1\nP\n2\n3\n", "1\nM\n2\n3\n", "1\nP\nM\n2\n3\n")):
-            with self.subTest(pr=pr, base=base):
-                h, m = fork({"f": "1\n2\n3\n"}, {"f": pr}, {"f": base})
-                self.assertTrue(conflicts(h, m))
-                self.assertEqual(covers(h, m, {"f": text}),
-                                 (1, "void: f conflicts where both sides change the same lines\n", ""))
-        # A conflicted path whose mode one side or the merge changes, or that is not text, voids.
-        shape = "void: f conflicts and is not a regular file of one mode in the merge-base, both sides and what lands\n"
-        h, m = fork({"f": "1\n2\n3\n"}, {"f": ("100755", b"1\nP\n3\n")}, {"f": "1\n2\nM\n"})
-        self.assertTrue(conflicts(h, m))
-        for mode in ("100755", "100644"):
-            with self.subTest(mode=mode):
-                self.assertEqual(covers(h, m, {"f": (mode, b"1\nP\nM\n")}), (1, shape, ""))
-        h, m = fork({"f": "1\n2\n3\n"}, {"f": "1\nP\n3\n"}, {"f": "1\n2\nM\n"})
-        self.assertEqual(covers(h, m, {"f": ("100755", b"1\nP\nM\n")}), (1, shape, ""))
-        h, m = fork({"f": ("100644", b"1\n2\n3\0\n")}, {"f": ("100644", b"1\nP\n3\0\n")}, {"f": ("100644", b"1\n2\nM\0\n")})
-        self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": ("100644", b"1\nP\nM\0\n")}),
-                         (1, "void: f is in a conflict git reports as CONFLICT (binary)\n", ""))
-        # A NUL byte past the first 8000, which git reads as text, voids by the line rule.
-        nul = b"x" * 8100 + b"\0\n"
-        h, m = fork({"f": ("100644", b"1\n2\n3\n" + nul)}, {"f": ("100644", b"1\nP\n3\n" + nul)},
-                    {"f": ("100644", b"1\n2\nM\n" + nul)})
-        self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": ("100644", b"1\nP\nM\n" + nul)}),
-                         (1, "void: f conflicts and is not text\n", ""))
-        # A path both add, which no merge-base holds, voids.
-        h, m = fork({}, {"f": "P\n"}, {"f": "M\n"})
-        self.assertEqual(covers(h, m, {"f": "P\nM\n"}), (1, shape, ""))
-        # Parents with two merge-bases (each merged the other's earlier commit) have no one base to merge lines from.
-        f = self.plumb([root], {"f": "1\n2\n3\n4\n5\n"})
-        h1, m1 = self.plumb([f], {"f": "P\n2\n3\n4\n5\n"}), self.plumb([f], {"f": "1\n2\n3\n4\nM\n"})
-        both = {"f": "P\n2\n3\n4\nM\n"}
-        h = self.plumb([self.plumb([h1, m1], both)], {"f": "P\nX\n3\n4\nM\n"})
-        m = self.plumb([self.plumb([m1, h1], both)], {"f": "P\n2\nY\n4\nM\n"})
-        self.git(self.main, "update-ref", "refs/heads/m", m)
-        self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": "P\nX\nY\n4\nM\n"}),
-                         (1, "void: f conflicts and H and m have 2 merge-bases\n", ""))
-        # A line the PR leaves with no newline at its end, and one the base adds after it: git conflicts, and the two
-        # edits applied run them together into a line neither parent wrote.
-        h, m = fork({"f": "old\n"}, {"f": "new"}, {"f": "old\nnext\n"})
-        self.assertTrue(conflicts(h, m))
-        self.assertEqual(covers(h, m, {"f": "newnext\n"}),
-                         (1, "void: f conflicts where a line with no newline at its end would run into the next\n", ""))
-        # The base splits a directory evenly between two others while the PR adds a file to it: git conflicts on where
-        # that file goes, in no one file, and the merge is git's own tree, the file left where the PR put it.
-        split = {"d/a": None, "d/b": None, "one/a": "1\n", "two/b": "2\n"}
-        h, m = fork({"d/a": "1\n", "d/b": "2\n"}, {"d/c": "3\n"}, split)
-        tree = subprocess.run(["git", "-C", str(self.main), "merge-tree", "--write-tree", "--name-only", "--no-messages",
-                               h, m], capture_output=True, text=True, env=self.env)
-        self.assertEqual((tree.returncode, tree.stdout.split()[1:]), (1, []))
-        c = self.plumb([h, m], split)
-        self.assertEqual(self.git(self.main, "rev-parse", f"{c}^{{tree}}"), tree.stdout.split()[0])
-        unclear = "void: d is in a conflict git reports as CONFLICT(directory rename unclear split)\n"
-        self.assertEqual(covers(h, m, split), (1, unclear, ""))
-        # The same split beside a text conflict of its own, resolved keeping both sides: git names g alone conflicted,
-        # and the split still voids.
-        h, m = fork({"d/a": "1\n", "d/b": "2\n", "g": "1\n2\n3\n"}, {"d/c": "3\n", "g": "1\nP\n3\n"},
-                    dict(split, g="1\n2\nM\n"))
-        tree = subprocess.run(["git", "-C", str(self.main), "merge-tree", "--write-tree", "--name-only",
-                               "--no-messages", h, m], capture_output=True, text=True, env=self.env)
-        self.assertEqual((tree.returncode, tree.stdout.split()[1:]), (1, ["g"]))
-        self.assertEqual(covers(h, m, dict(split, g="1\nP\nM\n")), (1, unclear, ""))
-
     def test_what_lands_is_judged_so_a_base_change_the_base_reverts_after_the_pr_merged_it_voids(self):
         # H turns colour red to blue and adds a note; the base's B1 turns it blue too, and B2 back to red. The PR
         # merges B1, then B2, each git's own merge: it lands red, where git's merge of H with B2 is blue.
@@ -1310,10 +1113,7 @@ class MergeVerified(unittest.TestCase):
                                                          for c in (h1, h2)])
         self.assertEqual(self.git(self.main, "cat-file", "blob", f"{merge(h, b2)}:colour"), "blue")
         self.git(self.main, "update-ref", "refs/heads/m", b2)
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
         why = f"landing {h2[:7]} on m: colour is not as git merges {h[:7]} with m"
-        r = self.cos("merge-verified", "--covers", h, h2, "--base", "m", env=lead, cwd=self.main)
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (1, f"void: {why}\n", ""))
         # The merger judges the same against the base branch's tip it fetched from GitHub.
         self.git(self.main, "push", "-qf", "origin", f"{b2}:refs/heads/main", f"{h2}:refs/pull/1/head")
         self.standing("a", h, 1)
@@ -1568,7 +1368,6 @@ class MergeVerified(unittest.TestCase):
     def test_a_committed_merge_attribute_on_a_path_the_merge_touches_lapses_to_the_human(self):
         # f is 1 2 3 4; the PR edits its line 2 and the base its line 3. Under a merge=union attribute git keeps both
         # sides of that hunk, where the line rule, which reads no attribute, applies both edits.
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
         root = self.git(self.main, "rev-parse", "HEAD")
         why = "f: a committed merge attribute changes git's merge; merge it yourself"
 
@@ -1580,18 +1379,6 @@ class MergeVerified(unittest.TestCase):
             self.git(self.main, "update-ref", "refs/heads/m", m)
             return h, self.plumb([h, m], {"f": "1\nP\nM\n4\n", **pr})
 
-        def covers(h, c):
-            r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
-            return r.returncode, r.stdout.replace(c[:7], "C").replace(h[:7], "H"), r.stderr
-        # No attribute, or one on a path the merge leaves alone: the line rule keeps it.
-        for fork in ({}, {".gitattributes": "g merge=union\n", "g": "x\n"}):
-            with self.subTest(fork=fork):
-                self.assertEqual(covers(*landing(fork, {})), (0, "keep: C keeps the approval at H\n", ""))
-        # One in the fork, so in each tree; one the PR adds; or a macro that unsets merge.
-        for fork, pr in (({".gitattributes": "f merge=union\n"}, {}), ({}, {".gitattributes": "f merge=union\n"}),
-                         ({".gitattributes": "* binary\n"}, {})):
-            with self.subTest(fork=fork, pr=pr):
-                self.assertEqual(covers(*landing(fork, pr)), (1, f"void: landing C on m: {why}\n", ""))
         # The merger hands it to the human too.
         h, c = landing({".gitattributes": "f merge=union\n"}, {})
         self.git(self.main, "push", "-qf", "origin", "m:refs/heads/main", f"{c}:refs/pull/1/head")
@@ -1600,44 +1387,6 @@ class MergeVerified(unittest.TestCase):
         self.evidence("a", 1, c)
         self.read(1, c)
         self.assertEqual(self.verdicts(), {"a": f"lapse: landing {c[:7]} on main: {why}"})
-
-    def test_a_landing_tree_that_holds_more_than_git_merges_voids_though_every_file_is_as_git_merges_it(self):
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
-        x = self.plumb([self.git(self.main, "rev-parse", "HEAD")], {"f": "1\n"})
-        h, m = self.plumb([x], {"f": "P\n"}), self.plumb([x], {"g": "M\n"})
-        self.git(self.main, "update-ref", "refs/heads/m", m)
-        clean = self.plumb([h, m], {"g": "M\n"})
-        # git's merge with an empty subtree more, which ls-tree -r does not list.
-        rows = self.git(self.main, "ls-tree", f"{clean}^{{tree}}") + "\n040000 tree " + EMPTY_TREE + "\tempty\n"
-        tree = subprocess.run(["git", "-C", str(self.main), "mktree"], input=rows, capture_output=True, text=True,
-                              env=self.env, check=True).stdout.strip()
-        more = self.git(self.main, "commit-tree", tree, "-p", h, "-p", m, "-m", "an empty tree more")
-        self.assertEqual(self.git(self.main, "ls-tree", "-r", more), self.git(self.main, "ls-tree", "-r", clean))
-        for c, want in ((clean, (0, f"keep: {clean[:7]} keeps the approval at {h[:7]}\n", "")),
-                        (more, (1, f"void: landing {more[:7]} on m: its tree is not as git merges {h[:7]} with m, "
-                                   "though every file is\n", ""))):
-            with self.subTest(c=c):
-                r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
-                self.assertEqual((r.returncode, r.stdout, r.stderr), want)
-
-    def test_an_empty_directory_on_every_side_stays_in_git_merge_beside_a_conflict(self):
-        # The merge-base, the PR's head H and the base M each hold an empty directory, empty/; H edits f's line 2 and M
-        # its line 3, which git calls a conflict. git's merge keeps empty/, so the resolution that keeps it keeps the
-        # approval and the one that drops it voids.
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp))
-        root = self.git(self.main, "rev-parse", "HEAD")
-        x = self.emptied(self.plumb([root], {"f": "1\n2\n3\n4\n"}), [root])
-        h, m = (self.emptied(self.plumb([x], {"f": text}), [x]) for text in ("1\nP\n3\n4\n", "1\n2\nM\n4\n"))
-        self.git(self.main, "update-ref", "refs/heads/m", m)
-        # plumb's index holds no empty directory.
-        dropped = self.plumb([h, m], {"f": "1\nP\nM\n4\n"})
-        kept = self.emptied(dropped, [h, m])
-        for c, want in ((kept, (0, f"keep: {kept[:7]} keeps the approval at {h[:7]}\n", "")),
-                        (dropped, (1, f"void: landing {dropped[:7]} on m: its tree is not as git merges {h[:7]} with "
-                                      "m, though every file is\n", ""))):
-            with self.subTest(c=c):
-                r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
-                self.assertEqual((r.returncode, r.stdout, r.stderr), want)
 
     def test_strict_evidence_judges_a_review_at_an_earlier_head_against_the_base_tip_fetched(self):
         # H turns colour red to blue and adds a note, and the gpt reviewer answers there. The base's B1 turns it blue
@@ -1818,22 +1567,6 @@ class MergeVerified(unittest.TestCase):
                 self.assertEqual(self.verdicts(), {}, "no live approval is left")
                 self.standing("a", self.head, 1)
         self.assertEqual(self.merges(), [])
-
-    def test_a_conflict_nested_deeper_than_pythons_recursion_limit_is_judged(self):
-        # f sits 200 directories down, past a recursion limit of 150 (sitecustomize, so the run stays short; the
-        # system python3's default is 1000); H edits its line 2 and the base M its line 3, which git calls a conflict,
-        # so each tree over f is written again up to the root.
-        (self.tmp / "site").mkdir()
-        (self.tmp / "site/sitecustomize.py").write_text("import sys\nsys.setrecursionlimit(150)\n")
-        lead = dict(self.env, CLAUDECODE="1", FAKE_PS_TTY="??", GIT_CEILING_DIRECTORIES=str(self.tmp),
-                    PYTHONPATH=str(self.tmp / "site"))
-        f = "d/" * 200 + "f"
-        x = self.plumb([self.git(self.main, "rev-parse", "HEAD")], {f: "1\n2\n3\n4\n"})
-        h, m = self.plumb([x], {f: "1\nP\n3\n4\n"}), self.plumb([x], {f: "1\n2\nM\n4\n"})
-        self.git(self.main, "update-ref", "refs/heads/m", m)
-        c = self.plumb([h, m], {f: "1\nP\nM\n4\n"})
-        r = self.cos("merge-verified", "--covers", h, c, "--base", "m", env=lead, cwd=self.main)
-        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, f"keep: {c[:7]} keeps the approval at {h[:7]}\n", ""))
 
     def test_an_error_judging_one_task_waits_it_alone_and_the_sweep_goes_on(self):
         # git answers PR 1's fetched head and base with one line, not two: judging task a raises, and task b, judged

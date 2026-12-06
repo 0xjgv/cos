@@ -121,10 +121,10 @@ none() {  # none <family> <head7>: the refusal with neither
 }
 unjudged() {  # unjudged <case> <commit7> <git command>: refused with git's failure on the answer at that commit, which
   # cos merge-verified waits on rather than lapsing
-  local status=0 want="cos-evidence: a: independent review: could not judge the answer at $2: cos merge-verified"
+  local status=0 want="cos-evidence: a: independent review: could not judge the answer at $2: covers.py"
   "$root/bin/cos-evidence" a >"$tmp/out" 2>"$tmp/err" || status=$?
   [[ $status -eq 1 && ! -s $tmp/out && $(wc -l <"$tmp/err") -eq 1 &&
-    $(cat "$tmp/err") == "$want --covers: git $3 failed: "* ]] || fail "$1: exited $status, stderr '$(cat "$tmp/err")'"
+    $(cat "$tmp/err") == "$want: git $3 failed: "* ]] || fail "$1: exited $status, stderr '$(cat "$tmp/err")'"
 }
 reviewed() {  # reviewed <fields> [<teammate>]: its log (reviewer's) holds one answer to a on thread th-9 with those fields
   local log="$COS_STATE/teammates/${2:-reviewer}/requests.jsonl"
@@ -628,7 +628,7 @@ got=$("$root/bin/cos-evidence" a) || fail "cos verify's record: exited $?"
   fail "cos verify's record: got '$got'"
 
 # An answer at an older head stands when each commit since on the head's first-parent line is a merge of the PR's base
-# commit (baseRefOid), or an ancestor of it, and git's merge of its parents (cos merge-verified --covers): a conflict
+# commit (baseRefOid), or an ancestor of it, and git's merge of its parents (covers.py): a conflict
 # beside the change, resolved keeping both, too; not a merge with an edit of its own (a space dropped too), one that
 # commits its conflict, a merge of another branch (whatever the local origin/main holds), a commit of the lead's own
 # under a base merge, a head that dropped the reviewed commit, an answer at the head's second parent, nor one at a

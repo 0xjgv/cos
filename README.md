@@ -391,7 +391,7 @@ no system attributes file (`GIT_ATTR_NOSYSTEM`) and no `info/attributes`,
 attributes coming from the empty tree,
 so nothing the lead writes (a `.gitattributes`, `.git/info/attributes`, a `merge.<driver>` in its config) picks a merge driver or shapes a diff.
 The `cos evidence --strict` it runs judges a review at an earlier head in that repo too (`COS_VERIFY_REPO`).
-`cos merge-verified --covers <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory (in a bare repo of its own whose objects are that repo's, deleted after), its base `origin/HEAD` unless `--base` names one;
+`cos/bin/covers.py <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory (in a bare repo of its own whose objects are that repo's, deleted after), its base `origin/HEAD` unless `--base` names one;
 it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage, a git failure or a merge of H' with the base that conflicts, and writes nothing in that repo.
 `cos evidence` takes a reviewer's answer at an earlier head by the same rule.
 Right before it merges it reads again, in this order: GitHub, `cos verify`'s record at H', `cos evidence --strict`, then the ledger, so nothing is read between that ledger read and the merge.
@@ -1687,7 +1687,7 @@ and whose `head`,
 the asker's worktree `HEAD` that `cos teammate ask` logs,
 is the PR head or an earlier commit whose change the head keeps through merges of the PR's base commit (`baseRefOid`) alone.
 A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
-An earlier commit counts by the rule a standing approval survives by ([The asker](#the-asker); `cos merge-verified --covers`): each commit after it on the head's first-parent line a merge whose second parent is in the base commit,
+An earlier commit counts by the rule a standing approval survives by ([The asker](#the-asker); `cos/bin/covers.py`): each commit after it on the head's first-parent line a merge whose second parent is in the base commit,
 and what the head lands on the base commit git's merge of that earlier commit with it,
 so a merge of the base keeps the review,
 a conflict beside the change resolved keeping both included,

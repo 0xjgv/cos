@@ -9,13 +9,13 @@ The independent review: it refuses a head with no consult,
 a consult answered by the lead's own model family,
 an answer logged before `model` and `head` were,
 another task's answer,
-an answer at another head while the worktree is no repo yet (git fails, so `independent review: could not judge the answer at <sha7>: <--covers' stderr line>`),
+an answer at another head while the worktree is no repo yet (git fails, so `independent review: could not judge the answer at <sha7>: <covers.py's stderr line>`),
 an answer by a model of no known family (`auto`) and a `design-advisor`'s answer,
 which is no review;
 it passes a `reviewer`'s answer by another family at the PR head with an `independent review: <teammate> <thread> (<model>) at <sha7>` line;
 a task whose `model` names no family takes its `harness`'s: an `opus` lead on `claude:opus:high` is refused a `claude-opus-5-5` answer, a codex lead a `gpt` one while a `reviewer-claude`'s passes, an `agy` lead on gemini a gemini one, and an `agy` lead on another model has no family and is refused.
 In a git worktree whose PR base commit (`baseRefOid`) moved,
-an answer at an older head H passes when each commit since is a merge of that base and what the head lands on it is git's merge of H with it (`cos merge-verified --covers`): one merge,
+an answer at an older head H passes when each commit since is a merge of that base and what the head lands on it is git's merge of H with it (`covers.py`): one merge,
 two (the second of a base edit two lines below the change),
 one of a base commit older than the PR's,
 and one that resolves a conflict beside the change keeping both sides;

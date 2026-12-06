@@ -157,21 +157,20 @@ family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
-covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit, by the rule cos merge-verified keeps
-  # the human's approval by (its --covers: merges of the PR's base alone since, the head landing on its base commit as
-  # git's merge of that commit with it), 1 when it does not, 2 when git failed or the head's merge with its base
-  # conflicts, printing --covers' stderr line
+covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit (covers.py: merges of the PR's base
+  # alone since, the head landing on its base commit as git's merge of that commit with it), 1 when it does not, 2
+  # when git failed or the head's merge with its base conflicts, printing covers.py's stderr line
   # In the worktree's repo, or, when cos merge-verified runs this, in its own (COS_VERIFY_REPO: what it fetched from
   # GitHub alone).
   [[ $1 == "$head" ]] && return
   [[ $1 =~ ^[0-9a-f]{40,64}$ ]] || return 1
   if [[ -n ${COS_VERIFY_REPO-} ]]; then
-    (export GIT_DIR=$COS_VERIFY_REPO && python3 "$standing" --covers "$1" "$head" --base "$base" 2>&1 >/dev/null)
+    (export GIT_DIR=$COS_VERIFY_REPO && python3 "$coverspy" "$1" "$head" --base "$base" 2>&1 >/dev/null)
   else
-    (cd "$wt" && python3 "$standing" --covers "$1" "$head" --base "$base" 2>&1 >/dev/null)
+    (cd "$wt" && python3 "$coverspy" "$1" "$head" --base "$base" 2>&1 >/dev/null)
   fi
 }
-standing="$(dirname "$(realpath "$0")")/standing.py"
+coverspy="$(dirname "$(realpath "$0")")/covers.py"
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
 if jq -e '.fields | has("review_waived")' <<<"$t" >/dev/null 2>&1; then
   by=$(jq -r '[.history[]? | select(.fields | type == "object" and has("review_waived"))] | last | .actor // ""' <<<"$t")
