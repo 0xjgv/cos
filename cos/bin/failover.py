@@ -1378,7 +1378,7 @@ def alert(recs, caps, waiting, dry):
 def preview(pending, rebinds, answers, notices):
     """What --dry-run says of the work failover.json holds, from it and each ask's ledger, with no pane read: each
     pending session's next step by its ask, each rebind still to do, each answer no pending session waits on still to
-    send (waits), and each failover: line still to say."""
+    send (waits), and each failover: line its ledger does not hold yet (said), none while its events cannot be read."""
     for p in pending.values():
         say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
         choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
@@ -1402,7 +1402,12 @@ def preview(pending, rebinds, answers, notices):
         if not waits(pending, a):
             print(f"would answer ask #{a['n']} in {Path(a['ledger']).name}: {'; '.join(a['did'])}")
     for x in notices:
-        print(f"would say on task {x['task']} in {Path(x['ledger']).name}: {x['text']}")
+        known = said(x)
+        if known is None:
+            print(f"cos failover: the events of {Path(x['ledger']).name} cannot be read, so the failover: line on "
+                  f"{x['task']} would wait for the next pass")
+        elif not known:
+            print(f"would say on task {x['task']} in {Path(x['ledger']).name}: {x['text']}")
 
 
 def main(argv):

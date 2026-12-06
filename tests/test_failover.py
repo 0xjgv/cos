@@ -544,6 +544,18 @@ class Leads(World):
         says = [x for x in self.calls("ledger") if x["argv"][1] == "say"]
         self.assertEqual((len(says), self.state_file()["notices"]), (1, []))
 
+    def test_dry_run_predicts_a_failover_line_only_once_its_receipt_reads_and_lacks_it(self):
+        self.lead(1)
+        with self.committing(reply=(False, "", "timed out")):  # the ledger takes the line, its reply lost
+            self.run_main("--auto")
+        with mock.patch.object(failover.ideas, "committed", side_effect=OSError("busy")):
+            _, out = self.run_main("--dry-run")
+        self.assertIn("the events of cos-x cannot be read, so the failover: line on t1 would wait", out)
+        self.assertNotIn("would say", out)
+        _, out = self.run_main("--dry-run")
+        self.assertNotIn("would say", out, "the ledger holds it already")
+        self.assertEqual(len(self.state_file()["notices"]), 1)
+
     def test_a_move_to_the_default_account_passes_an_empty_config_and_rex_agents_runs_without_one(self):
         self.lead(1, account=self.work)
         self.run_main("--auto")
