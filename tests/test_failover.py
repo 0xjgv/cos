@@ -275,6 +275,15 @@ class Claude:
             self.log = branch
             self.set("idle")
 
+    def resume(self, conv, says="hi"):
+        """/resume of the conversation conv in its process, another task's: its transcript under its account holds one
+        user turn that says says, its registry names it, and its prompt is back."""
+        self.dialog, self.sid, self.registered = None, conv, None
+        self.log = self.w.config(self.account) / "projects" / SLUG / f"{conv}.jsonl"
+        self.log.write_text(json.dumps({"type": "user", "uuid": f"turn-{conv[-4:]}", "sessionId": conv,
+                                        "message": {"role": "user", "content": says}}) + "\n")
+        self.set("idle")
+
     def leave(self):
         """Claude Code exits from its copy dialog: its registry entry goes, and its pane closes or shows its shell."""
         (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
@@ -2539,8 +2548,7 @@ class Copy(World):
         self.assertEqual((self.state_file()["rebind"], list(self.state_file()["pending"])), ({}, [c.sid]))
         other = f"claude-code:{sid(77)}"
         new = self.now_on("lead-1")
-        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -2568,8 +2576,7 @@ class Copy(World):
         self.assertEqual((saved["pending"][c.sid]["conv"], {k: r["conv"] for k, r in saved["rebind"].items()}),
                          (self.NEW, {c.sid: self.NEW}))
         other = f"claude-code:{sid(77)}"
-        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -2592,14 +2599,50 @@ class Copy(World):
         self.assertEqual((saved["pending"][c.sid]["n"], saved["pending"][c.sid]["conv"]), (41, self.NEW))
         self.assertEqual(({k: r["conv"] for k, r in saved["rebind"].items()}, sent), ({c.sid: self.NEW}, []))
         other = f"claude-code:{sid(77)}"
-        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertIn(f"lead-1: its task no longer follows it: its process runs {other} now, not {self.NEW}", out)
         self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
         self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it")
+
+    def test_an_unrelated_conversation_resumed_while_its_ask_is_open_takes_neither_its_task_nor_its_pr(self):
+        sent = []
+        self.wired(self.restate(sent))
+        other = f"claude-code:{sid(77)}"
+        self.now_on("lead-1").resume(sid(77))  # another task's conversation in that process: no copy of this move
+        self.worker(sid(77))
+        reads, real = [], effects.read_board
+
+        def board(env=None):  # its board fails step's read, then reads for follow's
+            reads.append(env)
+            return None if len(reads) == 1 else real(env)
+        with mock.patch.object(effects, "read_board", board):
+            self.run_main("--auto")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and no rebind")
+
+    def test_a_conversation_resumed_once_a_late_registered_copy_moved_takes_neither_its_task_nor_its_pr(self):
+        self.lag = True
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))  # rex-agents names the copy's conversation: a rebind waits for its id
+        self.copy()
+        self.run_main("--auto")
+        self.t += failover.SAME_S
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        other = f"claude-code:{sid(77)}"
+        self.now_on("lead-1").resume(sid(77))  # another task's conversation, before Claude Code registers the copy's
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task no longer follows it: its process runs {other} now, which is no copy of "
+                      f"{self.OLD}", out)
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and the rebind stops")
 
     def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
         sent = []
@@ -2620,8 +2663,7 @@ class Copy(World):
                          (self.NEW, {c.sid: self.NEW}))
         other = f"claude-code:{sid(77)}"
         new = self.now_on("lead-1")
-        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -2688,8 +2730,7 @@ class Copy(World):
                       "key; the next pass tries again", out)
         self.assertEqual(self.state_file()["pending"][c.sid]["conv"], self.NEW)
         other = f"claude-code:{sid(77)}"
-        new.dialog, new.registered = None, sid(77)  # /resume of another task's conversation, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
@@ -2781,8 +2822,7 @@ class Copy(World):
         self.assertEqual(self.state_file()["rebind"][sid(1)]["took"], self.PR)
         popped, other = len(self.popups), f"claude-code:{sid(77)}"
         new = self.now_on("lead-1")
-        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
-        new.set("idle")
+        new.resume(sid(77))  # /resume of another task's conversation in that process, which rex-agents records
         self.worker(sid(77))
         _, out = self.run_main("--auto")
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])

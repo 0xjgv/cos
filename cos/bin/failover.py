@@ -225,7 +225,7 @@ REBIND_S = 24 * 3600  # how long after its move a lead's rebind is tried before 
 SAME_S = 120  # how long a copied lead may run under the id it was copied from before cos takes it as its own
 PENDING_S = 24 * 3600  # how long after its resume a session stays pending before the human is popped up
 # What a moved lead's rebind keeps of its pending entry: who it is and the process cos resumed for it.
-KEPT = ("kind", "name", "ledger", "task", "lead", "owner", "to", "pid", "start")
+KEPT = ("kind", "name", "ledger", "task", "lead", "owner", "to", "pid", "start", "uuid")
 # How Claude Code 2.1.337 registers a process on its copy dialog or its confirmation, (status, waitingFor), with the
 # conversation moved, which those show before any branch (tests/failover/registry-dialog.probe-2.1.337.json).
 OPEN = ("waiting", "dialog open")
@@ -551,15 +551,15 @@ def finish(sid, p, reg, t, rebinds, notices, save):
 def pin(sid, p, reg, t, rebinds):
     """Pins p, the lead sid moved, to the conversation reg, its pinned process's registry running on p["to"], names,
     so no later pass rebinds its task to a conversation that process ran since (a /resume): with a rebind to it (follow)
-    when that is another than sid or its task's rex-agents record names another. Pinned once, and again only by a later
-    copy's branch (branch), cos's or one the human made in its pane, which replaces the pin and its rebind. A branch,
-    another than sid, is pinned on the pass that first sees it run, its board read or not (t None): its rebind writes
-    nothing while that board cannot be read; sid only once its task t reads. Whether it pinned."""
+    when that is another than sid or its task's rex-agents record names another. sid is pinned once its task t reads,
+    and only while nothing is pinned. Any other conversation is pinned only as a copy's branch (branch), the first one
+    too, so a /resume of another task's conversation takes nothing: on the pass that first sees it run, its board read
+    or not (t None), its rebind writing nothing while that board cannot be read. A later copy's branch replaces the pin
+    and its rebind. Whether it pinned."""
     conv, moved = f"claude-code:{reg['sessionId']}", f"claude-code:{sid}"
-    if p["conv"]:  # only a later copy's branch replaces it
-        if conv in (p["conv"], moved) or not branch(p, reg["sessionId"]):
-            return False
-    elif conv == moved and t is None:
+    if conv == p["conv"] or conv == moved and (p["conv"] or t is None):
+        return False
+    if conv != moved and not branch(p, reg["sessionId"]):
         return False
     p["conv"] = conv
     if conv != moved or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
@@ -581,9 +581,9 @@ def branch(p, conv):
 def rebind(ledger, t, old, r, say):
     """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its copy continued in: the
     first one other than old that the registry of the process cos resumed (r's pid and start) names while it runs, read
-    each pass and pinned then. Nothing follows while that registry still names old, and once it names another than the
-    one pinned (a /resume in that process) the rebind stops, with no task write and no PR take, once the human got one
-    pop-up about it. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch) goes first:
+    each pass and pinned then, once it is a copy's branch (branch). Nothing follows while that registry still names old,
+    and once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the
+    rebind stops, with no task write and no PR take, once the human got one pop-up about it. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch) goes first:
     r["conv"] takes its wakes (PR.subscribe with take), only while the task, read afresh just before, has the lead and
     owner it had at the move, checked by reading the PR's owner back, and r["took"] keeps that PR, so no later pass
     reads it again; old gets no decline, its clean exit took it offline. Then, once its rex-agents record names
@@ -593,10 +593,11 @@ def rebind(ledger, t, old, r, say):
     its task changed hands (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
     seen = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
-    if r["conv"] == old:
+    if r["conv"] == old and seen != old and branch(r, reg["sessionId"]):
         r["conv"] = seen
     elif seen != r["conv"]:
-        stop = f"its process runs {seen} now, not {r['conv']}, the conversation its copy continued in"
+        stop = (f"its process runs {seen} now, which is no copy of {old}" if r["conv"] == old else
+                f"its process runs {seen} now, not {r['conv']}, the conversation its copy continued in")
         if not popup(f"cos failover: {r['name']} moved to another Claude account, and {stop}, so cos makes task "
                      f"{r['task']} in {Path(ledger).name} follow neither: it sets no lead_conversation and takes no PR "
                      "for it. Look at its pane."):
