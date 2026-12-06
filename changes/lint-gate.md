@@ -1,0 +1,2 @@
+`make test`, and so CI and `cos check`, runs ruff 0.17.6 through `uvx` first, with pyflakes (`F`) and silent `except: pass` (`S110`) for Python 3.9, so an unused import or a swallowed exception no longer lands unnoticed.
+The tree passes it: unused imports and f-strings are gone, `tests/test_queue.py` loses a second copy of its `merges` helper, and the two remaining silent catches carry a `noqa` with their reason.

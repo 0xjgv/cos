@@ -8,7 +8,7 @@ import restate
 from ..bin import prstate
 from ..bin.ingress import subscribers
 from ..bin.prstate import pr_key
-from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove, pr,
+from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove,
                       subscribe, as_sub)
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))

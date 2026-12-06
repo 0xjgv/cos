@@ -997,6 +997,6 @@ if __name__ == "__main__":
         try:
             import traceback
             log(f"cos claim-hook: {traceback.format_exc().rstrip()}")
-        except Exception:
+        except Exception:  # noqa: S110 - log() itself failed, and the hook has nowhere left to report it
             pass
     sys.exit(0)

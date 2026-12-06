@@ -18,7 +18,6 @@ import plistlib
 import pwd
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import sys

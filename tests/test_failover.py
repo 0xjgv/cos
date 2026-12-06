@@ -24,7 +24,6 @@ import identities  # noqa: E402
 import failover  # noqa: E402
 import leadpane  # noqa: E402
 import restart  # noqa: E402
-import revive  # noqa: E402
 
 FIX = Path(__file__).resolve().parent / "failover"
 RESET = 1796218457  # the real cap record's apiErrorParams.rate_limit_info.resetsAt
@@ -461,7 +460,7 @@ class Leads(World):
         self.assertEqual((len(self.popups), c.keys.count(("send", "/exit"))), (1, 1))
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
-        a, b = self.lead(1), self.lead(2)
+        a, _ = self.lead(1), self.lead(2)
         real = shutil.copy
 
         def full(src, dst):
