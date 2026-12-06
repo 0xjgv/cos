@@ -464,22 +464,25 @@ def owe(answers, ledger, n, did):
         answers.append({"ledger": ledger, "n": n, "did": [did]})
 
 
+def label(p, url):
+    """p's name, with its task and its lead's PR url when it has them."""
+    where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", url)))
+    return p["name"] + (f" ({where})" if where else "")
+
+
 def ask(ledger, group):
     """Files the human's one copy decision on the pending sessions in group, (session id, record, its lead's PR or
     None), all in ledger: (its number, None), else (None, why). Its key covers exactly those sessions, each with the
     move it waits on (its accounts and the cap it moved for), so filing it again while it is open finds it, and another
     move gets a new one."""
-    named = []
-    for _, p, url in group:
-        where = ", ".join(filter(None, (p["task"] and f"task {p['task']}", url)))
-        named.append(p["name"] + (f" ({where})" if where else "") + f", from {short(p['src'])}, capped until "
-                     f"{when(p['at'])}, to {short(p['to'])}")
+    named = [label(p, url) + f", from {short(p['src'])}, capped until {when(p['at'])}, to {short(p['to'])}"
+             for _, p, url in group]
     text = ("cos failover: these sessions hit their Claude account's usage cap, and cos reopened them on another "
             "account, where Claude Code asks before it continues them: " + "; ".join(named) + ". Copying a session "
             "there shares its conversation's history, including the files Claude read, with that account. cos copies "
-            "nothing: you copy each in its pane, and cos moves each once it runs there. Any other answer, a bare "
-            "approve or a reject included, closes them until the account each left resets, and cos revive then resumes "
-            "each there.")
+            "nothing: on copy, it pops you up with each one's pane and the keys to press there, and moves each once it "
+            "runs there. Any other answer, a bare approve or a reject included, closes them until the account each left "
+            "resets, and cos revive then resumes each there.")
     covers = sorted(f"{sid} {p['src']} {p['to']} {p['uuid']}" for sid, p, _ in group)
     key = COPY_KEY + hashlib.sha256("\n".join(covers).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "human", "--as", "failover", "--json", "--key", key,
@@ -727,9 +730,10 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     the others of the ask closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the
     rest of its step goes on. The human's decision is read from the ledger each pass: a wait gets Esc (press) on each
     pass that finds its copy dialog or its confirmation, and once it closed, its hold, an earlier copy's rebind dropped
-    and saved first, so nothing moves its task after it; a copy gets no key. One whose pane runs another Claude Code than
-    the one cos pinned there is left alone once the human got one pop-up about it, never asked about. boards: each
-    ledger's board, as this pass read it."""
+    and saved first, so nothing moves its task after it; a copy gets no key, but one pop-up (told) while its dialog
+    shows, naming its pane and the rows the human picks there. One whose pane runs another Claude Code than the one cos
+    pinned there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board,
+    as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -811,9 +815,17 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
             asks.setdefault((p["ledger"], again), []).append((sid, p, url))
     elif closed:
         say(f"waits: its ask #{p['n']} was closed again with no decision of the human's, so cos asks no more")
+    elif choice == "copy" and menu and not p["told"]:
+        url = effects.lead_pr(t)[0] if t else None
+        p["told"] = popup(f"cos failover: you chose to copy {label(p, url)} in {Path(p['ledger']).name} to "
+                          f"{short(p['to'])} (ask #{p['n']}). cos presses no key for a copy: in its pane "
+                          f"{p['pane']['block']}, pick \"Copy to ... and continue\", then \"Continue\". cos moves it "
+                          "once it runs there.")
+        say(f"waits: the human chose to copy it (ask #{p['n']}); cos presses no key for a copy, and popped them up to "
+            "copy it in its pane" if p["told"] else f"waits: the human chose to copy it (ask #{p['n']}), and the pop-up "
+            "telling them to copy it in its pane failed; the next pass tries again")
     elif choice == "copy" and menu:
-        say(f"waits: the human chose to copy it (ask #{p['n']}); cos presses no key for a copy, so it waits for theirs "
-            "in its pane")
+        say(f"waits for the human to copy it in its pane (ask #{p['n']})")
     elif p["n"] and not choice and menu:
         say(f"waits on the human's copy decision (ask #{p['n']})")
     else:
@@ -1159,7 +1171,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
-         "refiled": False, "reached": False, "lead": None, "owner": None, "same": None, "conv": None}
+         "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None, "conv": None}
     if s["kind"] == "chief":
         def after():  # its transcript copied, it is pending before its reopen line runs
             failed = copy(s["transcript"], to)
@@ -1330,8 +1342,8 @@ def preview(pending, rebinds, answers, notices):
         say = lambda msg, name=p["name"]: print(f"{name}: {msg}")
         choice, open_ = decided(p["ledger"], p["n"]) if p["n"] else (None, True)
         if choice == "copy":
-            say(f"waits for the human to copy it in its pane (ask #{p['n']}), and would move it to {short(p['to'])} "
-                "once it runs there")
+            say(("waits for the human to copy it" if p["told"] else "would pop up the human to copy it") + f" in its "
+                f"pane (ask #{p['n']}), and would move it to {short(p['to'])} once it runs there")
         elif choice:
             say(f"would press Esc in its pane, on the human's wait (ask #{p['n']}), and hold it until "
                 f"{short(p['src'])} resets, {when(p['at'])}")

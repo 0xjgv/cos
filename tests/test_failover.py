@@ -1302,7 +1302,8 @@ class Copy(World):
         self.assertIn("lead-1 (task t1), from default, capped until ", ask[3])
         self.assertIn("to ~/.claude-work. Copying a session there shares", ask[3])
         self.assertIn("including the files Claude read", ask[3])
-        self.assertIn("cos copies nothing: you copy each in its pane", ask[3])
+        self.assertIn("cos copies nothing: on copy, it pops you up with each one's pane and the keys to press there",
+                      ask[3])
         self.assertNotIn("moved", ask[3] + self.popups[0])
         self.assertEqual((new.keys, new.picked, self.state_file()["pending"][c.sid]["n"]), ([], [], 41))
         _, out = self.run_main("--auto")
@@ -1322,11 +1323,47 @@ class Copy(World):
         self.assertEqual(ledger[1][:5], ["ledger", "say", "t1", "--as", "failover"])
         self.assertEqual(len(ledger), 2, "ledger decide answered the ask with the decision")
         self.assertEqual(self.state_file()["pending"], {})
-        self.assertEqual(len(self.popups), 1, "the asker's")
+        self.assertEqual(len(self.popups), 2, "the asker's, then the one to copy it")
         # The copy runs as a new conversation whose transcript still ends with the cap it left: no cap here.
         self.assertNotEqual(new.sid, c.sid)
         self.run_main("--auto")
         self.assertEqual((self.state_file()["caps"], len(self.calls("rex-agents"))), ({"default": RESET}, 1))
+
+    def test_on_copy_the_human_is_popped_up_once_with_its_pane_and_keys_and_it_moves_on_their_copy(self):
+        self.lead(1)
+        self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/7"
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        popped = len(self.popups)  # the asker's
+        self.decide("approve", "copy")
+        _, out = self.run_main("--auto")
+        (text,) = self.popups[popped:]
+        self.assertIn("lead-1 (task t1, https://github.com/o/r/pull/7)", text)
+        self.assertIn(f"its pane {new.pane['block']}", text)
+        self.assertIn('pick "Copy to ... and continue", then "Continue"', text)
+        self.assertIn("lead-1: waits: the human chose to copy it (ask #41); cos presses no key for a copy", out)
+        self.assertNotIn("moved", out)
+        new.by_hand("Copy to")  # the human opens its confirmation
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits for the human to copy it in its pane (ask #41)", out)
+        self.assertNotIn("moved", out)
+        new.by_hand("Continue")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual((new.keys, len(self.popups)), ([], popped + 1), "no key, and one pop-up")
+
+    def test_a_copy_pop_up_that_fails_is_tried_again_on_the_next_pass(self):
+        self.lead(1)
+        self.run_main("--auto")
+        self.decide("approve", "copy")
+        with mock.patch.object(failover, "popup", lambda text: False):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: the human chose to copy it (ask #41), and the pop-up telling them to copy it in "
+                      "its pane failed; the next pass tries again", out)
+        popped = len(self.popups)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertEqual(len(self.popups), popped + 1)
 
     @contextmanager
     def keyed(self, new):
@@ -2407,7 +2444,7 @@ class Copy(World):
         before = (self.state_file(), len(self.ledger_calls()), len(sent))
         code, out = self.run_main("--dry-run")
         self.assertEqual(code, 0)
-        self.assertIn("lead-2: waits for the human to copy it in its pane (ask #42), and would move it to "
+        self.assertIn("lead-2: would pop up the human to copy it in its pane (ask #42), and would move it to "
                       "~/.claude-work once it runs there", out)
         self.assertIn(f"lead-1: would have task t1 follow it to {self.NEW}", out)
         self.assertEqual(self.now_on("lead-2").keys, [])
