@@ -102,7 +102,7 @@ class RunnerTests(unittest.TestCase):
         real = Path.home() / ".local" / "state" / "cos"
         env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "LEDGER_AS": "cos-real-lead",
                "LEDGER_DIR": str(real / "cos-cos"), "REASON_NETWORK": str(Path.home() / ".local" / "bin" / "reason"),
-               "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real)}
+               "COS_INVOKED_AS": "cos check", "COS_SOME_NEW_VAR": str(real), "COS_REQUIRE_DURABLE": "1"}
         run = subprocess.run([sys.executable, "scripts/test.py"], cwd=root, env=env, capture_output=True, text=True,
                              timeout=60)
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
@@ -111,7 +111,8 @@ class RunnerTests(unittest.TestCase):
         uv = shutil.which("uv")
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
-                             sorted(["BUMP", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_ROLE", "HOME",
+                             sorted(["BUMP", "COS_REQUIRE_DURABLE", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS",
+                                     "COS_ROLE", "HOME",
                                      "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
             self.assertEqual((seen["LEDGER_AS"], seen["LEDGER_DIR"], seen["REASON_NETWORK"]),

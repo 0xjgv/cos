@@ -57,4 +57,4 @@ jobs:
       - name: Test
         run: |
           git config --global user.name ci && git config --global user.email ci@example.com
-          make test PYTHON=python
+          COS_REQUIRE_DURABLE=1 make test PYTHON=python

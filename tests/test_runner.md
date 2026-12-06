@@ -8,5 +8,6 @@ On SIGTERM the runner sends a running `.sh` unit SIGTERM, so the unit's EXIT tra
 A SIGKILL of the runner's process group, as the canary sends past its limit, ends its units too.
 Test discovery's import of a module and the unit's both see only `PATH`, `LANG`, `LC_ALL`, `TMPDIR`, the junk values, the runner's `PYTHONUSERBASE` and `uv cache dir`, and a `HOME` of their own that is removed when the process ends.
 A real-looking `LEDGER_AS`, `LEDGER_DIR`, `REASON_NETWORK`, `COS_INVOKED_AS` or new variable in the runner's environment never reaches them.
+The runner's `COS_REQUIRE_DURABLE` does.
 While other holders lock every slot in `~/.cache/cos-test-slots`, one per core, no unit starts; once one is free, the unit runs.
 Each run here points `HOME` at its own temp dir, so it never takes the machine's slots.

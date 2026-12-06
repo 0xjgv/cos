@@ -20,9 +20,10 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables, then junk
+# A unit's whole environment is base() and a temp HOME of its own: only these of the runner's variables (CI's
+# COS_REQUIRE_DURABLE turns a durable skip into a failure), then junk
 # where a forgotten stub would reach real state (a chief's ledger, this machine's restate-server, Reason's pop-ups).
-PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR")
+PASSED = ("PATH", "LANG", "LC_ALL", "TMPDIR", "COS_REQUIRE_DURABLE")
 JUNK = {"LEDGER_AS": "leaked-ledger-as", "LEDGER_DIR": "/nonexistent/leaked-ledger-dir",
         "COS_RESTATE_INGRESS": "http://127.0.0.1:9", "COS_RESTATE_ADMIN": "http://127.0.0.1:9",
         "BUMP": "leaked-bump", "COS_ROLE": "leaked-cos-role", "REASON_NETWORK": "/nonexistent/leaked-reason-network"}
