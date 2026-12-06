@@ -47,7 +47,8 @@ import identities
 import machine
 import revive
 from claim import ancestors, state_root
-from revive import now, popup, records
+from deliver import popup
+from revive import now, records
 
 USAGE = "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto"
 ME_USAGE = 'usage: cos restart-me [--force] ["<note>"]'

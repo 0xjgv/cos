@@ -43,8 +43,8 @@ COS_LABEL = "com.0xjgv.cos"
 DOCTOR_JOB = ("com.0xjgv.cos-doctor", "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos "
                                       "serve is seen")
 JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"), DOCTOR_JOB,
-                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and revive")),
-        "other": (DOCTOR_JOB, (COS_LABEL, "cos serve --host-only: the host, doctor and revive"))}
+                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and minute loops")),
+        "other": (DOCTOR_JOB, (COS_LABEL, "cos serve --host-only: the host, doctor and minute loops"))}
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # --alert calls no launchctl, so a hint that restarts cos serve names both domains: a LaunchAgent, or an admin's
 # LaunchDaemon.
@@ -61,9 +61,9 @@ HELP = (
     ("SET UP", (
         ("doctor", "[--alert]", "check this machine's cos setup", "r", ("doctor [--alert]",), (
             "run it after every install or update; it prints the cos and s1r versions, and whether `cos serve` runs "
-            "`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, "
+            "`cos restart-stale --auto`, `cos watchdog --auto` "
             "and `cos promises --auto`, and why: "
-            "COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_PROMISES "
+            "COS_AUTO_RESTART, COS_AUTO_WATCHDOG or COS_AUTO_PROMISES "
             "in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
@@ -136,12 +136,11 @@ HELP = (
             "restarts at boot (counted from the boot when the machine booted since)",
             "both forms report the late loops as one problem naming the `launchctl kickstart -k` line for both "
             "domains, so one hung `cos serve` pops up once")),
-        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-revive|--auto-restart|--auto-watchdog|"
-                    "--auto-promises|--auto-chief-revive <value>]...]",
+        ("machine", "[--write [--orchestrator|--notify|--stop-gate|--auto-restart|--auto-watchdog|"
+                    "--auto-promises <value>]...]",
          "print this machine's name and Rex address", "w",
-         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off] "
-          "[--auto-chief-revive on|off]]",), (
+         ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]",), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -154,14 +153,12 @@ HELP = (
             "`--stop-gate block`, on the orchestrator, has the Stop hook refuse a session's stop once while it holds a "
             "wake it has not answered; `off`, as with none, only records it in .sessions/stops.jsonl. A later "
             "`--write` keeps it, and the next stop reads it, with no restart (README's Stop gate)",
-            "`--auto-revive off`, `--auto-restart off`, `--auto-watchdog off` and "
-            "`--auto-promises off` (machine.json's auto_revive, auto_restart, auto_watchdog and "
-            "auto_promises) stop `cos serve` running `cos revive --auto`, `cos restart-stale --auto`, "
+            "`--auto-restart off`, `--auto-watchdog off` and "
+            "`--auto-promises off` (machine.json's auto_restart, auto_watchdog and "
+            "auto_promises) stop `cos serve` running `cos restart-stale --auto`, "
             "`cos watchdog --auto` and `cos promises --auto` here from its next minute, with "
-            "no restart; `on`, as with none, runs them. COS_AUTO_REVIVE, COS_AUTO_RESTART, COS_AUTO_WATCHDOG "
-            "or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch",
-            "`--auto-chief-revive off` stops `cos revive --auto` reopening a dead chief that leads wrote to; "
-            "`--auto-revive off` stops that too")),
+            "no restart; `on`, as with none, runs them. COS_AUTO_RESTART, COS_AUTO_WATCHDOG "
+            "or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -192,11 +189,11 @@ HELP = (
          ("serve [--host-only]",), (
             "its parts run in threads; on the orchestrator: the Restate endpoint (`cos durable serve`) on "
             "127.0.0.1:19080, `cos teammate host`, `cos doctor --alert` "
-            "a minute after start, once its other parts are up, and every 15 minutes, `cos revive --auto`, "
+            "a minute after start, once its other parts are up, and every 15 minutes, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` "
             "each minute after that first wait unless switched off, a switch read anew each minute (see "
-            "`cos machine`; README's Revive on demand, Stale sessions, Lead watchdog and Promise triggers)",
-            "`--host-only`, on every other machine: the host, the doctor, `cos revive --auto`, "
+            "`cos machine`; README's Stale sessions, Lead watchdog and Promise triggers)",
+            "`--host-only`, on every other machine: the host, the doctor, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
             "deadline in seconds (900; the doctor's 2700) and the uptime at the pass, on a clock "
@@ -350,8 +347,7 @@ HELP = (
             "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
             "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
             "lacks part of the lead contract, each with the chief's workaround: `cos evidence` reports its brief "
-            "check unverified (run the brief check yourself), `cos revive --auto` skips it (revive it by hand: `cos "
-            "revive`, or `cos start --recover` once its conversation is lost), and it runs on the account in `cos "
+            "check unverified (run the brief check yourself), and it runs on the account in `cos "
             "start`'s CODEX_HOME (export CODEX_HOME for the personal account before `cos start`)",
             "every start records the resolved model ID and effort as model= and effort= on the task, and `--recover` "
             "relaunches on them rather than on the harness's alias, which may since name another model (a task with "
@@ -677,7 +673,7 @@ HELP = (
             "as a SessionEnd hook it takes the session off its PRs (PR.session) and hands a waiting wake on; "
             "as a SessionStart resume hook it puts it back and prints a wake it missed",
             "SessionEnd records a clean end in .sessions/ended/<conversation> (its reason; a hangup's `other`, from a "
-            "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive --auto` "
+            "closed or killed pane, is not clean), which the next SessionStart removes, so `cos revive` "
             "never resumes it",
             "as a Stop hook it records each wake the session leaves unanswered in .sessions/stops.jsonl, and with "
             "`cos machine --write --stop-gate block` on the orchestrator refuses that stop once (Owner.stop; "
@@ -690,8 +686,8 @@ HELP = (
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
          ("asker [--wait]",), (
-            "opened by `cos chief` in Rex on the chief's right, a third of its tab, and reopened there by "
-            "`cos revive --auto` while the chief runs; run it yourself with LEDGER_DIR set: a Claude Code session "
+            "opened by `cos chief` in Rex on the chief's right, a third of its tab; once it exits, nothing reopens "
+            "it: run it yourself with LEDGER_DIR set: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
             "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone",
@@ -793,8 +789,8 @@ HELP = (
             "on a done or dropped task it only stops those, by the worktree only once that folder is gone, leaving the "
             "state, and says when nothing runs",
             "safe to run again after a close that failed halfway: a worktree already gone is skipped")),
-        ("revive", "[--all] [--dry-run] | --auto", "reopen the leads a Rex kill or restart halted", "wL",
-         ("revive [--all] [--dry-run]", "revive --auto"), (
+        ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
+         ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger but the solo one",
             "it closes each husk pane (Rex restores a pane with its label but a fresh shell, which reads as live), "
             "resumes each gone lead as its task's owner, and names a lost conversation's `cos start --recover` line",
@@ -806,17 +802,8 @@ HELP = (
             "harness to relaunch it on; and one whose rex-agents record runs another model or effort than its "
             "task's, naming its `cos start --recover` line; it closes the last two's husk panes so that relaunch "
             "finds no live worker (README's Model limits)",
-            "exits 1 when any action failed; resuming a lead by hand lifts `--auto`'s stop on it",
-            "`--auto`, which `cos serve` runs each minute on every machine, over every ledger here, unless "
-            "`cos machine --write --auto-revive off` or COS_AUTO_REVIVE=0 in its environment, reopens an active "
-            "no-PR lead that died uncleanly, with backoff, a cap and one pop-up; <state root>/.sessions/revives.json "
-            "is its record",
-            "`--auto` also reopens a ledger's Claude Code chief that died uncleanly once a lead wrote to it since, in "
-            "a new Rex session, with the same backoff and pop-up, unless `cos machine --write --auto-chief-revive off`; "
-            "<state root>/.sessions/chief-revives.json is its record",
-            "`--auto` also reopens a ledger's asker beside its chief, on any harness, while the chief runs in a Rex "
-            "pane and the asker's process is gone (a pane closed by hand included), with the same backoff and pop-up; "
-            "<state root>/.sessions/asker-revives.json is its record")),
+            "exits 1 when any action failed; nothing runs it for you: a lead that died stays down until you or "
+            "the chief run it")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is older than the version ~/.local/bin/claude links "
@@ -1873,7 +1860,7 @@ def doctor(args):
     # cos serve's environment is its installed job's, not this shell's.
     job = _plist(Path.home() / f"Library/LaunchAgents/{COS_LABEL}.plist") or _plist(LAUNCH_DAEMONS / f"{COS_LABEL}.plist")
     serve_env = (job or {}).get("EnvironmentVariables") or {}
-    loops = {"auto_revive": "cos revive --auto", "auto_restart": "cos restart-stale --auto",
+    loops = {"auto_restart": "cos restart-stale --auto",
              "auto_watchdog": "cos watchdog --auto", "auto_promises": "cos promises --auto"}
     for key, what in loops.items():
         on, why = serve_loop.supervised(key, serve_env)

@@ -162,7 +162,7 @@ def state_root():
 
 def end_mark(conv):
     """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
-    --auto never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
+    never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
     which is not clean."""
     return Path(state_root()) / ".sessions" / "ended" / quote(conv, safe=":")
 
@@ -944,8 +944,9 @@ def main(kind=None):
         record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands. An unclean end (a SIGTERM, which a
-        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: cos revive --auto
-        # resumes the session, whose SessionStart gets the wake again, and else its ack timer hands it on.
+        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: a resume (cos revive
+        # by hand, or deliver for its next wake) gets the wake again at its SessionStart, and else its ack timer hands
+        # it on.
         clean = hook.get("reason") not in harness["unclean_end"]
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": clean,
                   "Stop": not hook.get("stop_hook_active")}[event]

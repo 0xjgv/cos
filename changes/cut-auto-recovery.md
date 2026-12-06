@@ -7,3 +7,13 @@ A `machine.json` that still holds `auto_failover` reads as before, and the next 
 Before updating a machine,
 switch failover off there with `cos machine --write --auto-failover off` and wait until no `cos failover` process runs (`pgrep -f failover.py` prints nothing): the new `cos restart-stale` no longer takes `chief.reopen.lock`,
 so an old failover pass still moving a chief could type into the same pane.
+Automatic revive is gone: `cos serve` no longer runs `cos revive --auto` each minute, so nothing reopens a dead lead, chief or asker by itself.
+`cos revive --auto` now prints the usage and exits 2, `cos machine --write --auto-revive` and `--auto-chief-revive` are refused as unknown options, `COS_AUTO_REVIVE` is no longer read, and `cos chief` no longer reads `COS_CHIEF_REVIVE`.
+`cos revive [--all] [--dry-run]` by hand works as before, and a PR wake still resumes the gone lead it is for.
+A dead lead now stays down until someone runs `LEDGER_DIR=<ledger> cos revive` (or `cos start --recover <task>` for a lead killed before it wrote a transcript).
+A dead chief stays down until someone runs `cos chief` in its repo, in a Rex pane, which resumes its last conversation and opens the asker beside it.
+A dead asker stays down until someone runs `LEDGER_DIR=<ledger> cos asker` in a Rex pane beside the chief.
+A `machine.json` that still holds `auto_revive` or `auto_chief_revive` reads as before, and the next `cos machine --write` drops them.
+`cos serve` removes the `.sweeps/revive` stamp at start, so `cos doctor` does not report it as a late loop.
+`<state root>/.sessions/revives.json`, `chief-revives.json`, `asker-revives.json`, their `.lock` files and `revive-all-leads-since` are no longer read or written, and nothing deletes them.
+Before updating a machine, switch the revive off there with `cos machine --write --auto-revive off` and wait until no `revive.py --auto` process runs: a reopen an old pass started could otherwise reach a new `cos chief` that no longer refuses to join a chief that came back meanwhile.

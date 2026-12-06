@@ -57,7 +57,7 @@ if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
     Path({str(self.root / "env.json")!r}).write_text(json.dumps(
-        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_REVIVE", "COS_CHIEF_PROMPT")}}))
+        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_PROMPT")}}))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
@@ -112,7 +112,7 @@ sys.stdin.readline()
         self.assertEqual(self.splits(), [])
 
     def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
-        # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
+        # The asker keeps its account, the default (null) included, whichever opens it.
         ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
         state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
         (self.root / "ledger").mkdir()
@@ -593,20 +593,6 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         refused = self.cli("chief", "--report")
         self.assertIn("cos chief --resume old-chief", refused.stderr)
         self.assertNotIn("CLAUDE_CONFIG_DIR=", refused.stderr)
-
-    def test_cos_serves_reopen_never_joins_a_chief_that_came_back(self):
-        # COS_CHIEF_REVIVE=1 marks cos revive --auto's reopen, which saw the chief dead a moment before.
-        self.record()
-        self.session_record("old-chief")
-        before = (self.root / "ledger" / "chief.json").read_text()
-        revive = dict(self.env, COS_CHIEF_REVIVE="1")
-        result = self.cli("chief", "--report", "--resume", "old-chief", env=revive)
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("ledger's chief is live again", result.stderr)
-        self.assertEqual((self.root / "ledger" / "chief.json").read_text(), before)
-        self.record(live=False)
-        self.launched(self.cli("chief", "--report", "--resume", "old-chief", env=revive))
-        self.assertIsNone(self.reported()["COS_CHIEF_REVIVE"])
 
     def test_a_reopen_prompt_from_the_environment_goes_last_to_claude_and_never_into_the_record(self):
         self.record(live=False)

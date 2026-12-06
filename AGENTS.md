@@ -8,7 +8,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `watches.py`,
 `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`, and `review_queue.py` for the asker's AskUserQuestion calls),
-`cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names and `review_queue.py`; `cos chief` and `revive.py` import it to open its pane),
+`cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names and `review_queue.py`; `cos chief` imports it to open its pane),
 `cos start` runs `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief,
@@ -33,7 +33,7 @@ and `cos teammate host` imports `deliver.py` (its deliver action, which imports 
 A script finds its siblings and prompts relative to its own path (`$(dirname "$(realpath "$0")")`; a Python tool imports its siblings from its own directory), never through `~/.utils` or PATH, so the installed package is self-contained.
 `cos durable serve` runs `cos/durable/` (the Restate `PR`, `Branch`, `Poller` and `Owner` objects) as the endpoint restate-server calls,
 and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xjgv.cos`) runs it on the orchestrator beside `cos teammate host`,
-`cos doctor --alert` and `cos revive --auto`;
+`cos doctor --alert` and its minute loops;
 `cos/bin/ingress.py` is the stdlib client for restate-server's ingress and admin API, for the CLI and the hooks.
 
 ## Commands
@@ -86,18 +86,14 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   It unsets `REX_BLOCK` too: with it, `cos chief` opens panes that read the production Restate addresses.
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
-  Nothing supervises a lead but `cos revive --auto`,
-  which `cos serve` runs each minute to resume a lead (active, review or blocked, with a PR or not) that died uncleanly,
-  and a Claude Code chief that died uncleanly once a lead wrote to it since,
-  or when it died with the machine,
-  a lead that died with the machine at once (README's Revive on demand and Reboot),
-  `cos watchdog --auto`,
-  which it runs each minute to nudge a no-PR lead gone quiet,
+  Nothing supervises a lead but `cos watchdog --auto`,
+  which `cos serve` runs each minute to nudge a no-PR lead gone quiet,
   then tell its chief,
   then pop up the human (README's Lead watchdog),
   and `PR.report`,
   which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
+  Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`): a human or the chief runs `cos revive` for a dead lead, `cos chief` for a dead chief and `cos asker` for a dead asker (README's Revive on demand).
   `cos promises --auto`, which `cos serve` runs each minute too, fires a request's `when` or a task's `wait_for` once its trigger holds, to the ledger's chief (README's Promise triggers), so no chief keeps a "later" in its context.
   Leads, sessions and the chief never poll; keep it that way.
   The exception is local and spends no model turn: the asker's `cos asker --wait` stats its ledger's `events.jsonl` every 2 s and reads its queue again when it changes, and restate-server at most once a minute, with no `gh` call and no model turn while it waits.

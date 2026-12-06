@@ -773,7 +773,7 @@ class Deliver(unittest.TestCase):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
-        retired = ("auto_canary", "auto_failover")
+        retired = ("auto_canary", "auto_failover", "auto_revive", "auto_chief_revive")
         seeded = json.dumps({"reason": "laptop", "person": "laptop-person", "auto_promises": "off",
                              **{k: "off" for k in retired}}) + "\n"
         (self.state / "machine.json").write_text(seeded)
@@ -797,8 +797,7 @@ class Deliver(unittest.TestCase):
         (self.state / "machine.json").unlink()
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
-                "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_promises": None, "auto_chief_revive": None}
+                "stop_gate": None, "auto_restart": None, "auto_watchdog": None, "auto_promises": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -813,8 +812,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()), (0, dict(want, notify="tablet")))
         self.assertEqual((run("--write", "--stop-gate", "off").returncode, written()),
                          (0, dict(want, notify="tablet", stop_gate="off")))
-        self.assertEqual(run("--write", "--auto-revive", "off", "--auto-restart", "on").returncode, 0)
-        want.update(notify="tablet", stop_gate="off", auto_revive="off", auto_restart="on")
+        self.assertEqual(run("--write", "--auto-watchdog", "on", "--auto-restart", "on").returncode, 0)
+        want.update(notify="tablet", stop_gate="off", auto_watchdog="on", auto_restart="on")
         self.assertEqual(written(), want)
         self.assertEqual((run("--write", "--auto-restart", "off").returncode, written()),
                          (0, dict(want, auto_restart="off")))
@@ -829,21 +828,16 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_promises="off")), "a later write keeps it")
         want["auto_promises"] = "off"
-        self.assertEqual((run("--write", "--auto-chief-revive", "off").returncode, written()),
-                         (0, dict(want, auto_chief_revive="off")))
-        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
-                         (0, dict(want, auto_chief_revive="off")), "a later write keeps it")
-        want["auto_chief_revive"] = "off"
         for args in (["--orchestrator", ME], ["--write", "--orchestrator"], ["--write", "--orchestrator", "a/b"],
                      ["--write", "--notify"], ["--write", "--notify", "-x"], ["--write", "--notify", "a", "--notify", "b"],
                      ["--write", "--bogus", "x"], ["--write", "--stop-gate"], ["--write", "--stop-gate", "on"],
                      ["--write", "--stop-gate", "BLOCK"], ["--write", "--stop_gate", "block"],
-                     ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
-                     ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"],
+                     ["--write", "--auto-restart"], ["--write", "--auto-restart", "block"],
+                     ["--write", "--auto-restart", "1"], ["--write", "--auto-restart", "OFF"],
+                     ["--write", "--auto_restart", "on"],
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
                      ["--write", "--auto-promises"],
-                     ["--write", "--auto-promises", "1"],
-                     ["--write", "--auto-chief-revive"], ["--write", "--auto-chief-revive", "yes"]):
+                     ["--write", "--auto-promises", "1"]):
             self.assertEqual(run(*args).returncode, 2, args)
         self.assertEqual(written(), want, "a refused write changes nothing")
         self.world({})

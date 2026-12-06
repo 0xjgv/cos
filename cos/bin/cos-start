@@ -543,7 +543,7 @@ fields=("repo=$repo" "branch=$branch" "worktree=$wt" "account=$account" "brief=$
 step fields "ledger set $(q "$lead" "${fields[@]}")"
 terms_steps "$brief"
 launch_steps "$wt" "$brief"
-# Active once launched, not at the lead's first ledger set: cos revive --auto resumes only an active, review or blocked
-# task, so a lead killed before that call would stay down.
+# Active once launched, not at the lead's first ledger set: cos revive resumes only an active, review or blocked task,
+# so a lead killed before that call would stay down.
 step active "ledger set $(q "$lead" state=active)"
 (( dry )) || echo "cos-start: started $lead in $wt"

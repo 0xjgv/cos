@@ -27,10 +27,9 @@ or without `pstack@cursor-plugins` in its `plugins/installed_plugins.json`,
 which the poteto lead needs,
 with its claim hooks checked too,
 and a line each once it has them;
-whether `cos serve` runs `cos revive --auto`,
-`cos restart-stale --auto`,
+whether `cos serve` runs `cos restart-stale --auto`,
 `cos watchdog --auto` and `cos promises --auto`,
-and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog` or `auto_promises`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
+and why (on by default, off from `machine.json`'s `auto_watchdog` or `auto_promises`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_WATCHDOG=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),

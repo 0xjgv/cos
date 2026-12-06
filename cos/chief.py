@@ -298,7 +298,6 @@ def launch(args):
                    COS_ROLE="chief")
         env.pop("COS_PROFILE", None)
         env.pop("COS_CHIEF_FORCE", None)
-        env.pop("COS_CHIEF_REVIVE", None)
         env.pop("COS_TERMS", None)
         # A reopen's first prompt (revive.chief_line), given to claude last and never recorded in args, so the next
         # reopen does not replay it.
@@ -333,11 +332,6 @@ def launch(args):
                       "--resume is refused", file=sys.stderr)
                 return 2
             verdict = check(ledger, conv)
-            if verdict == "join" and os.environ.get("COS_CHIEF_REVIVE") == "1":
-                # cos revive --auto saw the chief dead; one that came back since is left alone.
-                print(f"cos chief: {ledger.name}'s chief is live again (conversation {conv}); "
-                      "cos serve's reopen starts nothing", file=sys.stderr)
-                return 1
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":
                     print(verdict, file=sys.stderr)

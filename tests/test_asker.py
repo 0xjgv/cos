@@ -151,7 +151,7 @@ if os.environ.get("STUB_HOLD"):
         self.assertEqual((rec["conv"], rec["pane"], rec["cwd"]), (conv, "block:a", str(self.root)))
 
     def test_it_records_the_claude_config_it_runs_on_none_for_the_default_account(self):
-        # cos revive --auto reopens it there, whatever account its chief records (none for a Codex or agy chief).
+        # `cos chief` opens it there again, whatever account its chief records.
         bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
         for env, want in ((dict(bare, CLAUDE_CONFIG_DIR="/cfg-work"), "/cfg-work"), (bare, None),
                           (dict(bare, CLAUDE_CONFIG_DIR=""), None)):
@@ -160,7 +160,7 @@ if os.environ.get("STUB_HOLD"):
             self.assertEqual(self.recorded()["config"], want, env.get("CLAUDE_CONFIG_DIR"))
 
     def test_the_askers_pane_command_hands_it_the_state_root_of_whoever_opens_it(self):
-        # Its opener, a chief or cos revive --auto, resolves its state root from XDG_STATE_HOME; the pane's shell would
+        # Its opener, a chief, resolves its state root from XDG_STATE_HOME; the pane's shell would
         # resolve another, where the cos verify records the chief's queue reads are not.
         opener = {k: v for k, v in self.env.items() if k != "COS_STATE"}
         opener["XDG_STATE_HOME"] = str(self.root / "xdg")
@@ -200,7 +200,7 @@ if os.environ.get("STUB_HOLD"):
         self.assertFalse((self.ledger / "asker.json").exists())
 
     def test_a_launch_whose_claude_fails_to_start_puts_back_the_record_it_replaced(self):
-        # The earlier asker's record keeps its account, which cos revive --auto reopens the asker on.
+        # The earlier asker's record keeps its account, which `cos chief` opens the asker on again.
         code = (f"import os, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker\n"
                 "def failed(*args):\n"
                 "    raise FileNotFoundError(2, 'No such file or directory', 'claude')\n"

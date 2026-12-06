@@ -825,26 +825,23 @@ class DoctorTests(unittest.TestCase):
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on Stop, so cos does not see them from "
             "sessions there; README's hooks block lists them"])
 
-    def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
-        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_PROMISES"):
+    def test_doctor_prints_whether_cos_serve_restarts_watches_and_fires_promises_and_why(self):
+        for key in ("COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_PROMISES"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: on (default)\n", got.stdout)
-        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
-                                                             '"auto_promises": "off"}')
-        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_watchdog": "off", "auto_promises": "off"}')
+        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_WATCHDOG=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
         (agents / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(
             {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"],
              "EnvironmentVariables": {"PATH": "/bin", "COS_AUTO_RESTART": "0"}}))
-        self.env["COS_AUTO_REVIVE"] = "1"
+        self.env["COS_AUTO_WATCHDOG"] = "1"
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: off (machine.json auto_watchdog)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
@@ -1213,7 +1210,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_late_sweeps_are_one_problem_popped_up_once(self):
         self.sweep("restart-stale", 1000)
-        self.sweep("revive", 10)
+        self.sweep("watchdog", 10)
         self.sweep("doctor", 3000, "2700")
         got = self.doctor("--alert")
         self.assertEqual(got.returncode, 1, got.stdout)
@@ -1227,9 +1224,9 @@ class DoctorTests(unittest.TestCase):
                                         f"{when['restart-stale']}, deadline 900 s) are late; "), line)
         for want in ("~/.local/state/cos/cos-launchd.log", kick):
             self.assertIn(want, line)
-        self.assertNotIn("revive", line)
+        self.assertNotIn("watchdog", line)
         self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + line[8:]], ["sweep"]))
-        self.sweep("revive", 1000)  # a third loop late too: the same hung serve, no second pop-up
+        self.sweep("watchdog", 1000)  # a third loop late too: the same hung serve, no second pop-up
         self.assertEqual(len(self.doctor("--alert").stdout.splitlines()), 1)
         self.assertEqual(len(self.pops()), 1, "one hung cos serve pops up once")
         line = self.doctor("--alert").stdout.splitlines()[0]
@@ -1244,7 +1241,7 @@ class DoctorTests(unittest.TestCase):
             os.utime(stamp, (0, 0))
 
         for setup in (lambda: None,
-                      lambda: self.sweep("revive", 10),
+                      lambda: self.sweep("watchdog", 10),
                       lambda: self.sweep("restart-stale", 100, asleep=5000),
                       lambda: self.sweep("doctor", 1000, "soon"),
                       lambda: old("doctor", "2700\n"),  # a stamp from before the uptime
@@ -1258,7 +1255,7 @@ class DoctorTests(unittest.TestCase):
         """An uptime past the clock's means a boot since the stamp: the loop is late once the boot is past its
         deadline."""
         (self.state / ".sweeps").mkdir()
-        (self.state / ".sweeps/revive").write_text("900 5000\n")
+        (self.state / ".sweeps/watchdog").write_text("900 5000\n")
         for up, want in ((100, []), (1000, ["sweep"])):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
@@ -1543,7 +1540,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("<string>doctor</string>\n    <string>--alert</string>\n  </array>", doctor.read_text())
             for job in (serve, doctor):
                 self.assert_job(job.read_text(), job)
-            self.assertIn("cos serve --host-only: the host, doctor and revive", got.stdout)
+            self.assertIn("cos serve --host-only: the host, doctor and minute loops", got.stdout)
             self.assertIn(f"Loaded {doctor} ({DOCTOR_JOB})", got.stdout)
 
     def test_restate_server_missing_fails_only_its_job(self):
@@ -1731,7 +1728,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout, f"Unchanged {self.daemons}/com.0xjgv.cos-doctor.plist ({DOCTOR_JOB})\n"
                                      f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host, "
-                                     f"doctor and revive): stopped pid {serving.pid}\n")
+                                     f"doctor and minute loops): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
@@ -1756,7 +1753,7 @@ class LaunchdTests(unittest.TestCase):
         got = self.install(env=shell)
         self.assertEqual((got.returncode, got.stdout), (0, f"Unchanged {self.daemons}/com.0xjgv.cos-doctor.plist "
                                                            f"({DOCTOR_JOB})\nUnchanged {self.daemons}/com.0xjgv.cos.plist "
-                                                           "(cos serve --host-only: the host, doctor and revive)\n"),
+                                                           "(cos serve --host-only: the host, doctor and minute loops)\n"),
                          got.stderr)
         staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")

@@ -537,10 +537,8 @@ class RexStatusWait(unittest.TestCase):
     def test_the_per_minute_supervisors_wait_past_a_readers_limit_and_cos_board_does_not(self):
         import board
         import restart
-        import revive
         import watchdog
-        for name, main in (("revive", revive.main), ("watchdog", watchdog.main),
-                           ("restart-stale", restart.main)):
+        for name, main in (("watchdog", watchdog.main), ("restart-stale", restart.main)):
             with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(main(["--auto"]), 0, f"{name} --auto: {err.getvalue()}")
         with mock.patch("sys.stderr", io.StringIO()) as err, contextlib.redirect_stdout(io.StringIO()):
