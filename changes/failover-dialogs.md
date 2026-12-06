@@ -29,7 +29,7 @@ a `ps` or registry that cannot be read says nothing,
 a sign read later counts for nothing,
 and with nothing showing its end the human gets one pop-up,
 nothing moves and its cap stays recorded;
-a lead's pane Rex left open is closed before its resume only while its process does not run there (`ps`, or Rex reading it in front), else nothing is closed or resumed and the human gets a pop-up;
+cos closes no pane: a lead resumes as `cos revive --auto` resumes one with no pane, and a pane Rex still has once its process ended stays as it is, with one pop-up naming it;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,

@@ -1877,7 +1877,7 @@ so neither a chief restarted meanwhile elsewhere nor a second one joined in that
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
-A lead's pane that Rex has not closed after its SIGTERM is closed before the resume, so a lead never has two, but not while its process runs there (`ps` reads it, or, `ps` unread, Rex reads it in the pane's front): then nothing is closed or resumed, and you get a pop-up naming that pane.
+A lead resumes as `cos revive --auto` resumes one with no pane, so cos closes no pane: one Rex still has once its process ended (a husk, or another process in that block) stays as it is, and you get one pop-up naming it.
 A session whose end nothing shows within 30 s of its SIGTERM, a transcript copy that fails, a Rex session Rex does not open, a chief not back within 30 s and a resume that fails each pop you up, with the exact command when one is left to run.
 A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
@@ -1936,6 +1936,8 @@ Known limits, each its trigger and what you see:
   whose process Rex then reads in its pane: cos closes and resumes nothing and pops you up,
   but the conversation keeps its end mark until it next starts or ends uncleanly,
   so `cos revive --auto` and its wakes skip it meanwhile.
+- A lead's old pane that Rex still has once its process ended: cos closes no pane, and rex-agents refuses to resume a lead while a pane carries its label (`already has a Rex pane`), so you get the pop-up naming that pane with the line to run once you closed it;
+  if rex-agents reads that pane as the lead running, cos waits on it until the day's pop-up.
 - A dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it, as on main: their `/exit` and reopen line each still end with Enter, which that dialog's cursor row takes (failover types neither: it stops a chief by SIGTERM and reopens it in a Rex session of its own).
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.

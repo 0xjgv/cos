@@ -123,7 +123,6 @@ no pane closed,
 no resume and no PR offline event,
 a pop-up each,
 the pass saying nothing shows it exited;
-a lead whose end only its registry entry showed, ps unread, keeps its pane while its process runs there, Rex reading it in front, or ps reading it again by the close: nothing is closed or resumed, and the human gets a pop-up naming that pane, the pass saying so;
 a lead whose registry cos can no longer look in once its SIGTERM went (its sessions directory unsearchable), ps unread, is moved on its pane alone, which Rex closed: the pass goes on, its end mark written and its PRs told nothing, since only its pane shows it ended;
 an end whose only read, Rex's look for a lead's closed pane, answers 40 s after its SIGTERM shows nothing: no end mark, no pane closed, no resume, the pass saying nothing shows it exited, and ps and the `rex-agents` listing read in that window are each given only the time left of it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
@@ -143,7 +142,15 @@ the pass naming that pid;
 a lead ps showed ended tells its PRs nothing while an entry on another account cannot be read or that account's sessions directory cannot be listed, the pass naming the file or the directory;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
-a lead whose process exited but whose pane Rex left open with no shell gets that pane closed (`rex block close`) before its one resume;
+a lead whose process exited but whose pane Rex left open with no shell,
+and one whose block another process,
+unlisted,
+then runs with a draft,
+keep their panes: no `rex block close`,
+nothing reaches that process,
+each is resumed as one with no pane,
+and each gets a pop-up naming its old pane,
+the pass saying it stays open;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.

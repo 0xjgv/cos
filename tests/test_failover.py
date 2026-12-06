@@ -1176,7 +1176,7 @@ class Leads(World):
         self.assertFalse(failover.claim.end_mark(f"claude-code:{unseen.sid}").exists(), "no end mark")
         self.assertNotIn(("PR", prs["lead-4"], "session", {"conv": f"claude-code:{unseen.sid}", "live": False}),
                          self.handed, "no PR offline event")
-        (text,) = self.popups
+        (text,) = [x for x in self.popups if "exited" in x]  # the others name the old panes of lead-1 and lead-3
         self.assertIn("lead-4", text)
         state = self.state_file()
         self.assertEqual((unseen.sid in state["moved"], "stopping" in state, state["pending"]), (True, False, {}),
@@ -1184,7 +1184,7 @@ class Leads(World):
         _, out = self.run_main("--dry-run")
         self.assertNotIn("lead-4: would move", out)
         self.run_main("--auto")
-        self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 1), "no second signal, no pop-up")
+        self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 3), "no second signal, no pop-up")
 
     def test_ps_reading_its_process_after_its_sigterm_outweighs_a_registry_entry_gone_or_a_pane_missing_once(self):
         omitted, unregistered, unread = (self.lead(n) for n in range(1, 4))
@@ -1218,31 +1218,6 @@ class Leads(World):
         self.assertEqual((self.calls("rex"), self.calls("rex-agents"), self.handed), ([], [], []),
                          "no pane closed, nothing resumed, no PR told it went offline")
         self.assertEqual((len(self.popups), omitted.composer), (3, "half a thought"))
-
-    def test_a_lead_whose_end_its_registry_alone_showed_keeps_its_pane_while_rex_or_ps_reads_its_process_there(self):
-        in_front, behind = self.lead(1), self.lead(2)
-
-        def unregistered(c, state):  # SIGTERM takes its registry entry, not its process, and ps reads nothing for it
-            def term():
-                c.keys.append(("signal", "SIGTERM"))
-                (self.config("default") / "sessions" / f"{c.pid}.json").unlink()
-                c.state, c.start, self.reused[c.pid] = state, None, None
-            c.term = term
-        unregistered(in_front, "claude")  # Rex reads it in its pane's front
-        unregistered(behind, "frozen")  # Rex reads no Claude Code in front, and ps reads it again once it is copied
-        real = failover.copy
-
-        def copy(transcript, to):
-            if behind.sid in str(transcript):
-                self.reused[behind.pid] = "s"
-            return real(transcript, to)
-        with mock.patch.object(failover, "copy", copy):
-            _, out = self.run_main("--auto")
-        for c in (in_front, behind):
-            self.assertIn(f"{c.name}: failed: its process (pid {c.pid}) still runs in its pane, so cos closes nothing "
-                          "and resumes nothing", out)
-        self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
-        self.assertEqual([c.pane["block"] in text for c, text in zip((in_front, behind), self.popups)], [True, True])
 
     def test_a_registry_cos_cannot_look_in_after_its_sigterm_shows_nothing_and_its_pane_still_moves_it(self):
         c = self.lead(1)
@@ -1421,13 +1396,26 @@ class Leads(World):
         self.assertEqual(by_hand, ran)
         self.assertEqual(ran["as"], CHIEF.split(":", 1)[1], "as its task's owner")
 
-    def test_an_exited_lead_whose_pane_stays_open_without_a_shell_has_it_closed_before_the_resume(self):
-        c = self.lead(1)
-        c.on_exit = "frozen"
-        self.run_main("--auto")
-        close = ["rex", "--autostart=false", "block", "close", "-s", c.pane["session"], c.pane["block"]]
-        self.assertEqual([x["argv"] for x in self.calls("rex")], [close])
-        self.assertEqual(len(self.calls("rex-agents")), 1)
+    def test_a_lead_s_pane_rex_still_has_once_it_ended_is_never_closed_and_a_pop_up_names_it(self):
+        frozen, taken = self.lead(1), self.lead(2)
+        frozen.on_exit = "frozen"  # Rex leaves its pane open with no shell
+        other = Claude(self, 999, 99, "default", "other", transcript=None)  # a process that then runs in taken's pane,
+        other.pane, other.composer, other.listed, other.state = dict(taken.pane), "a draft", False, "gone"  # unlisted
+        self.claudes.append(other)
+
+        def term():  # taken exits, and other takes its block
+            taken.keys.append(("signal", "SIGTERM"))
+            taken.leave()
+            other.state = "claude"
+        taken.term = term
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.calls("rex"), [], "no rex block close")
+        self.assertEqual((other.keys, other.composer), ([], "a draft"))
+        self.assertEqual(sorted(x["argv"][3] for x in self.calls("rex-agents")), ["lead-1", "lead-2"],
+                         "each resumed as one with no pane")
+        self.assertEqual([c.pane["block"] in text for c, text in zip((frozen, taken), self.popups)], [True, True])
+        for c in (frozen, taken):
+            self.assertIn(f"{c.name}: its old pane {c.pane['block']} is still open, and cos closes no pane", out)
 
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
