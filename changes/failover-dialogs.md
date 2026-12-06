@@ -215,7 +215,7 @@ the rebind takes the wakes of the PR its lead has,
 recorded or found from its branch,
 checked by reading the PR's owner back,
 and its task's `lead_conversation`,
-its process's registry read again just before the first write,
+its process's registry read again just before the first write and showing it running that conversation (an exit or an unread entry writes nothing that pass),
 retried each pass from `failover.json`,
 its transcript read again before each write,
 until the task and the PR both name the live session,
@@ -251,7 +251,12 @@ which `cos revive --auto` reopens only once a lead wrote to it,
 so the human runs `cos chief` in its repo,
 and with `--auto-chief-revive off` `cos revive --auto` reopens no chief,
 held or not,
-so the human runs `cos chief`;
+so the human runs `cos chief` in its repo for one whose end showed late,
+and for one held after the human's wait,
+once its reset passed,
+`CLAUDE_CONFIG_DIR=<dir> cos chief --resume <id>` there,
+`<dir>` the `config` in its `chief.json`'s `held` (`env -u CLAUDE_CONFIG_DIR cos chief --resume <id>` when that is null, the default account),
+since bare `cos chief` resumes on the account `chief.json` last recorded;
 a Rex read of a SIGTERM's end still running when its 30 s are up holds the pass until Rex answers or its call times out, and that answer counts for nothing, while `ps` gets only what is left;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 a lead's old pane Rex still has once its process ended that is no husk is not closed,
@@ -261,4 +266,9 @@ a resume read as live by that pane alone included,
 and no pass takes that pane for the one it resumed in;
 a program that takes over a lead's husk pane between cos's husk read and its close inside rex-agents' placement closes with that pane, as `cos revive --auto` closes a husk the same way, since passing no pane would fail every move whose old pane Rex left as a husk;
 a resume whose reply `rex-agents` lost, read as live, whose new pane the listing right after does not show, pops up its failure though it runs, and a later pass moves it;
+a copy whose lead's rex-agents record is rewritten late, or never, leaves the PR's wakes and its task with the conversation it left until that record names the copy, with one pop-up a day after the move;
+a fork made after the move that shares the lead's label and owner and carries the move's cap record, while the lead sits unlisted on its copy dialog, can get `account=` and "moved" while the real lead waits on that dialog, its PR and `lead_conversation` waiting for rex-agents' record;
+a `/resume` in the copy's process while the rebind's take looks up the copy's Reason address sends the take and the task to the conversation it left, and a rex-agents record rewritten while the rebind looks up its PR moves the PR while `lead_conversation` does not;
+a pending entry an earlier build of this branch wrote with no `old` (no machine ran those builds) gets no step, but its saved rebind can still take the PR and write `lead_conversation`, and an open ask on it still gets its pop-up;
+a Rex reply for the chief's pane that is JSON but no object (`[42]`, say), read as a capped asker moves, leaves the asker stopped with no fresh one and ends the pass with no pop-up, until `cos revive --auto` reopens it once Rex reads that pane again, or the human runs `cos asker` there;
 and a dialog that opens in a pane after `cos restart-stale`, `restart-me` or the doorbell last read it takes the Enter of a chief's `/exit` or reopen line, a lead's `/restart`, or the doorbell's ring in an agy chief's pane that a Claude Code took over, as on main.

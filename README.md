@@ -1859,7 +1859,7 @@ read back from the PR's owner (`PR.get`),
 so its WAKEs and the PR's end notice reach it;
 the conversation it left gets no `PR.decline`: the take makes the new one the PR's owner.
 Then it becomes the task's `lead_conversation` (`identities.remember_worker`, as `cos start` records it, only while that record still names it, with `owner` untouched), so `cos close` and `cos revive` find it.
-Just before the first of those writes, cos reads that process's registry again: while it names another conversation (a `/resume` meanwhile), nothing is written.
+Just before the first of those writes, cos reads that process's registry again: unless it shows that process running that conversation, nothing is written that pass, so a `/resume` meanwhile, an exit, or an entry cos cannot read writes nothing, and the rebind waits.
 Before each step that writes, a retry included, its transcript is read again as above: while it shows no copy (a second file of its id there since, say), nothing is written.
 Until all of that is done, `failover.json` keeps it under `rebind`, and each pass takes each step left and prints why it waits: a record rex-agents has not rewritten yet, a PR that cannot be read, a refusal from Restate or a take it did not apply, or a failed `ledger set`.
 It is dropped once done, once the task closes, or once the task has another lead or owner than at the move, read again just before each take; a day after the move, still not done, it pops you up once, naming the task and what is stale, and cos keeps trying.
@@ -1959,6 +1959,11 @@ Known limits, each its trigger and what you see:
   a frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an automatic continue, say).
 - A copy made entirely within cos's `account=` write, after an earlier copy's branch was pinned: cos never saw its dialog open, so its task and PR do not follow that copy, since adopting a copy unseen would also adopt a `/resume` of the earlier one.
 - A copy whose lead's rex-agents record is rewritten late, or never: the PR's wakes, like its task, stay with the conversation it left until that record names the copy; a day after the move you get one pop-up naming the task.
+- A fork made after the move that shares the lead's label and owner and whose history carries the cap record the move was for, while the lead cos resumed sits unlisted on its copy dialog: the fork can get `account=` and the "moved" line while the real lead waits on that dialog;
+  the PR's wakes and `lead_conversation` wait for the lead's rex-agents record to name the conversation pinned.
+- A `/resume` in the copy's process while a rebind's PR take looks up the copy's Reason address, after cos's last read of that process's registry: the take goes to the conversation the process left, and the task follows it there.
+  A rewrite of the lead's rex-agents record while the rebind looks up its PR, after cos read that record: the PR's wakes move while `lead_conversation` does not, and the rebind waits on that record, with its pop-up a day after the move.
+- A pending entry an earlier build of this branch wrote, with no `old` (no machine ran those builds): cos takes no step on it, but its saved rebind can still take the PR and write `lead_conversation`, and an open ask on it still gets its pop-up.
 - A copy whose transcript drops the cap record's uuid, which the branch test assumes Claude Code keeps (the copies tested here keep it): the session is moved, and its task and PR stay with the conversation moved.
   So does a copy whose transcript, when cos reads it, ends on a whole line before the cap record.
 - A reopened chief whose `cos chief` never records a live process for its conversation in `chief.json` on its new account,
@@ -1969,6 +1974,8 @@ Known limits, each its trigger and what you see:
   or whose launch reply Rex lost: cos has no pane to read,
   so it stays pending until the day's pop-up.
 - A chief you bring up by hand on its new account, as the pop-up says, after Rex refused its `rex new`: cos has no Rex session to read it in, so it is not adopted, its copy dialog gets no ask, and it stays pending until the day's pop-up.
+- A Rex reply for the chief's pane that is JSON but no object (`[42]`, say), read as a capped asker moves: cos has stopped the asker, opens no fresh one, and the pass ends there with no pop-up, so the ledger has no asker;
+  `cos revive --auto` reopens it beside its chief once Rex reads that pane as a session again (it meets the same reply until then), or run `cos asker` there by hand.
 - An ask whose `ledger ask` committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask, which names the first PR, and the pop-up on your copy names the later one.
 - A cap record with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until the day's pop-up; two moves of one session on cap records with no uuid share one `failover:` line key, so the second move's line is never said.
 - A session whose end no strong evidence shows within 30 s of its SIGTERM: cos never signals it again for that cap, since a SIGTERM each pass to a process that outlived one is worse;
@@ -1979,7 +1986,13 @@ Known limits, each its trigger and what you see:
   save a chief whose end showed late,
   which `cos revive --auto` reopens only once a lead wrote to it since: run `cos chief` in its repo,
   which resumes it on the account it ran on.
-  With `cos machine --write --auto-chief-revive off`, auto-revive on or off, `cos revive --auto` reopens no chief at all, held or not, so such a chief stays closed until you run `cos chief`.
+  With `cos machine --write --auto-chief-revive off`, auto-revive on or off, `cos revive --auto` reopens no chief at all, held or not, so such a chief stays closed until you reopen it: run `cos chief` in its repo for one whose end showed late;
+  for one held after your wait,
+  once its reset passed,
+  run `CLAUDE_CONFIG_DIR=<dir> cos chief --resume <id>` there,
+  with `<dir>` the `config` in its `chief.json`'s `held` (`env -u CLAUDE_CONFIG_DIR cos chief --resume <id>` when that is null, the default account),
+  since bare `cos chief` resumes it on the account `chief.json` last recorded,
+  the one you declined.
 - A Rex read of a SIGTERM's end (its pane's shell, its block) still running when its 30 s are up: the pass, and the lock it holds, wait until Rex answers or its call times out, and its late answer counts for nothing; `ps` gets only what is left of the 30 s.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
@@ -1991,7 +2004,8 @@ Known limits, each its trigger and what you see:
   no pass takes that pane for the one the lead resumed in.
 - A program that takes over a lead's husk pane between cos's read of it as a husk and its close inside rex-agents' placement: the pane closes with that program in it, as `cos revive --auto` closes a husk the same way (`effects.resume_placed`);
   passing no pane instead would fail every move whose old pane Rex left as a husk, since rex-agents refuses a resume beside its label.
-- A resume whose reply `rex-agents` lost, which it then read as live, and whose new pane the listing right after does not show: you get the pop-up saying its resume failed, with the line to run, though it runs; it stays pending, and a later pass moves it.
+- A resume whose reply `rex-agents` lost, which it then read as live, and whose new pane the listing right after does not show: you get the pop-up saying its resume failed, since cos could not verify the pane it resumed in, with the line to run, though it runs;
+  it stays pending, and a later pass moves it.
 - A dialog that opens in a pane after `cos restart-stale`,
   `restart-me` or the doorbell last read it,
   as on main: a chief's `/exit` and reopen line,

@@ -146,9 +146,11 @@ once it names another than the one pinned, or a first one that is no copy (a /re
 with no task write and no PR take, once the human got one pop-up. Only once its rex-agents record names it, the one tie
 between that copy and the worker cos resumed, does it take the wakes of the PR its lead has (PR.subscribe with take, its
 owner read back) and become the task's lead_conversation, that process's registry read again just before the first
-write; the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose task changed
-hands, its task read again just before any PR take and its conversation's transcript just before any write (branch: none
-while it shows no copy), and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
+write, which goes only while it shows that process running that conversation (not while it ran another, exited, or
+cannot be read); the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose task
+changed hands, its task read again just before any PR take and its conversation's transcript just before any write
+(branch: none while it shows no copy), and REBIND_S after the move the human gets one pop-up naming the task and what is
+stale.
 
 Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
 runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
@@ -181,7 +183,10 @@ a fresh asker from cos revive --auto on the next account not capped. With cos ma
 session held after the human's wait, or a lead or chief whose end showed only after EXIT_S, stays closed until the human
 runs cos revive --auto, through which both resume (plain cos revive reopens no chief, and refuses a held lead until its
 reset), save a chief whose end showed late, which cos revive --auto reopens only once a lead wrote to it: the human runs
-cos chief; with cos machine --write --auto-chief-revive off it reopens no chief, held or not: the human runs cos chief.
+cos chief; with cos machine --write --auto-chief-revive off it reopens no chief, held or not: the human runs cos chief
+for one whose end showed late, and for one held after their wait, once its reset passed, CLAUDE_CONFIG_DIR=<dir> cos
+chief --resume <id>, <dir> its chief.json's held config (env -u CLAUDE_CONFIG_DIR when that is null, the default), since
+bare cos chief resumes on the account chief.json last recorded.
 A Rex read of a SIGTERM's end (its pane's shell, its block) still running when EXIT_S is up holds the pass, and its
 lock, until Rex answers or its call times out, and that answer counts for nothing; ps gets only what is left. A lead's
 old pane Rex still has once its process ended is never closed: rex-agents refuses the resume while it carries the lead's
@@ -191,7 +196,18 @@ husk pane between cos's husk read and its close inside rex-agents' placement is 
 closes a husk (effects.resume_placed); passing no pane would fail every move whose old pane Rex left a husk. Text typed
 into a capped session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the
 resumed one's prompt is empty. A resume whose reply rex-agents lost, which it then read as live, and whose new pane the
-listing right after does not show: the human gets the failure pop-up though it runs, and a later pass moves it.
+listing right after does not show: the human gets the failure pop-up though it runs, and a later pass moves it. A copy
+whose lead's rex-agents record is rewritten late, or never: the PR's wakes and its task stay with the conversation it
+left until that record names the copy, and REBIND_S after the move the human gets one pop-up. A fork made after the
+move that shares the lead's label and owner and carries the move's cap record, while the lead sits unlisted on its copy
+dialog, can get account= and "moved" while the real lead waits on that dialog; its PR and lead_conversation wait for
+rex-agents' record. A /resume in the copy's process while the rebind's take looks up the copy's Reason address sends
+the take and the task to the conversation it left; a rex-agents record rewritten while the rebind looks up its PR moves
+the PR while lead_conversation does not. A pending entry with no old, an earlier build's (no machine ran those), gets
+no step, but its saved rebind can still take the PR and write lead_conversation, and an open ask on it still gets its
+pop-up. A Rex reply for the chief's pane that is JSON but no object ([42], say), read as a capped asker moves (swap):
+the asker is stopped, no fresh one opens and the pass ends with no pop-up, until cos revive --auto reopens it once Rex
+reads that pane again, or the human runs cos asker there.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
