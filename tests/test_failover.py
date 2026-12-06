@@ -1245,6 +1245,22 @@ class Leads(World):
         self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
         self.assertEqual([c.pane["block"] in text for c, text in zip((in_front, behind), self.popups)], [True, True])
 
+    def test_a_registry_cos_cannot_look_in_after_its_sigterm_shows_nothing_and_its_pane_still_moves_it(self):
+        c = self.lead(1)
+        sessions = self.config("default") / "sessions"
+        self.addCleanup(sessions.chmod, 0o700)
+
+        def term():  # Rex closes its pane, ps reads nothing for its pid, and its registry can no longer be searched
+            c.keys.append(("signal", "SIGTERM"))
+            c.state, self.reused[c.pid] = "gone", None
+            sessions.chmod(0o000)
+        c.term = term
+        _, out = self.run_main("--auto")
+        sessions.chmod(0o700)
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists())
+        self.assertIn("lead-1: its PRs are not told it went offline: only its pane shows it ended", out)
+
     def test_a_lead_ended_by_its_sigterm_hands_its_pr_s_wakes_on_as_a_clean_exit_does_though_its_resume_fails(self):
         c, other, pr = self.lead(1), "claude-code:5e551011-0000-4000-8000-0000000000ff", "https://github.com/o/r/pull/7"
         self.subscribers = {pr: [{"conv": f"claude-code:{c.sid}", "status": "active"}, {"conv": other, "status": "active"}],

@@ -1292,9 +1292,9 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
     before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: Claude Code's
     registry entry for its pid gone, its pane ready (exited: its shell, or a lead's closed by Rex), or ps reading its
-    pid gone or another process's start (a ps that cannot be read tells nothing); ps reading that process still there
-    outweighs the rest, so a registry entry gone or a pane missing from a listing then shows nothing. None once one
-    shows it, its
+    pid gone or another process's start (a ps that cannot be read, or a registry cos cannot look in, tells nothing); ps
+    reading that process still there outweighs the rest, so a registry entry gone or a pane missing from a listing then
+    shows nothing. None once one shows it, its
     conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
     one, so cos revive --auto leaves it to this move, as after /exit; and its PRs told it went offline as that hook
     tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
@@ -1323,8 +1323,13 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         ps = identities.lstart(pid)
         if ps == start:  # it runs, whatever else shows
             return None
-        if ps is not None or not own.exists():
+        if ps is not None:
             return "own"
+        try:
+            if not own.exists():
+                return "own"
+        except OSError:  # an entry cos cannot look up shows nothing; its pane still may
+            pass
         return "pane" if exited(s) else None
     how = restart.until(ended, restart.EXIT_S)
     if not how:

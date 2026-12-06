@@ -124,6 +124,7 @@ no resume and no PR offline event,
 a pop-up each,
 the pass saying nothing shows it exited;
 a lead whose end only its registry entry showed, ps unread, keeps its pane while its process runs there, Rex reading it in front, or ps reading it again by the close: nothing is closed or resumed, and the human gets a pop-up naming that pane, the pass saying so;
+a lead whose registry cos can no longer look in once its SIGTERM went (its sessions directory unsearchable), ps unread, is moved on its pane alone, which Rex closed: the pass goes on, its end mark written and its PRs told nothing, since only its pane shows it ended;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 its PRs are told so only once its own registry entry gone or ps showed it ended and no process that runs has its conversation: of five leads that all move,
