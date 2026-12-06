@@ -1932,8 +1932,6 @@ Known limits, each its trigger and what you see:
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
-- A lead whose end only its registry or pane showed while ps could not be read, whose process Rex then reads in its pane: cos closes and resumes nothing and pops you up, but the conversation keeps its end mark until it next starts or ends uncleanly, so `cos revive --auto` and its wakes skip it meanwhile.
-- A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
 - A lead whose end only its registry or pane showed while ps could not be read,
   whose process Rex then reads in its pane: cos closes and resumes nothing and pops you up,
   but the conversation keeps its end mark until it next starts or ends uncleanly,
