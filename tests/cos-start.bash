@@ -121,6 +121,9 @@ echo "wt-impl $* in $PWD" >>"$STUB/log"
 b=$1; [ -e "$STUB/wt-branch" ] && b=$(cat "$STUB/wt-branch")
 wt="$PWD/.worktrees/$b"
 [ -d "$wt" ] || git worktree add -q -b "$b" "$wt" >&2 || exit 1
+# As wt-impl does: a root target/, made when missing in a Cargo repo, linked into a worktree that has none.
+[ -f Cargo.toml ] && mkdir -p target
+[ -e target ] && [ ! -e "$wt/target" ] && [ ! -L "$wt/target" ] && ln -s "$PWD/target" "$wt/target"
 # As wt-impl does: copy the root's untracked files .worktreeinclude matches when missing or older.
 [ -f .worktreeinclude ] && git ls-files --others --ignored --exclude-from=.worktreeinclude | while IFS= read -r f; do
   [ -e "$wt/$f" ] && [ ! "$f" -nt "$wt/$f" ] && continue

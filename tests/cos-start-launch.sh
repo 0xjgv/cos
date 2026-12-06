@@ -278,4 +278,21 @@ start o >/dev/null || fail "a task with no lead: exited $?"
 grep -q '^ledger set o repo=.* parent=me/cos-chief-home lead=o mode=$' "$tmp/log" ||
   fail "a task with no lead: its lead not set: $(cat "$tmp/log")"
 
+# wt-impl links a root target/ into every worktree; outside a Cargo repo the link stays.
+mkdir "$repo/target"
+printf 'Build it.\n' >"$tmp/brief n.md"
+start n >/dev/null || fail "no cargo: exited $?"
+[[ -L $repo/.worktrees/feat-n/target ]] || fail "no cargo: the target link: $(ls -ld "$repo/.worktrees/feat-n/target")"
+# In a Cargo repo, the lead gets a target/ of its own instead.
+printf '[workspace]\n' >"$repo/Cargo.toml"
+git -C "$repo" add Cargo.toml
+git -C "$repo" -c user.name=t -c user.email=t@t commit -qm cargo
+printf 'Build it.\n' >"$tmp/brief t.md"
+start t >/dev/null || fail "cargo: exited $?"
+t_target="$repo/.worktrees/feat-t/target"
+[[ -d $t_target && ! -L $t_target && -d $repo/target ]] || fail "cargo: the lead's target: $(ls -ld "$t_target")"
+rm -f "$t_target/x" "$repo/target/x"
+touch "$t_target/x"
+[[ ! -e $repo/target/x ]] || fail "cargo: the lead builds into the root's target"
+
 echo "cos-start-launch: ok"

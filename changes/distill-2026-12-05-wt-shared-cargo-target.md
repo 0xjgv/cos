@@ -1,0 +1,1 @@
+`cos start`, and `cos start --recover`, give a lead in a Cargo repo a `target/` of its own in place of `wt-impl`'s link to the root's, so leads no longer run each other's builds; a lead's first build is cold.

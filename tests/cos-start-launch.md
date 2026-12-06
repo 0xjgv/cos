@@ -33,3 +33,4 @@ never under `--dry-run`,
 and a rex-agents with no `--settings` gets one line each for the skills and plugins and for the merge guard and memory,
 and no flag.
 No start makes a memory folder, the lead's old profile one or the repo's.
+The stub `wt-impl` links a root `target/` into the worktree as `wt-impl` does: outside a Cargo repo the link stays, and in a Cargo repo the lead gets a `target/` directory of its own, and a file made in it is not in the root's.
