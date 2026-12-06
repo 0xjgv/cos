@@ -623,10 +623,10 @@ def finish(sid, p, reg, t, rebinds, notices, save):
     if not shows(sid, p, "running"):
         say(f"waits: read again, its pane no longer shows it running on {dst}; the next pass reads it again")
         return None, False
-    if p["kind"] == "lead" and not gone:
-        notices.append({"ledger": p["ledger"], "task": p["task"],
-                        "text": f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst}",
-                        "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now()))})
+    if p["kind"] == "lead" and not gone:  # its key, the move's: one per cap a session moved for (acted)
+        key = "move " + hashlib.sha256(f"{p['uuid']} {sid}".encode()).hexdigest()[:12]
+        notices.append({"ledger": p["ledger"], "task": p["task"], "key": key,
+                        "text": f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst} ({key})"})
     say(f"moved from {src} to {dst}" + (f", but {gone}, so its task stays as it was" if gone else ""))
     return f"{p['name']} runs on {dst}", False
 
@@ -984,14 +984,19 @@ def tend(pending, caps, answers, notices, save):
     about each ask they have not decided while its ledger's asker does not reach them (reach), once it went; sends each
     answer cos owes an ask once none of the sessions it covers waits on it, dropped once the ledger takes it or the ask
     is closed (an ask the human decided is answered already, by ledger decide); before them, says each failover: line
-    notices holds on its task, dropped once the ledger takes it or shows it said already (said)."""
+    notices holds on its task, dropped once the ledger takes it or shows it said already (said), and not said while its
+    ledger's events cannot be read."""
     for ledger, n in sorted({(p["ledger"], p["n"]) for p in pending.values() if p["n"] and not p["reached"]}):
         if decided(ledger, n) == (None, True) and reach(ledger, n, caps):
             for p in pending.values():
                 p["reached"] = p["reached"] or (p["ledger"], p["n"]) == (ledger, n)
     save()
     for x in list(notices):
-        if said(x) or effects.run("ledger", "say", x["task"], "--as", "failover", x["text"],
+        known = said(x)
+        if known is None:
+            print(f"cos failover: the events of {Path(x['ledger']).name} cannot be read, so the failover: line on "
+                  f"{x['task']} waits for the next pass")
+        elif known or effects.run("ledger", "say", x["task"], "--as", "failover", x["text"],
                                   env=dict(os.environ, LEDGER_DIR=x["ledger"]), timeout=20)[0]:
             notices.remove(x)
         else:
@@ -1016,14 +1021,15 @@ def waits(pending, a):
 
 
 def said(x):
-    """Whether x's ledger holds its failover: line, said on its task by failover since x was queued (at), so a pass that
-    died once the ledger took it says it no second time."""
+    """Whether x's ledger holds its failover: line, a say on its task by failover whose text carries x's key, so a line
+    the ledger took, its reply lost or a pass that died after it, is said no second time, and another move's line that
+    reads alike is no receipt for it; None while its events cannot be read, when nothing is said."""
     try:
         return any(e.get("kind") == "say" and e.get("actor") == "failover" and e.get("task") == x["task"]
-                   and e.get("text") == x["text"] and str(e.get("at")) >= x["at"]
+                   and x["key"] in str(e.get("text"))
                    for e in ideas.committed(Path(x["ledger"]) / "events.jsonl"))
     except OSError:
-        return False
+        return None
 
 
 def sessions(timeout=None):

@@ -217,6 +217,14 @@ A move whose last read, after `account=` is written, twice finds a prompt open i
 A move whose `failover:` line the ledger refuses is said moved and leaves `pending`, the pass saying the line failed and keeping it in `failover.json`;
 the next pass says it again, and dies once the ledger took it;
 the pass after finds it in the ledger's events, from `failover`, and says it no third time, so the ledger got it once.
+Each move's line carries its own key,
+so two moves of one task whose lines read alike,
+the same conversation back on the default account and capped again a week later at the same hour,
+each with its line refused meanwhile,
+each get their line once the ledger takes them,
+the ledger committing each say to its events,
+and neither is taken as the other's receipt.
+A line the ledger took whose reply was lost is not said again on a pass that cannot read the ledger's events: that pass says the line waits, and the pass after finds it by its key and drops it, so the ledger got it once.
 A lead whose process reopens the conversation moved on its copy dialog while `account=` is written is not moved: its pane, read again after the ledger writes, no longer shows it running, so the pass says so and it stays pending, and the next pass files ask #42.
 An answer to its ask the ledger refuses is kept in `failover.json` and sent again on the next pass, which drops it.
 While `rex-agents` cannot be read the pass fails, but the pop-up about an ask that failed goes again, a queued answer is sent, and `--dry-run` previews the pending lead and the queued answer.

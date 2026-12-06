@@ -450,6 +450,24 @@ class World(unittest.TestCase):
         path = self.state / ".sessions" / "failover.json"
         return json.loads(path.read_text()) if path.exists() else None
 
+    @contextmanager
+    def committing(self, reply=None):
+        """effects.run with the ledger committing to its events each `ledger say` the stub takes, as the real ledger
+        does, then answering reply, the stub's own answer by default (a reply lost to a timeout, say)."""
+        run = effects.run
+
+        def say(*argv, **kwargs):
+            got = run(*argv, **kwargs)
+            if argv[:2] != ("ledger", "say") or not got[0]:
+                return got
+            with (self.ledger / "events.jsonl").open("a") as f:
+                f.write(json.dumps({"seq": 90 + len(self.calls("ledger")), "actor": "failover", "kind": "say",
+                                    "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.t)), "task": argv[2],
+                                    "text": argv[5]}) + "\n")
+            return reply or got
+        with mock.patch.object(effects, "run", say):
+            yield
+
     def with_reset(self, c, at=None, uuid=None):
         """c's transcript with its cap record's reset moved to at, or its uuid made uuid: each session's own cap record
         has its own."""
@@ -488,6 +506,43 @@ class Leads(World):
         self.assertEqual(self.popups, [])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual((self.state_file()["rebind"], out.count("lead-1: ")), ({}, 1), "its task names it already")
+
+    def test_two_moves_of_one_task_whose_failover_lines_read_alike_each_say_theirs(self):
+        c = self.lead(1)
+        os.environ["STUB_FAIL"] = "failover: default"  # the ledger refuses each failover: line meanwhile
+        self.run_main("--auto")
+        back = Claude(self, 300, 1, "default", "lead-1")  # its conversation back on the default account, where it
+        cap = next(json.loads(x) for x in back.log.read_text().splitlines() if "usage_limit_reached" in x)
+        cap["uuid"], cap["apiErrorParams"]["rate_limit_info"]["resetsAt"] = "cap-2", RESET + 7 * 86400
+        with back.log.open("a") as f:  # goes on and hits a cap that resets a week later, at the same hour
+            f.write(json.dumps(cap) + "\n")
+        self.claudes[next(i for i, x in enumerate(self.claudes) if x.name == "lead-1")] = back
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        first, second = (x["text"] for x in self.state_file()["notices"])
+        line = f"failover: default hit its usage cap, resets {failover.when(RESET)}; moved to ~/.claude-work"
+        self.assertEqual((first[:len(line)], second[:len(line)]), (line, line), "the same reset, a week apart")
+        said = len(self.calls("ledger"))
+        with self.committing():
+            self.run_main("--auto")
+            self.run_main("--auto")
+        says = [x["argv"][5] for x in self.calls("ledger")[said:] if x["argv"][1] == "say"]
+        self.assertEqual((says, self.state_file()["notices"]), ([first, second], []))
+        self.assertEqual(self.state_file()["moved"], {c.sid: ["cap-2", RESET + 7 * 86400, "default"]})
+
+    def test_a_failover_line_the_ledger_took_is_said_once_though_its_receipt_then_cannot_be_read(self):
+        self.lead(1)
+        with self.committing(reply=(False, "", "timed out")):  # the ledger takes the line, its reply lost
+            self.run_main("--auto")
+        self.assertEqual(len(self.state_file()["notices"]), 1)
+        with mock.patch.object(failover.ideas, "committed", side_effect=OSError("busy")):
+            _, out = self.run_main("--auto")
+        self.assertIn("cos failover: the events of cos-x cannot be read, so the failover: line on t1 waits for the "
+                      "next pass", out)
+        self.run_main("--auto")
+        says = [x for x in self.calls("ledger") if x["argv"][1] == "say"]
+        self.assertEqual((len(says), self.state_file()["notices"]), (1, []))
 
     def test_a_move_to_the_default_account_passes_an_empty_config_and_rex_agents_runs_without_one(self):
         self.lead(1, account=self.work)
