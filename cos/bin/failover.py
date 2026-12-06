@@ -236,6 +236,7 @@ OPTIONS = ["wait: close them; each resumes on the account it left once that rese
 REBIND_S = 24 * 3600  # how long after its move a lead's rebind is tried before the human is popped up
 SAME_S = 120  # how long a copied lead may run under the id it was copied from before cos takes it as its own
 PENDING_S = 24 * 3600  # how long after its resume a session stays pending before the human is popped up
+HANDOFF_S = 10  # how long the PRs a stopped session subscribes to have to take it as offline
 # What a moved lead's rebind keeps of its pending entry: who it is and the process cos resumed for it.
 KEPT = ("kind", "name", "ledger", "task", "lead", "owner", "to", "pid", "start", "uuid", "slug", "known")
 # How Claude Code 2.1.337 registers a process on its copy dialog or its confirmation, (status, waitingFor), with the
@@ -1219,12 +1220,13 @@ def stop(s, start, check, cap, moved, save, say, stuck):
     """Ends the process of s, which started at start, for its move, by SIGTERM, which types nothing, so no dialog that
     opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
     ends with this cap, which is not its new account's: acted), and the signal goes only while that process is its
-    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once
-    ps says it ended within restart.EXIT_S, pid gone or another process's start, its conversation then marked as a
-    clean exit marks it (claim.end_mark), since SIGTERM's SessionEnd is no clean one, so cos revive --auto leaves it to
-    this move, as after /exit; else move's result, said: True when no signal went, or ps could not tell whether it
-    ended, which proves nothing (cap no longer recorded, so a pass that finds it running stops it again), False when
-    it outlived its SIGTERM (the human popped up: stuck)."""
+    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once ps
+    says it ended within restart.EXIT_S, pid gone or another process's start, its conversation then marked and its PRs
+    told it went offline (claim.end_mark, claim.ended) as a clean exit's SessionEnd hook does, since SIGTERM's is no
+    clean one, so cos revive --auto leaves it to this move, as after /exit, and a wake it holds goes on; else move's
+    result, said: True when no signal went, or ps could not tell whether it ended, which proves nothing (cap no longer
+    recorded, so a pass that finds it running stops it again), False when it outlived its SIGTERM (the human popped up:
+    stuck)."""
     moved[s["sid"]] = cap
     save()
     pid, read = s["pid"], None  # read: what ps last printed for pid
@@ -1258,6 +1260,10 @@ def stop(s, start, check, cap, moved, save, say, stuck):
         mark.write_text("failover")
     except OSError as exc:
         say(f"its end mark was not written ({exc}): cos revive --auto may resume it should this move fail")
+    try:
+        claim.ended(f"claude-code:{s['sid']}", time.monotonic() + HANDOFF_S)
+    except (ingress.Error, OSError) as exc:
+        say(f"its PRs were not told it went offline ({exc}): a wake it holds waits out its acknowledgement")
     return None
 
 

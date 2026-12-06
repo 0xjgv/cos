@@ -42,6 +42,7 @@ Enter on `Exit Claude Code` ends it;
 a row cos must never pick (`Change login`, `Add funds`) is only recorded.
 The human copies a session by hand in its pane: the cursor on the Copy row and Enter, then on `Continue` and Enter.
 A `/resume` of another task's conversation in that process writes that conversation's transcript under its account, one user turn, as Claude Code's `/resume` needs one, and its registry then names it.
+Restate's PR state lists the subscribers a test gives each PR, and each `ingress.send` is recorded.
 `ledger ask` prints the item it filed, #41 for the first and one more for each after it, and a stub call whose arguments hold the test's `STUB_FAIL` fails.
 Enter on `Go Back` in the confirmation shows the copy dialog again, its cursor on `Exit Claude Code`.
 As Claude Code 2.1.337 took keys in a probe pane, Esc on the copy dialog ends it from any row, Esc on the confirmation, armed or not, shows the copy dialog again on `Exit Claude Code`, and a character typed on either confirms nothing and puts the cursor back on the row the dialog opens on.
@@ -92,6 +93,7 @@ once a cap's reset passes it is dropped and that account takes a capped session 
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
 a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume, no move recorded and no pop-up, the pass saying ps cannot tell, and the next pass, ps reading it again still running, signals it again and moves it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
+a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
 a lead whose process exited but whose pane Rex left open with no shell gets that pane closed (`rex block close`) before its one resume;

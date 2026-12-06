@@ -368,6 +368,8 @@ class World(unittest.TestCase):
         self.prs = {}  # task id -> (url, state) effects.lead_pr gives, else its recorded pr, open
         self.on_resume = None  # the dialog a session shows once it comes back on its new account
         self.unread = False  # whether every Rex read of a pane fails
+        # Restate: each PR's subscribers, as its state holds them, and each ingress.send, as (object, key, handler, arg).
+        self.subscribers, self.handed = {}, []
         # A pane Rex closed (a lead's, with its process) reads as Rex reading nothing, as one it fails to read does.
         pane = lambda p: None if self.unread else next(
             (c for c in self.claudes if c.pane["block"] == p["block"] and c.state != "gone"), None)
@@ -397,6 +399,9 @@ class World(unittest.TestCase):
             mock.patch.object(os, "kill", self.kill),
             mock.patch.object(failover, "popup", lambda text: (self.popups.append(text), True)[1]),
             mock.patch.object(restart, "popup", lambda text: (self.popups.append(text), True)[1]),
+            mock.patch.object(failover.ingress, "query", lambda sql, timeout=5: [
+                {"service_key": key, "value_utf8": json.dumps(subs)} for key, subs in self.subscribers.items()]),
+            mock.patch.object(failover.ingress, "send", lambda *a, **k: self.handed.append(a)),
         ]
         for p in patches:
             p.start()
@@ -1079,6 +1084,20 @@ class Leads(World):
         self.assertEqual(self.now_on("lead-1").keys, [])
         self.assertEqual(c.keys, [("signal", "SIGTERM")] * 2)
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
+    def test_a_lead_ended_by_its_sigterm_hands_its_pr_s_wakes_on_as_a_clean_exit_does_though_its_resume_fails(self):
+        c, other, pr = self.lead(1), "claude-code:5e551011-0000-4000-8000-0000000000ff", "https://github.com/o/r/pull/7"
+        self.subscribers = {pr: [{"conv": f"claude-code:{c.sid}", "status": "active"}, {"conv": other, "status": "active"}],
+                            "https://github.com/o/r/pull/8": [{"conv": other, "status": "active"}]}
+        busy = self.lead(2)
+        busy.set("busy")
+        os.environ["STUB_EXIT"] = "1"  # its resume fails
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_EXIT"]
+        self.assertIn("lead-1: failed:", out)
+        self.assertEqual(self.handed, [("PR", pr, "session", {"conv": f"claude-code:{c.sid}", "live": False})],
+                         "lead-1's PR.session(live=False), as its SessionEnd hook sends on a clean exit; lead-2 got no "
+                         "signal, so none")
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
