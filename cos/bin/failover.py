@@ -11,9 +11,9 @@ found, nothing in its prompt: one holding text, a draft or the "continue" Claude
 dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane, never what it
 holds): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its prompt, read again
 first (draft), is still empty, and then its process is its pane's foreground, still the one cos found and registered
-idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did, ps reading its pid gone or
-another process's start, its registry entry gone, or its pane ready (its shell, or a lead's closed by Rex, which Rex no
-longer finds) (a ps or registry that cannot be read says nothing, ps reading that process still there outweighs every
+idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did (ps reading its pid gone
+or another process's start, its registry entry gone, or its pane ready: its shell, or a lead's closed by Rex, which Rex
+no longer finds; a ps or registry that cannot be read says nothing, ps reading that process still there outweighs every
 other sign, ps and the rex-agents listing get only what is left of that window, and a sign read after it says nothing;
 with nothing showing it, the human gets one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass
 stops it again for that cap), its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so
@@ -687,7 +687,8 @@ def branch(p, reg):
                 found.setdefault((st.st_dev, st.st_ino), d / f"{conv}.jsonl")
         if len(found) != 1:
             return None
-        with open(*found.values(), "rb") as f:
+        (path,) = found.values()
+        with open(path, "rb") as f:
             for line in f:
                 last = line
                 if key not in line:
@@ -1522,12 +1523,14 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two, but never while
     # its process runs there: ps reads it, or, ps unread, Rex reads it in its pane's front.
     closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
-    ps = None if closed else identities.lstart(s["pid"])
-    if not closed and (ps == start or ps is None and restart.foreground(s["pane"]) == s["pid"]):
-        popup(f"{stuck}, but its process (pid {s['pid']}) still runs in its pane {s['pane']['block']}, so cos closes "
-              f"nothing and resumes nothing; look at that pane. By hand, once it is closed: {by_hand}")
-        say(f"failed: its process (pid {s['pid']}) still runs in its pane, so cos closes nothing and resumes nothing")
-        return False
+    if not closed:
+        ps = identities.lstart(s["pid"])
+        if ps == start or ps is None and restart.foreground(s["pane"]) == s["pid"]:
+            popup(f"{stuck}, but its process (pid {s['pid']}) still runs in its pane {s['pane']['block']}, so cos "
+                  f"closes nothing and resumes nothing; look at that pane. By hand, once it is closed: {by_hand}")
+            say(f"failed: its process (pid {s['pid']}) still runs in its pane, so cos closes nothing and resumes "
+                "nothing")
+            return False
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
