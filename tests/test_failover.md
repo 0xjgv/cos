@@ -169,7 +169,7 @@ each is resumed as one with no pane,
 and each gets a pop-up naming its old pane,
 the pass saying it stays open;
 a lead whose pane Rex leaves a husk, a bare shell with no agent status records, gets `rex block close` on that pane, as `cos revive` closes one, and is resumed and said moved with no pop-up;
-the old pane a lead's pass line and pop-up name is the one Rex's own read of its block finds: a husk a program takes right after a read saw it one is said still open and not closed,
+the old pane a lead's pass line and pop-up name is the one Rex's own read of its block finds: a husk that a program takes right after a read saw it as one is said still open and not closed,
 one Rex fails to read is said unreadable with Rex's error,
 and one Rex closed is named nowhere though a lagging listing still names it,
 each lead resumed;
