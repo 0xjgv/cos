@@ -21,11 +21,13 @@ ledger set --as driver <task> check="<the repo's one check, e.g. make test>" evi
 
 `model` is the resolved ID the worker is launched with (`worker-start --model`): the review is judged against its family, the first `-` segment (`claude`, `gpt`, `gemini`). An alias such as `opus` names no family.
 
-Start the worker with `orca orchestration worker-start`. Its spec names this skill (or carries the Worker section below) and the two variables, `LEDGER_DIR=<the path above>` and `LEDGER_AS=<task>`. Then, from its receipt:
+Start the worker with `orca orchestration worker-start`. Its spec names this skill (or carries the Worker section below) and the two variables, `LEDGER_DIR=<the path above>` and `LEDGER_AS=<task>`. Then, from its receipt, whose `workspace` is `<repo id>::<path>`:
 
 ```sh
-ledger set --as driver <task> worktree=<the worker's worktree path>
+ledger set --as driver <task> state=active worktree=<the path after ::>
 ```
+
+`state=active` lets the task move to `done` later: a ledger task cannot go from `todo` to `done`.
 
 On the worker's `worker_done`, run `cos evidence <task>` yourself.
 
@@ -41,7 +43,7 @@ orca orchestration task-create --task-title "<task> gate" --spec "cos evidence <
 orca orchestration task-update --id <gate task id> --status completed|failed --result "<the cos evidence line>"
 ```
 
-The PR does not appear in `cos queue` or the asker. Tell the human the PR URL, its head and the `cos evidence` result, and that the merge is theirs.
+Do not count on `cos queue` or the asker to show the PR. Tell the human the PR URL, its head and the `cos evidence` result, and that the merge is theirs.
 
 The worker's push subscribes its session to the PR's cos wakes. Keep the worker open until the PR merges or closes, or have it run `cos unwatch <PR URL>` before you release it.
 
@@ -52,10 +54,10 @@ After the merge: `ledger set --as driver <task> state=done`.
 In order, from your worktree:
 
 1. Export the two variables your spec gives: `export LEDGER_DIR=<path> LEDGER_AS=<task>`. Use `command cos` if `cos` is a shell function.
-2. Commit. Keep `.cos/` out of git: `x=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; grep -qxF .cos/ "$x" || echo .cos/ >>"$x"`.
-3. Run `cos verify` (it takes minutes: run it in the background, and edit nothing in the worktree while it runs). It runs the task's `check` on your HEAD merged onto the default branch's tip, in a clean worktree, and records the verdict at that head. Push only a head it passed. A commit after it starts needs its own run.
+2. Commit.
+3. Run `cos verify` (it adds `.cos/` to the repo's `info/exclude`, so the evidence stays out of git; it takes minutes: run it in the background, and edit nothing in the worktree while it runs). It runs the task's `check` on your HEAD merged onto the default branch's tip, in a clean worktree, and records the verdict at that head. Push only a head it passed. A commit after it starts needs its own run.
 4. Open the PR, then `ledger set <task> pr=<PR URL>`.
-5. Ask a reviewer of another model family than yours: a teammate named `reviewer` or `reviewer-<x>` (`cos teammates` lists them; the `harness` line of its `PROFILE.md` names its model). Commit first, then from your worktree: `cos teammate ask reviewer "<question>"`. The question carries the PR diff at your head (`git diff <base>...HEAD`, saved to a file and passed as `"$(cat <file>)"`), and the task as first written, word for word, not your own verdict or the evidence, so the reviewer judges the code against what was asked. It asks the reviewer to name each behaviour rule the task does not ask for; for each stored field or state transition whose meaning changed, every writer and what it now does; and for each path that deletes or overwrites data, the inputs that reach it. Fix or answer with evidence each finding of major severity or above. A fix you commit needs another round on the same thread: `cos teammate ask reviewer --thread <id> "<the fix delta>"`. A review you run yourself (`codex exec`, a subagent) does not count.
+5. Ask a reviewer of another model family than yours: a teammate named `reviewer` or `reviewer-<x>` (`cos teammates` lists them; the `harness` line of its `PROFILE.md` names its model). Commit first, then from your worktree: `cos teammate ask reviewer "<question>"`. The question carries the PR diff at your head (`git diff <base>...HEAD`, saved to a file and passed as `"$(cat <file>)"`), leaving out each credential file the diff adds or deletes (a deleted `.env` carries its values) and naming the paths left out, and the task as first written, word for word, not your own verdict or the evidence, so the reviewer judges the code against what was asked. It asks the reviewer to name each behaviour rule the task does not ask for; for each stored field or state transition whose meaning changed, every writer and what it now does; and for each path that deletes or overwrites data, the inputs that reach it. Fix or answer with evidence each finding of major severity or above. A fix you commit needs another round on the same thread: `cos teammate ask reviewer --thread <id> "<the fix delta>"`. A review you run yourself (`codex exec`, a subagent) does not count, nor does a teammate that `cos teammates` lists with `lives on: <machine>`: `cos evidence` reads this machine's teammate log. With no reviewer of another family on this machine, send the coordinator an escalation instead of a `worker_done`.
 6. Write `.cos/evidence.json`:
 
    ```json
