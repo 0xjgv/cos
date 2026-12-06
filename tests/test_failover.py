@@ -2113,6 +2113,18 @@ class Copy(World):
         self.assertIn(f"lead-1: the session changed: its process runs another conversation, {sid(77)}", answer[3])
         self.assertEqual(new.keys, [])
 
+    def test_a_registry_that_names_no_status_on_the_copy_dialog_keeps_its_ask(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        path = self.config(self.work) / "sessions" / f"{new.pid}.json"
+        reg = json.loads(path.read_text())
+        del reg["status"]  # the conversation moved, waiting for a dialog open, and no status
+        path.write_text(json.dumps(reg))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(([x[1] for x in self.ledger_calls()], self.state_file()["pending"][c.sid]["n"]), (["ask"], 41))
+
     def test_a_copy_dialog_whose_process_claude_code_does_not_register_gets_no_ask_and_no_key(self):
         self.lead(1)
         resumed = self.resumed

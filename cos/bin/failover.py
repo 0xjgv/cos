@@ -432,13 +432,14 @@ def guard(sid, p):
 def ended(sid, p):
     """Claude Code's registry entry under p["to"] for p's pinned process when it says the copy dialog p's ask covers is
     over, else None: read while that pid is still the process pinned (a pid another took says nothing), it names another
-    conversation than sid, or sid otherwise than as on that dialog (OPEN): idle, busy, or waiting on anything else, a
-    permission prompt say. It reads no pane and no board."""
+    conversation than sid, or a status other than OPEN's (idle, busy), or OPEN's waiting for anything else than a
+    dialog, a permission prompt say. A status or a waitingFor it lacks says nothing. It reads no pane and no board."""
     reg = entry(p)
-    if reg and restart.alive(p["pid"], p["start"]) and \
-            (reg["sessionId"], reg.get("status"), reg.get("waitingFor")) != (sid, *OPEN):
-        return reg
-    return None
+    if not reg or not restart.alive(p["pid"], p["start"]):
+        return None
+    status, waiting = reg.get("status"), reg.get("waitingFor")
+    other = status not in (None, OPEN[0]) or status == OPEN[0] and waiting not in (None, OPEN[1])
+    return reg if reg["sessionId"] != sid or other else None
 
 
 def landing(sid, p):
