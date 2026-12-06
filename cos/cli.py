@@ -883,7 +883,7 @@ HELP = (
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
          ("ledger <verb> [args]",), (
-            "`cos ledger -h` lists the verbs: new request set say ask answer decide inbox board show stats recall",
+            "`cos ledger -h` lists the verbs: new request set say ask answer decide inbox board show recall",
             "without LEDGER_DIR it uses the ledger of the git repo you are in")),
     )),
 )

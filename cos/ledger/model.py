@@ -30,7 +30,6 @@ class State:
         self.tasks = {}
         self.items = {}
         self.history = {}
-        self.moves = {}
         # (task, its trigger): the seq of the event that set the field since the task's last FIRED item (fired).
         # Each set arms it anew, to the same value too, so ledger fire names the setting it judged.
         self.armed = {}
@@ -45,15 +44,12 @@ def fold(events, on_task=None):
     s = State()
     for e in events:
         s.head = e["seq"]
-        before = s.tasks.get(e.get("task"), {}).get("state")
         _apply(s, e)
         if e.get("task") in s.tasks:
             s.tasks[e["task"]]["updated"] = e["at"]
             s.history.setdefault(e["task"], []).append(e)
             if on_task is not None:
                 on_task(s.tasks[e["task"]], e)
-            if s.tasks[e["task"]]["state"] != before:
-                s.moves.setdefault(e["task"], []).append((e["at"], s.tasks[e["task"]]["state"]))
     return s
 
 
