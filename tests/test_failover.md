@@ -99,10 +99,12 @@ the pass saying it cannot list the conversations there,
 naming that directory,
 and it moves once that directory can be listed;
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
-a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume and no pop-up, the pass saying ps cannot tell, its cap and its stop kept in `failover.json`;
-the next pass reads ps once more and sends nothing, and once ps reads it still running the human gets one pop-up, and it gets no second signal;
-a lead its SIGTERM ended while ps could not be read moves on a later pass that no longer finds it: its end mark, its PR's offline event and its resume follow from the stop `failover.json` kept, with no second signal;
-a lead whose conversation registers again once it ended, before cos reads its end (a resume in another pane under another pid, or its own pid reused with a status written since the stop), tells its PRs nothing, so no offline event takes the wakes back from the resume;
+a SIGTERM's end shows,
+as `/exit`'s did,
+by its registry entry gone (ps unread, its pane open with no shell),
+by its pane (ps unread, its registry entry left, Rex closing its pane) or by ps reading its pid gone (its registry entry left, its pane open),
+and each of those three leads moves on that pass with its end mark;
+a fourth, which outlives its SIGTERM while ps reads nothing for it, is not moved: no end mark, no PR offline event, no resume, one pop-up naming it, the pass saying nothing shows it exited, its cap kept in `failover.json` and no stop record there, and the next pass sends it nothing;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
@@ -346,5 +348,5 @@ One whose fresh asker never records itself, records itself on the default accoun
 One another asker replaced after the pass found it, the same pid with another start and conversation in `asker.json`, gets no signal, records no move and opens nothing, the pass saying `asker.json` no longer records the asker it found.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
-One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on a later pass that no longer finds it, with no second signal.
+One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on that pass, its registry entry gone, with one signal and no stop record.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.

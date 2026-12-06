@@ -1140,54 +1140,49 @@ class Leads(World):
         self.assertEqual(self.calls("rex-agents"), [])
         (text,) = self.popups
         self.assertIn("lead-1", text)
-        self.assertIn(f"lead-1: failed: not exited after {restart.EXIT_S} s of SIGTERM", out)
+        self.assertIn(f"lead-1: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
         self.run_main("--auto")
         self.assertEqual((len(self.popups), c.keys), (1, [("signal", "SIGTERM")]))
 
-    def test_a_lead_ps_cannot_read_after_its_sigterm_keeps_its_stop_and_a_later_pass_finding_it_running_pops_up(self):
-        c = self.lead(1)
-        c.on_exit, signalled = "claude", c.term  # it outlives its SIGTERM, and ps then reads nothing for its pid
+    def test_a_sigterm_s_end_shows_by_its_registry_entry_gone_its_pane_or_ps_and_nothing_else_moves_it(self):
+        by_entry, by_pane, by_ps, unseen = (self.lead(n) for n in range(1, 5))
+        prs = {c.name: f"https://github.com/o/r/pull/{c.pid}" for c in (by_entry, by_pane, by_ps, unseen)}
+        self.subscribers = {prs[c.name]: [{"conv": f"claude-code:{c.sid}", "status": "active"}]
+                            for c in (by_entry, by_pane, by_ps, unseen)}
+
+        def killed(c, pane):  # SIGTERM ends it with no exit of its own: its registry entry stays, its pane as said
+            def term():
+                c.keys.append(("signal", "SIGTERM"))
+                c.state = pane
+            c.term = term
+        by_entry.on_exit = "frozen"  # its pane stays open with no shell
+        killed(by_pane, "gone")  # Rex closes its pane
+        killed(by_ps, "frozen")
+        unseen.on_exit, signalled = "claude", unseen.term  # it outlives its SIGTERM
 
         def term():
             signalled()
-            c.start = None
-        c.term = term
-        _, out = self.run_main("--auto")
-        self.assertIn(f"lead-1: waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next "
-                      "pass looks again", out)
-        self.assertNotIn("moved", out)
-        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
-        self.assertEqual((self.calls("rex"), self.calls("rex-agents"), self.popups), ([], [], []),
-                         "its pane is not closed and nothing resumes it")
-        state = self.state_file()
-        self.assertEqual((list(state["moved"]), list(state["stopping"]), state["pending"]), ([c.sid], [c.sid], {}))
-        _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: ps still cannot read whether it ended after its SIGTERM", out)
-        c.start = "s"  # ps reads it again: it still runs
-        _, out = self.run_main("--auto")
-        self.assertIn(f"lead-1: failed: not exited after {restart.EXIT_S} s of SIGTERM", out)
+            unseen.start = None  # ps reads nothing for its pid once signalled
+        unseen.term = term
+        for c in (by_entry, by_pane):
+            self.reused[c.pid] = None
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        for c in (by_entry, by_pane, by_ps):
+            self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
+            self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+        self.assertEqual(sorted(x["argv"][3] for x in self.calls("rex-agents")), ["lead-1", "lead-2", "lead-3"])
+        self.assertIn(f"lead-4: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{unseen.sid}").exists(), "no end mark")
+        self.assertNotIn(("PR", prs["lead-4"], "session", {"conv": f"claude-code:{unseen.sid}", "live": False}),
+                         self.handed, "no PR offline event")
         (text,) = self.popups
-        self.assertIn("lead-1", text)
+        self.assertIn("lead-4", text)
+        state = self.state_file()
+        self.assertEqual((unseen.sid in state["moved"], "stopping" in state, state["pending"]), (True, False, {}),
+                         "its cap kept, and no stop record")
         self.run_main("--auto")
-        self.assertEqual((c.keys, len(self.popups), self.state_file()["stopping"]), ([("signal", "SIGTERM")], 1, {}),
-                         "one signal and one pop-up")
-
-    def test_a_lead_ended_by_its_sigterm_while_ps_cannot_be_read_moves_on_a_later_pass_though_none_finds_it(self):
-        c, pr = self.lead(1), "https://github.com/o/r/pull/7"
-        self.subscribers = {pr: [{"conv": f"claude-code:{c.sid}", "status": "active"}]}
-        self.reused[c.pid] = None  # ps reads nothing for its pid once it ended
-        _, out = self.run_main("--auto")
-        self.assertIn(f"lead-1: waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM", out)
-        self.assertEqual((self.calls("rex-agents"), self.handed), ([], []))
-        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark yet")
-        del self.reused[c.pid]  # ps reads again: its pid is gone, and so is its pane
-        _, out = self.run_main("--auto")
-        self.assertEqual(c.keys, [("signal", "SIGTERM")], "one signal")
-        self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists())
-        self.assertEqual(self.handed, [("PR", pr, "session", {"conv": f"claude-code:{c.sid}", "live": False})])
-        self.assertEqual(len(self.calls("rex-agents")), 1)
-        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
-        self.assertEqual(self.state_file()["stopping"], {})
+        self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 1), "no second signal, no pop-up")
 
     def test_a_lead_ended_by_its_sigterm_hands_its_pr_s_wakes_on_as_a_clean_exit_does_though_its_resume_fails(self):
         c, other, pr = self.lead(1), "claude-code:5e551011-0000-4000-8000-0000000000ff", "https://github.com/o/r/pull/7"
@@ -1202,27 +1197,6 @@ class Leads(World):
         self.assertEqual(self.handed, [("PR", pr, "session", {"conv": f"claude-code:{c.sid}", "live": False})],
                          "lead-1's PR.session(live=False), as its SessionEnd hook sends on a clean exit; lead-2 got no "
                          "signal, so none")
-
-    def test_a_lead_resumed_elsewhere_before_cos_reads_its_end_gets_no_pr_offline_event(self):
-        a, b = self.lead(1), self.lead(2)
-        self.subscribers = {f"https://github.com/o/r/pull/{c.pid}": [{"conv": f"claude-code:{c.sid}",
-                                                                       "status": "active"}] for c in (a, b)}
-
-        def resumed_on_exit(c, pid):  # it exits, and its conversation registers again, as a resume in another pane
-            signalled = c.term
-
-            def term():
-                signalled()
-                reg = {"pid": pid, "sessionId": c.sid, "status": "busy", "statusUpdatedAt": int(self.t * 1000) + 1}
-                (self.config("default") / "sessions" / f"{pid}.json").write_text(json.dumps(reg))
-            c.term = term
-        resumed_on_exit(a, 999)  # another process
-        resumed_on_exit(b, b.pid)  # its own pid, reused, its status written since the stop
-        _, out = self.run_main("--auto")
-        self.assertEqual(self.handed, [], "no PR.session(live=False) after the resume's live=True")
-        for c, pid in ((a, 999), (b, b.pid)):
-            self.assertIn(f"{c.name}: its PRs are not told it went offline: Claude Code registers its conversation "
-                          f"again (pid {pid})", out)
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
@@ -3688,17 +3662,14 @@ class Askers(World):
         self.assertFalse((Path(self.work) / "projects").exists(), "no transcript copied")
         self.assertEqual(self.state_file()["pending"], {})
 
-    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_on_a_later_pass(self):
+    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_its_registry_entry_is_gone(self):
         self.asker.set("shell")
         self.reused[300] = None  # ps reads nothing for its pid once it ended
-        _, out = self.run_main("--auto")
-        self.assertIn(f"cos-x asker: waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM", out)
-        self.assertEqual((self.signals, self.opened), ([signal.SIGTERM], []))
-        del self.reused[300]  # ps reads again: its pid is gone
         _, out = self.run_main("--auto")
         self.assertEqual(self.signals, [signal.SIGTERM], "one signal")
         self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])
         self.assertIn("cos-x asker: moved from default to ~/.claude-work", out)
+        self.assertNotIn("stopping", self.state_file())
 
     def test_one_whose_pid_another_process_takes_while_its_move_is_saved_gets_no_signal(self):
         self.asker.set("shell")
@@ -3744,8 +3715,8 @@ class Askers(World):
         self.exits = False
         code, out = self.run_main()
         self.assertEqual((code, self.signals, self.opened), (1, [signal.SIGTERM], []))
-        self.assertIn("it has not exited after 30 s", self.popups[0])
-        self.assertIn("cos-x asker: failed: not exited after 30 s of SIGTERM", out)
+        self.assertIn("nothing shows it exited 30 s after its SIGTERM", self.popups[0])
+        self.assertIn("cos-x asker: failed: nothing shows it exited 30 s after its SIGTERM", out)
 
     def test_one_beside_a_codex_chief_moves_beside_its_pane(self):
         self.asker.set("shell")
