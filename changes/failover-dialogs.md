@@ -241,6 +241,10 @@ a session no strong evidence shows ended within 30 s of its SIGTERM is never sig
 the human getting one pop-up,
 and a lead or chief that ended later resumes on the account it hit and moves on its next cap there,
 while an asker that ended later gets a fresh asker on the next account not capped;
+with `cos machine --write --auto-revive off` a session held after the human's wait,
+or a lead or chief whose end showed only after its 30 s,
+stays closed until the human runs `cos revive --auto`,
+through which both resume (plain `cos revive` reopens no chief, and refuses a held lead until its reset);
 a Rex read of a SIGTERM's end still running when its 30 s are up holds the pass until Rex answers or its call times out, and that answer counts for nothing, while `ps` gets only what is left;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 a lead's old pane Rex still has once its process ended that is no husk is not closed,
@@ -249,4 +253,4 @@ so the human gets one pop-up naming it with the line to run once it is closed,
 a resume read as live by that pane alone included,
 and no pass takes that pane for the one it resumed in;
 a program that takes over a lead's husk pane between cos's husk read and its close inside rex-agents' placement closes with that pane, as `cos revive --auto` closes a husk the same way, since passing no pane would fail every move whose old pane Rex left as a husk;
-and a dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of a chief's `/exit` or reopen line or a lead's `/restart`, as on main.
+and a dialog that opens in a pane after `cos restart-stale`, `restart-me` or the doorbell last read it takes the Enter of a chief's `/exit` or reopen line, a lead's `/restart`, or the doorbell's ring in an agy chief's pane that a Claude Code took over, as on main.

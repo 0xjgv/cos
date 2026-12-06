@@ -177,15 +177,18 @@ confirmed as one, so it stays pending until PENDING_S; and two moves of one sess
 one failover: line key, so the second line is never said. A session whose end no strong evidence shows within EXIT_S of
 its SIGTERM is never stopped again for that cap: the human gets one pop-up, and a lead or chief that ended later is
 resumed by cos revive --auto on the account it hit and moves on its next cap there, while an asker that ended later gets
-a fresh asker from cos revive --auto on the next account not capped. A Rex read of a SIGTERM's end (its pane's shell,
-its block) still running when EXIT_S is up holds the pass, and its lock, until Rex answers or its call times out, and
-that answer counts for nothing; ps gets only what is left. A lead's old pane Rex still has once its process ended is
-never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets the pop-up naming it
-with the line to run once it is closed, a resume rex-agents read as live by that pane alone included, and no pass takes
-that pane for the one it resumed in. A program that takes over a lead's husk pane between cos's husk read and its close
-inside rex-agents' placement is closed with it, as cos revive --auto closes a husk (effects.resume_placed); passing no
-pane would fail every move whose old pane Rex left a husk. Text typed into a capped session's prompt between cos's last
-read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
+a fresh asker from cos revive --auto on the next account not capped. With cos machine --write --auto-revive off, a
+session held after the human's wait, or a lead or chief whose end showed only after EXIT_S, stays closed until the human
+runs cos revive --auto, through which both resume (plain cos revive reopens no chief, and refuses a held lead until its
+reset). A Rex read of a SIGTERM's end (its pane's shell, its block) still running when EXIT_S is up holds the pass, and
+its lock, until Rex answers or its call times out, and that answer counts for nothing; ps gets only what is left. A
+lead's old pane Rex still has once its process ended is never closed: rex-agents refuses the resume while it carries the
+lead's label, so the human gets the pop-up naming it with the line to run once it is closed, a resume rex-agents read as
+live by that pane alone included, and no pass takes that pane for the one it resumed in. A program that takes over a
+lead's husk pane between cos's husk read and its close inside rex-agents' placement is closed with it, as cos revive
+--auto closes a husk (effects.resume_placed); passing no pane would fail every move whose old pane Rex left a husk. Text
+typed into a capped session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the
+resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
