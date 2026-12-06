@@ -90,6 +90,10 @@ with every account capped, one pop-up names the earliest reset, its account and 
 a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;
 a copied branch that hits a fresh cap of its own, under another uuid, before its move is confirmed is moved, and the pass after marks its new account capped too;
 once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
+a lead whose next account holds a directory under `projects/` cos cannot list (entered by name, never listed, where an earlier copy would go unseen) gets no signal and no resume,
+the pass saying it cannot list the conversations there,
+naming that directory,
+and it moves once that directory can be listed;
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
 a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume, no move recorded and no pop-up, the pass saying ps cannot tell, and the next pass, ps reading it again still running, signals it again and moves it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
@@ -249,6 +253,8 @@ So does one whose resumed conversation quotes the cap record's uuid in a user tu
 A branch of the conversation moved that no copy dialog cos saw made takes nothing: after the human's copy, its `account=` refused, a usage-cap menu in its pane arms no replacement.
 A `/resume` of that branch is then moved with no PR take and no `lead_conversation` for it, the PR taken for the human's copy alone.
 Nor does a branch made before the move, holding the cap record the move was for: a lead back on its prompt, its `account=` refused, whose process resumes that branch is moved with no PR take at all and no `lead_conversation` for it.
+So does one made before the move in another directory under the next account's `projects/`.
+A copy Claude Code writes in another directory under `projects/` than the moved transcript's (its cwd's, say) is still found: the lead is moved, and its task and PR follow that copy.
 A lead whose copy Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting on the copy's id;
 a `/resume` of another task's conversation before that id shows stops the rebind, saying its process runs that conversation, which is no copy of the one moved, with no take and no `lead_conversation` for it.
 A pass that dies right after the save that pins the branch of a lead the human copied in its pane,

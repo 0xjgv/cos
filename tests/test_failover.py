@@ -1052,6 +1052,22 @@ class Leads(World):
         self.assertEqual((call["argv"][3], call["argv"][-1]), ("lead-1", f"CLAUDE_CONFIG_DIR={self.work}"))
         self.assertEqual(b.keys, [], "past its reset, ~/.claude-work's own lead stays")
 
+    def test_a_projects_directory_on_the_next_account_cos_cannot_list_holds_back_its_move(self):
+        c = self.lead(1)
+        hidden = Path(self.work) / "projects" / SLUG
+        hidden.mkdir(parents=True)
+        hidden.chmod(0o300)  # entered by name, never listed: an earlier copy there would go unseen
+        self.addCleanup(hidden.chmod, 0o700)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: cos cannot list the conversations on ~/.claude-work, which no copy of it may take "
+                      "for its own: ", out)
+        self.assertIn(str(hidden), out)
+        self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], {}))
+        hidden.chmod(0o700)
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.keys, [("signal", "SIGTERM")])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
     def test_a_lead_that_does_not_exit_pops_up_the_human_and_is_not_tried_again(self):
         c = self.lead(1)
         c.on_exit = "claude"  # it outlives its SIGTERM
@@ -3112,6 +3128,38 @@ class Copy(World):
     def test_a_branch_that_existed_before_the_move_takes_neither_the_task_nor_the_pr(self):
         sent = []
         early = Path(self.work) / "projects" / SLUG / f"{sid(88)}.jsonl"
+        early.parent.mkdir(parents=True)
+        shutil.copyfile(FIX / "cap.transcript.jsonl", early)  # an earlier copy, with the cap record cos moves for
+        self.on_resume = None  # it comes back on its prompt
+        os.environ["STUB_FAIL"] = "account="
+        self.wired(self.restate(sent))
+        del os.environ["STUB_FAIL"]
+        new = self.now_on("lead-1")
+        new.sid, new.log = sid(88), early  # /resume of that earlier copy in its process
+        new.set("idle")
+        self.worker(sid(88))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(sent, [], "no take for it")
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation=claude-code:{sid(88)}" in x], [])
+
+    def test_a_copy_claude_code_writes_in_another_projects_directory_there_takes_the_task_and_pr(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        new = self.now_on("lead-1")
+        elsewhere = Path(self.work) / "projects" / "-tmp-elsewhere" / new.log.name  # its cwd's, say
+        elsewhere.parent.mkdir()
+        new.log = new.log.rename(elsewhere)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(self.takes(sent), [self.NEW])
+
+    def test_a_branch_there_before_the_move_in_another_projects_directory_takes_neither_the_task_nor_the_pr(self):
+        sent = []
+        early = Path(self.work) / "projects" / "-tmp-elsewhere" / f"{sid(88)}.jsonl"
         early.parent.mkdir(parents=True)
         shutil.copyfile(FIX / "cap.transcript.jsonl", early)  # an earlier copy, with the cap record cos moves for
         self.on_resume = None  # it comes back on its prompt
