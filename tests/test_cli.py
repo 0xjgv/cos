@@ -582,7 +582,8 @@ class DoctorTests(unittest.TestCase):
             self.assertRegex(line, lag)
         [item] = self.inbox()
         self.assertEqual((item["key"], item["status"]), ("poller-lag", "open"))
-        self.assertTrue(item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
+        self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ")
+                        and item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
         self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]))
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator reads Restate's PRs")
@@ -631,8 +632,8 @@ class DoctorTests(unittest.TestCase):
                                 "(load 3.0 on 12 cores)")):
             with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
                     mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
-                [(key, (target, text, evidence))] = cli._pr_problems()[0].items()
-            self.assertEqual((key, target, evidence), ("poller-lag", "cos", None))
+                [(key, (target, text))] = cli._pr_problems()[0].items()
+            self.assertEqual((key, target), ("poller-lag", "cos"))
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
     def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):

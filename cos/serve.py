@@ -109,9 +109,12 @@ def main(args):
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
     # Stamps no loop here renews: the canary's, a loop older cos serves ran on the orchestrator, and on a machine that
-    # was the orchestrator, the merger's.
+    # was the orchestrator, the merger's. One it cannot remove costs a line, not the start.
     for name in ("canary", *(["merge-verified"] if args else [])):
-        (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
+        try:
+            (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
+        except OSError as e:
+            print(f"cos serve: no stamp removed for {name}: {e}", file=sys.stderr, flush=True)
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-revive off` (revive can close a pane someone just started

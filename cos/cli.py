@@ -118,7 +118,7 @@ HELP = (
             "reported as another build",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
             "the endpoint and its commit, paused invocations but not backing-off ones) "
-            "there, and the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
+            "and the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
             "owner, however many PRs), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
             "machine.json's notify person, else this machine's) "
@@ -1642,7 +1642,7 @@ def _sweep_problems():
 
 def _pr_problems():
     """What the PR objects (board.read: PR.last and its subscribers) say about the open tasks' PRs in every ledger
-    here, as (problems for a chief, problems for the human): {key: (flag target, text, None)} for the Poller behind
+    here, as (problems for a chief, problems for the human): {key: (flag target, text)} for the Poller behind
     (poller-lag, for the cos ledger's chief) and each PR whose flags stand with no push past its bound, its lead not
     waiting on a teammate's answer (stuck:<hash of the PR and head>, for its task's chief), and {key: text} for GitHub
     Actions starting no job on an owner's PRs (ci-blocked:<owner>). None when Restate does not answer, which
@@ -1703,7 +1703,7 @@ def _poller_lag(reads, now):
     return {"poller-lag": ("cos", (
         f"the Poller is behind: {len(late)} open PR{'s' if many else ''} unread for two of its reads "
         f"({prstate.ago(2 * prstate.POLL_S)}: 2 × COS_POLL_S {prstate.POLL_S} s) or more; the stalest, {url}, was "
-        f"read {prstate.ago(now - at)} ago; {why}"), None)}
+        f"read {prstate.ago(now - at)} ago; {why}"))}
 
 
 def _load():
@@ -1753,7 +1753,7 @@ def _stuck(reads, objects, now):
             f"PR {url} ({t['id']}) is flagged {'+'.join(s['flags'])} with no push for {prstate.ago(age)}, past its "
             f"bound of {prstate.ago(bound)} (2 Poller reads of {prstate.POLL_S} s {measured}); "
             + (f"lead {t['lead']}'s pane: {pane}; do: {do}" if prstate.has_lead(t) else
-               f"no lead, the chief owns it; do: {todo}, then push")), None)
+               f"no lead, the chief owns it; do: {todo}, then push")))
     return found
 
 
@@ -1762,11 +1762,11 @@ def _stuck_key(url, sha):
     return "stuck:" + hashlib.sha256(f"{prstate.pr_key(url)} {sha}".encode()).hexdigest()[:16]
 
 
-def _flag(target, text, key, evidence):
+def _flag(target, text, key):
     """`cos flag` of text, keyed key, into the inbox of target's chief, as cos-doctor, run in / so target names a
     ledger, never a directory in this cwd (the cos repo holds cos/); LEDGER_DIR stays, so flag finds ledgers under the
     state root doctor read them from: None once the item is filed or found open, else why not."""
-    argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key, *(("--evidence", evidence) if evidence else ())]
+    argv = [str(PKG / "bin" / "flag.py"), target, text, "--key", key]
     try:
         done = subprocess.run(argv, env=dict(os.environ, LEDGER_AS="cos-doctor"), capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=120, cwd="/")
@@ -1776,7 +1776,7 @@ def _flag(target, text, key, evidence):
 
 
 def _alert(problems, routed, unread=()):
-    """One line per problem. A problem the chief owns (routed: {key: (target, text, evidence path or None)}) is filed
+    """One line per problem. A problem the chief owns (routed: {key: (target, text)}) is filed
     once, with `cos flag`, in the inbox of the chief of target's ledger, which rings that chief; each other one pops up
     the human once, sent to the person machine.json names as notify (its cos-actions session), else to this
     machine's own. .doctor-alerted.json under the state root keeps the keys filed or popped up: a problem that clears
@@ -1812,11 +1812,11 @@ def _alert(problems, routed, unread=()):
                 kept.add(key)
             else:
                 print(f"cos doctor --alert: no pop-up for {key}; the next run tries again", file=sys.stderr)
-        for key, (target, text, evidence) in routed.items():
+        for key, (target, text) in routed.items():
             print(f"PROBLEM {text}")
             if key in alerted:
                 continue
-            why = _flag(target, text, key, evidence)
+            why = _flag(target, text, key)
             if why is None:
                 kept.add(key)
             else:
@@ -2052,7 +2052,7 @@ def doctor(args):
     for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems()}.values():
         line(text, problem=True)
     routed, human = (_pr_problems() if orchestrator else None) or ({}, {})
-    for text in [text for _, text, _ in routed.values()] + list(human.values()):
+    for text in [text for _, text in routed.values()] + list(human.values()):
         line(text, problem=True)
 
     on_path("cos", installed, "not the installed cos")

@@ -771,6 +771,23 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
+    def test_a_machine_json_holding_the_retired_auto_canary_reads_and_a_write_drops_only_that_key(self):
+        self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
+        machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
+        run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
+        seeded = '{"reason": "laptop", "person": "laptop-person", "auto_canary": "off", "auto_merge": "off"}\n'
+        (self.state / "machine.json").write_text(seeded)
+        got = run()
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(json.loads(got.stdout)["auto_merge"], "off")
+        self.assertNotIn("auto_canary", json.loads(got.stdout))
+        self.assertEqual(run("--write", "--auto-canary", "off").returncode, 2)
+        self.assertEqual((self.state / "machine.json").read_text(), seeded, "a refused write changes nothing")
+        self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
+        written = json.loads((self.state / "machine.json").read_text())
+        self.assertEqual({k: v for k, v in written.items() if v is not None},
+                         {"reason": "laptop", "person": "laptop-person", "auto_merge": "off", "notify": "phone"})
+
     def test_cos_machine_records_its_person_the_orchestrator_notify_stop_gate_and_auto_parts_and_a_later_write_keeps_them(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"

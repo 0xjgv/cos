@@ -234,6 +234,25 @@ sys.exit(serve.main([]))
         self.assertEqual(sorted(log.read_text().splitlines()), want)
         self.assertFalse((self.dir / "state/.sweeps/canary").exists(), "the canary's old stamp goes")
 
+    def test_the_orchestrator_starts_its_endpoint_when_its_stamps_cannot_be_removed(self):
+        (self.dir / "state").mkdir()
+        (self.dir / "state/.sweeps").write_text("not a directory")
+        code = """import sys, threading, types
+from cos import serve, teammate
+app = types.ModuleType("cos.durable.app")
+app.serve = lambda port: 0
+sys.modules["cos.durable.app"] = app
+serve.cos = lambda *args: 0
+teammate.host = lambda: threading.Event().wait()
+sys.exit(serve.main([]))
+"""
+        proc = self.spawn(code=code)
+        _, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 1)
+        self.assertIn("cos serve: endpoint stopped (exit 0)\n", err)
+        self.assertIn(f"cos serve: no stamp removed for canary: [Errno 20] Not a directory: "
+                      f"'{self.dir / 'state/.sweeps/canary'}'\n", err)
+
     def test_a_second_serve_exits_while_one_runs_and_a_killed_one_frees_the_lock(self):
         listening = lambda: {"listen --as teammates", "listen --as cos-actions"} <= {" ".join(c.split()[:3])
                                                                                      for c in self.calls()}

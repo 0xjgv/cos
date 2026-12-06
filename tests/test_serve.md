@@ -21,6 +21,7 @@ the doctor,
 `cos promises --auto` and `cos merge-verified --auto` (`COS_AUTO_RESTART=0`),
 removing the canary's stamp from an older `cos serve`,
 and exiting 1 when the endpoint returns;
+the orchestrator with `.sweeps` a regular file still starting its endpoint, with one line for the stamp it cannot remove;
 one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;
 each loop stamping before its first wait, with no command run yet;
 a stamp that cannot be written printing one line each time while the loop goes on;
