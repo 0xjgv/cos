@@ -1257,11 +1257,13 @@ def draft(s):
     return "its prompt holds text, which its SIGTERM would lose" if typed else None
 
 
-def stop(s, start, check, cap, moved, save, say, stuck):
+def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     """Ends the process of s, which started at start, for its move, by SIGTERM, which types nothing, so no dialog that
     opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
-    ends with this cap, which is not its new account's: acted), and the signal goes only while that process is its
-    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once ps
+    ends with this cap, which is not its new account's: acted), and the signal goes only once held() gives no reason
+    against it (what its prompt holds, read first, since that read takes time), then only while that process is its
+    pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
+    before the signal. None once ps
     says it ended within restart.EXIT_S, pid gone or another process's start, its conversation then marked and its PRs
     told it went offline (claim.end_mark, claim.ended) as a clean exit's SessionEnd hook does, since SIGTERM's is no
     clean one, so cos revive --auto leaves it to this move, as after /exit, and a wake it holds goes on; else move's
@@ -1271,8 +1273,9 @@ def stop(s, start, check, cap, moved, save, say, stuck):
     moved[s["sid"]] = cap
     save()
     pid, read = s["pid"], None  # read: what ps last printed for pid
-    why = (f"its pane's foreground is not its Claude Code (pid {pid})" if restart.foreground(s["pane"]) != pid else
-           None if restart.alive(pid, start) else f"pid {pid} no longer runs the process cos found") or check()
+    why = held() or (f"its pane's foreground is not its Claude Code (pid {pid})" if restart.foreground(s["pane"]) != pid
+                     else None if restart.alive(pid, start) else f"pid {pid} no longer runs the process cos found") \
+        or check()
     if not why:
         try:
             os.kill(pid, signal.SIGTERM)
@@ -1386,10 +1389,12 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     if held:
         notice(s, at, held, f"send or clear what its prompt holds, in its pane {s['pane']['block']}", drafted, False)
         return True
-    check = lambda: safe(s) or draft(s)  # read again just before its SIGTERM
+    # Both read again: its prompt first, then its process, conversation and idle, just before its SIGTERM.
+    stop_it = lambda: stop(s, start, lambda: safe(s), [uuid, at, s["account"]], moved, save, say, stuck,
+                           lambda: draft(s))
     if s["kind"] == "chief":
-        return reopen(s, start, check, [uuid, at, s["account"]], text, p, moved, pending, save, say, stuck)
-    stopped = stop(s, start, check, [uuid, at, s["account"]], moved, save, say, stuck)
+        return reopen(s, stop_it, text, p, pending, save, say, stuck)
+    stopped = stop_it()
     if stopped is not None:
         return stopped
     failed = copy(s["transcript"], to)
@@ -1478,13 +1483,12 @@ def swap(s, at, uuid, to, moved, save, say, stuck):
     return True
 
 
-def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
+def reopen(s, stop_it, text, p, pending, save, say, stuck):
     """The capped chief s moves to p["to"], under its ledger's chief.reopen.lock (restart.reopening), at a safe point:
-    its process ended (stop, while check() gives no reason against it), its transcript copied, it is pending (p, its
-    pane None), then cos chief resumes it there as the command of a Rex session of its own (revive.open_chief, as cos
-    revive --auto reopens a chief), so nothing is typed into any pane; its pane is the one cos chief records in
-    chief.json in that session (chief_pane). False when it failed after the signal went: a pop-up names the line to run
-    by hand."""
+    its process ended (stop_it, its stop), its transcript copied, it is pending (p, its pane None), then cos chief
+    resumes it there as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
+    chief), so nothing is typed into any pane; its pane is the one cos chief records in chief.json in that session
+    (chief_pane). False when it failed after the signal went: a pop-up names the line to run by hand."""
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
     except (OSError, ValueError):
@@ -1495,7 +1499,7 @@ def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
         if not mine:
             say("waits: another pass is reopening it")
             return True
-        stopped = stop(s, start, check, cap, moved, save, say, stuck)
+        stopped = stop_it()
         if stopped is not None:
             return stopped
         failed = copy(s["transcript"], p["to"])

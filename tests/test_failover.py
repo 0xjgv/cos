@@ -939,6 +939,22 @@ class Leads(World):
         self.assertIn(f"lead-1: waits: no SIGTERM went: its Claude Code (pid {c.pid}) runs another conversation now, "
                       f"{sid(77)}, not {c.sid}", out)
 
+    def test_a_lead_whose_process_turns_to_a_busy_conversation_while_cos_reads_its_prompt_gets_no_signal(self):
+        c = self.lead(1)
+        real = restart.vt
+
+        def vt(pane):  # its last prompt read: a /resume of a busy conversation lands in its process meanwhile
+            if c.sid in (self.state_file() or {}).get("moved", {}):
+                c.registered = sid(77)
+                c.set("busy")
+            return real(pane)
+        with mock.patch.object(restart, "vt", vt):
+            _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"], self.handed), ([], [], {}, []))
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
+        self.assertIn(f"lead-1: waits: no SIGTERM went: its Claude Code (pid {c.pid}) runs another conversation now, "
+                      f"{sid(77)}, not {c.sid}", out)
+
     def test_an_earlier_usage_menu_above_its_copy_dialog_gets_no_enter(self):
         c = self.lead(1)
         c.dialog, c.cursor = "copy-dialog", 1  # on Change login

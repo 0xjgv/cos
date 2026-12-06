@@ -82,6 +82,7 @@ one whose dialog still shows 30 s after its Esc (a frame Claude Code does not re
 one whose pane Rex cannot capture after its Esc is not said to have answered it: the pass says its pane cannot be read, and it gets no further key and no resume;
 with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
 a lead whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no resume and no move recorded, the pass saying no SIGTERM went and naming that conversation;
+a lead whose process turns to a busy conversation while cos reads its prompt the last time gets no signal, no end mark and no PR offline event: cos reads its prompt first, then its process, conversation and idle;
 with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key and no signal, since no prompt cos can read shows, so nothing picks `Change login`, and no answer is reported;
 with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key and no signal, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
