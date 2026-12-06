@@ -1619,14 +1619,14 @@ def reopen(s, stop_it, text, p, pending, save, say, stuck):
 def chief_pane(sid, p):
     """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
     chief.json records, while that names sid, in the Rex session cos reopened it in (p["session"], as Rex's reply to the
-    launch names it), as cos chief records itself before it becomes Claude Code, once that process is on p["to"] and
-    Claude Code there registers it with sid, with that process pinned (p's pid and start), so landing reads its screen
-    only while that process is in front, and its first screen only after its registry named the conversation moved;
-    None until then, so a chief started meanwhile on another account or in another Rex session, one that runs another
-    conversation, or one of two live in that session (one joined there, say), is never read as the one cos reopened. A
-    recorded process ps cannot read, or one ps reads running that chief.json records with no start (cos chief records ""
-    when its own ps fails), may run as the one recorded, so it counts as one there: none is adopted beside it, nor it,
-    until ps reads it against a recorded start."""
+    launch names it, its blocks read in one inspection of it), as cos chief records itself before it becomes Claude
+    Code, once that process is on p["to"] and Claude Code there registers it with sid, with that process pinned (p's pid
+    and start), so landing reads its screen only while that process is in front, and its first screen only after its
+    registry named the conversation moved; None until then, so a chief started meanwhile on another account or in
+    another Rex session, one that runs another conversation, or one of two live in that session (one joined there, say),
+    is never read as the one cos reopened. A recorded process ps cannot read, or one ps reads running that chief.json
+    records with no start (cos chief records "" when its own ps fails), may run as the one recorded, so it counts as one
+    there: none is adopted beside it, nor it, until ps reads it against a recorded start."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1635,18 +1635,20 @@ def chief_pane(sid, p):
         return None
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
-    procs = []  # each recorded process that may run, with its start once ps reads it as the one recorded, else None
-    for x in rec.get("procs") or []:
-        if isinstance(x, dict) and x.get("pane"):
-            ps, start = identities.lstart(x.get("pid")), str(x.get("start") or "")
-            if ps is None or ps and not start:  # ps cannot read it, or no start recorded tells which process runs
-                procs.append((x, None))
-            elif ps == start:
-                procs.append((x, ps))
     try:
-        mine = [(x, ps) for x, ps in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
+        there = leadpane.view(p["session"]) or {}  # read once: a process recorded in a block outside it never counts
     except leadpane.Error:
         return None
+    blocks = {b.get("block_id") for w in there.get("windows", []) for layer in w.get("layers", [])
+              for b in layer.get("blocks", [])}
+    mine = []  # each process recorded there that may run, and its start once ps reads it as that one, else None
+    for x in rec.get("procs") or []:
+        if isinstance(x, dict) and x.get("pane") in blocks:
+            ps, start = identities.lstart(x.get("pid")), str(x.get("start") or "")
+            if ps is None or ps and not start:  # ps cannot read it, or no start recorded tells which process runs
+                mine.append((x, None))
+            elif ps == start:
+                mine.append((x, ps))
     if len(mine) != 1 or mine[0][1] is None:  # the one process in that session that may run, ps reading it running
         return None
     x = mine[0][0]

@@ -430,13 +430,18 @@ class World(unittest.TestCase):
     def rex(self, *args, parse=True, stdin=None):
         """leadpane.rex, which revive.open_chief and leadpane.view call here: `rex new` opens a Rex session,
         session:new, whose command is a chief's reopen line, where cos chief brings the chief back (back), unless
-        records is false; Rex refuses it with refuses, when set. `rex session inspect <block>` names the Rex session of
-        the pane that block is, and finds no block no pane here is, nor one of a pane Rex closed."""
+        records is false; Rex refuses it with refuses, when set. `rex session inspect <block or session>` gives the Rex
+        session of the pane that block is, or that session, with the block of each pane here it holds, and finds no
+        block or session no pane here is in, nor one of a pane Rex closed."""
         if args[:2] == ("session", "inspect"):
-            c = next((c for c in self.claudes if c.pane["block"] == args[2] and c.state != "gone"), None)
+            live = [c for c in self.claudes if c.state != "gone"]
+            c = next((c for c in live if args[2] in (c.pane["block"], c.pane["session"])), None)
             if c is None:
-                raise leadpane.Error(f'block target "{args[2]}" not found')
-            return {"session_id": c.pane["session"]}
+                raise leadpane.Error(f'{"session" if args[2].startswith("session:") else "block"} target "{args[2]}" '
+                                     "not found")
+            session = c.pane["session"]
+            return {"session_id": session, "windows": [{"layers": [{"blocks": [
+                {"block_id": x.pane["block"]} for x in live if x.pane["session"] == session]}]}]}
         self.assertEqual(args[0], "new")
         self.launched.append(args)
         if self.refuses:
@@ -2141,6 +2146,30 @@ class Copy(World):
         self.assertNotIn("moved", out + again)
         self.assertEqual(self.ledger_calls(), [], "no ask filed")
         self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
+
+    def test_a_chief_recorded_outside_the_rex_session_it_was_reopened_in_holds_back_nothing_though_rex_fails_on_it(
+            self):
+        old = self.chief()
+        back, rex = self.back, self.rex
+
+        def outside(account):  # chief.json also records a live chief process whose block is in no pane of that session
+            new = back(account)
+            self.reused[777] = "s"
+            rec = json.loads((self.ledger / "chief.json").read_text())
+            proc = {"pid": 777, "start": "s", "pane": "block:777", "session": None, "config": account}
+            (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=rec["procs"] + [proc])))
+            return new
+        self.back = outside
+
+        def failing(*args, **kwargs):  # Rex fails to read that block
+            if args[:3] == ("session", "inspect", "block:777"):
+                raise leadpane.Error("rex session inspect: connection reset")
+            return rex(*args, **kwargs)
+        with mock.patch.object(leadpane, "rex", failing):
+            _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(self.state_file()["pending"][old.sid]["pane"], {"session": "session:new",
+                                                                        "block": "block:1109"})
 
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)

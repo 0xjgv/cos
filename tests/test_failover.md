@@ -34,7 +34,14 @@ While either shows, the process's registry entry is the probe's, `registry-dialo
 When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so.
 `os.kill` takes only SIGTERM, and only to a modelled Claude Code that runs, which takes it as an exit whatever its screen shows: its registry entry goes and its pane closes (a lead's) or shows its shell (a chief's), unless the test has it outlive the signal; any other signal or pid fails the test.
-`leadpane.rex` takes only `rex new`, which records its arguments and opens `session:new`, a Rex session that runs the chief's reopen line, and `rex session inspect <block>`, which names the Rex session of the pane that block is and finds none for a pane Rex closed.
+`leadpane.rex` takes only `rex new`,
+which records its arguments and opens `session:new`,
+a Rex session that runs the chief's reopen line,
+and `rex session inspect <block or session>`,
+which gives the Rex session of the pane that block is,
+or that session,
+with the block of each pane here it holds,
+and finds none for a pane Rex closed.
 There `cos chief` brings the chief back as a new Claude Code in a new pane of that session on the account the line names, with the copied transcript, and records that process and pane in `chief.json`.
 When the test says so, the chief comes back on a dialog, `cos chief` records nothing and brings nothing back, or Rex refuses to open the session.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation, each copy's its own, whose transcript is a copy of the old one;
@@ -258,6 +265,7 @@ saying `cos chief` did not bring it back,
 and it stays pending with no pane.
 Nor is one ps cannot read beside a second chief process `chief.json` records joined there, idle with its conversation: neither that pass nor the next says moved, and it stays pending with no pane.
 Nor is one `chief.json` records with no start, as `cos chief` records one when its own ps fails, beside such a joined process, once ps reads it running: neither the pass while ps cannot read it nor the next says moved, no ask is filed, and it stays pending with no pane.
+A process `chief.json` also records, live, in a block outside the Rex session the chief was reopened in, whose block Rex fails to read, holds nothing back: the reopened chief is adopted in that session, its pane recorded pending, and the pass asks the human about its copy dialog.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.

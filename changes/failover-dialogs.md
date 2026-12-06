@@ -51,6 +51,8 @@ under its ledger's `chief.reopen.lock`,
 so failover types nothing into any pane,
 and its pane is read only in that session,
 from the one live process `chief.json` records in that session,
+its blocks read in one inspection of it,
+so a process recorded outside it never counts,
 none adopted beside one `ps` cannot read or one recorded with no start,
 on its new account and registered there with its conversation,
 while that process is its pane's foreground.
