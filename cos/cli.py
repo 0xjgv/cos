@@ -311,9 +311,7 @@ HELP = (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset), LEDGER_AS=driver "
             "and COS_ROLE=chief for its session",
             "one chief per ledger: <ledger>/chief.json records the chief's processes (pid and start time), "
-            "conversation, Rex pane, directory and its own flags; a second is refused while that process runs (one "
-            "recorded with no start, when its cos chief's own ps failed, counts as running while ps reads its pid "
-            "running, and no check prunes it), "
+            "conversation, Rex pane, directory and its own flags; a second is refused while that process runs, "
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",

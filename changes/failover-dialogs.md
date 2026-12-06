@@ -78,8 +78,6 @@ layers and blocks deciding nothing,
 so a process recorded outside it never counts,
 none adopted beside one `ps` cannot read or one that runs recorded with no start,
 and one recorded with no start that `ps` reads gone dropping out,
-as `cos chief`'s own check reads it,
-which no longer prunes one that runs with no start recorded,
 on its new account and registered there with its conversation,
 while that process is its pane's foreground.
 Each line `restart.type_command` types (`cos restart-stale`'s `/exit` and `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it,

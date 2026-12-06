@@ -171,10 +171,10 @@ def lstart(pid, timeout=None):
 
 
 def recorded_proc(pid, start, timeout=None):
-    """How ps reads a process a record names by pid and start (chief.json's): "same" when ps reads pid with that start,
-    the one proof it is that process; "unresolved" when a process runs as pid and the record holds no start (its
-    writer's own ps failed), so nothing tells whether it is that one; "gone" when no process runs as pid, or one with
-    another start (the pid reused); None when ps cannot be read."""
+    """How ps reads a process a record names by pid and start (chief.json's, for cos failover's adoption of a reopened
+    chief): "same" when ps reads pid with that start, the one proof it is that process; "unresolved" when a process runs
+    as pid and the record holds no start (its writer's own ps failed), so nothing tells whether it is that one; "gone"
+    when no process runs as pid, or one with another start (the pid reused); None when ps cannot be read."""
     ps = lstart(pid, timeout)
     if ps is None:
         return None

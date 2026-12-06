@@ -680,15 +680,21 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.launched(result)
         self.assertIn("cos chief --resume old-chief", result.stderr)
 
-    def test_a_check_keeps_a_running_process_recorded_with_no_start_beside_a_live_one(self):
-        self.record()
-        rec = self.recorded()
-        rec["procs"].append({"pid": os.getppid(), "start": ""})  # runs; its cos chief's own ps failed to read its start
-        (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
+    def test_a_pid_recorded_with_no_start_that_runs_another_conversation_is_never_taken_for_the_chief(self):
+        self.record(procs=[{"pid": os.getppid(), "start": "", "pane": "block:other"},  # its cos chief's ps failed
+                           {"pid": os.getpid(), "start": self.ps_start(os.getpid()), "pane": "block:chief"}])
+        self.session_record("unrelated", pid=os.getppid())  # that pid runs another Claude Code conversation now
+        self.session_record("old-chief")
         result = self.cli("chief", "--report")
         self.assertEqual(result.returncode, 1)
-        self.assertIn("already has a live chief", result.stderr)
-        self.assertEqual(self.recorded()["procs"], rec["procs"], "neither process pruned")
+        self.assertIn("conversation old-chief", result.stderr)
+        self.assertEqual(self.recorded()["conv"], "old-chief")
+        self.assertEqual(self.cli("chief", "--report", "--resume", "unrelated").returncode, 1, "no join of it")
+        self.side_tab({"block:other": {"label": "other", "fg": "claude"}})
+        result = self.cli("side", "--open")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        split, = self.rex_calls("split")
+        self.assertEqual(split[split.index("-b") + 1], "block:chief")
 
     def test_unreadable_liveness_warns_and_starts(self):
         self.record()

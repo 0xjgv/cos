@@ -1651,11 +1651,11 @@ def chief_pane(sid, p):
     and start), so landing reads its screen only while that process is in front, and its first screen only after its
     registry named the conversation moved; None until then, so a chief started meanwhile on another account or in
     another Rex session, one that runs another conversation, or one of two live in that session (one joined there, say),
-    is never read as the one cos reopened. Each recorded process is read as cos chief's own check reads it
-    (identities.recorded_proc): one ps reads gone drops out, whatever start chief.json records; one ps cannot read, or
-    one ps reads running that chief.json records with no start (cos chief records "" when its own ps fails), may run as
-    the one recorded, so it counts as one there: none is adopted beside it, nor it, until ps reads it against a recorded
-    start, the one proof of its identity."""
+    is never read as the one cos reopened. Each recorded process is read three ways (identities.recorded_proc): one ps
+    reads gone drops out, whatever start chief.json records; one ps cannot read, or one ps reads running that chief.json
+    records with no start (cos chief records "" when its own ps fails), may run as the one recorded, so it counts as one
+    there: none is adopted beside it, nor it, until ps reads it against a recorded start, the one proof of its
+    identity."""
     if p["start"] or not p["session"]:
         return p["pane"]
     try:

@@ -1903,7 +1903,6 @@ or one `ps` reads running that `chief.json` records with no start (`cos chief` r
 counts as one that may run,
 so neither it nor one beside it is adopted until `ps` reads it against a recorded start,
 while one `ps` reads gone drops out whatever start `chief.json` records;
-`cos chief`'s own check reads each recorded process the same way (`identities.recorded_proc`), so it never prunes one that runs with no start recorded;
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.

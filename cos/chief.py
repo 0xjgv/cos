@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart, recorded_proc
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -103,13 +103,11 @@ def recorded(ledger):
 
 
 def alive(rec):
-    """The record's processes that may still run, or None when ps cannot be read: each ps reads with its recorded start,
-    and each running that the record holds with no start (recorded_proc's unresolved), which no check prunes as ended;
-    one ps reads gone, or under another start, is not."""
-    now = [(p, recorded_proc(p["pid"], p["start"], timeout=10)) for p in rec["procs"]]
+    """The record's processes that still run, or None when ps cannot be read."""
+    now = [(p, lstart(p["pid"], timeout=10)) for p in rec["procs"]]
     if any(n is None for _, n in now):
         return None
-    return [p for p, n in now if n != "gone"]
+    return [p for p, n in now if n and n == p["start"]]
 
 
 def current(rec, procs):
