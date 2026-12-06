@@ -103,7 +103,7 @@ while that pane runs and the asker has not recorded itself, the next pass reuses
 a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with `env -u CLAUDE_CONFIG_DIR`.
 An `asker.json` that records a `config` wins over `chief.json`'s: a Codex chief's asker that ran on `/cfg-work` reopens there, and one that ran on the default account (`config: null`) reopens with `env -u CLAUDE_CONFIG_DIR` though `chief.json` records `/cfg`.
 An asker whose recorded `/cfg-a` `failover.json` holds capped, beside a `/cfg-b` cap whose reset passed, opens on `/cfg-b`; one recorded on the default account, capped there, opens on `/cfg-a`, the next account; with every account capped it opens on the one it recorded.
-With two live chief processes, the first outside Rex or in a pane Rex no longer has, the asker opens beside the second's pane.
+With two live chief processes, the first outside Rex or in a pane Rex no longer has, the asker opens beside the second's pane; so it does when Rex answers JSON `null` for the first one's block.
 Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.
 An asker closed after every reopen gets 3 in an hour, then one pop-up naming the `cd <cwd> && env CLAUDE_CONFIG_DIR=... COS_STATE=... LEDGER_DIR=... cos asker` line, then nothing for two hours; seen running, it starts over.
 A stop from before the machine booted is lifted: the asker, first seen down since the boot, waits the grace again, then reopens.

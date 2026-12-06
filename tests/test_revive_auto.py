@@ -962,6 +962,19 @@ class Asker(World):
         self.assertIn("beside its chief (block:chief)", self.tick(1))
         self.assertEqual(len(self.rex("split")), 2)
 
+    def test_a_chief_pane_rex_answers_with_null_is_passed_over_for_the_next_live_one(self):
+        first = {"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": "block:first"}
+        second = {"pid": 4243, "start": "Mon Nov 30 10:05:00 2026", "pane": "block:chief"}
+        self.chief({"procs": [first, second]})
+        real = leadpane.rex
+        null = lambda *args, **kwargs: None if args[:3] == ("session", "inspect", "block:first") else real(*args,
+                                                                                                          **kwargs)
+        with mock.patch.object(leadpane, "rex", null):  # Rex answers JSON null for the first one's block
+            self.tick()
+            out = self.tick(1)
+        self.assertEqual(len(self.rex("split")), 1)
+        self.assertIn("beside its chief (block:chief)", out)
+
     def test_nothing_opens_for_a_running_asker_a_dead_chief_one_outside_rex_or_gone_from_it_or_an_unread_ps(self):
         self.asker_ps = "Mon Nov 30 09:00:00 2026"
         self.never()

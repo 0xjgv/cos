@@ -31,6 +31,7 @@ BORDER = 2  # cells each split costs, measured on a 281x71 tab: two panes side b
 WORKER = "rex-agents:"
 HUMAN = "-"  # rex-agents' owner for a worker launched from a shell with no agent conversation
 VALID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}")  # rex-agents' NAME, for a session label
+NOT_FOUND = re.compile(r'(block|session) target "[^"\n]+" not found')
 SHELLS = {"zsh", "bash", "sh", "fish", "dash", "ksh", "tcsh", "csh", "nu", "login"}
 
 
@@ -56,18 +57,13 @@ def rex(*args, parse=True, stdin=None):
 
 
 def view(target):
-    """The session holding target (a block or session id), or None when Rex says it has no such target, naming that
-    target, as Rex names the one it was given. Any other failure, a not-found naming another target included, or a
-    reply that is no JSON object raises Error: nothing shows target gone."""
+    """The session holding target (a block or session id), or None when Rex has no such target."""
     try:
-        found = rex("session", "inspect", target, "--json")
+        return rex("session", "inspect", target, "--json")
     except Error as exc:
-        if re.search(rf'(block|session) target "{re.escape(target)}" not found', str(exc)):
+        if NOT_FOUND.search(str(exc)):
             return None
         raise
-    if not isinstance(found, dict):
-        raise Error(f"rex session inspect {target}: the reply is no JSON object")
-    return found
 
 
 def window_of(found, block):

@@ -4225,11 +4225,8 @@ class Askers(World):
             self):
         self.asker.set("shell")
         self.reused[300] = None  # ps reads nothing for its pid once it ended
-        self.asker.on_exit = "gone"  # its registry entry goes, and Rex closes its block
-        rex_has = lambda target: None if target == "block:300" and self.asker.state == "gone" else {
-            "session_id": "session:s"}
-        with mock.patch.object(failover.leadpane, "view", rex_has):
-            _, out = self.run_main("--auto")
+        self.asker.on_exit = "gone"  # its registry entry goes, and Rex closes its block, naming it not found
+        _, out = self.run_main("--auto")
         self.assertEqual(self.signals, [signal.SIGTERM], "one signal")
         self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])
         self.assertIn("cos-x asker: moved from default to ~/.claude-work", out)

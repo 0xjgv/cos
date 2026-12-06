@@ -226,6 +226,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -1410,14 +1411,30 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
 def exited(s):
     """Whether the session's pane is ready for its next step once it ended, whatever its role: a shell, or a block Rex
     itself finds no more (Rex closes a rex-agents worker's pane with its process), by its not-found reply naming that
-    block (leadpane.view), never by a listing, which can lag Rex; a block Rex cannot read, a not-found naming another
-    target, or a reply that is no JSON object is neither."""
+    block (inspect), never by a listing, which can lag Rex; a block Rex cannot read, a not-found naming another target,
+    or a reply that is no JSON object is neither."""
     if effects.husk(s["pane"]):
         return True
     try:
-        return leadpane.view(s["pane"]["block"]) is None
+        return inspect(s["pane"]["block"]) is None
     except leadpane.Error:
         return False
+
+
+def inspect(target):
+    """The Rex session holding target (a block or session id), or None when Rex says it has no such target, naming that
+    target, as Rex names the one it was given: leadpane.view reads any not-found as none, and this read tells cos a
+    pane is gone. Any other failure, a not-found naming another target included, or a reply that is no JSON object
+    raises leadpane.Error."""
+    try:
+        found = leadpane.rex("session", "inspect", target, "--json")
+    except leadpane.Error as exc:
+        if re.search(rf'(block|session) target "{re.escape(target)}" not found', str(exc)):
+            return None
+        raise
+    if not isinstance(found, dict):
+        raise leadpane.Error(f"rex session inspect {target}: the reply is no JSON object")
+    return found
 
 
 def move(s, at, uuid, to, moved, pending, save, dry, drafted):
@@ -1517,7 +1534,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     # A refused resume is live only by a pane other than the one it left, whose label outlives it.
     resumed = revive.reopen(ledger, t, husk, text, notes.append, config, old=p["old"])
     try:  # what the human is told of the pane it left: Rex's own read of its block once the resume ran
-        why = None if leadpane.view(p["old"]) is None else f"its old pane {p['old']} is still open"
+        why = None if inspect(p["old"]) is None else f"its old pane {p['old']} is still open"
     except leadpane.Error as exc:
         why = f"Rex cannot read whether its old pane {p['old']} is still open ({exc})"
     tail = "" if husk else ", and cos closes no pane but a husk"  # a husk the resume's placement did not close
@@ -1665,7 +1682,7 @@ def chief_pane(sid, p):
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
     try:
-        there = leadpane.view(p["session"]) or {}  # read once: a process recorded in a block outside it never counts
+        there = inspect(p["session"]) or {}  # read once: a process recorded in a block outside it never counts
     except leadpane.Error:
         return None
     try:  # windows, layers and blocks lists of objects, each block with its id, or the read decides nothing
