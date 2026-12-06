@@ -189,19 +189,20 @@ TEXT = "cos: {src} hit its usage cap, resets {at}; this conversation moved to {t
 # The dialogs Claude Code shows in a session's pane, each read only as the menu its screen ends with (dialog()). head:
 # its heading; rows: every row it draws, in screen order; each text exact past its indent (Claude Code 2.1.337 indents a
 # dialog 2 columns, a row off its cursor 4) or a (prefix, suffix) pair around a part that varies; keys: for each answer
-# cos gives, its one key, whatever row the cursor is on: the usage cap's 1, since a digit confirms the row it numbers at
-# once, with no Enter (2.1.337's bundle renders the usage cap with the Select component of its numbered pickers,
-# whose digit confirms the option it numbers, and a probe pane showed that picker take digits so), and a wait's Esc, which 2.1.337 took in a probe pane as an exit from its copy dialog and
-# a way back to it from its confirmation, armed or not, never as a copy; leads: the dialog an answer opens, for each
-# that opens one (Esc on the confirmation reopens the copy dialog), any other closing the dialog. cos sends no other
-# key: neither the usage cap's 3, which spends money, nor any row of the copy dialog or its confirmation, which only
-# the human picks.
+# cos gives, its one key, Esc, whose meaning no cursor row or row order changes: on the usage cap its cancel, which
+# stops and waits as "Stop and wait" does and picks no row (2.1.337's bundle binds Esc there to the dialog's onCancel,
+# not to the Select inside it, and a probe pane saw Esc on its copy dialog, built the same way, run that onCancel from
+# its Copy row), and a wait's, which 2.1.337 took in a probe pane as an exit from its copy dialog and a way back to it
+# from its confirmation, armed or not, never as a copy; leads: the dialog an answer opens, for each that opens one (Esc
+# on the confirmation reopens the copy dialog), any other closing the dialog. cos sends no other key: no digit, which
+# on the usage cap picks whatever row holds its number as the key lands, no Enter, and no row of any dialog, neither the
+# usage cap's Add funds, which spends money, nor one of the copy dialog or its confirmation, which only the human picks.
 DIALOGS = {
     "usage-cap": {"head": "What do you want to do?",
                   "rows": {"stop": "1. Stop and wait for limit to reset",
                            "later": ("2. Wait here, then continue automatically at ", ""),
                            "funds": "3. Add funds to continue with usage credits"},
-                  "keys": {"stop": "1"}, "leads": {}},
+                  "keys": {"stop": "escape"}, "leads": {}},
     "copy": {"head": "This session belongs to another account",
              "rows": {"exit": "Exit Claude Code", "login": "Change login", "copy": ("Copy to ", " and continue")},
              "keys": {"wait": "escape"}, "leads": {}},
@@ -1116,9 +1117,9 @@ def registered(s):
 
 
 def stoppable(s, start):
-    """None while the usage-cap dialog in the pane of s may take its 1: its process, by start, is its pane's foreground,
-    and Claude Code registers it with s's conversation, waiting for no permission prompt, which a key would answer
-    behind a stale frame of that dialog (no probe says what Claude Code registers on it); else why not."""
+    """None while the usage-cap dialog in the pane of s may take its Esc: its process, by start, is its pane's
+    foreground, and Claude Code registers it with s's conversation, waiting for no permission prompt, which a key would
+    answer behind a stale frame of that dialog (no probe says what Claude Code registers on it); else why not."""
     if not same(s["pane"], s["pid"], start):
         return f"its pane's foreground is not its Claude Code (pid {s['pid']})"
     reg, why = registered(s)
@@ -1184,7 +1185,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
         return True
     if dialog(s["pane"]) == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
         why = press(s["pane"], "usage-cap", "stop", lambda: stoppable(s, start))
-        capture = None  # the last read after the 1, "" while Rex captures nothing
+        capture = None  # the last read after the Esc, "" while Rex captures nothing
 
         def closed():  # answered only by a capture that reads and ends with no usage-cap menu
             nonlocal capture
@@ -1192,8 +1193,8 @@ def move(s, at, uuid, to, moved, pending, save, dry):
             return bool(capture) and dialog(s["pane"], capture) != "usage-cap"
         if not why and not restart.until(closed, restart.START_S):
             why = ("its usage-cap dialog still shows" if capture else "its pane cannot be read") + \
-                f" {restart.START_S} s after its 1; no further key"
-        say("waits: " + (why or "answered its usage-cap dialog with 1 (stop and wait)"))
+                f" {restart.START_S} s after its Esc; no further key"
+        say("waits: " + (why or "answered its usage-cap dialog with Esc (stop and wait)"))
         return True
     if s["kind"] == "asker":
         return swap(s, at, uuid, to, moved, save, say)

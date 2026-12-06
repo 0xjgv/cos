@@ -258,9 +258,8 @@ class Claude:
         lines, _, _, pad, rows = self.layout()
         picked = lines[rows[self.cursor if row is None else row]][len(pad) + 2:]
         self.picked.append(picked)
-        if picked == "1. Stop and wait for limit to reset":  # its prompt is back, and its idle time starts over
-            self.dialog, self.idle_s = None, 0
-            self.set("idle")
+        if picked == "1. Stop and wait for limit to reset":
+            self.stop()
         elif picked == "Exit Claude Code":
             self.leave()
         elif picked.startswith("Copy to "):
@@ -284,6 +283,12 @@ class Claude:
                                         "message": {"role": "user", "content": says}}) + "\n")
         self.set("idle")
 
+    def stop(self):
+        """Its usage-cap dialog closes as "Stop and wait" closes it: its prompt is back, and its idle time starts
+        over."""
+        self.dialog, self.idle_s = None, 0
+        self.set("idle")
+
     def leave(self):
         """Claude Code exits from its copy dialog: its registry entry goes, and its pane closes or shows its shell."""
         (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
@@ -291,8 +296,13 @@ class Claude:
 
     def key(self, name):
         """A key as Claude Code 2.1.337 took it in a probe pane: Esc exits it from its copy dialog, whatever row the
-        cursor is on, and takes its confirmation back to that dialog, its cursor drawn or not, neither copying."""
+        cursor is on, and takes its confirmation back to that dialog, its cursor drawn or not, neither copying; on its
+        usage-cap dialog Esc is that dialog's cancel, as its bundle binds it, which stops as "Stop and wait" does and
+        picks no row, wherever the cursor is."""
         self.keys.append(("key", name))
+        if name == "escape" and self.dialog == "usage-cap-dialog":
+            self.stop()
+            return
         if name == "escape" and self.dialog == "copy-dialog":
             self.leave()
             return
@@ -722,12 +732,12 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
 
-    def test_a_lead_on_its_usage_cap_dialog_gets_1_alone_then_moves_once_idle_again(self):
+    def test_a_lead_on_its_usage_cap_dialog_gets_esc_alone_then_moves_once_idle_again(self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
-        self.assertIn("lead-1: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.assertEqual((c.keys, c.picked, c.dialog), ([("key", "escape")], [], None))
+        self.assertIn("lead-1: waits: answered its usage-cap dialog with Esc (stop and wait)", out)
         self.assertEqual((self.calls("rex-agents"), self.state_file()["moved"]), ([], {}))
         self.t += restart.IDLE_S - 1
         _, out = self.run_main("--auto")
@@ -737,17 +747,17 @@ class Leads(World):
         self.assertEqual(c.keys[1:], [("send", "/exit"), ("key", "enter")])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
-    def test_a_usage_cap_dialog_whose_cursor_is_on_2_or_3_gets_1_alone_and_never_add_funds(self):
+    def test_a_usage_cap_dialog_whose_cursor_is_on_2_or_3_gets_esc_alone_and_never_add_funds(self):
         for at in (1, 2):
             with self.subTest(cursor=at):
                 c = self.lead(at)
                 c.dialog, c.cursor = "usage-cap-dialog", at
                 _, out = self.run_main("--auto")
-                self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
-                self.assertIn(f"lead-{at}: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+                self.assertEqual((c.keys, c.picked, c.dialog), ([("key", "escape")], [], None))
+                self.assertIn(f"lead-{at}: waits: answered its usage-cap dialog with Esc (stop and wait)", out)
         self.assertEqual(self.calls("rex-agents"), [])
 
-    def test_a_cursor_moved_to_add_funds_while_cos_checks_its_process_still_gets_1_alone(self):
+    def test_a_cursor_moved_to_add_funds_while_cos_checks_its_process_still_gets_esc_alone(self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"
         read, front = [False], restart.front
@@ -759,28 +769,28 @@ class Leads(World):
         with mock.patch.object(restart, "vt", lambda p: (read.__setitem__(0, True), c.screen())[1]), \
                 mock.patch.object(restart, "front", moved):
             _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
-        self.assertIn("lead-1: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.assertEqual((c.keys, c.picked, c.dialog), ([("key", "escape")], [], None))
+        self.assertIn("lead-1: waits: answered its usage-cap dialog with Esc (stop and wait)", out)
 
-    def test_a_usage_cap_dialog_still_shown_after_its_1_gets_no_further_key(self):
+    def test_a_usage_cap_dialog_still_shown_after_its_esc_gets_no_further_key(self):
         c = self.lead(1)
         c.dialog, c.cursor = "usage-cap-dialog", 2
-        c.send = lambda text: c.keys.append(("send", text))  # a frame Claude Code does not redraw
+        c.key = lambda name: c.keys.append(("key", name))  # a frame Claude Code does not redraw
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([("send", "1")], [], []))
-        self.assertIn(f"lead-1: waits: its usage-cap dialog still shows {restart.START_S} s after its 1; no further "
+        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([("key", "escape")], [], []))
+        self.assertIn(f"lead-1: waits: its usage-cap dialog still shows {restart.START_S} s after its Esc; no further "
                       "key", out)
 
-    def test_a_usage_cap_dialog_whose_pane_cannot_be_read_after_its_1_is_not_said_answered(self):
+    def test_a_usage_cap_dialog_whose_pane_cannot_be_read_after_its_esc_is_not_said_answered(self):
         c = self.lead(1)
         c.dialog = "usage-cap-dialog"
-        c.send = lambda text: c.keys.append(("send", text))  # its menu stays open after the 1
+        c.key = lambda name: c.keys.append(("key", name))  # its menu stays open after the Esc
         vt = restart.vt
         with mock.patch.object(restart, "vt", lambda p: "" if c.keys else vt(p)):  # no capture reads from then on
             _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, self.calls("rex-agents")), ([("send", "1")], []))
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([("key", "escape")], []))
         self.assertNotIn("answered its usage-cap dialog", out)
-        self.assertIn(f"lead-1: waits: its pane cannot be read {restart.START_S} s after its 1; no further key", out)
+        self.assertIn(f"lead-1: waits: its pane cannot be read {restart.START_S} s after its Esc; no further key", out)
 
     def test_a_usage_cap_frame_gets_no_key_while_its_process_registers_a_permission_prompt_or_another_conversation(
             self):
@@ -1088,12 +1098,12 @@ class Chiefs(World):
         self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--settings", settings,
                                                             "--permission-mode", "plan", "--resume", c.sid])
 
-    def test_a_chief_on_its_usage_cap_dialog_gets_1_alone_then_moves_once_idle_again(self):
+    def test_a_chief_on_its_usage_cap_dialog_gets_esc_alone_then_moves_once_idle_again(self):
         c = self.chief()
         c.dialog = "usage-cap-dialog"
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("send", "1")], ["1. Stop and wait for limit to reset"]))
-        self.assertIn("cos-x chief: waits: answered its usage-cap dialog with 1 (stop and wait)", out)
+        self.assertEqual((c.keys, c.picked, c.dialog), ([("key", "escape")], [], None))
+        self.assertIn("cos-x chief: waits: answered its usage-cap dialog with Esc (stop and wait)", out)
         self.t += restart.IDLE_S
         _, out = self.run_main("--auto")
         self.assertEqual(len(self.typed), 1)
