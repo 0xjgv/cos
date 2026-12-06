@@ -71,6 +71,7 @@ a draft in its prompt, or `continue`, as Claude Code may leave it once its usage
 once its prompt is empty it moves;
 what a draft says shows in no line of the pass and in no pop-up, one found before its move is saved or once it is, and the pop-up names its pane and what to do there;
 a lead whose footer holds a numbered status line (`1. Review queue · idle`), no menu, reads as an empty prompt and moves;
+a lead whose footer holds a usage menu drawn indented, its heading wrapped and no cursor row, gets no signal, cos saying it cannot read its prompt;
 a prompt Rex cannot capture holds back its SIGTERM the same way, and so does a draft typed while cos saves its move, the pass saying no SIGTERM went;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no signal, and the pass prints why;
@@ -119,6 +120,7 @@ a chief's reopen line passes its recorded flags (`--model`, an inline `--setting
 a chief on its usage-cap dialog gets Esc alone, and moves once idle 120 s after it;
 a chief whose new Claude Code's footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
 a chief whose new Claude Code's footer holds a numbered status line (`1. Review queue · idle`), no menu, moves;
+one whose footer holds that usage menu, or one numbered line above a menu's footer (`Enter to confirm · Esc to cancel`), is not moved, its registry idle all the same;
 a chief whose new pane has another Claude Code in front than the live process `chief.json` records there is not moved: that pane is left alone, with one pop-up;
 a chief with a draft in its prompt gets no signal and no Rex session, and the human one pop-up naming its pane, and once its prompt is empty it moves;
 a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;

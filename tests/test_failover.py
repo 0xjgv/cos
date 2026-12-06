@@ -55,6 +55,10 @@ sys.exit(int(os.environ.get("STUB_EXIT", "0")))
 """
 
 
+# A usage menu as the reviewer drew it below a composer: indented, its heading wrapped, no cursor row drawn.
+MENU = ("  What do you want to\n  do?\n    1. Stop and wait for limit to reset\n"
+        "    2. Wait here, then continue automatically at Dec 10 at 10am\n"
+        "    3. Add funds to continue with usage credits\n")
 # Each dialog the pane model draws, verbatim: the usage cap as the 2026-12-05 capture shows it, and the whole screens
 # Claude Code 2.1.337 drew in a probe pane, its copy dialog on Exit Claude Code and its confirmation armed on Go Back.
 DIALOGS = {"usage-cap-dialog": (FIX / "usage-cap-dialog.2026-12-05.txt").read_text().splitlines(),
@@ -826,6 +830,14 @@ class Leads(World):
         self.assertEqual(c.keys, [("signal", "SIGTERM")])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
+    def test_a_lead_whose_footer_holds_a_cursorless_usage_menu_gets_no_signal(self):
+        c = self.lead(1)
+        real = c.screen
+        c.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n", MENU)
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        self.assertIn("lead-1: waits: cos cannot read its prompt, which may hold a draft its SIGTERM would lose", out)
+
     def test_a_prompt_cos_cannot_read_holds_back_its_stop_and_so_does_a_draft_typed_while_its_move_is_saved(self):
         c = self.lead(1)
         with mock.patch.object(restart, "vt", lambda p: ""):  # Rex captures nothing; its process reads as before
@@ -1401,6 +1413,24 @@ class Chiefs(World):
         self.assertIn(f"cos-x chief: left alone: its pane runs another Claude Code (pid {self.now_on('chief').pid}) "
                       "than the one cos resumed", out)
         self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_chief_whose_footer_holds_a_cursorless_usage_menu_or_a_menu_footer_is_not_moved(self):
+        self.chief()
+        back, footer = self.back, [MENU]
+
+        def below(account):  # what its new Claude Code draws below its composer, its registry idle
+            new = back(account)
+            real = new.screen
+            new.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n", footer[0])
+            return new
+        self.back = below
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("cos-x chief: waits: its pane shows neither its prompt nor a dialog cos knows", out)
+        footer[0] = "  1. Review queue · idle\n  Enter to confirm · Esc to cancel\n"  # a menu's footer
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn("cos-x chief: waits: its pane shows neither its prompt nor a dialog cos knows", out)
 
     def test_a_chief_with_a_draft_in_its_prompt_gets_no_signal_and_no_rex_session_and_one_pop_up(self):
         c = self.chief()

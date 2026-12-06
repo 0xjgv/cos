@@ -342,16 +342,25 @@ def fit(want, text):
     return len(text) > len(head) + len(tail) and text.startswith(head) and text.endswith(tail)
 
 
+def menu_below(lines):
+    """Whether lines, those below a composer's rules, hold a menu, as composer and draft read them: a ❯ row, two or more
+    rows numbered as a menu's (restart.MENU_ROW), its cursor drawn or not, or a menu's footer (FOOTERS). One lone
+    numbered line is no menu: a footer line can start with a number ("1. Review queue · idle")."""
+    rows = [x for x in lines if restart.MENU_ROW.match(x)]
+    return len(rows) > 1 or any(x.lstrip().startswith(restart.PROMPT) for x in rows) \
+        or any(x.replace("\xa0", " ").strip() in FOOTERS for x in lines)
+
+
 def composer(pane):
-    """Whether the pane's screen ends with Claude Code's composer: its prompt between two rules, with no ❯ row below
-    them (restart.prompt_row with CURSOR_ROW: a footer line can start with a number, and a menu cos knows reads as its
-    dialog first, landing), and below them its footer alone, each line blank or indented, as Claude Code pads each line
-    it draws there (its mode, "? for shortcuts", its status line, its usage notice). What a shell or another program
-    prints starts at the line's start, a line the shell echoes included, and a menu has its heading there, a ❯ row, or,
-    as Claude Code 2.1.337 draws its copy dialog and its confirmation (indented, the confirmation with no ❯ for its
-    first 500 ms), a top border there, so a composer an earlier screen left above either reads as no composer."""
+    """Whether the pane's screen ends with Claude Code's composer: its prompt between two rules, with no menu below
+    them (restart.prompt_row with menu_below; a menu cos knows reads as its dialog first, landing), and below them its
+    footer alone, each line blank or indented, as Claude Code pads each line it draws there (its mode, "? for
+    shortcuts", its status line, its usage notice). What a shell or another program prints starts at the line's start,
+    a line the shell echoes included, and a menu has its heading there, a ❯ row, or, as Claude Code 2.1.337 draws its
+    copy dialog and its confirmation (indented, the confirmation with no ❯ for its first 500 ms), a top border there,
+    so a composer an earlier screen left above either reads as no composer."""
     lines = restart.screen(pane).rstrip("\n").splitlines()
-    at = restart.prompt_row(lines, menu=restart.CURSOR_ROW)
+    at = restart.prompt_row(lines, menu=menu_below)
     return at is not None and all(not x.strip() or x[:1].isspace() for x in lines[at + 2:])
 
 
@@ -1260,10 +1269,10 @@ def safe(s):
 
 def draft(s):
     """Why the SIGTERM of s would lose what its prompt holds, else None: its composer, read undimmed (restart.prompt, so
-    Claude Code's dim suggestion reads as empty, and with CURSOR_ROW, as composer reads it), holds text, a draft or the
+    Claude Code's dim suggestion reads as empty, and with menu_below, as composer reads it), holds text, a draft or the
     "continue" Claude Code may leave there once its usage-cap dialog closes, which cos cannot tell from one; or cos
     cannot read it. The why never quotes that text: it goes to the pass's output and the human's pop-up."""
-    typed = restart.prompt(s["pane"], menu=restart.CURSOR_ROW)
+    typed = restart.prompt(s["pane"], menu=menu_below)
     if typed is None:
         return "cos cannot read its prompt, which may hold a draft its SIGTERM would lose"
     return "its prompt holds text, which its SIGTERM would lose" if typed else None
