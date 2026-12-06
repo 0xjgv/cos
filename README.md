@@ -1931,6 +1931,13 @@ Known limits, each its trigger and what you see:
   you get the one pop-up, and one that ended later is resumed by `cos revive --auto` on the account it hit and moves on its next cap there.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
+- A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
+- A lead whose end only its registry or pane showed while ps could not be read, whose process Rex then reads in its pane: cos closes and resumes nothing and pops you up, but the conversation keeps its end mark until it next starts or ends uncleanly, so `cos revive --auto` and its wakes skip it meanwhile.
+- A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
+- A lead whose end only its registry or pane showed while ps could not be read,
+  whose process Rex then reads in its pane: cos closes and resumes nothing and pops you up,
+  but the conversation keeps its end mark until it next starts or ends uncleanly,
+  so `cos revive --auto` and its wakes skip it meanwhile.
 - A dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it, as on main: their `/exit` and reopen line each still end with Enter, which that dialog's cursor row takes (failover types neither: it stops a chief by SIGTERM and reopens it in a Rex session of its own).
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
