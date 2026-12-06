@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in
-the same conversation there, or waits on the one decision Claude Code needs from the human before it does.
+"""cos failover: a Claude Code session whose account hit its usage cap moves to the next account and carries on in the
+same conversation there, or waits on the one decision Claude Code needs from the human before it does.
 
 An account is "default" (no CLAUDE_CONFIG_DIR) or one of actions.accounts() (accounts()), and a session's account is the
 one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pane here), a chief (a ledger's
@@ -11,34 +11,34 @@ found, nothing in its prompt: one holding text, a draft or the "continue" Claude
 dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane, never what it
 holds): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its prompt, read again
 first (draft), is still empty, and then its process is its pane's foreground, still the one cos found and registered
-idle with that conversation (stop); once strong evidence shows its end within restart.EXIT_S (ps reading its pid gone
-or another process's start; or, while ps cannot be read, its registry entry absent, its stat raising FileNotFoundError,
-and its pane ready too, whatever its role: its shell, or a block Rex itself no longer finds, never a listing that
-lags it; ps reading that process still there shows it runs, read once more after that evidence, just before the
-mark, a registry entry stat fails on otherwise tells nothing, ps gets only what is left of that window, and a sign
-read after it says nothing; with weak, unknown or no evidence, the human gets
-one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then
-its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it
-to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose
-SessionStart hook, in the same conversation, gets it again (claim.resumed; one an earlier delivery marked started, by
-resuming a session with it or by a session start that printed it, is not printed again and keeps that delivery's
-timer), or for the take of a copy's rebind, which is
-offered it, else its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes
-through rex-agents as cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare
-shell with no agent status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex
-cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block: still open, or
-unreadable), a chief through
-cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read
-there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch named, once it
-runs on that account and Claude Code there registers it with the conversation moved, pinned, so its screen is read only
-while that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds too
-(restart.reopening), its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache.
-With every account capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds
-only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell
-for good) it gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid, start and
-conversation), that process is its pane's foreground and that pid is still that process, and a fresh asker opens on the
-next account beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh
-asker on that account and Claude Code there registers its pid with the conversation asker.json records.
+idle with that conversation (stop); once strong evidence shows its end within restart.EXIT_S (ps reading its pid gone or
+another process's start; or, while ps cannot be read, its registry entry absent, its stat raising FileNotFoundError, and
+its pane ready too, whatever its role: its shell, or a block Rex itself no longer finds (its not-found reply naming that
+block; any other error, or a reply that is no JSON object, tells nothing), never a listing that lags it; ps reading that
+process still there shows it runs, read once more after that evidence, just before the mark, a registry entry stat fails
+on otherwise tells nothing, ps gets only what is left of that window, and a sign read after it says nothing; with weak,
+unknown or no evidence, the human gets one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass
+stops it again for that cap), only then its conversation is marked as a clean exit's SessionEnd hook marks it
+(claim.end_mark), so cos revive --auto leaves it to the move; its PRs are told nothing, as after an unclean exit, so a
+wake it holds waits for the resumed session, whose SessionStart hook, in the same conversation, gets it again
+(claim.resumed; one an earlier delivery marked started, by resuming a session with it or by a session start that printed
+it, is not printed again and keeps that delivery's timer), or for the take of a copy's rebind, which is offered it, else
+its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes through rex-agents as
+cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare shell with no agent
+status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex cannot read, stays as
+it is, and the human gets one pop-up naming it, by Rex's own read of its block: still open, or unreadable), a chief
+through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
+chief), read there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch
+named, once it runs on that account and Claude Code there registers it with the conversation moved, pinned, so its
+screen is read only while that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds
+too (restart.reopening), its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt
+cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An asker's
+conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps
+a background shell for good) it gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid,
+start and conversation), that process is its pane's foreground and that pid is still that process, and a fresh asker
+opens on the next account beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json
+records that fresh asker on that account and Claude Code there registers its pid with the conversation asker.json
+records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -1401,8 +1401,9 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
 
 def exited(s):
     """Whether the session's pane is ready for its next step once it ended, whatever its role: a shell, or a block Rex
-    itself finds no more (Rex closes a rex-agents worker's pane with its process), never by a listing, which can lag
-    Rex; a block Rex cannot read is neither."""
+    itself finds no more (Rex closes a rex-agents worker's pane with its process), by its not-found reply naming that
+    block (leadpane.view), never by a listing, which can lag Rex; a block Rex cannot read, a not-found naming another
+    target, or a reply that is no JSON object is neither."""
     if effects.husk(s["pane"]):
         return True
     try:

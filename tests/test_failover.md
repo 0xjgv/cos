@@ -155,6 +155,13 @@ since Rex itself finds that block no more,
 while a lead whose block Rex fails to read gets no end mark and no resume,
 one pop-up naming it,
 the pass saying nothing shows it exited;
+with ps unread once signalled and its registry entry gone,
+two leads still running in their listed blocks,
+one whose block Rex answers with a not-found naming another target and one whose block Rex answers with JSON `null`,
+get no end mark,
+no copy and no resume,
+one pop-up each,
+the pass saying nothing shows each exited;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended tells its PRs nothing, as after an unclean exit, whether its resume succeeds or fails: no `PR.session` goes, though each lists it as an active subscriber, so a wake it holds waits for its resume, and its end mark is written all the same;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;

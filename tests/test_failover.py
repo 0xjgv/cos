@@ -1320,6 +1320,31 @@ class Leads(World):
         (text,) = self.popups
         self.assertIn("lead-2", text)
 
+    def test_with_ps_unread_only_rex_s_not_found_naming_its_block_shows_a_running_lead_s_pane_gone(self):
+        other, null = self.lead(1), self.lead(2)
+        for c in (other, null):  # it outlives its SIGTERM in its listed block, its registry entry gone, ps unread
+
+            def term(c=c):
+                c.keys.append(("signal", "SIGTERM"))
+                (self.config("default") / "sessions" / f"{c.pid}.json").unlink()
+                c.start = None
+            c.term = term
+        rex = self.rex
+
+        def answers(*args, **kwargs):  # Rex names another target for one block, and answers null for the other
+            if args[:3] == ("session", "inspect", other.pane["block"]):
+                raise leadpane.Error('Error: session target "session:other" not found')
+            if args[:3] == ("session", "inspect", null.pane["block"]):
+                return None
+            return rex(*args, **kwargs)
+        with mock.patch.object(leadpane, "rex", answers):
+            _, out = self.run_main("--auto")
+        for c in (other, null):
+            self.assertIn(f"{c.name}: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+            self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+            self.assertFalse((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists(), "nothing copied")
+        self.assertEqual((self.calls("rex-agents"), len(self.popups)), ([], 2), "nothing resumed, one pop-up each")
+
     def test_a_lead_its_sigterm_ended_tells_its_prs_nothing_so_a_wake_it_holds_waits_for_its_resume(self):
         moved, failed = self.lead(1), self.lead(2)
         self.subscribers = {f"https://github.com/o/r/pull/{c.pid}": [{"conv": f"claude-code:{c.sid}",
