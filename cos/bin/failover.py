@@ -1250,11 +1250,11 @@ def draft(s):
     """Why the SIGTERM of s would lose what its prompt holds, else None: its composer, read undimmed (restart.prompt, so
     Claude Code's dim suggestion reads as empty, and with CURSOR_ROW, as composer reads it), holds text, a draft or the
     "continue" Claude Code may leave there once its usage-cap dialog closes, which cos cannot tell from one; or cos
-    cannot read it."""
+    cannot read it. The why never quotes that text: it goes to the pass's output and the human's pop-up."""
     typed = restart.prompt(s["pane"], menu=restart.CURSOR_ROW)
     if typed is None:
         return "cos cannot read its prompt, which may hold a draft its SIGTERM would lose"
-    return f"its prompt holds text, {typed[:60]!r}, which its SIGTERM would lose" if typed else None
+    return "its prompt holds text, which its SIGTERM would lose" if typed else None
 
 
 def stop(s, start, check, cap, moved, save, say, stuck):

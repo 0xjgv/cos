@@ -784,8 +784,8 @@ class Leads(World):
         b.composer = "continue"  # as Claude Code may leave it once its usage-cap dialog closes
         _, out = self.run_main("--auto")
         self.assertEqual((a.keys, b.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], [], {}))
-        self.assertIn("lead-1: waits: its prompt holds text, 'a reply half written', which its SIGTERM would lose", out)
-        self.assertIn("lead-2: waits: its prompt holds text, 'continue', which its SIGTERM would lose", out)
+        self.assertIn("lead-1: waits: its prompt holds text, which its SIGTERM would lose", out)
+        self.assertIn("lead-2: waits: its prompt holds text, which its SIGTERM would lose", out)
         self.assertEqual(len(self.popups), 2)
         for c, text in zip((a, b), self.popups):
             self.assertIn(f"{c.name} hit default's usage cap", text)
@@ -795,6 +795,25 @@ class Leads(World):
         a.composer = b.composer = ""
         _, out = self.run_main("--auto")
         self.assertEqual(([c.keys for c in (a, b)], len(self.calls("rex-agents"))), ([[("signal", "SIGTERM")]] * 2, 2))
+
+    def test_a_draft_shows_in_no_line_of_the_pass_and_no_pop_up_which_name_its_pane_and_what_to_do(self):
+        c = self.lead(1)
+        c.composer = "my password is hunter2"
+        _, out = self.run_main("--auto")
+        real = revive.os.replace
+
+        def replace(src, dst):  # the human types once cos read its prompt
+            real(src, dst)
+            if Path(dst).name == "failover.json" and c.sid in json.loads(Path(dst).read_text())["moved"]:
+                c.composer = "my password is hunter3"
+        c.composer = ""
+        with mock.patch.object(revive.os, "replace", replace):
+            more = self.run_main("--auto")[1]
+        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        for text in [out, more, *self.popups]:
+            self.assertNotIn("hunter", text)
+        (text,) = self.popups
+        self.assertIn(f"send or clear what its prompt holds, in its pane {c.pane['block']}", text)
 
     def test_a_lead_whose_footer_holds_a_numbered_status_line_has_an_empty_prompt_and_moves(self):
         c = self.lead(1)
@@ -818,8 +837,7 @@ class Leads(World):
                 c.composer = "wait,"
         with mock.patch.object(revive.os, "replace", replace):
             _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: no SIGTERM went: its prompt holds text, 'wait,', which its SIGTERM would lose",
-                      out)
+        self.assertIn("lead-1: waits: no SIGTERM went: its prompt holds text, which its SIGTERM would lose", out)
         self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], {}))
 
     def test_a_lead_on_its_usage_cap_dialog_gets_esc_alone_then_moves_once_idle_again(self):
@@ -1308,8 +1326,7 @@ class Chiefs(World):
         c = self.chief()
         c.composer = "a reply half written"
         _, out = self.run_main("--auto")
-        self.assertIn("cos-x chief: waits: its prompt holds text, 'a reply half written', which its SIGTERM would "
-                      "lose", out)
+        self.assertIn("cos-x chief: waits: its prompt holds text, which its SIGTERM would lose", out)
         self.assertEqual((c.keys, self.launched, len(self.popups)), ([], [], 1))
         self.assertIn(f"in its pane {c.pane['block']}", self.popups[0])
         c.composer = ""

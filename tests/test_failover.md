@@ -69,6 +69,7 @@ a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
 a draft in its prompt, or `continue`, as Claude Code may leave it once its usage-cap dialog closes, holds back its SIGTERM, nothing is typed, and the human gets one pop-up per cap naming its pane;
 once its prompt is empty it moves;
+what a draft says shows in no line of the pass and in no pop-up, one found before its move is saved or once it is, and the pop-up names its pane and what to do there;
 a lead whose footer holds a numbered status line (`1. Review queue · idle`), no menu, reads as an empty prompt and moves;
 a prompt Rex cannot capture holds back its SIGTERM the same way, and so does a draft typed while cos saves its move, the pass saying no SIGTERM went;
 the real 429 and 529 move nothing and record no cap;
