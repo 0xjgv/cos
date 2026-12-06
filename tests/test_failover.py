@@ -1143,42 +1143,44 @@ class Leads(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups), c.keys), (1, [("signal", "SIGTERM")]))
 
-    def test_a_sigterm_s_end_shows_by_its_registry_entry_gone_its_pane_or_ps_and_nothing_else_moves_it(self):
-        by_entry, by_pane, by_ps, unseen = (self.lead(n) for n in range(1, 5))
+    def test_a_sigterm_s_end_shows_by_ps_or_with_ps_unread_by_its_registry_entry_and_its_pane_together(self):
+        by_ps, by_both, entry_only, pane_only, in_front = (self.lead(n) for n in range(1, 6))
 
-        def killed(c, pane):  # SIGTERM ends it with no exit of its own: its registry entry stays, its pane as said
-            def term():
+        def term(c, pane, entry=True, ps=True):  # SIGTERM leaves its pane as said, its registry entry unless entry
+            def go():  # is false, and ps reading nothing for its pid unless ps is true
                 c.keys.append(("signal", "SIGTERM"))
                 c.state = pane
-            c.term = term
-        by_entry.on_exit = "frozen"  # its pane stays open with no shell
-        killed(by_pane, "gone")  # Rex closes its pane
-        killed(by_ps, "frozen")
-        unseen.on_exit, signalled = "claude", unseen.term  # it outlives its SIGTERM
-
-        def term():
-            signalled()
-            unseen.start = None  # ps reads nothing for its pid once signalled
-        unseen.term = term
-        for c in (by_entry, by_pane):
-            self.reused[c.pid] = None
+                if not entry:
+                    (self.config("default") / "sessions" / f"{c.pid}.json").unlink()
+                if not ps:
+                    c.start = self.reused[c.pid] = None
+            c.term = go
+        term(by_ps, "gone")  # ps reads its pid gone; its registry entry stays
+        term(by_both, "gone", entry=False, ps=False)  # Rex closes its pane and its registry entry goes
+        term(entry_only, "frozen", entry=False, ps=False)  # its registry entry goes; its pane stays open, no shell
+        term(pane_only, "gone", ps=False)  # Rex closes its pane; its registry entry stays
+        term(in_front, "claude", entry=False, ps=False)  # its registry entry goes; its process runs on in its pane
         code, out = self.run_main("--auto")
         self.assertEqual(code, 0, out)
-        for c in (by_entry, by_pane, by_ps):
+        copied = lambda c: (Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists()
+        for c in (by_ps, by_both):
             self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
             self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
-        self.assertEqual(sorted(x["argv"][3] for x in self.calls("rex-agents")), ["lead-1", "lead-2", "lead-3"])
-        self.assertIn(f"lead-4: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
-        self.assertFalse(failover.claim.end_mark(f"claude-code:{unseen.sid}").exists(), "no end mark")
-        (text,) = [x for x in self.popups if "exited" in x]  # the others name the old panes of lead-1 and lead-3
-        self.assertIn("lead-4", text)
+        self.assertEqual(sorted(x["argv"][3] for x in self.calls("rex-agents")), ["lead-1", "lead-2"])
+        stuck = (entry_only, pane_only, in_front)
+        for c in stuck:
+            self.assertIn(f"{c.name}: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+            self.assertEqual((failover.claim.end_mark(f"claude-code:{c.sid}").exists(), copied(c)), (False, False),
+                             f"{c.name}: no end mark, nothing copied")
+        self.assertEqual([c.name in text for c, text in zip(stuck, self.popups)], [True] * 3)
+        self.assertEqual((in_front.keys, in_front.state), ([("signal", "SIGTERM")], "claude"))
         state = self.state_file()
-        self.assertEqual((unseen.sid in state["moved"], "stopping" in state, state["pending"]), (True, False, {}),
-                         "its cap kept, and no stop record")
+        self.assertEqual(({c.sid for c in stuck} <= set(state["moved"]), state["pending"]), (True, {}),
+                         "their caps kept, none pending")
         _, out = self.run_main("--dry-run")
-        self.assertNotIn("lead-4: would move", out)
+        self.assertNotIn("lead-5: would move", out)
         self.run_main("--auto")
-        self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 3), "no second signal, no pop-up")
+        self.assertEqual((in_front.keys, len(self.popups)), ([("signal", "SIGTERM")], 3), "no second signal, no pop-up")
 
     def test_ps_reading_its_process_after_its_sigterm_outweighs_a_registry_entry_gone_or_a_pane_missing_once(self):
         omitted, unregistered, unread = (self.lead(n) for n in range(1, 4))
@@ -1209,28 +1211,37 @@ class Leads(World):
         self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
         self.assertEqual((len(self.popups), omitted.composer), (3, "half a thought"))
 
-    def test_a_registry_cos_cannot_look_in_after_its_sigterm_shows_nothing_and_its_pane_still_moves_it(self):
-        c = self.lead(1)
+    def test_a_registry_entry_cos_cannot_look_up_after_its_sigterm_shows_nothing_though_rex_closed_its_pane(self):
         sessions = self.config("default") / "sessions"
         self.addCleanup(sessions.chmod, 0o700)
 
-        def term():  # Rex closes its pane, ps reads nothing for its pid, and its registry can no longer be searched
-            c.keys.append(("signal", "SIGTERM"))
-            c.state, self.reused[c.pid] = "gone", None
-            sessions.chmod(0o000)
-        c.term = term
-        _, out = self.run_main("--auto")
-        sessions.chmod(0o700)
-        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
-        self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists())
+        def looped(c):  # its entry a link to itself: stat raises ELOOP, which Path.exists() reads as no file
+            entry = sessions / f"{c.pid}.json"
+            entry.unlink()
+            entry.symlink_to(entry.name)
+        for n, lost in enumerate((lambda c: sessions.chmod(0o000), looped), 1):
+            c = self.lead(n)
+
+            def term(c=c, lost=lost):  # Rex closes its pane, ps reads nothing for its pid, and its entry is lost
+                c.keys.append(("signal", "SIGTERM"))
+                c.state, self.reused[c.pid] = "gone", None
+                lost(c)
+            c.term = term
+            _, out = self.run_main("--auto")
+            sessions.chmod(0o700)
+            self.assertIn(f"{c.name}: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+            self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+            self.assertFalse((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists(), "nothing copied")
+        self.assertEqual((self.calls("rex-agents"), len(self.popups)), ([], 2), "nothing resumed, a pop-up each")
 
     def test_an_end_whose_read_answers_after_the_exit_window_shows_nothing_and_each_read_asks_only_the_time_left(self):
         c = self.lead(1)
         signalled, reads = [], []
 
-        def term():  # Rex closes its pane, ps reads nothing for its pid, and its registry entry stays
+        def term():  # Rex closes its pane, ps reads nothing for its pid, and its registry entry goes
             c.keys.append(("signal", "SIGTERM"))
-            c.state, self.reused[c.pid] = "gone", None
+            c.leave()
+            self.reused[c.pid] = None
             signalled.append((self.t, len(reads)))
         c.term = term
         rex, listed, ps = self.rex, effects.live_workers, identities.lstart
@@ -3784,7 +3795,7 @@ class Askers(World):
             self.signals.append(sig)
             if self.exits:
                 (self.config("default") / "sessions" / "300.json").unlink()
-                self.asker.state = "gone"
+                self.asker.state = self.asker.on_exit
         def open_pane(ledger, block, cwd, config):
             self.opened.append((ledger, block, cwd, config))
             if self.launches:
@@ -3818,9 +3829,11 @@ class Askers(World):
         self.assertFalse((Path(self.work) / "projects").exists(), "no transcript copied")
         self.assertEqual(self.state_file()["pending"], {})
 
-    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_its_registry_is_gone(self):
+    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_its_entry_and_pane_show_it(
+            self):
         self.asker.set("shell")
         self.reused[300] = None  # ps reads nothing for its pid once it ended
+        self.asker.on_exit = "shell"  # its registry entry goes, and its pane shows its shell
         _, out = self.run_main("--auto")
         self.assertEqual(self.signals, [signal.SIGTERM], "one signal")
         self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])

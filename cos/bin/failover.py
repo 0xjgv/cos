@@ -11,17 +11,18 @@ found, nothing in its prompt: one holding text, a draft or the "continue" Claude
 dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane, never what it
 holds): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its prompt, read again
 first (draft), is still empty, and then its process is its pane's foreground, still the one cos found and registered
-idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did (ps reading its pid gone
-or another process's start, its registry entry gone, or its pane ready: its shell, or a lead's closed by Rex, which Rex
-no longer finds; a ps or registry that cannot be read says nothing, ps reading that process still there outweighs every
-other sign, ps and the rex-agents listing get only what is left of that window, and a sign read after it says nothing;
-with nothing showing it, the human gets one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass
-stops it again for that cap), its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so
-cos revive --auto leaves it to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits
-for the resumed session, whose SessionStart hook, in the same conversation, gets it again (claim.resumed), or for the
-take of a copy's rebind, which is offered it, else its acknowledgement timeout hands it on; then its transcript is
-copied there, and a lead resumes through rex-agents as cos revive --auto resumes one with no pane, so cos closes no pane
-(one Rex still has once it ended stays as it is, and the human gets one pop-up naming it), a chief through
+idle with that conversation (stop); once strong evidence shows its end within restart.EXIT_S (ps reading its pid gone
+or another process's start; or, while ps cannot be read, its registry entry absent, its stat raising FileNotFoundError,
+and its pane ready too: its shell, or a lead's closed by Rex, which Rex no longer finds; ps reading that process still
+there shows it runs, a registry entry stat fails on otherwise tells nothing, ps and the rex-agents listing get only
+what is left of that window, and a sign read after it says nothing; with weak, unknown or no evidence, the human gets
+one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then
+its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it
+to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose
+SessionStart hook, in the same conversation, gets it again (claim.resumed), or for the take of a copy's rebind, which is
+offered it, else its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes
+through rex-agents as cos revive --auto resumes one with no pane, so cos closes no pane (one Rex still has once it ended
+stays as it is, and the human gets one pop-up naming it), a chief through
 cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read
 there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch named, once it
 runs on that account and Claude Code there registers it with the conversation moved, pinned, so its screen is read only
@@ -161,10 +162,10 @@ has no Rex session to read it in, so its copy dialog gets no ask. An ask whose l
 lost, retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's
 copy pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
 confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
-one failover: line key, so the second line is never said. A session whose end nothing shows within EXIT_S of its SIGTERM
-is never stopped again for that cap: the human gets one pop-up, and one that ended later is resumed by cos revive --auto
-on the account it hit and moves on its next cap there. Text typed into a capped session's prompt between cos's last read
-of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
+one failover: line key, so the second line is never said. A session whose end no strong evidence shows within EXIT_S of
+its SIGTERM is never stopped again for that cap: the human gets one pop-up, and one that ended later is resumed by cos
+revive --auto on the account it hit and moves on its next cap there. Text typed into a capped session's prompt between
+cos's last read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1307,16 +1308,16 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     ends with this cap, which is not its new account's: acted), and the signal goes only once held() gives no reason
     against it (what its prompt holds, read first, since that read takes time), then only while that process is its
     pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
-    before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: ps reading its pid
-    gone or another process's start, Claude Code's registry entry for its pid gone, or its pane ready (exited: its
-    shell, or a lead's closed by Rex). A ps that cannot be read, or a registry cos cannot look in, tells nothing; ps
-    reading that process still there outweighs the rest, so a registry entry gone or a pane missing from a listing then
-    shows nothing. ps and the rex-agents listing are each given no more time than is left of that window, and a read
-    that answers after it shows nothing. None once one shows it, its conversation then marked as a clean exit's
-    SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this
-    move, as after /exit; its PRs are told nothing, as after an unclean exit (the module docstring says where a wake it
-    holds goes); else move's result, said: True when no signal went, False when none shows it ended (the human popped up: stuck, its cap still
-    recorded, so no pass stops it again for that cap)."""
+    before the signal; no signal drops cap. Its end counts only on strong evidence, read for up to restart.EXIT_S: ps
+    reading its pid gone or another process's start; or, while ps cannot be read, Claude Code's registry entry for its
+    pid absent (its stat raising FileNotFoundError: any other error tells nothing) and its pane ready too (exited: its
+    shell, or a lead's closed by Rex). ps reading that process still there shows it runs. ps and the rex-agents
+    listing are each given no more time than is left of that window, and a read that answers after it shows nothing.
+    None once that evidence shows, its conversation only then marked as a clean exit's SessionEnd hook marks it
+    (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit; its
+    PRs are told nothing, as after an unclean exit (the module docstring says where a wake it holds goes); else move's
+    result, said: True when no signal went, False when no strong evidence shows it ended (nothing marked, copied or
+    resumed, the human popped up: stuck, its cap still recorded, so no pass stops it again for that cap)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1333,28 +1334,23 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         save()
         say(f"waits: no SIGTERM went: {why}")
         return True
-    own = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
+    own = home(s["account"]) / "sessions" / f"{pid}.json"
     end = restart.now() + restart.EXIT_S
     left = lambda: max(0.0, end - restart.now())
 
-    def ended():  # what shows it ended: ps ("ps"), its own registry entry gone ("own") or its pane alone ("pane")
+    def ended():  # whether strong evidence shows it ended: ps, or, ps unread, its registry entry absent and its pane
         ps = identities.lstart(pid, timeout=left())
-        if ps == start:  # it runs, whatever else shows
-            return None
         if ps is not None:
-            return "ps"
+            return ps != start
         try:
-            if not own.exists():
-                return "own"
-        except OSError:  # an entry cos cannot look up shows nothing; its pane still may
-            pass
-        return "pane" if exited(s, left()) else None
+            own.stat()
+        except FileNotFoundError:
+            return exited(s, left())
+        except OSError:  # an entry cos cannot look up tells nothing
+            return False
+        return False
 
-    def by_end():  # what ended() shows, unless it answers after end: then nothing
-        how = ended()
-        return how if restart.now() <= end else None
-    how = restart.until(by_end, restart.EXIT_S)
-    if not how:
+    if not restart.until(lambda: ended() and restart.now() <= end, restart.EXIT_S):  # a late answer shows nothing
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
         say(f"failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM")
         return False

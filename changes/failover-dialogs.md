@@ -16,7 +16,14 @@ is still empty,
 and then that process is its pane's foreground,
 still the one found,
 and registered idle with the conversation cos found,
-and once its end shows within 30 s as an `/exit`'s did (`ps` reading its pid gone, its registry entry gone, or its pane on its shell or closed by Rex, which Rex itself no longer finds) marks its conversation as a clean exit's hook does,
+and once strong evidence shows its end within 30 s (`ps` reading its pid gone,
+or,
+`ps` unread,
+its registry entry absent,
+its `stat` raising `FileNotFoundError`,
+and its pane on its shell or closed by Rex,
+which Rex itself no longer finds,
+together) only then marks its conversation as a clean exit's hook does,
 so `cos revive --auto` leaves it to the move,
 and tells its PRs nothing,
 as after an unclean exit,
@@ -25,11 +32,13 @@ whose `SessionStart` hook gets it again in the same conversation,
 or for a copy's take,
 which is offered it,
 else its acknowledgement timeout hands it on;
-a `ps` or registry that cannot be read says nothing,
-`ps` reading its process still there outweighs every other sign,
+a registry entry gone alone or a pane alone is weak evidence,
+and a registry entry `stat` fails on otherwise is unknown,
+`ps` reading its process still there shows it runs,
 `ps` and the `rex-agents` listing get only what is left of the 30 s,
 a sign read later counts for nothing,
-and with nothing showing its end the human gets one pop-up,
+and with weak,
+unknown or no evidence of its end the human gets one pop-up,
 nothing moves and its cap stays recorded;
 cos closes no pane: a lead resumes as `cos revive --auto` resumes one with no pane, and a pane Rex still has once its process ended stays as it is, with one pop-up naming it;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
@@ -192,6 +201,6 @@ a chief the human brings up by hand after Rex refused its `rex new` is not adopt
 an ask whose committed reply was lost, retried once its task names another PR, names the first PR while the human's copy pop-up names the later one;
 a copy of a session whose cap record has no uuid, or one that is no string, is never confirmed and stays pending until its day's pop-up;
 two moves of one session on cap records with no uuid share one `failover:` line;
-a session nothing shows ended within 30 s of its SIGTERM is never signalled again for that cap, the human getting one pop-up, and one that ended later resumes on the account it hit and moves on its next cap there;
+a session no strong evidence shows ended within 30 s of its SIGTERM is never signalled again for that cap, the human getting one pop-up, and one that ended later resumes on the account it hit and moves on its next cap there;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 and a dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of their `/exit` or reopen line, as on main.

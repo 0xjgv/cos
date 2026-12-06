@@ -99,20 +99,9 @@ the pass saying it cannot list the conversations there,
 naming that directory,
 and it moves once that directory can be listed;
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
-a SIGTERM's end shows,
-as `/exit`'s did,
-by its registry entry gone (ps unread, its pane open with no shell),
-by its pane (ps unread, its registry entry left, Rex closing its pane) or by ps reading its pid gone (its registry entry left, its pane open),
-and each of those three leads moves on that pass with its end mark;
-a fourth,
-which outlives its SIGTERM while ps reads nothing for it,
-is not moved: no end mark,
-no resume,
-one pop-up naming it,
-the pass saying nothing shows it exited,
-its cap kept in `failover.json` and no stop record there,
-`--dry-run` then predicts no move for it,
-and the next pass sends it nothing;
+a SIGTERM's end shows by ps reading its pid gone (its registry entry left, Rex closing its pane), or, ps unread, by its registry entry gone and Rex closing its pane together, and each of those two leads moves on that pass with its end mark;
+three more, ps unread once signalled, are not moved: one whose registry entry goes while its pane stays open with no shell, one whose pane Rex closes while its registry entry stays, and one whose registry entry goes while its process runs on in its pane;
+each gets no end mark, no copy, no resume, one pop-up naming it, the pass saying nothing shows it exited, its cap kept in `failover.json` and nothing pending there, `--dry-run` then predicts no move for the one still running, and the next pass sends it nothing;
 ps reading a lead's process after its SIGTERM outweighs every other sign: one whose next turn starts with a draft in its prompt while one listing misses its pane,
 one whose registry entry goes,
 and one ps reads nothing for whose pane one listing misses while Rex still has it,
@@ -122,8 +111,23 @@ no pane closed,
 and no resume,
 a pop-up each,
 the pass saying nothing shows it exited;
-a lead whose registry cos can no longer look in once its SIGTERM went (its sessions directory unsearchable), ps unread, is moved on its pane alone, which Rex closed: the pass goes on, its end mark written;
-an end whose only read, Rex's look for a lead's closed pane, answers 40 s after its SIGTERM shows nothing: no end mark, no pane closed, no resume, the pass saying nothing shows it exited, and ps and the `rex-agents` listing read in that window are each given only the time left of it;
+a lead whose registry entry cos can no longer look up once its SIGTERM went,
+ps unread and its pane closed by Rex,
+is not moved: neither one whose sessions directory turns unsearchable nor one whose entry turns into a link to itself,
+which `Path.exists()` would read as no file,
+gets an end mark,
+a copy or a resume,
+and each gets a pop-up,
+the pass saying nothing shows it exited;
+an end whose last read,
+Rex's look for a lead's closed pane,
+ps unread and its registry entry gone,
+answers 40 s after its SIGTERM,
+shows nothing: no end mark,
+no pane closed,
+no resume,
+the pass saying nothing shows it exited,
+and ps and the `rex-agents` listing read in that window are each given only the time left of it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended tells its PRs nothing, as after an unclean exit, whether its resume succeeds or fails: no `PR.session` goes, though each lists it as an active subscriber, so a wake it holds waits for its resume, and its end mark is written all the same;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
@@ -391,5 +395,5 @@ One whose fresh asker never records itself, records itself on the default accoun
 One another asker replaced after the pass found it, the same pid with another start and conversation in `asker.json`, gets no signal, records no move and opens nothing, the pass saying `asker.json` no longer records the asker it found.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
-One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on that pass, its registry entry gone, with one signal and no stop record.
+One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on that pass, its registry entry gone and its pane on its shell, with one signal and no stop record.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.
