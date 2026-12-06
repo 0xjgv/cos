@@ -32,7 +32,7 @@ from .ledger.cli import main as ledger_main
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "verify": "verify.py",
            "evidence": "cos-evidence", "revive": "revive.py",
-           "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
+           "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py",
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
@@ -277,8 +277,8 @@ HELP = (
             "`cos doctor` prints it with the install path")),
     )),
     ("RUN", (
-        ("chief", "[--harness claude|codex|agy] [<harness args>]", "open a chief of staff session on this repo's ledger",
-         "w", ("chief [--harness claude|codex|agy] [<harness args>]",), (
+        ("chief", "[<claude args>]", "open a chief of staff session on this repo's ledger",
+         "w", ("chief [<claude args>]",), (
             "run it in the repo: it sets LEDGER_DIR (~/.local/state/cos/cos-<repo dir> when unset), LEDGER_AS=driver "
             "and COS_ROLE=chief for its session",
             "one chief per ledger: <ledger>/chief.json records the chief's processes (pid and start time), "
@@ -286,25 +286,21 @@ HELP = (
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
-            "with no conversation named, the ledger's last Claude Code or Codex chief is resumed once it has exited, "
-            "cleanly or not, on the Claude account it ran on, saying so when that is not the caller's; `--fresh` "
-            "starts a new conversation instead; an agy chief starts anew",
+            "with no conversation named, the ledger's last chief is resumed once it has exited, cleanly or not, on "
+            "the Claude account it ran on, saying so when that is not the caller's; `--fresh` starts a new "
+            "conversation instead; a chief.json from a Codex or agy chief is never resumed",
             "the chief's SessionStart hook keeps chief.json's conversation current after a /clear or /resume; a "
             "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
-            "two chiefs per repo, one per harness: when a chief on another harness recorded cos-<repo dir> first, "
-            "this one takes cos-<repo dir>.<harness> (README's Two chiefs for one repo)",
-            "arguments go to claude: `cos chief --resume <id>` reopens a chief",
-            "`--harness agy` (first, before agy's own arguments) runs it on Antigravity CLI (experimental): agy with "
-            "the chief's terms as its cos-chief agent, skipping permissions as agx does; `--harness codex` runs it "
-            "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
+            "when a Codex or agy chief recorded cos-<repo dir> first, the chief takes cos-<repo dir>.claude "
+            "(README's Two chiefs for one repo)",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief; `--harness` first is refused",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
             "in Rex it opens `cos asker` on the chief's right, a third of its tab, unless the ledger's asker runs; a "
             "pane Rex cannot open costs a warning, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
-            "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
-            "autoMemoryDirectory, a Codex or agy chief in its prompt, with the format and MEMORY.md as it stands",
+            "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
             "chiefs alone write it: a lead reads it at the end of its terms and sends a lesson as a `lesson:` line, "
             "which its chief promotes into it")),
         ("memory", "migrate [--config <dir>]...", "fold each Claude Code account's memory of this repo into the chiefs' "
@@ -705,12 +701,6 @@ HELP = (
             "no timeout; the chief never asks and never waits on you (README's The asker)",
             "`--wait`, run by the asker itself, blocks until a decision waits that it has not asked, then prints its "
             "question; it stats events.jsonl every 2 s and reads Restate at most once a minute, with no model turn")),
-        ("doorbell", "<ledger> <agy pid> <Rex block> [<Rex session>]", "ring an idle agy chief when Reason holds its mail",
-         "w", ("doorbell <ledger> <agy pid> <Rex block>",), (
-            "started by `cos chief --harness agy` in Rex, not a command to type; it exits with the chief",
-            "Reason hands an agy session its mail only at its next turn: this types one line into the chief's empty "
-            "prompt while it is idle, checked again before Enter, and Reason's hook delivers the mail with that turn",
-            "logs each ring to <ledger>/agy/doorbell.log")),
     )),
     ("FINISH", (
         ("check", "[<task>]", "run a lead's check at its worktree's HEAD and log it", "wL", ("check [<task>]",), (

@@ -1,6 +1,5 @@
 """A repo's chief memory: one folder under the state root that every chief of the repo shares, on any Claude Code
-account (its autoMemoryDirectory) and any harness (Codex and agy through their prompt, as neither keeps memory per
-repo). Chiefs alone write it; a lead reads it in its terms."""
+account (its autoMemoryDirectory). Chiefs alone write it; a lead reads it in its terms."""
 import filecmp
 import itertools
 import os
@@ -9,7 +8,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from .bin.profiles import main_checkout, memory_index, repo_memory
+from .bin.profiles import main_checkout, repo_memory
 
 
 def folder(root):
@@ -17,33 +16,6 @@ def folder(root):
     path = repo_memory(root)
     path.mkdir(parents=True, exist_ok=True)
     return path
-
-
-def context(folder):
-    """The memory section of a Codex or agy chief's prompt, as Claude Code's own memory gives a Claude chief: the
-    folder, how a memory is kept there, and MEMORY.md as it is now."""
-    index = memory_index(folder)  # its first 200 lines: the prompt rides Codex's argv
-    return "\n".join((
-        "## Memory",
-        "",
-        f"Your memory is `{folder}`. Every chief of this repo shares it, on any account and harness.",
-        "Keep one memory per file, its frontmatter first:",
-        "",
-        "```",
-        "---",
-        "name: <short-kebab-case-slug>",
-        "description: <one-line summary, used to decide relevance in future conversations, so be specific>",
-        "metadata:",
-        "  type: <user, feedback, project or reference>",
-        "---",
-        "```",
-        "",
-        "Give each file one line in MEMORY.md, under ~150 characters, `- [Title](file.md) — one-line hook`, added by "
-        "appending (`>>`), never by rewriting MEMORY.md: another chief may be adding its own. Read a memory's file when "
-        "its line bears on the work.",
-        "",
-        f"MEMORY.md now:\n\n{index}" if index else "MEMORY.md is empty.",
-    ))
 
 
 def configs():

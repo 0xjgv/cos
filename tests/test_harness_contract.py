@@ -1,5 +1,6 @@
-"""The harness contract: what a chief and a lead must get on each harness cos supports, run over identities.HARNESSES
-against stub CLIs and the hook payloads each harness really sent (tests/fixtures/hooks/<kind>/)."""
+"""The harness contract: what a session's hooks must do on each harness cos supports, run over identities.HARNESSES
+against the hook payloads each harness really sent (tests/fixtures/hooks/<kind>/), and what the chief gets from
+`cos chief` on Claude Code, against a stub claude."""
 import contextlib
 import http.server
 import io
@@ -7,7 +8,6 @@ import json
 import os
 import re
 import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,9 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "cos" / "bin"))
 sys.path.insert(0, str(ROOT))
 import claim  # noqa: E402
-import doorbell  # noqa: E402
 import identities  # noqa: E402
-from cos import chief  # noqa: E402
 from cos.ledger import cli as ledger_cli  # noqa: E402
 
 CLI = [sys.executable, "-m", "cos.cli"]
@@ -31,12 +29,8 @@ FIXTURES = ROOT / "tests" / "fixtures" / "hooks"
 IDENTITY = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
             "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION")
 ROLE = ("LEDGER_DIR", "LEDGER_AS", "COS_ROLE")
-# The events whose hooks cos itself passes to a chief, per harness: all it reads, but agy has no SessionEnd and no
-# UserPromptSubmit, whose part its PreInvocation plays, and only Claude Code's chief gets PreCompact.
-CHIEF_EVENTS = {"claude-code": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd",
-                                "PreCompact"},
-                "codex": {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"},
-                "antigravity": {"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop"}}
+# The events whose hooks cos itself passes to the chief: all it reads, PreCompact too.
+CHIEF_EVENTS = {"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd", "PreCompact"}
 # The event each harness sends per human prompt, and its turn key there (tests/fixtures/hooks/<kind>/<event>.json).
 PROMPT_EVENT = {"claude-code": ("UserPromptSubmit", "7af6f4bb-d933-4fbe-9518-e9396271c6cf"),
                 "codex": ("UserPromptSubmit", "01a23266-3f88-7a61-bf45-3a1f19fe4782"),
@@ -100,19 +94,17 @@ class Contract(unittest.TestCase):
 
     # Launch
 
-    def launch(self, kind, extra=()):
-        """cos chief --harness <cli> run against a stub of that CLI, from a shell that carries another session's
-        identity: (the stub's argv, its env, the ledger)."""
-        cli = identities.HARNESSES[kind]["cli"]
-        report = self.root / f"{cli}.json"
-        self.script(cli, f"#!{sys.executable}\nimport json, os, sys\n"
-                         f"open({str(report)!r}, 'w').write(json.dumps([sys.argv[1:], dict(os.environ)]))\n")
-        ledger = self.root / f"ledger-{cli}"
+    def launch(self):
+        """cos chief run against a stub claude, from a shell that carries another session's identity: (the stub's
+        argv, its env, the ledger)."""
+        report = self.root / "claude.json"
+        self.script("claude", f"#!{sys.executable}\nimport json, os, sys\n"
+                              f"open({str(report)!r}, 'w').write(json.dumps([sys.argv[1:], dict(os.environ)]))\n")
+        ledger = self.root / "ledger-claude"
         env = dict(self.env, LEDGER_DIR=str(ledger), CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer",
                    CODEX_THREAD_ID="outer", ANTIGRAVITY_CONVERSATION_ID="outer", REASON_NETWORK_AGENT="x",
                    REASON_NETWORK_SESSION="outer")
-        done = subprocess.run([*CLI, "chief", "--harness", cli, *extra], cwd=self.root, env=env, capture_output=True,
-                              text=True, timeout=60)
+        done = subprocess.run([*CLI, "chief"], cwd=self.root, env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         argv, got = json.loads(report.read_text())
         return argv, got, ledger.resolve()
@@ -120,145 +112,47 @@ class Contract(unittest.TestCase):
     def value(self, argv, flag):
         return [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == flag]
 
-    def codex_config(self, argv):
-        return dict(a.split("=", 1) for a in self.value(argv, "-c"))
-
-    def terms(self, kind, argv, ledger):
-        if kind == "claude-code":
-            return "\n".join(self.value(argv, "--append-system-prompt"))
-        if kind == "codex":
-            return json.loads(self.codex_config(argv)["developer_instructions"])
-        return (ledger / "agy" / ".agents" / "agents" / "cos-chief.md").read_text()
-
-    def hooks(self, kind, argv, ledger):
+    def hooks(self, argv):
         """{event: [the commands cos passed for it]}."""
-        if kind == "claude-code":
-            given = json.loads(self.value(argv, "--settings")[-1]).get("hooks") or {}
-        elif kind == "codex":
-            given = {k[len("hooks."):]: self.toml_hooks(v) for k, v in self.codex_config(argv).items()
-                     if k.startswith("hooks.")}
-        else:
-            plugin = ledger / "agy" / ".agents" / "plugins" / "cos-chief" / "hooks.json"
-            given = json.loads(plugin.read_text())["cos"]
+        given = json.loads(self.value(argv, "--settings")[-1]).get("hooks") or {}
         return {e: [h["command"] for g in groups for h in g.get("hooks", [g])] for e, groups in given.items()}
 
-    def toml_hooks(self, value):
-        # The inline TOML cos writes: [{matcher="*",hooks=[{type="command",command="...",timeout=10}]}].
-        return [{"hooks": [{"command": json.loads(c)} for c in re.findall(r'command=("(?:[^"\\]|\\.)*")', value)]}]
+    def test_the_chief_gets_its_terms_after_its_preface(self):
+        argv, _, _ = self.launch()
+        terms = "\n".join(self.value(argv, "--append-system-prompt"))
+        self.assertIn("# Chief of staff", terms)
+        preface = (ROOT / "cos" / "agents" / "harness" / "claude-code.md").read_text().strip()
+        self.assertIn(preface, terms)
+        self.assertLess(terms.index(preface), terms.index("# Chief of staff"))
 
-    def test_a_chief_gets_its_terms_and_preface_in_its_harness_form(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                argv, _, ledger = self.launch(kind)
-                terms = self.terms(kind, argv, ledger)
-                self.assertIn("# Chief of staff", terms)
-                preface = (ROOT / "cos" / "agents" / "harness" / f"{kind}.md").read_text().strip()
-                self.assertIn(preface, terms)
-                self.assertLess(terms.index(preface), terms.index("# Chief of staff"))
+    def test_the_chief_runs_at_the_highest_effort_and_low_verbosity_set_per_session(self):
+        argv, _, _ = self.launch()
+        self.assertEqual(self.value(argv, "--effort"), ["xhigh"])
+        self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["outputStyle"], "Concise")
+        self.assertEqual(sorted(p.name for p in self.home.iterdir()), [], "a launch writes nothing under HOME")
 
-    def test_a_chief_runs_at_the_highest_effort_and_low_verbosity_set_per_session(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                argv, _, ledger = self.launch(kind)
-                if kind == "claude-code":
-                    self.assertEqual(self.value(argv, "--effort"), ["xhigh"])
-                    self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["outputStyle"], "Concise")
-                elif kind == "codex":
-                    config = self.codex_config(argv)
-                    self.assertEqual((config["model_reasoning_effort"], config["model_verbosity"]),
-                                     ('"xhigh"', '"low"'))
-                    self.assertEqual(self.value(argv, "-m"), ["gpt-6.2-astra"])
-                else:
-                    self.assertEqual(self.value(argv, "--model"), ["gemini-4-neon-xhigh"])
-                    self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["verbosity"], "low")
-                self.assertEqual(sorted(p.name for p in self.home.iterdir()), [],
-                                 "a launch writes nothing under HOME (.claude, .codex, .gemini)")
+    def test_the_chief_skips_permission_prompts(self):
+        argv, _, _ = self.launch()
+        self.assertIn("--dangerously-skip-permissions", argv)
 
-    def test_a_chief_skips_permission_prompts(self):
-        flag = {"claude-code": "--dangerously-skip-permissions", "codex": "--dangerously-bypass-approvals-and-sandbox",
-                "antigravity": "--dangerously-skip-permissions"}
-        for kind in self.kinds():
-            with self.subTest(kind):
-                argv, _, _ = self.launch(kind)
-                self.assertIn(flag[kind], argv)
-                if kind == "codex":
-                    # Trusted for this session only: no trust dialog, nothing written to ~/.codex/config.toml.
-                    self.assertEqual(self.codex_config(argv)["projects"], f'{{"{self.root}"={{trust_level="trusted"}}}}')
+    def test_the_chief_runs_cos_claim_hook_on_every_event_cos_passes(self):
+        argv, _, _ = self.launch()
+        want = {e: ["cos claim-hook --harness claude-code || true"] for e in CHIEF_EVENTS}
+        # The chief's terms reload: /restart and /compact keep the terms it launched with.
+        want["SessionStart"].append("cos terms --hook || true")
+        self.assertEqual(self.hooks(argv), want)
 
-    def test_a_chief_runs_cos_claim_hook_for_its_harness_on_every_event_cos_passes(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                argv, env, ledger = self.launch(kind)
-                hooks = self.hooks(kind, argv, ledger)
-                self.assertEqual(set(hooks), CHIEF_EVENTS[kind])
-                # Codex's hook shell is zsh, whose startup files may reorder PATH: its hook names the launch's.
-                pin = f"PATH={shlex.quote(env['PATH'])} " if kind == "codex" else ""
-                command = f"{pin}cos claim-hook --harness {kind} || true"
-                want = {e: [command] for e in CHIEF_EVENTS[kind]}
-                # A Claude Code chief's terms reload: /restart and /compact keep the terms it launched with.
-                if kind == "claude-code":
-                    want["SessionStart"].append("cos terms --hook || true")
-                self.assertEqual(hooks, want)
-                if kind == "codex":
-                    self.assertIn("--dangerously-bypass-hook-trust", argv)
+    def test_the_chief_drops_the_identity_it_inherited(self):
+        _, env, ledger = self.launch()
+        self.assertEqual({k: env.get(k) for k in IDENTITY}, dict.fromkeys(IDENTITY))
+        self.assertEqual({k: env.get(k) for k in ROLE},
+                         {"LEDGER_DIR": str(ledger), "LEDGER_AS": "driver", "COS_ROLE": "chief"})
 
-    def test_a_codex_hook_runs_the_cos_on_its_chiefs_path_whatever_the_shell_startup_files_put_first(self):
-        # Codex runs a hook with zsh -c, which reads ~/.zshenv first (measured, codex-cli 0.172.0); bash -c reads
-        # BASH_ENV the same way, so this runs where zsh is missing too.
-        argv, env, ledger = self.launch("codex")
-        command = self.hooks("codex", argv, ledger)["Stop"][0]
-        self.script("cos", "#!/bin/sh\necho launched\n")
-        decoy = self.root / "decoy"
-        decoy.mkdir()
-        (decoy / "cos").write_text("#!/bin/sh\necho decoy\n")
-        (decoy / "cos").chmod(0o755)
-        startup = self.root / "zdotdir"
-        startup.mkdir()
-        (startup / ".zshenv").write_text(f"export PATH={shlex.quote(str(decoy))}:$PATH\n")
-        shells = [("bash", {"BASH_ENV": str(startup / ".zshenv")})] + \
-            ([("zsh", {"ZDOTDIR": str(startup)})] if shutil.which("zsh") else [])
-        for shell, startup_env in shells:
-            with self.subTest(shell):
-                done = subprocess.run([shell, "-c", command], env=dict(env, **startup_env), input="",
-                                      capture_output=True, text=True, timeout=30)
-                self.assertEqual(done.stdout, "launched\n", done.stderr)
-
-    def test_a_chief_drops_the_identity_it_inherited_and_its_tool_shells_see_the_ledger(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                argv, env, ledger = self.launch(kind)
-                self.assertEqual({k: env.get(k) for k in IDENTITY}, dict.fromkeys(IDENTITY))
-                want = {"LEDGER_DIR": str(ledger), "LEDGER_AS": "driver", "COS_ROLE": "chief"}
-                self.assertEqual({k: env.get(k) for k in ROLE}, want)
-                if kind == "codex":
-                    # Codex hands its tool shells only the core variables under inherit = "core".
-                    config = self.codex_config(argv)
-                    self.assertEqual({k: json.loads(config[f"shell_environment_policy.set.{k}"]) for k in ROLE}, want)
-
-    def test_a_codex_chief_keeps_the_callers_model_and_flags_and_resumes_as_codex_does(self):
-        # codex refuses an option given twice, and resumes with a subcommand, a bare one opening its picker.
-        for extra, head, model in ((["-m", "gpt-x"], [], ["-m", "gpt-x"]),
-                                   (["--resume", "t-1"], ["resume", "t-1"], ["-m", "gpt-6.2-astra"]),
-                                   (["--resume=t-2"], ["resume", "t-2"], ["-m", "gpt-6.2-astra"]),
-                                   (["--resume"], ["resume"], ["-m", "gpt-6.2-astra"])):
-            with self.subTest(extra):
-                argv, _, _ = self.launch("codex", extra)
-                self.assertEqual(argv[:len(head)], head)
-                self.assertEqual([a for i, a in enumerate(argv) if a in ("-m", "--resume")
-                                  or i and argv[i - 1] == "-m"], model)
-                self.assertEqual(argv.count("--dangerously-bypass-approvals-and-sandbox"), 1)
-        argv, _, _ = self.launch("codex", ["--dangerously-bypass-approvals-and-sandbox"])
-        self.assertEqual(argv.count("--dangerously-bypass-approvals-and-sandbox"), 1)
-
-    def test_a_chief_is_recorded_with_its_harness(self):
-        for kind in self.kinds():
-            with self.subTest(kind):
-                _, _, ledger = self.launch(kind)
-                rec = json.loads((ledger / "chief.json").read_text())
-                cli = identities.HARNESSES[kind]["cli"]
-                self.assertEqual(rec.get("harness", "claude"), cli)
-                # A harness that takes a conversation id at launch is recorded with it; the others by SessionStart.
-                self.assertEqual(bool(rec["conv"]), identities.HARNESSES[kind]["preset_id"])
+    def test_the_chief_is_recorded_with_the_conversation_it_launched_as(self):
+        _, _, ledger = self.launch()
+        rec = json.loads((ledger / "chief.json").read_text())
+        self.assertNotIn("harness", rec)
+        self.assertTrue(rec["conv"])
 
     # Hooks
 
@@ -449,8 +343,8 @@ class Contract(unittest.TestCase):
             "</reason-message>\nFrom p's agent.",
             # Codex exec and agy's TUI send /compact as the prompt (captured); /clear and a command tag likewise.
             "/compact", "/compact keep the queue", "/clear", "<command-name>/compact</command-name>",
-            # The lines cos types into a chief: the doorbell's and a resumed agy chief's first.
-            doorbell.LINE, chief.AGY_RESUMED, "  \n ")
+            # A line cos types into a chief: a reopen's first prompt.
+            "cos: restarted onto 2.1.400.", "  \n ")
         for kind in self.kinds():
             with self.subTest(kind):
                 ledger, env = self.chief_env(kind)
@@ -497,7 +391,7 @@ class Contract(unittest.TestCase):
             text = (ROOT / "cos" / "agents" / name).read_text()
             found = [(n, m.group()) for n, line in enumerate(text.splitlines(), 1) for m in HARNESS_WORDS.finditer(line)]
             self.assertEqual(found, [], f"{name} names a harness outside its preface")
-        for kind in self.kinds():
+        for kind in ("claude-code", "codex"):  # the harnesses a chief or a lead runs on
             self.assertTrue((ROOT / "cos" / "agents" / "harness" / f"{kind}.md").read_text().strip(), kind)
 
     def test_the_chief_files_each_promise_as_a_request_with_commands_the_ledger_takes(self):

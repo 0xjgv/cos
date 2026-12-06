@@ -35,8 +35,8 @@ END_S = 0.8
 STOP_S = 5
 PROMPT_S = 3
 # Prompts no human typed, told apart by their text since no payload field does: Claude Code's background-task and
-# Reason wakes, compaction and clearing, and the lines cos types into a chief itself (the doorbell's, a resumed agy
-# chief's first), which all start "cos: ".
+# Reason wakes, compaction and clearing, and the lines cos types into a chief itself (a reopen's first prompt), which
+# all start "cos: ".
 MACHINE = ("<task-notification>", "<reason-message", "<command-name>/compact", "<command-name>/clear", "cos: ")
 CONTROL = ("/compact", "/clear")
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")

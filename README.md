@@ -96,7 +96,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 
 | Command | What it does |
 |---|---|
-| `cos chief [--harness claude\|codex\|agy]` | Opens a chief of staff session on this repo's ledger |
+| `cos chief` | Opens a chief of staff session on this repo's ledger |
 | `cos memory migrate` | Folds each Claude Code account's memory of this repo into the chiefs' shared folder |
 | `cos watch <PR url> [--take]` | Has Restate wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
@@ -143,88 +143,40 @@ A chief runs leads in parallel only on disjoint files or in separate repos, and 
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 Closing a whole Rex session closes the worker panes it contains.
 
-### An agy chief
-
-`cos chief --harness agy` runs the chief on Antigravity CLI instead of Claude Code; it is experimental, and leads stay on Claude Code or Codex.
-A `--harness agy:…` (or `antigravity:…`) refuses in `cos start`, `cos profile` and a teammate's profile: cos launches agy only as a chief, and rex-agents cannot launch, resume or revive it, since it takes only `claude-*` and `gpt-*` models.
-It is what `agx` runs, `agy --dangerously-skip-permissions`, started with the chief's terms: `agy --add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions --settings '{"verbosity": "low"}' [<agy args>]`, never through `agx` or `ses`.
-`agx` gets its xhigh effort and low verbosity from the user's `~/.gemini/antigravity-cli/settings.json`; the chief sets both per session (the model names the effort), and merges `verbosity` into a `--settings` object the caller passes, whose own keys win.
-Each launch rewrites `<ledger>/agy/.agents`: the `cos-chief` agent, whose body is `cos/agents/cos.md` after its preface, `cos/agents/harness/antigravity.md`, and the `cos-chief` plugin, so nothing under `~/.gemini` changes.
-The plugin runs `cos claim-hook --harness antigravity` on `SessionStart` (the chief's conversation into `chief.json`, since agy takes no `--session-id`),
-on `run_command`'s `PreToolUse` (it denies `gh pr merge` and the production deploys, "the human merges: cos queue …", and pattern kills, since under `--dangerously-skip-permissions` agy runs a command a hook only asks about) and `PostToolUse` (the push subscription),
-on `PreInvocation` (a turn's first call, invocation 0, files your prompt as a request, as `UserPromptSubmit` does on Claude Code and Codex),
-and on `Stop` (the WAKE gate).
-Reason Network's MCP server and its four antigravity hooks come from Reason itself: each launch runs `reason-network setup --no-service` under a temporary HOME and copies what it writes, unless `~/.gemini/config/mcp_config.json` already runs `reason-network`.
-agy runs a shell command in its first workspace folder in path order,
-the `cwd` its hooks get,
-and `<ledger>/agy` sorts before most repositories (`~/.local/state/cos` before `~/Code`),
-so the chief's commands start in that folder,
-not where `cos chief` ran: its preface says to `cd` into the repository for `git` and `gh`,
-and `cos claim-hook` resolves a push from that `cwd`,
-through any `cd` or `-C`,
-as the command ran.
-agy hands its tool shells the environment it inherited, so the launch drops every other harness's conversation id; the chief's own is `ANTIGRAVITY_CONVERSATION_ID`, and its tasks' `owner` reads `antigravity:<id>`.
-`cos chief --harness agy --resume <id>` (or `--conversation <id>`) reopens one; `chief.json` records `harness: agy`.
-Its leads belong to it in rex-agents (`driver: antigravity:<id>`, `rex-agents answer` and the permission relay) from rex-agents b89fd4a (#12) on; an older rex-agents gives them to the human, so `cos close` cannot match them.
-Reason hands an Antigravity CLI session its mail (a lead's `DONE:`, a WAKE, a relayed permission prompt) only at its next turn,
-so in Rex the launch starts `cos doorbell` beside agy: every 3 s it asks this machine's Reason whether the chief is idle with unread mail,
-and types `cos: you have mail.` into its prompt,
-only when the prompt is empty,
-checked again before Enter (`restart.type_command`, with Esc and `i` first and Esc before Enter when agy's `editorMode` is `vim`, as the launch's `--settings` or else the user's settings.json says);
-Reason's hook then delivers the mail with that turn.
-It rings again after 60 s while the mail stays unread or a ring found a draft in the prompt, logs to `<ledger>/agy/doorbell.log` and exits with agy.
-Once Reason lists the chief's conversation it does what Claude Code's `SessionStart` resume hook does, which agy has no event for: the PRs the chief watches name its new pane, and a WAKE that came while it was closed reaches it as Reason mail.
-It is a shortcut until Reason pushes to Antigravity CLI sessions, which would retire it; outside Rex nothing rings, and mail waits for the human's next prompt.
-Known gaps: agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chief, and an exited agy chief stays an active subscriber of the PRs it watched until a wake finds its pane gone;
-a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`;
-the guard fails open: when `cos claim-hook` cannot run at all, agy runs the command, since a guard that failed closed would block every shell command;
-the chief's terms forbid merging either way.
-
 ### Harnesses
 
-A chief runs on Claude Code (the default), Codex or agy, and a lead on Claude Code or Codex, under one contract: the same terms, the same hooks and the same guard.
-`cos/bin/identities.py`'s `HARNESSES` holds one record per harness (its conversation variable, its command, whether cos names a new conversation at launch, its Stop reply and its clean-exit rule),
-and `tests/test_harness_contract.py` runs the contract over it against stub CLIs and the hook payloads each harness really sent (`tests/fixtures/hooks/<kind>/`).
+A chief runs on Claude Code, and a lead on Claude Code or Codex, under one contract: the same terms, the same hooks and the same guard.
+`cos/bin/identities.py`'s `HARNESSES` holds one record per harness cos's hooks read,
+agy's included (its conversation variable, its command, whether cos names a new conversation at launch, its Stop reply and its clean-exit rule),
+and `tests/test_harness_contract.py` runs the hooks' contract over it against the hook payloads each harness really sent (`tests/fixtures/hooks/<kind>/`),
+and the chief's launch against a stub `claude`.
 
 | | Claude Code | Codex | agy |
 |---|---|---|---|
-| `cos chief --harness` | `claude` (the default) | `codex` | `agy` |
-| Terms | `--append-system-prompt` | `-c developer_instructions=…` | the `cos-chief` agent |
-| Model, effort, verbosity | `opus`, `--effort xhigh`, the `Concise` output style | `gpt-6.2-astra`, `model_reasoning_effort="xhigh"`, `model_verbosity="low"` | `gemini-4-neon-xhigh`, `verbosity: low` |
-| Permission prompts | `--dangerously-skip-permissions` | `--dangerously-bypass-approvals-and-sandbox` | `--dangerously-skip-permissions` |
-| cos's hooks on a chief | every event, `PreCompact` too, in `--settings` (run twice where the user's settings run them too, which the hook takes) | every event, `-c hooks.<Event>=…` with `--dangerously-bypass-hook-trust` | the `cos-chief` plugin; agy has no `SessionEnd` |
-| The chief's conversation | `--session-id` at launch | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt | its `SessionStart` hook writes it into `chief.json`, at the human's first prompt |
-| Mail while idle | Reason pushes it | Reason pushes it | `cos doorbell` rings |
 | Clean exit (`cos revive`, wake hand-off) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
-Every launch argument is per session: a chief writes nothing under `~/.claude`, `~/.codex` or `~/.gemini`.
-`cos decide` hands the answer to a task-less ask to the live chief of any harness: a Claude Code chief's conversation comes from its session registry, a Codex or agy chief's from `chief.json`.
-Codex and agy fire `SessionStart` at the first prompt,
-not at launch,
-so until the human types,
-a new Codex or agy chief's `chief.json` names no conversation (`conv: null`),
-and Reason has no session for it either: `cos decide` leaves the answer in the chief's inbox,
-where a later run delivers it,
-never to the conversation before it (`previous`);
-the doorbell rings nothing;
-and a second `cos chief` reports the live chief's conversation as unknown.
-Neither harness names it sooner: no flag sets a new conversation's id, and a Codex TUI makes its thread at launch but fires no hook and writes no rollout until the first prompt (measured, codex-cli 0.172.0).
-Each harness gets `cos/agents/cos.md` (a lead `cos/agents/lead.md`) after its preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
-A launch drops every conversation id it inherited, so the session's own is the one its tool shells see; a Codex chief's tool shells also get `LEDGER_*`, `COS_*` and `REX_*` through `shell_environment_policy.set`, since a `shell_environment_policy.inherit = "core"` would drop them.
+`cos chief` runs `claude` on `opus` at `--effort xhigh` with the `Concise` output style,
+the terms in `--append-system-prompt`,
+`--dangerously-skip-permissions`,
+a `--session-id` it names at launch,
+and cos's hooks on every event,
+`PreCompact` too,
+in `--settings` (run twice where the user's settings run them too, which the hook takes).
+Every launch argument is per session: a chief writes nothing under `~/.claude`.
+`cos chief --harness` is refused, whatever its value; a `chief.json` that an earlier cos's Codex or agy chief wrote (`harness: codex` or `agy`) is never resumed, and its ledger stays that chief's ([Two chiefs for one repo](#two-chiefs-for-one-repo)).
+`cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;
+until then `cos decide` leaves the answer in the chief's inbox, where a later run delivers it, never to the conversation before it (`previous`).
+The chief gets `cos/agents/cos.md`, and a lead `cos/agents/lead.md`, after its harness's preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
+A launch drops every conversation id it inherited, so the session's own is the one its tool shells see.
 Every hook cos passes runs `cos claim-hook --harness <kind> || true`, but for a Claude Code chief's or lead's second `SessionStart` hook, `cos terms --hook || true` (see Terms reload);
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
 They drop briefs, the terms, memory notes, board and inbox listings, file contents and the output of any command the chief can run again, and end by naming plain `cos board` and `ledger inbox`.
-In any other session, a lead's included, and on any harness but Claude Code, it prints nothing; a Codex or agy chief gets no `PreCompact` hook.
+In any other session, a lead's included, and on any harness but Claude Code, it prints nothing.
 Claude Code attaches again, after each compaction, up to five files its Read tool opened, so the chief's terms have it read a brief with `cat`, and only when it judges that lead's DONE.
-Codex runs a hook with `zsh -c`,
-which reads `~/.zshenv` first,
-so a `PATH` set there could pick another `cos`: a Codex chief's hook runs `PATH=<the launch's PATH> cos claim-hook --harness codex || true`,
-still `cos` on `PATH`,
-the one `cos chief` ran with,
-and a Codex lead's names the `PATH` `cos start` gives the lead.
+Codex runs a hook with `zsh -c`, which reads `~/.zshenv` first, so a `PATH` set there could pick another `cos`: a Codex lead's hook names the `PATH` `cos start` gives the lead.
 Claude Code and agy run a hook with `sh -c`, which reads no startup file (measured with a decoy `cos` first on a scratch `ZDOTDIR`'s `PATH`).
 The `|| true` makes the guard fail open: a `cos` too old for `--harness` exits 2, which Claude Code and Codex read as a refusal of every shell command (a live Codex worker showed it).
 
@@ -255,7 +207,7 @@ and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`r
 ### The asker
 
 Your decisions come to you in Claude Code's own question dialog (`AskUserQuestion`), on your phone too, and the chief never waits on them.
-In Rex, `cos chief` opens `cos asker` on the chief's right, a third of the tab, labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness; outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
+In Rex, `cos chief` opens `cos asker` on the chief's right, a third of the tab, labelled `cos-asker:<ledger>` and unfocused; outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Haiku with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
 Each of its model calls carries only what its loop uses: its own prompt in place of Claude Code's (`--system-prompt`), and the tools Bash and AskUserQuestion (`--tools`).
 It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so none of their plugins (`--setting-sources ""`), no auto-memory, and not the built-in easel plugin's chart tool.
@@ -330,9 +282,6 @@ The state is one file per asker conversation, `<ledger>/asks/<session id>.json`.
 The hook's `ledger decide` runs inside the asker, so it records only an item that call asked, while its `PostToolUse` records it ([Only the human decides](#only-the-human-decides)).
 A model that forges hook payloads by running `cos claim-hook` itself is not stopped.
 
-`cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
-Codex opens a folder it does not trust on its "Trust this folder?"
-dialog, whose Yes writes the trust into `~/.codex/config.toml`; the chief passes `-c projects={"<repo>"={trust_level="trusted"}}` (the repo and the cwd), as rex-agents does for a Codex worker, so it trusts them for that session only and writes nothing.
 Known gap: `cos audit` reads only Claude Code transcripts, so a Codex or agy session's actions are missing from it until a follow-up adds those parsers.
 
 ### Only the human decides
@@ -411,15 +360,11 @@ A record that cannot be read or names no model resumes as before.
 
 ### Two chiefs for one repo
 
-Two chiefs can run for one repo at once, each on its own ledger.
-With no `LEDGER_DIR`, `cos chief --harness <h>` takes `cos-<repo dir>` unless a chief on another harness recorded it first, live or exited; then it takes `cos-<repo dir>.<h>` (a repo's ledger name never holds a `.`, so it is no other repo's).
-A ledger whose chief this build cannot read (a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record) counts as a Claude chief's.
-So a Claude Code chief and a Codex or agy chief split the work, and a second chief on the same harness is refused, as before.
-The ledger split is what makes this safe,
-not the harness: everything a chief owns lives in its ledger (its `driver` inbox, `chief.json`, board, held starts, auto-close refusals and the human's answers to its `-` asks),
-and what is not per ledger goes by conversation (Owner objects, revive, a close's task lookup).
-Two chiefs on one ledger share all of that: in a scratch race the Claude chief answered the Codex chief's lead once its chief had exited, and a forced second chief joined the first's `chief.json`, so the human's answers to its own asks reach the first.
-Different harnesses is a product rule, the one `cos chief` applies on its own; `LEDGER_DIR=<state>/cos-<repo dir>.<name> cos chief` runs a second chief on the same harness just as safely.
+Two chiefs can run for one repo at once, each on its own ledger: `LEDGER_DIR=<state>/cos-<repo dir>.<name> cos chief` runs a second.
+With no `LEDGER_DIR`, `cos chief` takes `cos-<repo dir>` unless a Codex or agy chief, which an earlier cos opened, recorded it first, live or exited; then it takes `cos-<repo dir>.claude` (a repo's ledger name never holds a `.`, so it is no other repo's), and that ledger stays the other chief's.
+A ledger whose chief this build cannot read (a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record) is the chief's own, and a second chief on one ledger is refused.
+The ledger split is what makes this safe: everything a chief owns lives in its ledger (its `driver` inbox, `chief.json`, board, held starts, auto-close refusals and the human's answers to its `-` asks), and what is not per ledger goes by conversation (Owner objects, revive, a close's task lookup).
+Two chiefs on one ledger share all of that: in a scratch race one chief answered the other's lead once its chief had exited, and a forced second chief joined the first's `chief.json`, so the human's answers to its own asks reach the first.
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
 `cos queue`, its cap and `cos board --all` read every ledger, so the human queue and its cap stay one per machine.
 A branch is one lead's: `cos start` refuses a branch that an open task in any ledger of the repo holds.
@@ -685,9 +630,8 @@ a key a request already has returns that request (`existing: true`) and writes n
 cos files each prompt you type to a chief: `cos claim-hook` runs `ledger request --key <kind>:<conversation>:<turn> -- -` on Claude Code's and Codex's `UserPromptSubmit`, and on agy's `PreInvocation` with `invocationNum` 0, a turn's first model call.
 It passes the prompt on stdin, since a pasted log can pass the argv limit.
 The ledger keeps each prompt verbatim in its `events.jsonl`, so a secret you paste into a chief stays there.
-agy's `PreInvocation` takes no matcher, so an agy chief starts the hook on every model call (about 80 ms each), though only a turn's first files a request.
 Wakes, Reason mail, `/compact`, `/clear` and the lines cos types (they start `cos: `) file nothing, nor does any session but a chief with `LEDGER_DIR`.
-Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`); a Codex or agy chief takes the newest pending request on `cos board`.
+Only Claude Code's hook tells the chief the new ID (`cos: filed req-<n>`).
 The chief files each promise itself, `ledger request --promise`, as the Requests section of `cos/agents/cos.md` says.
 
 A request's children are the tasks linked to it (`ledger set <task> request=<req>`, refused unless `<req>` is a request that is neither done nor dropped: reopen it first) and the inbox items asked on it (`ledger ask <req> "<question>" --to human`).
@@ -1112,8 +1056,7 @@ under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
 It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
 `cos chief` checks `chief.json` under its lock, so the reopened chief never runs beside another: with `COS_CHIEF_REVIVE=1` it is refused even by a live process of its own conversation, which a `cos chief --resume` by hand would join.
 A chief with no lead mail since it died stays down, however long ago that was, unless it died with the machine.
-A Codex chief is left to `cos chief`, which resumes the last chief after any exit; `--auto` does not read its transcript.
-So is a chief whose `chief.json` records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
+A `chief.json` that a Codex or agy chief wrote is left alone, and so is one that records no flags, from a cos before 0.15.0, whose clean exits may be unmarked.
 `cos machine --write --auto-chief-revive off` stops this part alone; `--auto-revive off` stops both.
 A pop-up sent overnight goes unseen until morning: the chief reopened this way is what reaches the leads' messages meanwhile.
 `--auto` also keeps each ledger's asker ([The asker](#the-asker)) beside its chief,
@@ -1221,7 +1164,7 @@ Matching `COS_TERMS`, it prints nothing.
 Otherwise it writes them to `<state root>/.sessions/terms/<digest>.md` (in one step, and only when that file is missing or differs) and adds a short note to the session's context: read that file in full before anything else; it replaces the launch terms, and where they differ the file wins.
 The note names the file rather than holding the terms, since Claude Code saves a hook's context over about 10 KB to a file and shows a 2 KB preview, and a lead's terms run about 36 KB (measured, Claude Code 2.1.334, where a session followed the note after `/restart` and after `/compact`).
 It comes back after each restart or compaction until the session is launched anew; any failure (an unreadable task, a harness that no longer resolves) prints nothing and leaves the launch terms.
-A session launched before this hook, a Codex or agy chief and a Codex lead have no reload: their terms change only with a fresh launch.
+A session launched before this hook and a Codex lead have no reload: their terms change only with a fresh launch.
 
 **Restart on request.** A Claude Code session asks for its own restart with `cos restart-me [--force] ["<note>"]`, run as a tool call, then ends its turn: after `cos update`, say, or once its hooks or plugins changed.
 A restart loads the installed Claude Code binary, plugins, skills, settings files and hook code anew;

@@ -313,10 +313,9 @@ def vt(pane):
     return out if ok else ""
 
 
-def undim(text, grey=False):
+def undim(text):
     """VT capture to plain text without its dim runs (SGR 2): Claude Code draws its placeholder and its suggested
-    next prompt dim on the prompt line, where a plain capture cannot tell them from typed text. grey: grey runs
-    (SGR 38;5;8) go too, as agy draws its placeholder."""
+    next prompt dim on the prompt line, where a plain capture cannot tell them from typed text."""
     out, dim, at = [], False, 0
     for m in re.finditer(r"\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)|\x1b\[([0-?]*)[ -/]*([@-~])", text):
         if not dim:
@@ -328,7 +327,6 @@ def undim(text, grey=False):
             i = 0
             while i < len(codes):
                 if codes[i] in ("38", "48", "58"):  # a color: 5;n or 2;r;g;b follows, no attribute
-                    dim = True if grey and codes[i:i + 3] == ["38", "5", "8"] else dim
                     i += 3 if codes[i + 1:i + 2] == ["5"] else 5
                     continue
                 dim = True if codes[i] == "2" else False if codes[i] in ("", "0", "22") else dim
@@ -342,12 +340,11 @@ def undim(text, grey=False):
     return "".join(out)
 
 
-def prompt(pane, marker=PROMPT, grey=False):
-    """What is typed on the session's prompt, or None when no prompt shows. grey: the prompt row's grey runs go too
-    (agy's placeholder; its rules are grey as well, so they are found first)."""
+def prompt(pane):
+    """What is typed on the session's prompt, or None when no prompt shows."""
     rows = vt(pane).rstrip("\n").split("\n")
-    at = prompt_row([undim(r) for r in rows], marker)
-    return None if at is None else undim(rows[at], grey)[len(marker):].replace("\xa0", " ").strip()
+    at = prompt_row([undim(r) for r in rows])
+    return None if at is None else undim(rows[at])[len(PROMPT):].replace("\xa0", " ").strip()
 
 
 def rex_send(pane, text):
@@ -419,20 +416,20 @@ def rule(line):
     return len(line) > 10 and line[0] == "─" and line[-1] == "─"
 
 
-def prompt_row(lines, marker=PROMPT):
-    """The index of the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
-    when no prompt shows there (a dialog is open, or the text wraps)."""
+def prompt_row(lines):
+    """The index of the prompt (Claude Code's ❯), the one line between the screen's last two rules, or None when no
+    prompt shows there (a dialog is open, or the text wraps)."""
     rules = [i for i, line in enumerate(lines) if rule(line)]
-    if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(marker):
+    if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(PROMPT):
         return None
     return rules[-2] + 1
 
 
-def prompt_line(text, marker=PROMPT):
+def prompt_line(text):
     """The text on the prompt, or None when no prompt shows."""
     lines = text.rstrip("\n").splitlines()
-    at = prompt_row(lines, marker)
-    return None if at is None else lines[at][len(marker):].replace("\xa0", " ").strip()
+    at = prompt_row(lines)
+    return None if at is None else lines[at][len(PROMPT):].replace("\xa0", " ").strip()
 
 
 def ready(pane, pid, config=None):
@@ -454,46 +451,41 @@ def ready(pane, pid, config=None):
     return None
 
 
-def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",)), grey=False):
+def type_command(pane, pid, text, check=None):
     """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
     and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
     in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
     went to the pane. check: None when the session is idle with a prompt showing, else why not (Claude Code's
-    registry by default); marker: the prompt's first character; keys: the keys before the text and the keys that
-    enter it (agy in vim mode: Esc and i, then Esc and Enter); grey: a grey placeholder reads as empty (agy's)."""
+    registry by default)."""
     check = check or (lambda: ready(pane, pid))
-    before, enter = keys
     why = check()
     if why:
         return False, why, False
-    line = prompt(pane, marker, grey)
+    line = prompt(pane)
     if line is None:
         return False, "no prompt shows", False
     if line not in ("", text):
         return False, f"its prompt holds other text: {line[:60]!r}", False
     keyed = line == ""
     if keyed:
-        for key in before:
-            rex_key(pane, key)
         rex_send(pane, text)
         sleep(STEP_S)
     why = check()
-    line = None if why else prompt(pane, marker, grey)
+    line = None if why else prompt(pane)
     if why or line != text:
         why = f"after typing {text}, " + (why or f"its prompt reads {line!r}")
-        return False, why + (erase(pane, text, check, marker, grey) if keyed else ""), keyed
-    for key in enter:
-        rex_key(pane, key)
+        return False, why + (erase(pane, text, check) if keyed else ""), keyed
+    rex_key(pane, "enter")
     return True, "", True
 
 
-def erase(pane, text, check, marker=PROMPT, grey=False):
+def erase(pane, text, check):
     """After a failed type of text, Backspace over the prompt when it holds a piece of text, so the session is left
     as found; what to add to the why. Only once the session is ready again by type_command's check (a key would
     answer a dialog), and never over other text: a human's."""
     if not until(lambda: check() is None, ANSWER_S):
         return f"; {text!r} may be left in its prompt"
-    line = prompt(pane, marker, grey)
+    line = prompt(pane)
     if line is None:
         return "; its prompt cannot be read"
     if line not in text:
@@ -501,7 +493,7 @@ def erase(pane, text, check, marker=PROMPT, grey=False):
     for _ in line:
         rex_key(pane, "backspace")
     sleep(STEP_S)
-    left = prompt(pane, marker, grey)
+    left = prompt(pane)
     return "" if left == "" else f"; after erasing, its prompt reads {left!r}"
 
 
@@ -978,8 +970,7 @@ def me(argv):
     if kind != "claude-code":
         harness = "codex" if kind == "codex" else "agy"
         record = os.environ.get("REX_AGENTS_RECORD")  # rex-agents' <state>/<owner>/<worker>.json
-        how = (f"exit, then run `cos chief --harness {harness} --resume {sid}`" if os.environ.get("COS_ROLE") == "chief"
-               else "exit (your pane closes with you), and have your chief or the human run "
+        how = ("exit (your pane closes with you), and have your chief or the human run "
                f"`rex-agents resume --name {Path(record).stem if record else '<this worker>'}`"
                + (f" (or `codex resume {sid}` by hand)" if harness == "codex" else ""))
         return refuse(f"{harness} cannot restart a session in place; {how}")

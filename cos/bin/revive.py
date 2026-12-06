@@ -441,7 +441,7 @@ def auto_chief(ledger, recs, save, boot):
     is reopened in a new Rex session, on the account chief.json records, once a lead wrote to it since it died, or
     when it died with the machine and its ledger has a task in LEADING: it last ran before boot, a pass before boot
     saw it live and none before boot saw it dead. Either waits GRACE_S, in which Rex may resume a chief it restored
-    itself. A Codex or agy chief is left to `cos chief`, which resumes a Codex chief after any exit."""
+    itself. A chief.json a Codex or agy chief recorded is left alone."""
     import restart  # here, not at the top: restart imports revive
     label = Path(ledger).name
     try:

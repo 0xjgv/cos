@@ -1,6 +1,5 @@
-"""Two chiefs for one repo, each on the ledger `cos chief` gives its harness: every item a lead or cos files is
-handled exactly once, by the chief that owns its task, whatever the order, and never by the other chief when its
-owner is gone."""
+"""Two chiefs for one repo, each on its own ledger: every item a lead or cos files is handled exactly once, by the
+chief that owns its task, whatever the order, and never by the other chief when its owner is gone."""
 import contextlib
 import io
 import json
@@ -22,7 +21,8 @@ import review_queue  # noqa: E402
 from cos import chief  # noqa: E402
 from cos.ledger import cli as ledger_cli  # noqa: E402
 
-KINDS = {"claude": "claude-code", "agy": "antigravity", "codex": "codex"}
+# The repo's ledger and a second chief's (`LEDGER_DIR=<state>/cos-repo.second cos chief`).
+LEDGERS = ("cos-repo", "cos-repo.second")
 # Few task names, so the two ledgers share some: routing must go by conversation, never by name.
 NAMES = ("x", "y", "z")
 
@@ -59,14 +59,13 @@ class TwoChiefsTests(unittest.TestCase):
 
     def test_the_humans_answer_to_a_chiefs_own_ask_goes_to_that_chief_only(self):
         # cos decide hands it to the live chief chief.json names (review_queue.send_chief): each ledger names its own.
+        # A Codex or agy chief's record, as an earlier cos wrote it, names its conversation there.
         os.environ["COS_STATE"] = str(self.root / "state")
-        me = {"pid": os.getpid(), "start": identities.lstart(os.getpid())}
-        for harness, conv in (("agy", "a"), ("codex", "c")):
-            with contextlib.redirect_stderr(io.StringIO()):
-                where = chief.home("cos-repo", harness)
-            where.mkdir(parents=True, exist_ok=True)
-            chief.write(where, {"procs": [me], "conv": conv, "harness": harness})
         state = self.root / "state"
+        me = {"pid": os.getpid(), "start": identities.lstart(os.getpid())}
+        for name, harness, conv in (("cos-repo", "agy", "a"), ("cos-repo.codex", "codex", "c")):
+            (state / name).mkdir(parents=True)
+            chief.write(state / name, {"procs": [me], "conv": conv, "harness": harness})
         self.assertEqual(review_queue.chief_conversations(state / "cos-repo"), ["antigravity:a"])
         self.assertEqual(review_queue.chief_conversations(state / "cos-repo.codex"), ["codex:c"])
 
@@ -76,9 +75,9 @@ class TwoChiefsTests(unittest.TestCase):
         os.environ["COS_STATE"] = str(self.root / "state")
         me = {"pid": os.getpid(), "start": identities.lstart(os.getpid())}
         for harness in ("agy", "codex"):
-            with self.subTest(harness), contextlib.redirect_stderr(io.StringIO()):
-                where = chief.home("cos-repo", harness)
-                where.mkdir(parents=True, exist_ok=True)
+            with self.subTest(harness):
+                where = self.root / "state" / f"cos-repo.{harness}"
+                where.mkdir(parents=True)
                 chief.write(where, {"procs": [me], "conv": None, "previous": "old", "harness": harness})
                 self.assertEqual(review_queue.chief_conversations(where), [])
                 with mock.patch.object(review_queue.effects, "conversation_address",
@@ -87,15 +86,13 @@ class TwoChiefsTests(unittest.TestCase):
 
     def race(self, rng, base):
         os.environ["COS_STATE"] = str(base / "state")
-        # Two chiefs on two harnesses start in either order; each records itself, as `cos chief` does.
+        # Two chiefs start on their ledgers in either order; each records itself, as `cos chief` does.
         chiefs = []
-        for n, harness in enumerate(rng.sample(sorted(KINDS), 2)):
-            with contextlib.redirect_stderr(io.StringIO()):
-                where = chief.home("cos-repo", harness)
+        for n, name in enumerate(rng.sample(LEDGERS, 2)):
+            where = base / "state" / name
             where.mkdir(parents=True, exist_ok=True)
-            chief.write(where, {"procs": [{"pid": 1, "start": "then"}], "conv": f"c{n}",
-                                **({"harness": harness} if harness != "claude" else {})})
-            chiefs.append({"ledger": where, "owner": f"{KINDS[harness]}:c{n}"})
+            chief.write(where, {"procs": [{"pid": 1, "start": "then"}], "conv": f"c{n}"})
+            chiefs.append({"ledger": where, "owner": f"claude-code:c{n}"})
         # Each chief starts leads on its ledger, as `cos start` records them; a lead files to its LEDGER_DIR.
         tasks, steps = [], []
         for n, c in enumerate(chiefs):
