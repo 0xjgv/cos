@@ -373,6 +373,7 @@ its transcript holding the cap record the move was for,
 is pinned while the lead cos resumed is not listed,
 but it takes no PR and gets no `lead_conversation` while the lead's rex-agents record names the conversation moved: the pass says its task waits on that record.
 A `/resume` of another task's conversation in the copy's process while its rebind looks up its PR, its record naming the copy, takes no PR and sets no `lead_conversation`: the pass reads that process's registry again just before the first write and says it runs that conversation now.
+A copy that exits while its record still names the conversation it left takes no PR and sets no `lead_conversation` once rex-agents rewrites the record: the registry read just before the first write shows no process running the copy, so the pass says so and keeps the rebind.
 With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind; the next pass, its board naming the new conversation, takes the PR, sets nothing more and drops it.
 A copy pinned while its transcript was the one file of its id,
 which took no PR while its rex-agents record still named the old conversation,

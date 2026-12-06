@@ -771,8 +771,9 @@ def rebind(ledger, t, old, r, say, settling):
     pinned included, branch reads r["conv"]'s transcript again: while it does not show a copy (a second file of that id
     there since, say), nothing is written. Nor is anything while its rex-agents record names another conversation
     (rex-agents rewrites it when a copy branches the conversation in the worker cos resumed, maybe only later), the one
-    tie between that copy and that worker, so a fork that only shares its label takes nothing; nor while its process,
-    read again just before the first write, runs another conversation (a /resume meanwhile). The PR its lead has
+    tie between that copy and that worker, so a fork that only shares its label takes nothing; nor unless its process,
+    read again just before the first write, positively runs r["conv"]: no write while it runs another (a /resume
+    meanwhile), has exited, or its registry entry cannot be read. The PR its lead has
     (effects.lead_pr, recorded on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe
     with take), only while the task, read afresh just before, has the lead and owner it had at the move, checked by
     reading the PR's owner back, and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the
@@ -826,8 +827,10 @@ def rebind(ledger, t, old, r, say, settling):
             return None
         elif url:
             take = fresh
-    reg = registered_now(r)  # read last, just before the first write: a /resume may have left the copy since
-    if reg and f"claude-code:{reg['sessionId']}" != new:
+    reg = registered_now(r)  # read last, just before the first write: a /resume or an exit may have left the copy since
+    if not reg:
+        return f"cos reads no registry entry of its process running {new} just before it writes"
+    if f"claude-code:{reg['sessionId']}" != new:
         return f"its process runs claude-code:{reg['sessionId']} now, read just before cos writes for {new}"
     if take:
         try:

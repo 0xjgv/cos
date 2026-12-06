@@ -3300,6 +3300,17 @@ class Copy(World):
         self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: its process runs claude-code:{sid(77)} now",
                       out)
 
+    def test_a_copy_that_exits_before_its_record_names_it_takes_no_pr_and_gets_no_task_write(self):
+        sent = []
+        self.copied(self.restate(sent), rewritten=False)
+        self.now_on("lead-1").leave()  # the copy exits: ps reads its pid gone and its registry entry goes
+        self.worker(sid(501))  # rex-agents' record names the copy only now
+        _, out = self.run_main("--auto")
+        self.assertEqual((sent, self.rebound()), ([], []), "no PR take and no task write for a copy cos sees no more")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: cos reads no registry entry of its process "
+                      f"running {self.NEW} just before it writes", out)
+        self.assertEqual(list(self.state_file()["rebind"]), [sid(1)], "the rebind stays")
+
     def test_a_restate_that_refuses_the_handover_keeps_the_rebind_and_the_next_pass_retries_it(self):
         def refuse(*a, **k):
             raise failover.ingress.Error("POST http://localhost:8080: refused")
