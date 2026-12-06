@@ -2007,13 +2007,15 @@ class Copy(World):
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
         self.assertEqual(self.state_file()["pending"][old.sid]["pane"]["session"], "session:new")
 
-    def test_a_chief_joined_in_the_rex_session_it_was_reopened_in_is_never_read_as_the_one_reopened(self):
-        old = self.chief()
+    def joined(self, unseen):
+        """cos chief brings back the chief cos reopened, on its copy dialog, and a second chief process joined in that
+        Rex session runs its conversation idle there, chief.json recording both; unseen(the one reopened) hides it from
+        one read."""
         back = self.back
 
-        def joined(account):  # the chief cos reopened shows its copy dialog, its registry entry not written yet, and a
-            new = back(account)  # second chief process joined in that Rex session runs its conversation idle there
-            (self.config(account) / "sessions" / f"{new.pid}.json").unlink()
+        def join(account):
+            new = back(account)
+            unseen(new)
             other = Claude(self, new.pid + 1, int(new.sid[-12:]), account, "chief", kind="chief", transcript=None)
             other.pane["session"] = "session:new"
             self.claudes.append(other)
@@ -2021,10 +2023,22 @@ class Copy(World):
             proc = {"pid": other.pid, "start": "s", "pane": other.pane["block"], "session": None, "config": account}
             (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=rec["procs"] + [proc])))
             return new
-        self.back = joined
+        self.back = join
+
+    def test_a_chief_joined_in_the_rex_session_it_was_reopened_in_is_never_read_as_the_one_reopened(self):
+        old = self.chief()
+        self.joined(lambda new: (self.config(new.account) / "sessions" / f"{new.pid}.json").unlink())  # unregistered
         _, out = self.run_main("--auto")
         self.assertNotIn("moved", out)
         self.assertIn("cos-x chief: failed: cos chief did not bring it back in 30 s; it stays pending", out)
+        self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
+
+    def test_a_chief_joined_beside_one_ps_cannot_read_in_its_rex_session_is_never_read_as_the_one_reopened(self):
+        old = self.chief()
+        self.joined(lambda new: setattr(new, "start", None))  # ps cannot read the one cos reopened
+        _, out = self.run_main("--auto")
+        _, again = self.run_main("--auto")
+        self.assertNotIn("moved", out + again)
         self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "neither pane is read as the one reopened")
 
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):

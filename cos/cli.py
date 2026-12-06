@@ -1164,7 +1164,7 @@ HELP = (
             "the cap record's uuid, which the branch test assumes Claude Code keeps, or one read while it ends on a "
             "whole line before that record -> moved, its task and PR left behind; a reopened chief whose cos chief "
             "records no live process for it in chief.json on its new account in the Rex session its launch named, or "
-            "two there, "
+            "two there (one ps cannot read counting), "
             "whose process Claude Code there never registers with its conversation, or whose launch reply Rex lost -> "
             "no pane read, pending until its day's pop-up; a chief brought up by hand "
             "after Rex refused its rex new -> not adopted, its copy dialog unasked, pending until its day's pop-up; an "

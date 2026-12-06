@@ -193,7 +193,7 @@ a copy made entirely within the `account=` write, after an earlier copy's branch
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
 a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account,
 in the Rex session its launch named,
-or two there,
+or two there (one `ps` cannot read counting),
 whose process Claude Code there never registers with its conversation,
 or whose launch reply Rex lost,
 has no pane cos reads and stays pending until its day's pop-up;

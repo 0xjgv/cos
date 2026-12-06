@@ -155,17 +155,18 @@ saw its dialog open, so its task and PR do not follow it, since adopting a copy 
 earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
 drops it is moved with its task and PR left on the conversation moved. So is one whose transcript, when cos reads it,
 ends on a whole line before the cap record. A reopened chief whose cos chief never records a live process for its
-conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or two there,
-whose process Claude Code there never registers with that conversation, or whose launch reply Rex lost, has no pane cos
-reads: it stays pending until PENDING_S. So does a chief the human brings up by hand after Rex refused its rex new: cos
-has no Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger ask committed but whose reply was
-lost, retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's
-copy pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
-confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
-one failover: line key, so the second line is never said. A session whose end no strong evidence shows within EXIT_S of
-its SIGTERM is never stopped again for that cap: the human gets one pop-up, and one that ended later is resumed by cos
-revive --auto on the account it hit and moves on its next cap there. Text typed into a capped session's prompt between
-cos's last read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
+conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or two there
+(one ps cannot read counting), whose process Claude Code there never registers with that conversation, or whose launch
+reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. So does a chief the human brings up by hand
+after Rex refused its rex new: cos has no Rex session to read it in, so its copy dialog gets no ask. An ask whose ledger
+ask committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask,
+naming the first PR, and the human's copy pop-up names the later one. A cap record with no uuid, or one that is no
+string: a copy of its session is never confirmed as one, so it stays pending until PENDING_S; and two moves of one
+session on cap records with no uuid share one failover: line key, so the second line is never said. A session whose end
+no strong evidence shows within EXIT_S of its SIGTERM is never stopped again for that cap: the human gets one pop-up,
+and one that ended later is resumed by cos revive --auto on the account it hit and moves on its next cap there. Text
+typed into a capped session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the
+resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1597,7 +1598,8 @@ def chief_pane(sid, p):
     Claude Code there registers it with sid, with that process pinned (p's pid and start), so landing reads its screen
     only while that process is in front, and its first screen only after its registry named the conversation moved;
     None until then, so a chief started meanwhile on another account or in another Rex session, one that runs another
-    conversation, or one of two live in that session (one joined there, say), is never read as the one cos reopened."""
+    conversation, or one of two live in that session (one joined there, say), is never read as the one cos reopened. A
+    recorded process ps cannot read may run, so it counts as one there: none is adopted beside it until ps reads it."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1606,17 +1608,23 @@ def chief_pane(sid, p):
         return None
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
-    procs = [x for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
-             and restart.alive(x.get("pid"), str(x.get("start")))]
+    procs = []  # each recorded process that may run, with what ps reads for it: its start, or None
+    for x in rec.get("procs") or []:
+        if isinstance(x, dict) and x.get("pane"):
+            ps = identities.lstart(x.get("pid"))
+            if ps is None or x.get("start") and ps == str(x["start"]):
+                procs.append((x, ps))
     try:
-        mine = [x for x in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
+        mine = [(x, ps) for x, ps in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
     except leadpane.Error:
         return None
-    # The one live process in that session first, and only then whether it is the chief moved there.
-    if len(mine) == 1 and account_of(mine[0].get("config")) == p["to"] \
-            and (restart.registry(mine[0]["pid"], str(home(p["to"]))) or {}).get("sessionId") == sid:
-        p["pane"] = {"session": p["session"], "block": mine[0]["pane"]}
-        p["pid"], p["start"] = mine[0]["pid"], str(mine[0]["start"])  # pinned: landing accepts no other in front
+    if len(mine) != 1 or mine[0][1] is None:  # the one process in that session that may run, ps reading it running
+        return None
+    x = mine[0][0]
+    reg = restart.registry(x["pid"], str(home(p["to"]))) or {}
+    if account_of(x.get("config")) == p["to"] and reg.get("sessionId") == sid:  # and only then the chief moved there
+        p["pane"] = {"session": p["session"], "block": x["pane"]}
+        p["pid"], p["start"] = x["pid"], str(x["start"])  # pinned: landing accepts no other in front
     return p["pane"]
 
 
