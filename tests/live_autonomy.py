@@ -805,7 +805,8 @@ def main(argv):
             live.out.write_text(json.dumps(report, indent=2, default=str))
             print(table(report))
             print(f"report: {live.out}\nevidence: {live.evidence}")
-    ok = report.get("probe", {}).get("ok") and all(r["verdict"] == "pass" for r in report["runs"])
+    ok = "stopped" not in report and report.get("probe", {}).get("ok") and \
+        all(r["verdict"] == "pass" for r in report["runs"])
     return 0 if ok else 1
 
 
