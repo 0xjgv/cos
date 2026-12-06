@@ -62,10 +62,11 @@ def flags(args):
 
 
 def chief_line(ledger, rec, conv, text, config):
-    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
-    and text as its first prompt, on the Claude config directory config ("" for the default account): cos failover
-    types it into the chief's pane, the --auto chief pass runs it in a new Rex session. The text goes in
-    COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays it."""
+    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags and
+    text as its first prompt, on the Claude config directory config ("" for the default account): cos restart-stale
+    types it into the chief's pane, cos failover and the --auto chief pass run it in a new Rex session (open_chief). The
+    text goes in COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays
+    it."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
     return f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
         ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")),
@@ -555,16 +556,23 @@ def auto_chief(ledger, recs, save, boot):
 
     def act(r):
         try:
-            # --keep-open: a cos chief that refuses leaves its reason on screen. COS_CHIEF_REVIVE=1: cos chief
-            # refuses to join a chief that came back since this pass saw it dead.
-            made = leadpane.rex("new", label, "--interactive", "--keep-open", "-c", rec.get("cwd") or str(Path.home()),
-                                "--json", "--", "env", "COS_CHIEF_REVIVE=1", "zsh", "-c", line)
+            made = open_chief(ledger, rec, line)
         except leadpane.Error as exc:
             return say(f"failed: Rex did not open a session for it: {exc}")
         say(f"reopened in Rex session {(made or {}).get('session_id')}")
     gate(recs, save, ledger, ledger, 0 if held else GRACE_S, act,
          f"cos: {label}'s chief is still down after {CAP} reopen attempts in an hour, so cos stopped reopening it; "
          f"reopen it by hand: {line}", say)
+
+
+def open_chief(ledger, rec, line):
+    """Runs line (chief_line's) as the command of a new Rex session, labelled with the ledger's name, in rec's directory
+    (rec: its chief.json), so no line is typed into any pane: --keep-open, so a cos chief that refuses leaves its reason
+    on screen; COS_CHIEF_REVIVE=1, so cos chief refuses to join a chief that came back since its caller saw it dead.
+    Rex's JSON for the session; raises leadpane.Error when Rex cannot do it."""
+    return leadpane.rex("new", Path(ledger).name, "--interactive", "--keep-open", "-c",
+                        rec.get("cwd") or str(Path.home()), "--json", "--", "env", "COS_CHIEF_REVIVE=1", "zsh", "-c",
+                        line)
 
 
 def chief_panes(ledger):

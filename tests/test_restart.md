@@ -11,7 +11,7 @@ no installed version restarts nothing,
 and only a newer installed version restarts: an older one (a flip back),
 the same one or the same unnumbered one is current,
 and an unnumbered one that differs restarts.
-The prompt line is read between the screen's last two rules, and none shows while a permission dialog is open.
+The prompt line is read between the screen's last two rules, and none shows while a permission dialog is open, or while a numbered menu shows below it, its cursor row drawn or not.
 A dim suggestion on the prompt (a real 2.1.332 VT capture) reads as an empty prompt and a truecolor rule is not dim; cursor-forward is spaces, and private-mode and OSC sequences are dropped.
 A process is alive by its pid and the start `cos chief` records (`identities.lstart`), not once it exited, and never for an empty start, which a chief that could not read `ps` at launch records.
 A lead's registry under `COS_LEAD_CONFIG` is found, and so are a `~/.claude-<name>` lead's (holding `.claude.json`) registry and transcript when no variable names that dir.

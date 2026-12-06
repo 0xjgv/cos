@@ -152,8 +152,9 @@ class Dialogs(unittest.TestCase):
 
 
 class Claude:
-    """One Claude Code process in a Rex pane: its registry entry under its account, its transcript, its screen, and
-    what /exit does to its pane (a lead's closes, as Rex closes a rex-agents worker's; a chief's shows its shell)."""
+    """One Claude Code process in a Rex pane: its registry entry under its account, its transcript, its screen, each
+    key, text and signal that reached it (keys), and what its exit does to its pane (a lead's closes, as Rex closes a
+    rex-agents worker's; a chief's shows its shell)."""
 
     def __init__(self, w, pid, n, account, name, kind="lead", transcript="cap"):
         self.w, self.pid, self.sid, self.account, self.name, self.kind = w, pid, sid(n), account, name, kind
@@ -316,17 +317,13 @@ class Claude:
             return
         if self.dialog:
             self.choose()
-        elif self.state == "claude" and self.composer == "/exit" and self.status == "idle":
-            if self.on_exit != "claude":
-                (self.w.config(self.account) / "sessions" / f"{self.pid}.json").unlink()
-            self.state, self.composer = self.on_exit, ""
-        elif self.state == "shell":  # cos chief runs claude again in the pane, on the account its line names
-            self.w.typed.append(self.shell)
-            argv = shlex.split(self.shell.split(" && ", 1)[1])
-            self.account = next((a.split("=", 1)[1] for a in argv if a.startswith("CLAUDE_CONFIG_DIR=")), "default")
-            self.shell, self.state = "", "claude"
-            self.set("idle")
-            self.show(self.w.on_resume)
+
+    def term(self):
+        """SIGTERM, which Claude Code takes as an exit (leave), whatever its screen shows, unless on_exit is claude (it
+        outlives the signal)."""
+        self.keys.append(("signal", "SIGTERM"))
+        if self.on_exit != "claude":
+            self.leave()
 
 
 class World(unittest.TestCase):
@@ -358,7 +355,10 @@ class World(unittest.TestCase):
         for key in ("LEDGER_DIR", "COS_LEAD_CONFIG", "STUB_FAIL"):
             os.environ.pop(key, None)
         self.t = RESET - 3600.0
-        self.claudes, self.tasks, self.typed, self.popups = [], [], [], []
+        self.claudes, self.tasks, self.popups = [], [], []
+        # Each Rex session `rex new` opened, by its arguments; whether cos chief, run there, records itself and brings
+        # its Claude Code up; and why Rex refuses to open one, if it does.
+        self.launched, self.records, self.refuses = [], True, None
         # reused: pid -> the start of a later process that took it, or of one that runs behind another program in its
         # pane; ps prints "" for any other pid no Claude Code here runs.
         self.refused, self.reused = None, {}
@@ -393,6 +393,8 @@ class World(unittest.TestCase):
             mock.patch.object(effects, "lead_pr", lambda t, timeout=30: self.prs.get(t["id"]) or (
                 (t["fields"]["pr"], "OPEN") if t["fields"].get("pr") else (None, "NONE"))),
             mock.patch.object(leadpane, "run", self.place),
+            mock.patch.object(leadpane, "rex", self.rex),
+            mock.patch.object(os, "kill", self.kill),
             mock.patch.object(failover, "popup", lambda text: (self.popups.append(text), True)[1]),
             mock.patch.object(restart, "popup", lambda text: (self.popups.append(text), True)[1]),
         ]
@@ -407,8 +409,46 @@ class World(unittest.TestCase):
             self.resumed()
         return got
 
+    def kill(self, pid, sig):
+        """os.kill: SIGTERM to a Claude Code here (term); no other process may be signalled."""
+        c = next((c for c in self.claudes if c.pid == pid and c.state == "claude"), None)
+        if c is None or sig != signal.SIGTERM:
+            raise AssertionError(f"os.kill({pid}, {sig}): no Claude Code here runs as pid {pid}")
+        c.term()
+
+    def rex(self, *args, parse=True, stdin=None):
+        """leadpane.rex, which only revive.open_chief calls here: `rex new` opens a Rex session whose command is a
+        chief's reopen line, where cos chief brings the chief back (back), unless records is false; Rex refuses it with
+        refuses, when set."""
+        self.assertEqual(args[0], "new")
+        self.launched.append(args)
+        if self.refuses:
+            raise leadpane.Error(self.refuses)
+        if self.records:
+            argv = shlex.split(args[-1].split(" && ", 1)[1])
+            self.back(next((a.split("=", 1)[1] for a in argv if a.startswith("CLAUDE_CONFIG_DIR=")), "default"))
+        return {"session_id": "session:new"}
+
+    def back(self, account):
+        """cos chief runs the chief's conversation as a new Claude Code in a new pane on account, records that process
+        and pane in chief.json, as it records itself before it becomes Claude Code, and it shows on_resume."""
+        old = next(c for c in self.claudes if c.kind == "chief")
+        new = Claude(self, old.pid + 1000, int(old.sid[-12:]), account, "chief", kind="chief", transcript=None)
+        self.assertTrue(new.log.exists(), "the move copied its transcript")
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        proc = {"pid": new.pid, "start": "s", "pane": new.pane["block"], "session": None,
+                "config": None if account == "default" else account}
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[proc], pane=proc["pane"],
+                                                                config=proc["config"])))
+        new.show(self.on_resume)
+        self.claudes[self.claudes.index(old)] = new
+        return new
+
     def config(self, account):
         return self.home / ".claude" if account == "default" else Path(account)
+
+    def now_on(self, name):
+        return next(c for c in self.claudes if c.name == name)
 
     def lead(self, n, account="default", transcript="cap", name=None, pid=None):
         c = Claude(self, pid or 100 + n, n, account, name or f"lead-{n}", transcript=transcript)
@@ -496,7 +536,7 @@ class Leads(World):
         c = self.lead(1)
         code, out = self.run_main("--auto")
         self.assertEqual(code, 0, out)
-        self.assertEqual(c.keys, [("send", "/exit"), ("key", "enter")])
+        self.assertEqual(c.keys, [("signal", "SIGTERM")], "SIGTERM, and no key")
         (call,) = self.calls("rex-agents")
         argv = call["argv"]
         self.assertEqual(argv[:5] + argv[6:], ["rex-agents", "resume", "--name", "lead-1", "--task", "--env",
@@ -602,13 +642,12 @@ class Leads(World):
         there, earlier = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl", c.log.read_bytes()[:154]
         there.parent.mkdir(parents=True)
         there.write_bytes(earlier)  # an earlier copy: the original's first bytes
-        real = c.key
+        real = c.term
 
-        def key(name):  # its transcript is archived as it exits
-            real(name)
-            if c.state != "claude" and c.log.exists():
-                c.log.rename(c.log.with_name("archived.jsonl"))
-        c.key = key
+        def term():  # its transcript is archived as it exits
+            real()
+            c.log.rename(c.log.with_name("archived.jsonl"))
+        c.term = term
         _, out = self.run_main("--auto")
         self.assertEqual((self.calls("rex-agents"), there.read_bytes()), ([], earlier))
         self.assertIn(f"lead-1: failed: its transcript {c.log} is not a regular file, so cos copies nothing", out)
@@ -641,13 +680,13 @@ class Leads(World):
     def test_a_file_written_there_between_the_check_and_the_copy_is_not_overwritten(self):
         c = self.lead(1)
         there = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
-        real = c.key
+        real = c.term
 
-        def key(name):  # another pane writes the conversation there while this one exits
-            real(name)
+        def term():  # another pane writes the conversation there while this one exits
+            real()
             there.parent.mkdir(parents=True, exist_ok=True)
             there.write_text('{"type": "user", "uuid": "only-there"}\n')
-        c.key = key
+        c.term = term
         _, out = self.run_main("--auto")
         self.assertEqual((there.read_text(), self.calls("rex-agents")),
                          ('{"type": "user", "uuid": "only-there"}\n', []))
@@ -726,11 +765,12 @@ class Leads(World):
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
         self.assertIn("lead-1: waits: its registry says idle but not since when", out)
 
-    def test_a_human_typing_in_its_prompt_keeps_it(self):
+    def test_text_in_its_prompt_holds_back_neither_its_stop_nor_its_move_and_nothing_is_typed(self):
         c = self.lead(1)
-        c.composer = "half a thought"
-        self.run_main("--auto")
-        self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
+        c.composer = "continue"  # as Claude Code may leave it after its usage-cap dialog, or a draft
+        _, out = self.run_main("--auto")
+        self.assertEqual((c.keys, len(self.calls("rex-agents"))), ([("signal", "SIGTERM")], 1))
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
     def test_a_lead_on_its_usage_cap_dialog_gets_esc_alone_then_moves_once_idle_again(self):
         c = self.lead(1)
@@ -744,7 +784,7 @@ class Leads(World):
         self.assertIn(f"lead-1: waits: idle {restart.IDLE_S - 1} s of {restart.IDLE_S}", out)
         self.t += 1
         _, out = self.run_main("--auto")
-        self.assertEqual(c.keys[1:], [("send", "/exit"), ("key", "enter")])
+        self.assertEqual(c.keys[1:], [("signal", "SIGTERM")])
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
     def test_a_usage_cap_dialog_whose_cursor_is_on_2_or_3_gets_esc_alone_and_never_add_funds(self):
@@ -816,19 +856,20 @@ class Leads(World):
         self.assertIn(f"lead-1: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, not "
                       f"{c.sid}; no key", out)
 
-    def test_a_lead_whose_process_resumes_another_conversation_before_its_exit_gets_no_key(self):
+    def test_a_lead_whose_process_resumes_another_conversation_while_its_move_is_saved_gets_no_signal(self):
         c = self.lead(1)
-        vt = restart.vt
+        real = revive.os.replace
 
-        def resumed(pane):  # a /resume in its pane as cos reads it: its process registers another conversation
-            c.registered = sid(77)
-            c.set("idle")
-            return vt(pane)
-        with mock.patch.object(restart, "vt", resumed):
+        def replace(src, dst):  # a /resume in its pane once cos checked it: its process registers another conversation
+            real(src, dst)
+            if Path(dst).name == "failover.json" and c.sid in json.loads(Path(dst).read_text())["moved"]:
+                c.registered = sid(77)
+                c.set("idle")
+        with mock.patch.object(revive.os, "replace", replace):
             _, out = self.run_main("--auto")
         self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], {}))
-        self.assertIn(f"lead-1: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, not "
-                      f"{c.sid}", out)
+        self.assertIn(f"lead-1: waits: no SIGTERM went: its Claude Code (pid {c.pid}) runs another conversation now, "
+                      f"{sid(77)}, not {c.sid}", out)
 
     def test_an_earlier_usage_menu_above_its_copy_dialog_gets_no_enter(self):
         c = self.lead(1)
@@ -836,7 +877,7 @@ class Leads(World):
         c.above = ["❯ 1. Stop and wait for limit to reset" if line.startswith("❯") else line
                    for line in DIALOGS["usage-cap-dialog"]]
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked, self.calls("rex-agents")), ([], [], []))
+        self.assertEqual((c.keys, c.picked), ([("signal", "SIGTERM")], []), "SIGTERM, which picks no row, and no key")
         self.assertNotIn("answered its usage-cap dialog", out)
 
     def test_a_wrapped_usage_heading_below_an_earlier_menu_gets_no_key(self):
@@ -845,7 +886,7 @@ class Leads(World):
         c.above = list(DIALOGS["usage-cap-dialog"])  # an earlier menu, its cursor drawn on 1
         c.heading = ["What do you want", "to do?"]
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([], []))
+        self.assertEqual((c.keys, c.picked), ([("signal", "SIGTERM")], []), "SIGTERM, which picks no row, and no key")
         self.assertNotIn("answered its usage-cap dialog", out)
 
     def test_only_a_complete_menu_the_screen_ends_with_is_read_and_one_with_two_cursors_is_none(self):
@@ -977,13 +1018,14 @@ class Leads(World):
 
     def test_a_lead_that_does_not_exit_pops_up_the_human_and_is_not_tried_again(self):
         c = self.lead(1)
-        c.on_exit = "claude"  # /exit goes nowhere
+        c.on_exit = "claude"  # it outlives its SIGTERM
         _, out = self.run_main("--auto")
         self.assertEqual(self.calls("rex-agents"), [])
         (text,) = self.popups
         self.assertIn("lead-1", text)
+        self.assertIn(f"lead-1: failed: not exited after {restart.EXIT_S} s of SIGTERM", out)
         self.run_main("--auto")
-        self.assertEqual((len(self.popups), c.keys.count(("send", "/exit"))), (1, 1))
+        self.assertEqual((len(self.popups), c.keys), (1, [("signal", "SIGTERM")]))
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
@@ -1070,31 +1112,49 @@ class Chiefs(World):
             ["env", *config, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={self.ledger}", "cos", "chief", "--resume",
              c.sid])
 
-    def prompt(self, typed):
-        """The text the typed line gives the chief as its first prompt, in COS_CHIEF_PROMPT."""
-        return next(a.split("=", 1)[1] for a in shlex.split(typed) if a.startswith("COS_CHIEF_PROMPT="))
+    def prompt(self, line):
+        """The text the reopen line gives the chief as its first prompt, in COS_CHIEF_PROMPT."""
+        return next(a.split("=", 1)[1] for a in shlex.split(line) if a.startswith("COS_CHIEF_PROMPT="))
 
-    def test_a_capped_chief_types_exit_then_its_reopen_line_on_the_next_account(self):
+    def test_a_capped_chief_stops_by_sigterm_and_comes_back_on_the_next_account_in_a_rex_session_of_its_own(self):
         c = self.chief()
         code, out = self.run_main("--auto")
         self.assertEqual(code, 0, out)
-        self.assertEqual(c.keys[:2], [("send", "/exit"), ("key", "enter")])
-        (typed,) = self.typed
-        text = self.prompt(typed)
-        self.assertEqual(typed, self.line(c, self.work, text))
+        self.assertEqual(c.keys, [("signal", "SIGTERM")], "SIGTERM, and no key")
+        (args,) = self.launched
+        text = self.prompt(args[-1])
+        self.assertEqual(args, ("new", "cos-x", "--interactive", "--keep-open", "-c", str(self.tmp / "repo"), "--json",
+                                "--", "env", "COS_CHIEF_REVIVE=1", "zsh", "-c", self.line(c, self.work, text)))
         self.assertIn("usage cap", text)
-        self.assertEqual(c.keys[2:], [("send", typed), ("key", "enter")])
+        new = self.now_on("chief")
+        self.assertEqual((new.keys, new.account, c.shell), ([], self.work, ""), "nothing typed anywhere")
         self.assertTrue((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists())
         self.assertEqual((self.calls("rex-agents"), self.popups), ([], []))
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_that_comes_back_on_a_usage_menu_on_add_funds_gets_no_key(self):
+        self.on_resume = "usage-cap-dialog"
+        self.chief()
+        back = self.back
+
+        def on_funds(account):  # its new pane's foreground opens on the usage menu, its cursor on Add funds
+            new = back(account)
+            new.cursor = 2
+            return new
+        self.back = on_funds
+        _, out = self.run_main("--auto")
+        new = self.now_on("chief")
+        self.assertEqual((new.keys, new.picked, new.dialog), ([], [], "usage-cap-dialog"))
+        self.assertIn("cos-x chief: waits: its pane shows its usage-cap dialog", out)
+        self.assertNotIn("moved", out)
 
     def test_a_chief_keeps_its_own_flags_on_the_next_account_but_not_the_ones_naming_its_conversation(self):
         settings = '{"model": "opus", "env": {"A": "b c"}}'
         c = self.chief(args=["--session-id", "s-1", "--model", "opus", "--settings", settings, "--resume", "--continue",
                              "--permission-mode", "plan"])
         self.run_main("--auto")
-        (typed,) = self.typed
-        argv = shlex.split(typed.split(" && ", 1)[1])
+        (args,) = self.launched
+        argv = shlex.split(args[-1].split(" && ", 1)[1])
         self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--settings", settings,
                                                             "--permission-mode", "plan", "--resume", c.sid])
 
@@ -1106,16 +1166,22 @@ class Chiefs(World):
         self.assertIn("cos-x chief: waits: answered its usage-cap dialog with Esc (stop and wait)", out)
         self.t += restart.IDLE_S
         _, out = self.run_main("--auto")
-        self.assertEqual(len(self.typed), 1)
+        self.assertEqual((c.keys[1:], len(self.launched)), ([("signal", "SIGTERM")], 1))
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
     def test_a_chief_whose_footer_is_its_status_line_and_its_mode_moves(self):
-        c = self.chief()
-        real = c.screen  # restart's footer: a status line, then the mode, each indented as Claude Code draws them
-        c.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n    Continuing automatically "
-                                          "at 2:34pm · Esc to cancel", "  Haiku 5.5 (low) cos [feat/x] 5306168  "
-                                          "personal\n  -- INSERT -- ⏵⏵ bypass permissions on")
-        self.assertIn(f"{RULE}\n  Haiku 5.5", c.screen())
+        self.chief()
+        back = self.back
+
+        def footer(account):  # its footer: a status line, then the mode, each indented as Claude Code draws them
+            new = back(account)
+            real = new.screen
+            new.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n    Continuing "
+                                                "automatically at 2:34pm · Esc to cancel", "  Haiku 5.5 (low) cos "
+                                                "[feat/x] 5306168  personal\n  -- INSERT -- ⏵⏵ bypass permissions on")
+            self.assertIn(f"{RULE}\n  Haiku 5.5", new.screen())
+            return new
+        self.back = footer
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
@@ -1127,20 +1193,20 @@ class Chiefs(World):
         self.assertEqual((c.keys, c.picked), ([], []))
         self.assertIn(f"cos-x chief: waits: its pane's foreground is not its Claude Code (pid {c.pid}); no key", out)
 
-    def test_a_chief_whose_process_resumes_another_conversation_after_its_idle_check_gets_no_exit(self):
+    def test_a_chief_whose_process_resumes_another_conversation_while_its_move_is_saved_gets_no_signal(self):
         c = self.chief()
-        screen = restart.screen
+        real = revive.os.replace
 
-        def resumed(pane):  # a /resume in its pane once cos read its prompt: its process registers another conversation
-            got = screen(pane)
-            c.registered = sid(77)
-            c.set("idle")
-            return got
-        with mock.patch.object(restart, "screen", resumed):
+        def replace(src, dst):  # a /resume in its pane once cos checked it: its process registers another conversation
+            real(src, dst)
+            if Path(dst).name == "failover.json" and c.sid in json.loads(Path(dst).read_text())["moved"]:
+                c.registered = sid(77)
+                c.set("idle")
+        with mock.patch.object(revive.os, "replace", replace):
             _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, self.typed, self.state_file()["moved"]), ([], [], {}))
-        self.assertIn(f"cos-x chief: waits: its Claude Code (pid {c.pid}) runs another conversation now, {sid(77)}, "
-                      f"not {c.sid}", out)
+        self.assertEqual((c.keys, self.launched, self.state_file()["moved"]), ([], [], {}))
+        self.assertIn(f"cos-x chief: waits: no SIGTERM went: its Claude Code (pid {c.pid}) runs another conversation "
+                      f"now, {sid(77)}, not {c.sid}", out)
 
     def test_a_chief_conversation_whose_other_pane_is_not_capped_still_moves_nowhere(self):
         a = self.chief()
@@ -1152,7 +1218,7 @@ class Chiefs(World):
         (self.ledger / "chief.json").write_text(json.dumps(rec))
         before = sha(b.log)
         _, out = self.run_main("--auto")
-        self.assertEqual((a.keys, b.keys, self.typed, sha(b.log)), ([], [], [], before))
+        self.assertEqual((a.keys, b.keys, self.launched, sha(b.log)), ([], [], [], before))
         self.assertIn("cos-x chief: waits: its conversation runs in 2 panes (block:109, block:110)", out)
 
     def test_a_chief_whose_other_pane_closed_on_its_pop_up_keeps_the_turns_only_that_pane_had(self):
@@ -1170,7 +1236,7 @@ class Chiefs(World):
         self.assertEqual(len(self.popups), 1, "the pop-up naming its two panes")
         b.state = "gone"  # the human closes that pane, as the pop-up asks
         _, out = self.run_main("--auto")
-        self.assertEqual((a.keys, self.typed, sha(b.log)), ([], [], before))
+        self.assertEqual((a.keys, self.launched, sha(b.log)), ([], [], before))
         self.assertIn(f"cos-x chief: waits: {b.log} holds what {a.log} does not", out)
         self.assertIn(f"{b.log} holds what {a.log} does not, so cos moves it nowhere", self.popups[1])
 
@@ -1191,19 +1257,12 @@ class Chiefs(World):
         rec["procs"].append(dict(rec["procs"][0], pid=110, pane=b.pane["block"]))
         (self.ledger / "chief.json").write_text(json.dumps(rec))
         _, out = self.run_main("--auto")
-        self.assertEqual((a.keys, b.keys, self.typed), ([], [], []))
+        self.assertEqual((a.keys, b.keys, self.launched), ([], [], []))
         self.assertIn("cos-x chief: waits: its conversation runs in 2 panes (block:109, block:110)", out)
         (text,) = self.popups
         self.assertIn("runs in 2 panes (block:109, block:110), so cos moves it nowhere", text)
         self.run_main("--auto")
         self.assertEqual((len(self.popups), a.keys, b.keys), (1, [], []))
-
-    def test_a_chief_whose_human_is_typing_is_not_moved(self):
-        c = self.chief()
-        c.composer = "a reply half written"
-        _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, self.typed, self.popups), ([], [], []))
-        self.assertIn("cos-x chief: waits: its prompt holds other text", out)
 
     def test_a_chief_on_remote_control_moves_and_nothing_pops_up(self):
         c = self.chief()
@@ -1211,54 +1270,44 @@ class Chiefs(World):
         c.set("idle")
         self.run_main("--auto")
         self.run_main("--auto")
-        self.assertEqual((len(self.typed), self.popups), (1, []))
+        self.assertEqual((len(self.launched), self.popups), (1, []))
 
-    def test_a_chief_that_does_not_come_back_pops_up_the_line_to_resume_it(self):
+    def test_a_chief_that_does_not_come_back_pops_up_the_line_to_resume_it_and_stays_pending(self):
         c = self.chief()
-        real = c.key
-
-        def key(name):  # its reopen line runs nothing
-            if c.state == "shell" and name == "enter":
-                c.keys.append(("key", name))
-                self.typed.append(c.shell)
-                return
-            real(name)
-        c.key = key
+        self.records = False  # its Rex session opens, and cos chief in it brings nothing back
         code, out = self.run_main()
         self.assertEqual(code, 1, out)
         (text,) = self.popups
         self.assertIn(f"cos chief did not bring it back in {restart.START_S} s. By hand: cd ", text)
         self.assertIn(f"cos chief --resume {c.sid}", text)
-        self.assertIn("cos-x chief: failed: cos chief did not bring it back", out)
+        self.assertIn("cos-x chief: failed: cos chief did not bring it back in 30 s; it stays pending", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
-    def test_a_chief_whose_transcript_copy_fails_pops_up_the_line_to_reopen_it_and_nothing_is_typed(self):
+    def test_a_chief_whose_rex_session_does_not_open_pops_up_the_exact_line_and_stays_pending(self):
+        c = self.chief()
+        self.refuses = "rex new failed: connection refused"
+        code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        (text,) = self.popups
+        self.assertIn("Rex did not open a session for it (rex new failed: connection refused). By hand: cd ", text)
+        self.assertIn(f"CLAUDE_CONFIG_DIR={self.work}", text)
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+        self.assertIn("cos-x chief: failed: Rex did not open a session for it", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+
+    def test_a_chief_whose_transcript_copy_fails_pops_up_the_line_to_reopen_it_and_opens_nothing(self):
         c = self.chief()
         with mock.patch.object(shutil, "copyfile", mock.Mock(side_effect=OSError(28, "No space left on device"))):
             code, out = self.run_main()
         self.assertEqual(code, 1, out)
-        self.assertEqual((self.typed, c.state), ([], "shell"))
+        self.assertEqual((self.launched, c.state), ([], "shell"))
         (text,) = self.popups
         self.assertIn("No space left on device", text)
         self.assertIn(f"By hand: cd {shlex.quote(str(self.tmp / 'repo'))} && ", text)
         self.assertIn(f"cos chief --resume {c.sid}", text)
         self.assertIn("cos-x chief: failed: copying its transcript there failed", out)
 
-    def test_a_chief_whose_pane_runs_another_program_once_its_transcript_is_copied_gets_no_reopen_line(self):
-        c = self.chief()
-        real = failover.copy
-
-        def copied(transcript, to):  # a Claude Code starts in its shell while the transcript is copied
-            got = real(transcript, to)
-            c.state = "claude"
-            return got
-        with mock.patch.object(failover, "copy", copied):
-            code, out = self.run_main()
-        self.assertEqual((code, c.keys[2:], self.typed), (1, [], []))
-        self.assertIn("cos-x chief: failed: its pane shows no shell to reopen it in", out)
-        (text,) = self.popups
-        self.assertIn(f"cos chief --resume {c.sid}", text)
-
-    def test_a_chief_another_pass_is_reopening_waits_with_no_key_and_moves_on_the_next_pass(self):
+    def test_a_chief_another_pass_is_reopening_waits_with_no_signal_and_moves_on_the_next_pass(self):
         c = self.chief()
         with open(self.ledger / "chief.reopen.lock", "a") as held:  # cos restart-stale reopening it
             fcntl.flock(held, fcntl.LOCK_EX)
@@ -1266,13 +1315,13 @@ class Chiefs(World):
         self.assertIn("cos-x chief: waits: another pass is reopening it", out)
         self.assertEqual((c.keys, self.popups, self.state_file()["moved"]), ([], [], {}))
         self.run_main("--auto")
-        self.assertEqual(len(self.typed), 1)
+        self.assertEqual(len(self.launched), 1)
 
     def test_a_chief_moving_to_the_default_account_drops_claude_config_dir(self):
         c = self.chief(account=self.work)
         self.run_main("--auto")
-        (typed,) = self.typed
-        self.assertEqual(typed, self.line(c, "default", self.prompt(typed)))
+        (args,) = self.launched
+        self.assertEqual(args[-1], self.line(c, "default", self.prompt(args[-1])))
 
     def test_a_chief_with_no_cwd_recorded_reopens_in_home(self):
         self.chief()
@@ -1280,17 +1329,9 @@ class Chiefs(World):
         del rec["cwd"]
         (self.ledger / "chief.json").write_text(json.dumps(rec))
         self.run_main("--auto")
-        (typed,) = self.typed
-        self.assertTrue(typed.startswith(f"cd {shlex.quote(str(self.home))} && "), typed)
-
-    def test_a_chief_whose_pane_shows_no_shell_after_exit_pops_up_the_exact_line(self):
-        c = self.chief()
-        c.on_exit = "gone"
-        self.run_main("--auto")
-        self.assertEqual(self.typed, [])
-        (text,) = self.popups
-        self.assertIn(f"cos chief --resume {c.sid}", text)
-        self.assertIn(f"CLAUDE_CONFIG_DIR={self.work}", text)
+        (args,) = self.launched
+        self.assertEqual(args[5], str(self.home))
+        self.assertTrue(args[-1].startswith(f"cd {shlex.quote(str(self.home))} && "), args[-1])
 
 
 class Copy(World):
@@ -1307,9 +1348,6 @@ class Copy(World):
             for e in ({"seq": 50, "kind": "decision", "by": "human", "n": n, "verdict": verdict, "reason": reason},
                       {"seq": 51, "kind": "answer", "item": n, "text": f"{verdict}: {reason}"}):
                 f.write(json.dumps(e) + "\n")
-
-    def now_on(self, name):
-        return next(c for c in self.claudes if c.name == name)
 
     def copy(self, name="lead-1"):
         """The human copies name in its pane: the Copy row, then Continue on its confirmation."""
@@ -1506,54 +1544,13 @@ class Copy(World):
         self.assertEqual(self.now_on("lead-1").keys, [])
 
     def test_a_chief_whose_dialog_shows_after_its_reopen_deadline_is_asked_about_on_a_later_pass(self):
-        c = self.chief()
-        real = c.key
-
-        def key(name):  # its reopen line brings nothing back within the pass
-            if c.state == "shell" and name == "enter":
-                c.keys.append(("key", name))
-                self.typed.append(c.shell)
-                return
-            real(name)
-        c.key = key
+        self.chief()
+        self.records = False  # cos chief brings nothing back within the pass
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: failed: cos chief did not bring it back in 30 s; it stays pending", out)
-        c.state, c.shell, c.account, c.dialog = "claude", "", self.work, "copy-dialog"  # it came back late
-        c.set("idle")
+        self.back(self.work)  # it came back late
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
-
-    def test_a_chief_whose_claude_code_draws_nothing_yet_below_the_old_composer_and_its_echoed_line_is_not_moved(self):
-        c = self.chief()
-        old, real, drawn = c.screen(), c.screen, []
-
-        def screen():  # its new Claude Code runs, and for 5 s draws nothing below what the old one and the shell left
-            if c.state != "claude" or not self.typed:
-                return real()
-            if not drawn:
-                drawn.append(self.t + 5)
-            return old + "% " + self.typed[-1] + "\n" if self.t < drawn[0] else real()
-        c.screen = screen
-        _, out = self.run_main("--auto")
-        self.assertNotIn("moved", out)
-        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
-        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
-
-    def test_a_chief_whose_registry_says_its_dialog_is_open_is_not_moved_behind_an_indented_echo_of_its_line(self):
-        c = self.chief()
-        old, real, drawn = c.screen(), c.screen, []
-
-        def screen():  # for 5 s, nothing below the old composer but an echo of its line, indented as a footer
-            if c.state != "claude" or not self.typed:
-                return real()
-            if not drawn:
-                drawn.append(self.t + 5)
-            return old + "  % " + self.typed[-1] + "\n" if self.t < drawn[0] else real()
-        c.screen = screen
-        _, out = self.run_main("--auto")
-        self.assertNotIn("moved", out)
-        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
-        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)
@@ -1955,13 +1952,13 @@ class Copy(World):
         self.decide("approve", "copy: go ahead")
         self.copy("chief")
         _, out = self.run_main("--auto")
-        self.assertEqual(c.keys[4:], [], "cos presses no key for a copy")
+        self.assertEqual(self.now_on("chief").keys, [], "cos presses no key for a copy")
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
 
     def test_a_chief_whose_claude_code_registers_a_permission_prompt_below_its_old_composer_is_not_moved(self):
-        c = self.chief()
-        first = c.sid
+        first = self.chief().sid
         self.run_main("--auto")
+        c = self.now_on("chief")
         choose = c.choose
 
         def prompted():  # its copy continues, and its first turn waits on a permission prompt the pane has not drawn
@@ -2006,22 +2003,23 @@ class Copy(World):
         self.assertIn("lead-1: waits on the human's copy decision (ask #41)", out)
 
     def test_a_chief_the_human_rejects_copying_exits_and_is_held_in_chief_json(self):
-        c = self.chief()
+        self.chief()
         self.run_main("--auto")
         self.decide("reject", "keep it where it is")
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys[4:], c.picked, c.state), ([("key", "escape")], [], "shell"))
+        c = self.now_on("chief")
+        self.assertEqual((c.keys, c.picked, c.state), ([("key", "escape")], [], "shell"))
         self.assertEqual(json.loads((self.ledger / "chief.json").read_text())["held"], {"until": RESET, "config": None})
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41)", out)
 
     def test_a_chief_wait_once_another_chief_conversation_took_its_ledger_holds_nothing(self):
-        c = self.chief()
+        self.chief()
         self.run_main("--auto")
         rec = json.loads((self.ledger / "chief.json").read_text())
         (self.ledger / "chief.json").write_text(json.dumps(dict(rec, conv="other")))
         self.decide("reject", "keep it where it is")
         _, out = self.run_main("--auto")
-        self.assertEqual(c.keys[4:], [("key", "escape")])
+        self.assertEqual(self.now_on("chief").keys, [("key", "escape")])
         self.assertNotIn("held", json.loads((self.ledger / "chief.json").read_text()))
         self.assertIn("cos-x chief: closed: the human chose to wait (ask #41), but cos-x's chief.json names another "
                       "conversation, other, so cos holds nothing", out)
@@ -3033,7 +3031,7 @@ class Askers(World):
         with mock.patch.object(revive.os, "replace", replace):
             code, out = self.run_main("--auto")
         self.assertEqual((code, self.signals, self.opened), (0, [], []))
-        self.assertIn("cos-x asker: waits: no SIGTERM went: pid 300 no longer runs the process asker.json records", out)
+        self.assertIn("cos-x asker: waits: no SIGTERM went: pid 300 no longer runs the process cos found", out)
         self.assertNotIn("moved", out)
         self.assertEqual(self.state_file()["moved"], {})
 

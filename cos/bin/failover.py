@@ -782,6 +782,8 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
         if not p["pane"] and t:  # its pane was not listed yet when it resumed
             mine = effects.lead_panes(t, effects.live_workers() or [])[1]
             p["pane"] = mine[0] if len(mine) == 1 else None
+    elif p["kind"] == "chief":  # its cos chief may record its pane late
+        chief_pane(sid, p)
     got = landing(sid, p)
     if got and got[0] == "dialog":  # a copy from it is a new one: SAME_S counts from that copy's own first run under
         p["same"], p["opened"], p["expect"] = None, True, True  # the id it copied, its ledger read or not
@@ -1132,19 +1134,47 @@ def stoppable(s, start):
 
 
 def safe(s):
-    """None when the session may take /exit: its registry names its conversation (registered) and has said idle
-    restart.IDLE_S (restart.settled, as restart-stale waits), then restart.ready (a prompt showing, not vim normal
-    mode); else why not."""
+    """None when the session may be stopped: its registry names its conversation (registered) and has said idle
+    restart.IDLE_S (restart.settled, as restart-stale waits); else why not. Its screen is not read: SIGTERM types
+    nothing, so neither a prompt holding text nor a dialog drawn there can take it."""
     reg, why = registered(s)
     if why:
         return why
-    config = str(home(s["account"]))
-    wait = restart.settled(restart.session(reg, s["pane"], s["kind"], config), now(), restart.IDLE_S)
-    return wait[len("wait: "):] if wait else restart.ready(s["pane"], s["pid"], config)
+    wait = restart.settled(restart.session(reg, s["pane"], s["kind"], str(home(s["account"]))), now(), restart.IDLE_S)
+    return wait and wait[len("wait: "):]
+
+
+def stop(s, start, check, cap, moved, save, say, stuck):
+    """Ends the process of s, which started at start, for its move, by SIGTERM, which types nothing, so no dialog that
+    opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
+    ends with this cap, which is not its new account's: acted), and the signal goes only while that process is its
+    pane's foreground, still that process, and check() gives no reason against it, all read just before it. None once
+    ps says it ended within restart.EXIT_S; else move's result, said: True when no signal went (cap no longer
+    recorded), False when it outlived its SIGTERM (the human popped up: stuck)."""
+    moved[s["sid"]] = cap
+    save()
+    pid = s["pid"]
+    why = (f"its pane's foreground is not its Claude Code (pid {pid})" if restart.foreground(s["pane"]) != pid else
+           None if restart.alive(pid, start) else f"pid {pid} no longer runs the process cos found") or check()
+    if not why:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError as exc:
+            why = str(exc)
+    if why:
+        del moved[s["sid"]]
+        save()
+        say(f"waits: no SIGTERM went: {why}")
+        return True
+    if not restart.until(lambda: not restart.alive(pid, start), restart.EXIT_S):
+        popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
+        say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
+        return False
+    return None
 
 
 def exited(s):
-    """Whether the session's pane is ready for its next step after /exit: a shell, or for a lead closed by Rex,
+    """Whether the session's pane is ready for its next step once it ended: a shell, or for a lead closed by Rex,
     which closes a rex-agents worker's pane with its process."""
     if effects.husk(s["pane"]):
         return True
@@ -1153,9 +1183,9 @@ def exited(s):
 
 
 def move(s, at, uuid, to, moved, pending, save, dry):
-    """Moves the capped session s (capped until at) to the account to, at a safe point. It is recorded pending just
-    before its resume launches, so a pass that dies after the launch leaves it to the next, then again with what its
-    pane shows within restart.START_S. False when it failed after a key reached its pane."""
+    """Moves the capped session s (capped until at) to the account to, at a safe point, its process ended by SIGTERM
+    (stop). It is recorded pending just before its resume launches, so a pass that dies after the launch leaves it to
+    the next, then again with what its pane shows within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1197,47 +1227,22 @@ def move(s, at, uuid, to, moved, pending, save, dry):
                 f" {restart.START_S} s after its Esc; no further key"
         say("waits: " + (why or "answered its usage-cap dialog with Esc (stop and wait)"))
         return True
+    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to move it to {dst}"
     if s["kind"] == "asker":
-        return swap(s, at, uuid, to, moved, save, say)
-    if s["kind"] == "chief":
-        wait = safe(s)  # restart.reopen_chief checks that it is ready; the idle window comes first
-        if wait:
-            say(f"waits: {wait}")
-            return True
-    moved[s["sid"]] = [uuid, at, s["account"]]
-    save()  # before any key: the conversation it resumes still ends with this cap, which is not its new account's
-    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
-    p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
+        return swap(s, at, uuid, to, moved, save, say, stuck)
+    p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": None, "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
          "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
          "conv": None}
     if s["kind"] == "chief":
-        def after():  # its transcript copied, it is pending before its reopen line runs
-            failed = copy(s["transcript"], to)
-            if not failed:
-                landed(s["sid"], p, pending, save)
-            return failed
-        ok, why, entered = restart.reopen_chief(dict(s, start=start, config=str(home(s["account"]))), text, stuck,
-                                                config=str(home(to)), after=after,
-                                                back=lambda: shows(s["sid"], p, "dialog", "running"))
-        if not entered:
-            del moved[s["sid"]]
-            say(f"waits: {why}")
-            return True
-        if not ok:
-            say(f"failed: {why}" + ("; it stays pending, so a later pass reads its pane again" if s["sid"] in pending
-                                    else ""))
-            return False
-        return landed(s["sid"], p, pending, save)
-    ok, why, _ = restart.type_command(s["pane"], s["pid"], "/exit", check=lambda: safe(s))
-    if not ok:
-        del moved[s["sid"]]
-        say(f"waits: {why}")
+        return reopen(s, start, [uuid, at, s["account"]], text, p, moved, pending, save, say, stuck)
+    wait = safe(s)
+    if wait:
+        say(f"waits: {wait}")
         return True
-    if not restart.until(lambda: not restart.alive(s["pid"], start), restart.EXIT_S):
-        popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
-        say(f"failed: not exited after {restart.EXIT_S} s")
-        return False
+    stopped = stop(s, start, lambda: safe(s), [uuid, at, s["account"]], moved, save, say, stuck)
+    if stopped is not None:
+        return stopped
     failed = copy(s["transcript"], to)
     if failed:
         popup(f"{stuck}, but {failed}. By hand: {by_hand}")
@@ -1246,7 +1251,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
     closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
     notes = []
-    p.update(ledger=ledger, task=t["id"], pane=None, lead=t.get("lead"), owner=owner)
+    p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
     if not revive.reopen(ledger, t, None if closed else s["pane"], text, notes.append, config):
         # It may have launched all the same (a reply lost to a timeout): it stays pending, so a later pass that finds
@@ -1261,15 +1266,14 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     return landed(s["sid"], p, pending, save)
 
 
-def swap(s, at, uuid, to, moved, save, say):
+def swap(s, at, uuid, to, moved, save, say, stuck):
     """The capped asker s stops and a fresh one opens on the account to beside its chief (asker.open_pane): its
     conversation holds only dialogs, so it is neither copied nor asked about. Its status can stay shell for good (its
-    `cos asker --wait` runs in the background), so no idle window and no /exit: SIGTERM, only while its registry reads
-    idle or shell (no turn, no hook and no dialog mid-way) and, checked again just before, asker.json still records the
-    asker cos found (its pid, start and conversation, as discovery read them) and that pid is still that process. Its
-    chief, on any harness, is found as cos revive --auto finds it (revive.chief_panes). Moved once asker.json records a
-    fresh asker on to whose Claude Code registers its pid there with the conversation asker.json records. False when it
-    failed after the signal."""
+    `cos asker --wait` runs in the background), so no idle window: SIGTERM (stop), only while its registry reads idle or
+    shell (no turn, no hook and no dialog mid-way) and, checked again just before, asker.json still records the asker
+    cos found (its pid, start and conversation, as discovery read them). Its chief, on any harness, is found as cos
+    revive --auto finds it (revive.chief_panes). Moved once asker.json records a fresh asker on to whose Claude Code
+    registers its pid there with the conversation asker.json records. False when it failed after the signal."""
     src, dst = short(s["account"]), short(to)
     chief, panes = revive.chief_panes(s["ledger"])
     try:
@@ -1286,36 +1290,21 @@ def swap(s, at, uuid, to, moved, save, say):
         return True
     rec, config = asker.recorded(s["ledger"]) or {}, None if to == "default" else to
 
-    def gone():  # why the asker cos found is not the one asker.json records or its pid runs now, else None
+    def gone():  # why the asker cos found is not the one asker.json records, else None
         now_rec = asker.recorded(s["ledger"]) or {}
         if now_rec.get("conv") != s["sid"] or not any((p["pid"], p["start"]) == (s["pid"], s["start"])
                                                       for p in now_rec.get("procs", [])):
             return f"asker.json no longer records the asker cos found, pid {s['pid']}"
-        return None if restart.alive(s["pid"], s["start"]) else \
-            f"pid {s['pid']} no longer runs the process asker.json records"
+        return None
     cwd = rec.get("cwd") or chief.get("cwd") or str(Path.home())
     by_hand = f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(s['ledger'], config))}"
-    stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to open one on {dst}"
     why = gone()
     if why:
         say(f"waits: {why}")
         return True
-    moved[s["sid"]] = [uuid, at, s["account"]]
-    save()
-    try:  # checked again just before the signal: the save above may outlast the process
-        why = gone()
-        if why:
-            raise ProcessLookupError(why)
-        os.kill(s["pid"], signal.SIGTERM)
-    except OSError as exc:
-        del moved[s["sid"]]
-        save()
-        say(f"waits: no SIGTERM went: {exc}")
-        return True
-    if not restart.until(lambda: not restart.alive(s["pid"], s["start"]), restart.EXIT_S):
-        popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
-        say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
-        return False
+    stopped = stop(s, s["start"], gone, [uuid, at, s["account"]], moved, save, say, stuck)
+    if stopped is not None:
+        return stopped
     try:
         block, how = asker.open_pane(s["ledger"], pane, cwd, config)
     except leadpane.Error as exc:
@@ -1338,6 +1327,62 @@ def swap(s, at, uuid, to, moved, save, say):
         return False
     say(f"moved from {src} to {dst}: stopped it (SIGTERM) and {how} a fresh one in {block}")
     return True
+
+
+def reopen(s, start, cap, text, p, moved, pending, save, say, stuck):
+    """The capped chief s moves to p["to"], under its ledger's chief.reopen.lock (restart.reopening), at a safe point:
+    its process ended (stop), its transcript copied, it is pending (p, its pane None), then cos chief resumes it there
+    as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), so nothing is
+    typed into any pane; its pane is the one cos chief records in chief.json (chief_pane). False when it failed after
+    the signal went: a pop-up names the line to run by hand."""
+    try:
+        rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
+    except (OSError, ValueError):
+        rec = None
+    rec = rec if isinstance(rec, dict) else {}
+    line = revive.chief_line(s["ledger"], rec, s["sid"], text, "" if p["to"] == "default" else p["to"])
+    with restart.reopening(s["ledger"]) as mine:
+        if not mine:
+            say("waits: another pass is reopening it")
+            return True
+        wait = safe(s)
+        if wait:
+            say(f"waits: {wait}")
+            return True
+        stopped = stop(s, start, lambda: safe(s), cap, moved, save, say, stuck)
+        if stopped is not None:
+            return stopped
+        failed = copy(s["transcript"], p["to"])
+        if failed:
+            popup(f"{stuck}, but {failed}. By hand: {line}")
+            say(f"failed: {failed}")
+            return False
+        landed(s["sid"], p, pending, save)
+        try:
+            revive.open_chief(s["ledger"], rec, line)
+        except leadpane.Error as exc:
+            popup(f"{stuck}, but Rex did not open a session for it ({exc}). By hand: {line}")
+            say(f"failed: Rex did not open a session for it: {exc}; it stays pending, so a later pass reads its pane if "
+                "it came up")
+            return False
+        if not restart.until(lambda: chief_pane(s["sid"], p) and shows(s["sid"], p, "dialog", "running"),
+                             restart.START_S):
+            popup(f"{stuck}, but cos chief did not bring it back in {restart.START_S} s. By hand: {line}")
+            say(f"failed: cos chief did not bring it back in {restart.START_S} s; it stays pending, so a later pass "
+                "reads its pane again")
+            return False
+    return landed(s["sid"], p, pending, save)
+
+
+def chief_pane(sid, p):
+    """p's pane, the chief sid's, set here once: the pane of the one live process its ledger's chief.json records while
+    that names sid, as cos chief records itself, from the Rex session cos reopened it in, before it becomes Claude Code
+    (revive.chief_panes); None until then."""
+    if not p["pane"]:
+        rec, panes = revive.chief_panes(p["ledger"])
+        if (rec or {}).get("conv") == sid and len(panes) == 1:
+            p["pane"] = {"session": panes[0], "block": panes[0]}
+    return p["pane"]
 
 
 def landed(sid, p, pending, save):
@@ -1445,7 +1490,7 @@ def main(argv):
             if len(panes[sid]) > 1:  # each pane would resume it there, its transcript overwriting another pane's
                 notice(s, at, f"its conversation runs in {len(panes[sid])} panes ({', '.join(sorted(panes[sid]))})",
                        "close all but one", crowded, dry)
-            elif s["kind"] != "asker" and (why := plan(s["transcript"], to)[1]):  # before /exit, and by copy()
+            elif s["kind"] != "asker" and (why := plan(s["transcript"], to)[1]):  # before its stop, and by copy()
                 notice(s, at, why, "set that file aside or put what that link names in its place, to keep it, or "
                        "bring its transcript back", clashed, dry)
             else:

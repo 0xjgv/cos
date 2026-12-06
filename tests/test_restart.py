@@ -266,6 +266,15 @@ class Screen(unittest.TestCase):
         c.dialog = "permission"
         self.assertIsNone(restart.prompt_line(c.screen()))
 
+    def test_no_prompt_line_while_a_numbered_menu_shows_below_it_its_cursor_drawn_or_not(self):
+        c = Claude()
+        c.composer = "/exit"
+        menu = ["", "  What do you want to do?", "    1. Stop and wait for limit to reset",
+                "    2. Wait here, then continue automatically at 2:34pm", "    3. Add funds to continue with usage credits"]
+        for below in (menu, menu[:4] + ["  ❯ 3. Add funds to continue with usage credits"]):
+            c.below = below
+            self.assertIsNone(restart.prompt_line(c.screen()), below[-1])
+
 
 class Dim(unittest.TestCase):
     # The prompt region of a real 2.1.332 pane, captured with `rex capture --format=vt` after a turn.
