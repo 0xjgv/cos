@@ -716,6 +716,25 @@ class Chief(Base):
         (text,) = self.popped
         self.assertIn(f"cos chief did not bring it back in {restart.START_S} s. By hand: ", text)
 
+    def test_a_chief_a_resume_switched_to_another_conversation_gets_neither_exit_nor_enter(self):
+        # /exit would end the other conversation, and the line resume the one the pass found; an Enter behind it would
+        # answer whatever that conversation shows, a usage menu on Add funds say.
+        other, real = "5e551011-0000-4000-8000-0000000000ff", restart.reopen_chief
+
+        def found_then_switched(s, *args):  # a /resume in its pane once the pass read its registry
+            self.c.sid = other
+            return real(s, *args)
+        with mock.patch.object(restart, "reopen_chief", found_then_switched):
+            _, out = self.run_main("--auto")
+        self.assertIn(f"lead-a: not restarted: its Claude Code (pid {self.c.pid}) runs another conversation now, "
+                      f"{other}, not 5e551011-0000-4000-8000-000000000001", out)
+        self.assertEqual((self.c.keys, self.popped), ([], []))
+        self.c.sid = "5e551011-0000-4000-8000-000000000001"
+        self.c.after_type = lambda c: setattr(c, "sid", other)  # the /resume lands between /exit and its Enter
+        _, out = self.run_main("--auto")
+        self.assertIn(f"after typing /exit, its Claude Code (pid {self.c.pid}) runs another conversation now", out)
+        self.assertEqual((self.c.keys, self.c.typed), ([("send", "/exit")], []))
+
     def test_a_suspended_chief_with_another_claude_code_in_front_gets_no_key(self):
         # Its registry says idle, and the prompt on screen is the other session's: /exit would end that one.
         with mock.patch.object(restart, "foreground", lambda pane: self.c.pid + 1):

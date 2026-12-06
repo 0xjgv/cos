@@ -56,6 +56,7 @@ a chief with Remote Control connected is reopened and never gets `/remote-contro
 a chief back on its conversation on another version than the installed one (a flip while it started) counts as restarted, its output naming both, with no pop-up;
 a Claude Code on another conversation in its pane is not it coming back: the human gets the by-hand pop-up;
 a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt gets no key;
+a chief a `/resume` switched to another conversation once the pass found it gets no key, and one switched between its `/exit` and the Enter gets no Enter;
 a suspended chief with another Claude Code in front of it in its pane gets no key, though its registry says idle and a prompt shows;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;
 a chief whose status stays shell 3600 s waits and alerts nobody, since the hung-shell notice is a worker's;

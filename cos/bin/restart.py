@@ -584,11 +584,11 @@ def restart(s, landed, goal):
 def reopen_chief(s, text, stuck, to=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
-    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
-    its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once a Claude
-    Code process in its pane runs that conversation, with why naming its version when to is given and it runs another.
-    entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human: stuck, then why
-    and the line to run by hand."""
+    (type_command) while its own process is its pane's foreground and registers that conversation, checked before
+    each key, then, once its process ended and its pane shows its shell, revive.chief_line, with text as its first
+    prompt, typed there, under its own config. ok once a Claude Code process in its pane runs that conversation, with
+    why naming its version when to is given and it runs another. entered: whether /exit was; each failure after it
+    leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
     pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
@@ -604,6 +604,9 @@ def reopen_chief(s, text, stuck, to=None):
         def check():  # a suspended chief has another program in front of it, which a key would reach instead
             if foreground(pane) != pid:
                 return f"its pane's foreground is not its Claude Code (pid {pid})"
+            reg = registry(pid, s["config"])
+            if reg and reg["sessionId"] != sid:  # a /resume there: /exit would end that one, and line resume sid
+                return f"its Claude Code (pid {pid}) runs another conversation now, {reg['sessionId']}, not {sid}"
             return ready(pane, pid, s["config"])
         ok, why, _ = type_command(pane, pid, "/exit", check)
         if not ok:
