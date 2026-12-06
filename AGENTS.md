@@ -50,7 +50,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   It is cos's `check` (`cos start --check "make test"`).
   It runs ruff, pinned in the `Makefile` and fetched by `uvx`, with the rules in `pyproject.toml`: pyflakes (`F`) and silent `except: pass` (`S110`), for Python 3.9.
   It runs `scripts/test.py`, which runs each `tests/*.sh` and each `TestCase` class in `tests/test_*.py` as its own process, one per core (`-j N` sets how many), and prints each failed unit's output at the end.
-  A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (its `PASSED`), so nothing a chief or lead exports reaches a test, while test discovery and each unit get it alike;
+  A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL`, `TMPDIR` and `COS_REQUIRE_DURABLE` (its `PASSED`), so nothing a chief or lead exports reaches a test, while test discovery and each unit get it alike;
   `HOME` is a temp dir of the unit's own, with `PYTHONUSERBASE` and `UV_CACHE_DIR` still at the runner's, so `restate-sdk` stays in reach;
   and its `JUNK` sets `LEDGER_AS` and `LEDGER_DIR` to junk,
   so a test that forgets its ledger stub fails,
@@ -63,6 +63,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
   Every runner on the machine shares one budget of a slot per core (lock files in `~/.cache/cos-test-slots`, where the canary and every lead meet): a unit starts only while it holds one, so leads running `cos check` at once share the cores instead of each taking all of them.
 - CI (`.github/workflows/test.yml`) runs `make test` on Linux only on demand: on a pull request labeled `ci`, by hand (`gh workflow run test.yml --ref <branch>`), and nightly on main when main moved since its last green run; `release.yml` runs it again on a tag.
   Both install the Linux `restate-server` release binary (1.8.1, checksum pinned) first, so `tests/test_durable.py` runs there.
+  Both set `COS_REQUIRE_DURABLE=1`, so a durable test that would skip there (`tests/durable_harness.py`'s `skip_reason()`) fails instead; a local `make test` without `restate-server` still skips them.
 - One test: `bash tests/claim.sh`, or `python3.13 -m unittest tests.test_ledger` for a Python module; `python3.13 -m unittest discover -s tests -p test_chief.py` runs one by its file name.
   `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the unit an argument names, else the units whose name holds it (unit names look like `claim.sh` and `test_durable_pr.AckTests`); `make test UNITS="<unit>..."` does the same.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
