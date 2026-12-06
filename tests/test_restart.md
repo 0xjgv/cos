@@ -20,6 +20,7 @@ Typing: a dim suggestion is typed over;
 `/restart` is typed after one idle check and entered after a second;
 a busy session gets no key;
 a permission dialog or a turn starting between the checks gets no Enter and no other key, and the dialog stays unanswered;
+a usage menu that opens below the prompt holding `/exit`, its cursor on `Add funds`, gets no Enter, and the reason given says no prompt shows as the last control on its screen;
 a prompt holding other text is not typed into;
 its own text left by an earlier stop is entered, not typed again;
 vim normal mode gets no key, and so does a vim prompt without Claude Code's `-- INSERT --` label (2.1.332 draws none in normal mode, where typed letters are commands), while a prompt without vim needs no label;

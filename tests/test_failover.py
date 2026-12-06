@@ -2254,7 +2254,7 @@ class Copy(World):
         return c
 
     def copied(self, call, rewritten=True, recorded=True):
-        """wired()'s lead-1 copied on the human's approve, Continue branching it into NEW. Its rex-agents record names
+        """wired()'s lead-1 copied by the human in its pane, Continue branching it into NEW. Its rex-agents record names
         NEW once the copy runs, as rex-agents rewrites it, or, unless rewritten, still OLD. The confirming pass's
         output."""
         self.wired(call, recorded)
@@ -2742,7 +2742,7 @@ class Copy(World):
         self.assertEqual((self.state_file()["pending"], self.state_file()["rebind"]), ({}, {}))
 
     def reopened(self, c):
-        """wired()'s lead-1 copied on the human's approve into NEW, its rebind waiting on rex-agents and its account=
+        """wired()'s lead-1 copied by the human into NEW, its rebind waiting on rex-agents and its account=
         refused, then its process reopening the conversation moved onto its copy dialog."""
         self.worker(sid(1))  # rex-agents has not rewritten its record: the first copy's rebind waits on it
         self.copy()
@@ -2784,7 +2784,7 @@ class Copy(World):
         sent = []
         c = self.wired(self.restate(sent))
         new = self.reopened(c)
-        self.run_main("--auto")  # ask #42
+        self.run_main("--auto")  # its copy dialog again, ask #41 still open
         new.by_hand("Copy to", "Continue")  # the human copies it again in its pane
         second = f"claude-code:{new.sid}"
         self.worker(new.sid)
