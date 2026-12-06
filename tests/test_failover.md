@@ -83,7 +83,7 @@ one whose dialog still shows 30 s after its Esc (a frame Claude Code does not re
 one whose pane Rex cannot capture after its Esc is not said to have answered it: the pass says its pane cannot be read, and it gets no further key and no resume;
 with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
 a lead whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no resume and no move recorded, the pass saying no SIGTERM went and naming that conversation;
-a lead whose process turns to a busy conversation while cos reads its prompt the last time gets no signal, no end mark and no PR offline event: cos reads its prompt first, then its process, conversation and idle;
+a lead whose process turns to a busy conversation while cos reads its prompt the last time gets no signal and no end mark, and nothing goes to Restate: cos reads its prompt first, then its process, conversation and idle;
 with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key and no signal, since no prompt cos can read shows, so nothing picks `Change login`, and no answer is reported;
 with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key and no signal, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
@@ -107,7 +107,6 @@ and each of those three leads moves on that pass with its end mark;
 a fourth,
 which outlives its SIGTERM while ps reads nothing for it,
 is not moved: no end mark,
-no PR offline event,
 no resume,
 one pop-up naming it,
 the pass saying nothing shows it exited,
@@ -120,26 +119,13 @@ and one ps reads nothing for whose pane one listing misses while Rex still has i
 each outliving the signal,
 get no end mark,
 no pane closed,
-no resume and no PR offline event,
+and no resume,
 a pop-up each,
 the pass saying nothing shows it exited;
-a lead whose registry cos can no longer look in once its SIGTERM went (its sessions directory unsearchable), ps unread, is moved on its pane alone, which Rex closed: the pass goes on, its end mark written and its PRs told nothing, since only its pane shows it ended;
+a lead whose registry cos can no longer look in once its SIGTERM went (its sessions directory unsearchable), ps unread, is moved on its pane alone, which Rex closed: the pass goes on, its end mark written;
 an end whose only read, Rex's look for a lead's closed pane, answers 40 s after its SIGTERM shows nothing: no end mark, no pane closed, no resume, the pass saying nothing shows it exited, and ps and the `rex-agents` listing read in that window are each given only the time left of it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
-a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
-its PRs are told so only once ps showed it ended and no process that runs has its conversation: of five leads that all move,
-one whose entry stays (its status time no number) with an older process's entry for its conversation that ps reads gone,
-and one whose pid ps reads taken by a process started after its entry,
-tell their PRs;
-one whose conversation a resume in another pane registers for a pid that runs, one only its pane showed ended, and one whose conversation is registered for a pid ps cannot read tell theirs nothing, the pass naming why;
-of four more that all move, only one tells its PRs: the one whose conversation an entry on the next account registers for a pid ps reads taken by a later process than both that entry's procStart and its startedAt name;
-one whose SIGTERM took its registry entry while ps reads nothing for it tells nothing,
-only that entry showing it ended,
-and so does one whose conversation an entry registers for a pid whose start ps prints as that entry's procStart,
-its startedAt half a second earlier,
-and one whose entry's procStart and startedAt disagree on whether that pid is still its process,
-the pass naming that pid;
-a lead ps showed ended tells its PRs nothing while an entry on another account cannot be read or that account's sessions directory cannot be listed, the pass naming the file or the directory;
+a lead its SIGTERM ended tells its PRs nothing, as after an unclean exit, whether its resume succeeds or fails: no `PR.session` goes, though each lists it as an active subscriber, so a wake it holds waits for its resume, and its end mark is written all the same;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
 a lead whose process exited but whose pane Rex left open with no shell,

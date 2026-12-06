@@ -1001,8 +1001,9 @@ class SessionTests(Wakes, unittest.TestCase):
                          (conv(231, 1), False, False, [("1", "active", None)]), "acked: its timer does nothing")
 
     def test_a_session_ended_uncleanly_keeps_its_wake_and_one_that_exited_hands_it_on(self):
-        # A SIGTERM (a restart, pkill) or a closed pane ends a Claude Code session with reason other, and cos revive
-        # --auto resumes it: its hook hands nothing on, so nobody is popped up, and its resume prints the wake again.
+        # A SIGTERM (a restart, pkill, cos failover) or a closed pane ends a Claude Code session with reason other,
+        # and cos revive --auto, or cos failover on another account, resumes it: its hook hands nothing on, so nobody
+        # is popped up, and its resume prints the wake again.
         self.subscribe(232, 1)
         self.observe(232)
         before = self.state(232)

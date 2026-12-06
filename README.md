@@ -1231,7 +1231,7 @@ the hook finds each PR where it is an active subscriber (one admin query) and se
 stops being the owner,
 and a wake still waiting on its ack goes to the next active subscriber at once instead of after `COS_ACK_MIN` (with none left the wake is missed and the human gets the reopen pop-up).
 An unclean end (reason `other`: a SIGTERM, which a restart or `pkill` sends first, or a closed pane) sends nothing, as a SIGKILL sends no `SessionEnd`.
-`cos failover` sends what this hook sends itself once its SIGTERM ended a session, since it resumes that session on another account (see Account failover).
+`cos failover`'s SIGTERM is such an end, and it sends nothing either: the session it resumes on another account, in the same conversation, keeps its wakes as below, and a copy's branch takes them (see Account failover).
 The session keeps its wakes: `cos revive --auto` resumes a lead that died so, and its resume gets its WAKE again (see Reboot), so no pop-up goes out while it comes back; a wake still unanswered `COS_ACK_MIN` after its delivery goes on, as after a SIGKILL.
 Claude Code gives a `SessionEnd` hook 1.5 s, so it gives up on restate-server 0.8 s after it starts.
 When `claude --resume` reopens the session (same session id),
@@ -1675,14 +1675,8 @@ then,
 once its end shows within 30 s as an `/exit`'s did (`ps` reading its pid gone or another process's start, its registry entry gone, or its pane on its shell or a lead's pane closed by Rex, which Rex itself no longer finds, since one `rex-agents` listing can miss a pane),
 marks its conversation as a clean exit marks it,
 since SIGTERM's end is no clean one,
-so `cos revive --auto` leaves it to the move,
-and tells its PRs it went offline as a clean exit's `SessionEnd` hook does,
-so a wake it holds goes on at once,
-only once `ps` showed it ended and a read of every registry entry under every account finds no process that may run that conversation (one Claude Code registers it for whose pid `ps` reads running,
-unless the `procStart` and the `startedAt` that entry gives both show a later process holds that pid,
-or one `ps` cannot read;
-a `sessions` directory cos cannot list, or an entry it cannot read, may hide one);
-else a wake it holds waits out its acknowledgement, as after an unclean exit;
+so `cos revive --auto` leaves it to the move;
+it tells its PRs nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose `SessionStart` hook gets it again in the same conversation (session hooks, above), or for the take of a copy's branch below, which is offered it, else its acknowledgement timeout hands it on;
 then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory;
 the original stays as it was.
 A `ps` that cannot be read, or a registry cos cannot look in, says nothing, and `ps` reading its process still there outweighs every other sign, so a registry entry gone or a pane a listing missed then shows nothing.
