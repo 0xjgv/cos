@@ -183,6 +183,8 @@ each pass saying cos found no pane where it runs: no `account=`,
 no key,
 and no pane in their pending entries;
 once `rex-agents` lists the panes they resumed in, the next pass moves both, `account=` on each task;
+a pending lead whose entry an earlier cos wrote with no `old`, beside a second pending lead, gets one line saying cos trusts no pane it names once both panes are listed, and that pass moves both and the next raises nothing;
+one whose entry, with no `old`, names the pane it left as its own, where another conversation then runs, unregistered and then idle with a transcript of its own, is not moved on two passes: no `account=`, no key, and its entry names no pane or process;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.

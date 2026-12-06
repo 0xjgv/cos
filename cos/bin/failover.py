@@ -200,15 +200,16 @@ sessionId its registry named when its move was first confirmed, or a copy's bran
 replaced only by a later copy's branch while expect is set), pr (its lead's PR as its ask named it, null before one),
 known (a lead's: claude-code:<each id with a transcript in a directory under to's projects/ before its move>, then each
 branch pinned since), session (a chief's: the Rex session its launch's reply named, where chief_pane reads its pane,
-null before or for a lead), old (the block of the pane it left, which a lead's pane lookup never takes: lead_pane)}},
-"answers": [{ledger, n, did}: an answer to an ask still to send, did a line per session it
-covered of what cos did], "notices": [{ledger, task, text, key}: a moved lead's failover: line still to say on its task,
-text ending with (key), key the move's, "move <a hash of the cap's uuid and its session id>"; a say on that task by
-failover whose text carries key shows it said], "crowded": {session id: the reset of the cap whose pop-up about its
-panes went}, "clashed": {session id: the reset of the cap whose pop-up about the file its copy would overwrite, the link
-it would follow, or its transcript gone, went}, "drafted": {session id: the reset of the cap whose pop-up about what its
-prompt holds went}, "rebind": {the moved lead's session id before its move: {kind, name, ledger, task, lead, owner, to,
-pid and start (its pending entry's), uuid (the cap's), known (its pending entry's, which the rebind reads), conv
+null before or for a lead), old (the block of the pane it left, which a lead's pane lookup never takes: lead_pane); an
+entry with no old or session, an earlier cos's, keeps no pane or process it names, and its pane is looked for again
+(settle)}}, "answers": [{ledger, n, did}: an answer to an ask still to send, did a line per session it covered of what
+cos did], "notices": [{ledger, task, text, key}: a moved lead's failover: line still to say on its task, text ending
+with (key), key the move's, "move <a hash of the cap's uuid and its session id>"; a say on that task by failover whose
+text carries key shows it said], "crowded": {session id: the reset of the cap whose pop-up about its panes went},
+"clashed": {session id: the reset of the cap whose pop-up about the file its copy would overwrite, the link it would
+follow, or its transcript gone, went}, "drafted": {session id: the reset of the cap whose pop-up about what its prompt
+holds went}, "rebind": {the moved lead's session id before its move: {kind, name, ledger, task, lead, owner, to, pid and
+start (its pending entry's), uuid (the cap's), known (its pending entry's, which the rebind reads), conv
 (claude-code:<the sessionId its copy continued in: a copy's branch the registry of that process named past the one
 moved, the one moved before>), since (when its move was confirmed), took (the PR whose wakes conv owns, null before),
 told (whether the human got its pop-up), expect (whether it takes the next branch not known that registry names: its
@@ -1051,9 +1052,15 @@ def settle(pending, rebinds, answers, notices, save):
     the answer it owes the ask on it (owe) and any failover: line its move queued (finish), so no ledger call comes
     between the read that confirmed a move and that save. Then files one ask per ledger for those this pass found on the
     copy dialog with none yet, and one per closed ask for those asked about once more, each lead's task read afresh just
-    before: one whose task changed hands since its move is dropped, asked nothing. The number that failed."""
+    before: one whose task changed hands since its move is dropped, asked nothing. An entry an earlier cos wrote, with no
+    old or session, keeps no pane or pinned process it names, one line saying so, and its pane is looked for again
+    (lead_pane, chief_pane), so it stays pending and its peers go on. The number that failed."""
     boards, asks, failed = {}, {}, 0
     for sid, p in list(pending.items()):
+        if "old" not in p or "session" not in p:  # an earlier cos's, which took and pinned a pane on less evidence
+            print(f"{p['name']}: its pending entry is from an earlier cos, so cos trusts no pane it names and looks for "
+                  "its pane again")
+            p.update(old=p.get("old"), session=p.get("session"), pane=None, pid=None, start=None)
         did, bad = step(sid, p, boards, asks, answers, notices, rebinds, save)
         failed += bad
         if not did and not bad and now() - p["since"] > PENDING_S:

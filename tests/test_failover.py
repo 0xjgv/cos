@@ -1482,6 +1482,49 @@ class Leads(World):
             self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
         self.assertEqual([x["argv"][2] for x in self.calls("ledger") if x["argv"][1] == "set"], ["t1", "t2"])
 
+    def edit_pending(self, change):
+        """failover.json with change(its pending entries) applied, as an earlier cos might have left them."""
+        path = self.state / ".sessions" / "failover.json"
+        recs = json.loads(path.read_text())
+        change(recs["pending"])
+        path.write_text(json.dumps(recs))
+
+    def test_a_pending_entry_from_an_earlier_cos_with_no_old_pane_is_looked_for_again_and_aborts_no_pass(self):
+        self.listed_late = True
+        c, _ = self.lead(1), self.lead(2)
+        self.run_main("--auto")
+        self.edit_pending(lambda pending: pending[c.sid].pop("old"))  # written before cos recorded the pane it left
+        for name in ("lead-1", "lead-2"):
+            self.now_on(name).listed = True
+        _, out = self.run_main("--auto")
+        self.assertEqual(out.count("its pending entry is from an earlier cos"), 1)
+        self.assertIn("lead-1: its pending entry is from an earlier cos, so cos trusts no pane it names", out)
+        for name in ("lead-1", "lead-2"):
+            self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_pane_a_pending_entry_from_an_earlier_cos_names_is_not_trusted(self):
+        self.listed_late = True
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.now_on("lead-1").state = "gone"  # the resumed one never came up
+        other = Claude(self, 777, 77, self.work, "lead-1", transcript=None)  # another conversation now runs in the
+        other.pane = dict(c.pane)  # pane it left, unregistered at first, then idle with a transcript of its own
+        (self.config(self.work) / "sessions" / f"{other.pid}.json").unlink()
+        self.claudes.append(other)
+
+        def legacy(pending):  # written before cos recorded the pane it left, that pane cached as its own
+            del pending[c.sid]["old"]
+            pending[c.sid]["pane"] = dict(c.pane)
+        self.edit_pending(legacy)
+        _, first = self.run_main("--auto")
+        other.resume(other.sid)
+        _, second = self.run_main("--auto")
+        self.assertNotIn("moved", first + second)
+        self.assertEqual(([x["argv"][1] for x in self.calls("ledger")], other.keys), ([], []), "no account=, no key")
+        self.assertEqual([self.state_file()["pending"][c.sid][k] for k in ("pane", "pid", "start")], [None] * 3)
+
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
         self.reused[c.pid] = "a later start"

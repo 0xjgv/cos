@@ -1938,7 +1938,7 @@ whether a dialog opened since its resume and its copy dialog since its last bran
 the PR its ask named,
 a chief's Rex session as its launch named it,
 the block of the pane it left,
-never read as its pane after,
+never read as its pane after (an entry an earlier cos wrote without it, or without a chief's Rex session, keeps no pane or process it names, the pass saying so once, and its pane is looked for again),
 the conversations a copy's branch may not be (one with a transcript in a project directory there before the move, or pinned before),
 the answers and `failover:` lines still to send,
 and the caps you were popped up about,
