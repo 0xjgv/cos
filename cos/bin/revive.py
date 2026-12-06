@@ -485,7 +485,7 @@ def auto_chief(ledger, recs, save, boot):
         if inbox is None:
             print(f"{label} chief: ledger inbox read failed")
             return
-        # The chief's own held notes are from driver, and the suggestion box's (ideas.py) from ideas on no task; an
+        # The chief's own held notes are from driver, and the old suggestion box's from ideas on no task; an
         # item from before it died it may have seen.
         mail = [i for i in inbox if isinstance(i, dict) and i.get("status") == "open" and i.get("to") == "driver"
                 and i.get("from") != "driver" and not (i.get("from") == "ideas" and i.get("task") is None)

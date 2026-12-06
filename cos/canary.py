@@ -3,7 +3,7 @@ repo's main, once per installed cos version and main SHA. `cos serve` runs a pas
 a failed check's units (its last `FAILED:` line, scripts/test.py's) are each rerun alone up to RERUNS times, so `cos
 doctor` can tell a defect from load, and `--alert` files it once for the cos ledger's chief.
 
-It keeps everything in <state root>/.canary/, a dot dir, so retro and the ledger readers skip its ledger: repo/, its
+It keeps everything in <state root>/.canary/, a dot dir, so the ledger readers skip its ledger: repo/, its
 own clone of COS_SRC (~/Code/cos), which it never writes in, fetching main from COS_SRC's origin; ledger/, made anew
 each pass with the one task `canary`; logs/<version>-<sha7>.log, and logs/<version>-<sha7>.<unit>.log per rerun unit;
 result.json, the last pass's {version, sha, exit, log, at, load, triage}; lock, held by the pass that runs; running,

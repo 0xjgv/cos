@@ -1,5 +1,4 @@
 import contextlib
-import datetime
 import fcntl
 import hashlib
 import json
@@ -32,19 +31,19 @@ from .ledger.cli import main as ledger_main
 
 PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "verify": "verify.py",
-           "evidence": "cos-evidence", "retro": "retro", "distill": "distill.py", "revive": "revive.py",
+           "evidence": "cos-evidence", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
            "side": "side.py", "asker": "asker.py", "merge-verified": "standing.py",
-           "claim-hook": "claim.py", "machine": "machine.py", "cost": "cost.py",
-           "improve": "improve.py", "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
+           "claim-hook": "claim.py", "machine": "machine.py",
+           "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py"}
-PROMPTS = ("cos", "lead", "lead-codemode", "distill")
+PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
 DOCTOR_JOB = ("com.0xjgv.cos-doctor", "cos doctor --alert every 15 minutes, outside cos serve, so a hung or dead cos "
                                       "serve is seen")
 JOBS = {"orchestrator": ((RESTATE_LABEL, "restate-server: kept running on 127.0.0.1"), DOCTOR_JOB,
-                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor, revive and distill")),
+                         (COS_LABEL, "cos serve: the Restate endpoint on 127.0.0.1:19080, the host, doctor and revive")),
         "other": (DOCTOR_JOB, (COS_LABEL, "cos serve --host-only: the host, doctor and revive"))}
 LAUNCH_DAEMONS = Path("/Library/LaunchDaemons")
 # --alert calls no launchctl, so a hint that restarts cos serve names both domains: a LaunchAgent, or an admin's
@@ -71,8 +70,8 @@ HELP = (
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
             "orchestrator also a missing restate-server, a Restate admin API or endpoint that does not answer, an "
-            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, a "
-            "`cos distill` that failed or has not run in 8 days, the canary's failing `cos check` on main or no "
+            "endpoint running another commit than the installed cos, a paused or backing-off Restate invocation, "
+            "the canary's failing `cos check` on main or no "
             "main fetched for an hour, an open task's PR the Poller has not read for two of its reads, a PR whose "
             "flags have stood with no push past its bound; on "
             "every other machine an orchestrator ingress (COS_RESTATE_INGRESS) that does not answer, or an "
@@ -89,8 +88,7 @@ HELP = (
             "each paused or backing-off invocation is a problem line with its target, attempts, last failure and the "
             "`restate inv resume` and `kill` lines: it holds its object's key, so later calls to that PR or branch "
             "wait behind it",
-            "<state root>/.distill-failed names a failed distill's day, attempts and log, .distill-ran the last good "
-            "run; the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
+            "the canary's last pass for this version: a failure names main's SHA, what rerunning each failed "
             "unit alone up to 3 times found (a unit that fails alone 3 of 3 times is a defect, shown with the end of "
             "its output and the `make test UNITS=` line to reproduce it; each passing alone once is load or a flake, "
             "with the loads) and the log, a pass is a plain line",
@@ -124,7 +122,7 @@ HELP = (
             "two builds can fail with no error: update the orchestrator first; an ingress that does not answer is not "
             "reported as another build",
             "`--alert`, which `cos serve` runs every 15 minutes, checks Restate on the orchestrator (the admin API, "
-            "the endpoint and its commit, paused invocations but not backing-off ones) and distill and the canary "
+            "the endpoint and its commit, paused invocations but not backing-off ones) and the canary "
             "there, and the GitHub owners whose open PRs read CI blocked: billing (ci-blocked:<owner>, one per "
             "owner, however many PRs), elsewhere the orchestrator's ingress and commit, and, "
             "everywhere, the sessions missing from Reason, and pops you up (`reason-network send --notify` to "
@@ -216,11 +214,7 @@ HELP = (
             "`cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` and `cos promises --auto` "
             "each minute after that first wait unless switched off, a switch read anew each minute (see "
             "`cos machine`; README's Revive on demand, Stale sessions, Lead watchdog, Account failover and Promise "
-            "triggers), "
-            "and `cos distill` on Saturday "
-            "and Sunday from 10:00, once a day: a failed run is retried an hour after it, 3 runs a day at most",
-            "<state root>/.distill-ran holds the day of a good distill; a failed one writes its day and attempts to "
-            ".distill-failed, which `cos doctor` reports",
+            "triggers)",
             "on the orchestrator also the canary every 15 minutes unless switched off: the installed `cos check` "
             "(`make test`) on a clean clone of the cos repo's main (COS_SRC's origin), once per cos version and main "
             "SHA, in <state root>/.canary/; `cos doctor` reports a failure with its log (README's Canary)",
@@ -376,10 +370,10 @@ HELP = (
             "uses its harness's native subagents, not a lead",
             "a Claude lead runs bypassPermissions; another mode is recorded as "
             "permission=<mode> on the task from the worker's rex-agents record once it launches, and cleared when a "
-            "relaunch runs bypassPermissions, for `cos retro` to split out",
+            "relaunch runs bypassPermissions",
             "`--harness <harness:model[:effort]> --why <reason>` overrides the model and effort for one launch and "
             "picks the lead's terms for its harness kind, within the limits in ~/.config/cos/limits.json: "
-            "harness=<spec> on the task, kept by `--recover`, split out by `cos retro`, and the reason, one line, as "
+            "harness=<spec> on the task, kept by `--recover`, and the reason, one line, as "
             "why=<reason>; refused with `--recover`",
             "a Codex lead (`--harness codex:<gpt-*>`) builds only when the human asks for another model family, never "
             "by default, since no Codex lead has run on a real ledger (docs/experiments/harness-conformance.md); it "
@@ -403,7 +397,7 @@ HELP = (
             "`--recover`), which the lead runs with `cos verify` before each push "
             "and `cos evidence` requires at the PR head (README's Local check)",
             "`--code-mode` pilots Claude Code's Code Mode on one lead: mode=codemode on the task, kept by "
-            "`--recover`, split out by `cos retro`; `--recover --code-mode` is refused",
+            "`--recover`; `--recover --code-mode` is refused",
             "`--recover <lead>` relaunches a lead whose conversation is lost, after rerunning `wt-impl <branch>` from "
             "the root to refresh its worktree's include files (a failure only warns), as the poteto lead whatever "
             "`profile` field an older task records",
@@ -505,10 +499,10 @@ HELP = (
             "at or after `--since` (all without it): requests, answered, errors, senders, cost_usd (tidy runs "
             "included), cost_per_answer, median_s, memory_lines, index_lines, versions (per role: requests, errors, "
             "lessons), lessons (each with the role of the answer it corrects) and skipped (the log's non-blank lines, in any "
-            "window, that hold no JSON object, such as a record a killed ask cut short); `cos distill` reads it; exits "
+            "window, that hold no JSON object, such as a record a killed ask cut short); exits "
             "1 when a profile, a log or a memory file cannot be read")),
         ("prompt", "<name> [--chief ADDR]", "print a packaged prompt", "r",
-         ("prompt <cos|lead|lead-codemode|distill> [--chief ADDR]",), (
+         ("prompt <cos|lead|lead-codemode> [--chief ADDR]",), (
             "`cos prompt lead --chief <Reason address>` fills in CHIEF, the lead's parent",
             "without `--chief` it prints the prompt as packaged")),
         ("terms", "lead --parent <addr> [...] | --hook", "print a lead's terms; reload changed terms in a session", "w",
@@ -688,8 +682,7 @@ HELP = (
             "exits 1 when this session holds no delivered wake on the PR, or Restate does not answer, and outside an "
             "agent session, where it sends nothing (README's Answering without a push)")),
         ("flag", '<ledger|repo> "<issue>"', "file a defect in another repo's chief's inbox and ring that chief", "w",
-         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',
-          'flag <ledger|repo> "<idea>" --idea [--problem "<what you observed>"] [--evidence <path>]...'), (
+         ('flag <ledger|repo> "<issue>" [--evidence <path>]... [--key <key>]',), (
             "from any agent on this machine, for a defect it found in another repo's code, cos's own included",
             "the target: a ledger's name under the state root, `cos-<target>`, a directory (the ledger whose chief's "
             "chief.json cwd shares its main checkout) or owner/repo or a GitHub URL (the one whose chief's origin "
@@ -699,10 +692,6 @@ HELP = (
             "ledger and the issue>: the same issue flagged again, by anyone, finds the open item and rings no one",
             "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
-            "`--idea` files an improvement idea in the repo's suggestion box instead, `ledger ask - --to ideas`, "
-            "keyed idea:<hash>, and rings no one: the weekly `cos distill` folds the ideas by cause and asks you about "
-            "the top 3 at most a week in `cos queue`; it needs `--problem`, what you observed, or `--evidence`, and "
-            "`--problem` needs `--idea` (exit 2)",
             "exits 1 when the ledger refuses the write")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
@@ -844,7 +833,7 @@ HELP = (
             "field from that read")),
         ("audit", "<task|transcript.jsonl> <skill>...", "which named skills a lead ran, from its transcripts here",
          "rL", ("audit <task | transcript.jsonl> <skill>...", "audit --agent-after <epoch> <task | transcript.jsonl>"), (
-            "reads the task's lead conversation, found as `cos cost` finds transcripts, and its subagents' "
+            "reads the task's lead conversation and its subagents' "
             "transcripts",
             "per skill, each signal and its file:line: a Skill call naming it, a Read of (or a Bash command naming) "
             "a path ending <name>/SKILL.md, or an Agent call to the "
@@ -1064,65 +1053,6 @@ HELP = (
             "`--auto` runs in `cos serve` each minute on every machine unless `cos machine --write --auto-promises "
             "off` or COS_AUTO_PROMISES=0 in its environment")),
     )),
-    ("LEARN", (
-        ("retro", "[--since <time>]", "one JSON line per closed task", "r", ("retro [--since <time>]",), (
-            "`--since <time>` keeps the tasks closed after it",
-            "`cos distill` reads these records")),
-        ("distill", "[--dry-run]", "turn the week's retros into draft PRs", "w", ("distill [--dry-run]",), (
-            "`cos distill --dry-run` previews the run, the suggestion box's triage and the closed tasks retro read "
-            "first, and opens and files nothing",
-            "triages the suggestion box (`cos flag --idea`) each run, an empty week included: folds the ideas by "
-            "cause, writes the ranked backlog to <state root>/distill/<date>.suggestions.md, and asks you about the "
-            "top 3 at most a week in `cos queue`, none while it holds COS_QUEUE_MAX items (5)",
-            "fails with a notice, keeping its cursor, when retro reads no closed task while a ledger shows one "
-            "closed since the last good run",
-            "`cos serve` runs it at the weekend on the orchestrator; it needs the cos source repo at COS_SRC "
-            "(~/Code/cos)")),
-        ("cost", "[--since <YYYY-MM-DD>] [--json]", "tokens and your touches per PR, from this machine's transcripts",
-         "r", ("cost [--since <YYYY-MM-DD>] [--json]",), (
-            "run it where the transcripts are (the laptop, not the mini): it reads each transcript changed since the "
-            "date (default 7 days ago) under CLAUDE_CONFIG_DIR (else ~/.claude), COS_LEAD_CONFIG, ~/.claude and each "
-            "~/.claude-<account> holding .claude.json (not a backup such as ~/.claude-work.bak), subagents included",
-            "charges each API call once to the PR of the worktree and branch it ran in: a ledger task's worktree on "
-            "its branch, the default branch or none, a PR subscriber's worktree on the PR's branch, else the PR "
-            "GitHub names for that repository and branch (never a detached HEAD; a fork's PR is not one)",
-            "a call recorded on the default branch or none in a worktree under .worktrees/ is looked up by the "
-            "worktree's own branch, since Claude Code keeps the branch a session started on; elsewhere the default "
-            "branch is not looked up",
-            "of the PRs that place a call, it goes to the first opened that had not ended when it ran, else to the "
-            "last that ended within a day before it; a later call is on no PR's branch",
-            "per PR: its state, its tokens before and after the PR opened and inside wake windows, in units (input "
-            "1, cache write 1.25, cache read 0.1, output 5), human and peer prompts and WAKE receipts (each counted "
-            "once across a forked transcript's copies), your decisions, Stop-hook nudges and would-nudges from "
-            "stops.jsonl, and acks",
-            "the summary covers the PRs merged since the date: median and p90 units, human "
-            "prompts and decisions per PR, and the share spent in wake windows; then the units on PRs closed "
-            "unmerged; the cohort line (calls read = charged to a PR + on no PR's branch, then the unreadable "
-            "transcripts and Codex sessions it cannot count); and the five places (repository root, else cwd, and "
-            "branch) with the most units on no PR's branch",
-            "one admin SQL query and one GraphQL call per owner and 50 PRs or branches; it writes nothing",
-            "a failed read (the Restate admin API, gh) is one stderr line and exit 1, with the rest still printed "
-            "and the text report ending in an `incomplete:` line; a repository or PR GitHub says does not exist is "
-            "an answer with no PR, not a failed read")),
-        ("improve", "metrics|mine|sample|score|decisions", "Phase 0's turn metrics and correction miner, from this "
-         "machine's transcripts, and how often the human takes the chief's recommendation", "w",
-         ("improve metrics [--weeks <n>]", "improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]",
-          "improve sample [--seed <n>]", "improve score <sample file>", "improve decisions [--weeks <n>]"), (
-            "Phase 0's instruments from docs/recursive-self-improvement.md (README's Self-improvement), by hand; it "
-            "reads this machine's Claude Code transcripts only, as `cos cost` does, so run it where they are",
-            "it writes under $COS_STATE/improve/ only (default ~/.local/state/cos/improve/, never beside a "
-            "LEDGER_DIR): the directory 0700 and turn-quoting files 0600, since turns quote customer code",
-            "metrics writes <state root>/improve/metrics/<ISO week>.json: product and overhead typed turns, merged "
-            "product changes, turns per change and the guardrails",
-            "mine labels each new typed turn with one `claude -p` on Sonnet per batch, under --max-budget-usd "
-            "(default 5); a rerun labels only turns it has not",
-            "sample writes 100 turns to label (50 the miner flagged as corrections, 50 not); score prints precision "
-            "and recall on corrections",
-            "decisions reads the ledgers under the state root and writes <state root>/improve/decisions/: per ISO "
-            "week, kind and ledger, how often the human took the chief's recommendation (Wilson 95%), a holdout of a "
-            "baseline and a bucket predictor, and the bucket's shadow guesses, which nothing acts on; `cos serve` runs it before each weekend distill",
-            "product repos: ${XDG_CONFIG_HOME:-~/.config}/cos/improve.json, {\"product\": [\"<owner>/<repo>\", ...]}")),
-    )),
     ("RECORDS", (
         ("ledger", "<verb> [args]", "run ledger: the same command as `ledger <verb>`", "wL",
          ("ledger <verb> [args]",), (
@@ -1151,7 +1081,7 @@ ENV = """the environment cos reads
   COS_RESTATE_INGRESS     restate-server's ingress (default http://127.0.0.1:18080); `cos install-launchd`
                           copies it into com.0xjgv.cos, whose host replies to the orchestrator's there
   COS_RESTATE_ADMIN       restate-server's admin API (default http://127.0.0.1:19070)
-  COS_SRC                 the cos source repo `cos distill` works in (default ~/Code/cos)
+  COS_SRC                 the cos source repo the canary clones (default ~/Code/cos)
   COS_POLL_S              seconds between `cos durable serve`'s GitHub reads per owner (330)
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
@@ -1620,7 +1550,7 @@ def _reason(*command):
 
 
 # Each agent command's Reason kind, its subcommands that start no session, and its flags that start none: Claude's
-# `-p`/`--print` (cos's teammate asks and distill among them); Codex's `-p` is `--profile`, an interactive session.
+# `-p`/`--print` (cos's teammate asks among them); Codex's `-p` is `--profile`, an interactive session.
 # A process with no terminal is a daemon (`codex app-server`).
 AGENTS = {"claude": ("claude-code", {"mcp"}, {"-p", "--print"}),
           "codex": ("codex", {"exec", "e", "mcp", "mcp-server", "app-server"}, set())}
@@ -1720,25 +1650,6 @@ def _sweep_problems():
     return {"sweep": f"cos serve is hung or down here: its loop{'s' if len(late) > 1 else ''} {loops} "
                      f"{'are' if len(late) > 1 else 'is'} late; its log is ~/.local/state/cos/cos-launchd.log; "
                      f"restart it with {KICK}"}
-
-
-def _distill_problems():
-    """cos serve's weekend distill on the orchestrator failed or late, as one problem {"distill": text}: a failed day
-    in .distill-failed (cleared by the next good run), else a last good run in .distill-ran over DISTILL_STALE_DAYS
-    ago. Neither file (distill never ran here) is no problem."""
-    last, failed = serve_loop.distill_record()
-    if failed:
-        day, attempts, _ = failed
-        return {"distill": f"cos distill failed on {day} ({attempts} {'attempt' if attempts == 1 else 'attempts'}); "
-                           f"see {profile_config.state_root()}/distill/{day}.log"}
-    try:
-        age = (datetime.date.today() - datetime.date.fromisoformat(last)).days
-    except ValueError:
-        return {}
-    if age <= serve_loop.DISTILL_STALE_DAYS:
-        return {}
-    return {"distill": f"cos distill last ran on {last}, over {serve_loop.DISTILL_STALE_DAYS} days ago; see cos "
-                       "serve's log ~/.local/state/cos/cos-launchd.log"}
 
 
 def _canary():
@@ -2103,7 +2014,7 @@ def _launch_lines():
             continue
         if missing == ["Stop"] and _machine().get("stop_gate") != "block":
             out.append((f"claim hooks {settings}: {', '.join(CLAIM_HOOK_EVENTS[:3])}; none on Stop, so the stop gate "
-                        "and `cos cost`'s stop rows miss sessions there", False))
+                        "misses sessions there", False))
             continue
         then = "a push from a session there subscribes it to nothing" if "PostToolUse" in missing else \
             "cos does not see them from sessions there"
@@ -2121,8 +2032,7 @@ def doctor(args):
         procs, prs = _processes(), _pr_problems() if orchestrator else ({}, {})
         routed, human = prs or ({}, {})
         return _alert({**(_restate_problems(alert=True) if orchestrator else {}), **_session_problems(procs),
-                       **_machine_problems(procs), **_sweep_problems(),
-                       **(_distill_problems() if orchestrator else {}), **human},
+                       **_machine_problems(procs), **_sweep_problems(), **human},
                       {**_canary_problems(), **routed} if orchestrator else {},
                       ("poller-lag", "stuck:", "ci-blocked:") if prs is None else ())
     problems = []
@@ -2145,7 +2055,7 @@ def doctor(args):
     s1r = _output("s1r", "version")
     line(f"s1r {s1r}" if s1r else "s1r: not installed")
 
-    names = set(SCRIPTS.values()) | {"distill"}
+    names = set(SCRIPTS.values())
     procs = _processes()
     for pid, _, argv in procs:
         script = next((a for a in argv[:2] if "/" in a and Path(a).name in names), None)
@@ -2223,8 +2133,7 @@ def doctor(args):
              "run `reason-network setup` from this shell", problem=not on)
     for text, problem in _launch_lines():
         line(text, problem)
-    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems(),
-                 **(_distill_problems() if orchestrator else {})}.values():
+    for text in {**_session_problems(procs), **_machine_problems(procs), **_sweep_problems()}.values():
         line(text, problem=True)
     routed, human = (_pr_problems() if orchestrator else None) or ({}, {})
     for text in [text for _, text, _ in routed.values()] + list(human.values()):

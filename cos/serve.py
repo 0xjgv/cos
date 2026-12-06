@@ -1,5 +1,3 @@
-import calendar
-import datetime
 import fcntl
 import os
 import subprocess
@@ -24,10 +22,6 @@ SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
 # One clock for every process here that stops while the machine sleeps and restarts at boot (macOS; Linux's
 # CLOCK_MONOTONIC skips suspend), so a stamp's age counts only time cos serve could run.
 CLOCK = getattr(time, "CLOCK_UPTIME_RAW", time.CLOCK_MONOTONIC)
-DISTILL_DAYS, DISTILL_HOUR, DISTILL_CHECK_S = (calendar.SATURDAY, calendar.SUNDAY), 10, 60
-# A failed day runs again an hour after its last attempt, 3 attempts in all; `cos doctor` calls a last good run over 8
-# days ago stale, since distill runs every weekend.
-DISTILL_RETRY_S, DISTILL_ATTEMPTS, DISTILL_STALE_DAYS = 3600, 3, 8
 
 
 def cos(*args):
@@ -108,56 +102,6 @@ def canary():
         time.sleep(DOCTOR_S)
 
 
-def distill_due(now, last, failed):
-    """Whether distill runs at now: on a weekend day from DISTILL_HOUR with no good run that day (last), and on a day
-    whose runs failed (failed: its day, attempts and when the last one ended) only DISTILL_RETRY_S after the last,
-    DISTILL_ATTEMPTS in all."""
-    today = now.date().isoformat()
-    if now.weekday() not in DISTILL_DAYS or now.hour < DISTILL_HOUR or last == today:
-        return False
-    return not failed or failed[0] != today or \
-        (failed[1] < DISTILL_ATTEMPTS and (now - failed[2]).total_seconds() >= DISTILL_RETRY_S)
-
-
-def distill_record():
-    """What the distill loop recorded in the state root: the day of the last good run (.distill-ran, else ""), and
-    the failed day as (day, attempts, its last attempt's end) from .distill-failed, else None."""
-    root = profiles.state_root()
-    try:
-        last = (root / ".distill-ran").read_text().strip()
-    except OSError:
-        last = ""
-    try:
-        day, attempts = (root / ".distill-failed").read_text().split()
-        failed = (day, int(attempts),
-                  datetime.datetime.fromtimestamp((root / ".distill-failed").stat().st_mtime))
-    except (OSError, ValueError):
-        failed = None
-    return last, failed
-
-
-def distill():
-    """Run `cos improve decisions` (the weekly agreement report and its shadow guesses), then `cos distill`, when
-    `distill_due`: a good distill stamps its day in .distill-ran and clears .distill-failed, a failed one counts its
-    attempts that day there, which `cos doctor` reports. The report reruns with each attempt, which changes no guess it
-    recorded."""
-    root = profiles.state_root()
-    while True:
-        last, failed = distill_record()
-        now = datetime.datetime.now()
-        if distill_due(now, last, failed):
-            today = now.date().isoformat()
-            root.mkdir(parents=True, exist_ok=True)
-            cos("improve", "decisions")
-            if cos("distill") == 0:
-                (root / ".distill-ran").write_text(today + "\n")
-                (root / ".distill-failed").unlink(missing_ok=True)
-            else:
-                attempts = failed[1] + 1 if failed and failed[0] == today else 1
-                (root / ".distill-failed").write_text(f"{today} {attempts}\n")
-        time.sleep(DISTILL_CHECK_S)
-
-
 def keep(name, target):
     def run():
         try:
@@ -199,7 +143,6 @@ def main(args):
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
     if args:
         threading.Event().wait()
-    keep("distill", distill)
     # `cos machine --write --auto-canary off` stops it: each new main or release runs `make test` for minutes.
     keep("canary", canary)
     # Orchestrator only: `cos machine --write --auto-merge off` stops it.

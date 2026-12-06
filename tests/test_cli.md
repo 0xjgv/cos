@@ -1,5 +1,6 @@
 `tests/test_cli.py`: the dispatcher,
 `cos help` (the index by stage with every dispatched command and its tags, `cos help <command>` with its usage and at least two hints, a script's usage line matching the script's own, `cos help env`),
+an unknown command (`bogus` and the removed `distill`, `improve`, `cost` and `retro`) exiting 2 with the index,
 `cos` and `ledger` as the installed commands,
 `cos ledger` running ledger's `main`,
 `cos board` running `board.py`,
@@ -78,7 +79,6 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
-on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
 on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log,
 printed by plain `cos doctor` too,
 filed by `--alert` once (the real ledger on PATH) as an open `cos flag cos` item keyed `canary:<sha7>:unknown` in the inbox of the cos ledger,

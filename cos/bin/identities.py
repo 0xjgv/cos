@@ -7,8 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The asker's agent session: a nested claude refuses CLAUDECODE, and a headless claude (a teammate,
-# cos improve's miner) is no lead, chief or child session.
+# The asker's agent session: a nested claude refuses CLAUDECODE, and a headless claude (a teammate)
+# is no lead, chief or child session.
 SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
                "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
@@ -132,7 +132,7 @@ def task_worker(ledger, task):
 def remember_worker(ledger, task):
     fields = task["fields"]
     lead, profile, mode = task_worker(ledger, task)
-    # The task records the mode the worker launched with when it is not bypassPermissions, for cos retro.
+    # The task records the mode the worker launched with when it is not bypassPermissions.
     had = fields.get("permission") or ""
     want = had if mode is None else "" if mode == "bypassPermissions" else mode
     permission = [f"permission={want}"] if want != had else []

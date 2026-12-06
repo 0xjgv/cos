@@ -101,7 +101,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watch <PR url> [--take]` | Has Restate wake this session when its PR needs work |
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
-| `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief; with `--idea`, an improvement idea in its [suggestion box](#suggestion-box), which rings no one |
+| `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
@@ -124,10 +124,6 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
 | `cos evidence [--strict <head> <PR URL> <base>] <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
-| `cos retro` | One JSON line per closed task, for `cos distill` |
-| `cos distill` | Weekend run that turns retros into draft PRs |
-| `cos cost [--since <date>]` | What each PR cost in tokens and in your touches, from this machine's transcripts |
-| `cos improve metrics\|mine\|sample\|score\|decisions` | Phase 0's turn metrics and correction miner, and how often you take the chief's recommendation ([Self-improvement](#self-improvement)) |
 | `cos profile [--harness <spec>]` | Opens an interactive session as the poteto lead, here |
 | `cos teammate new\|ask\|tidy\|host` | Creates a teammate, asks it one question now, tidies its memory, or answers other machines' questions ([Teammates](#teammates)) |
 | `cos teammates [--all\|--report]` | The teammates you can ask from here, or each one's numbers |
@@ -180,8 +176,7 @@ Reason's hook then delivers the mail with that turn.
 It rings again after 60 s while the mail stays unread or a ring found a draft in the prompt, logs to `<ledger>/agy/doorbell.log` and exits with agy.
 Once Reason lists the chief's conversation it does what Claude Code's `SessionStart` resume hook does, which agy has no event for: the PRs the chief watches name its new pane, and a WAKE that came while it was closed reaches it as Reason mail.
 It is a shortcut until Reason pushes to Antigravity CLI sessions, which would retire it; outside Rex nothing rings, and mail waits for the human's next prompt.
-Known gaps: `cos cost` and `cos improve` do not read agy transcripts;
-agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chief, and an exited agy chief stays an active subscriber of the PRs it watched until a wake finds its pane gone;
+Known gaps: agy has no `SessionEnd`, so no clean-exit mark, `cos revive` never resumes a chief, and an exited agy chief stays an active subscriber of the PRs it watched until a wake finds its pane gone;
 a `git push` that runs past agy's 5 s async cut may miss its subscription, so the chief runs `cos watch <PR url>`;
 the guard fails open: when `cos claim-hook` cannot run at all, agy runs the command, since a guard that failed closed would block every shell command;
 the chief's terms forbid merging either way.
@@ -496,7 +491,7 @@ A model that forges hook payloads by running `cos claim-hook` itself is not stop
 `cos chief --harness codex [--resume <id>] [<codex args>]` runs the chief on Codex; `--resume <id>` becomes `codex resume <id>`, and `chief.json` records `harness: codex`.
 Codex opens a folder it does not trust on its "Trust this folder?"
 dialog, whose Yes writes the trust into `~/.codex/config.toml`; the chief passes `-c projects={"<repo>"={trust_level="trusted"}}` (the repo and the cwd), as rex-agents does for a Codex worker, so it trusts them for that session only and writes nothing.
-Known gap: `cos cost`, `cos improve` and `cos audit` read only Claude Code transcripts, so a Codex or agy session's tokens and actions are missing from them until a follow-up adds those parsers.
+Known gap: `cos audit` reads only Claude Code transcripts, so a Codex or agy session's actions are missing from it until a follow-up adds those parsers.
 
 ### Only the human decides
 
@@ -797,7 +792,6 @@ The asker decides whether a question continues an earlier answer's thread; any o
   The cursor (`tidy.json`, the lessons handled) moves only after a good run, or with no run once every pending lesson was skipped, to the count read before it.
   A tidy that overlaps another waits on `tidy.lock`, then finds those lessons handled.
 - Report: `cos teammates --report [--since <time>]` prints one JSON line per teammate with its numbers per `role` version and its lessons.
-  `cos distill` tidies each teammate, then hands the week's report to its session, which reports on it but changes nothing: a role lives in another repo.
 - Find: `cos teammates` lists each teammate `ask` reaches from the current directory, with its scope and, when it has one, the machine it lives on.
   `--all` lists every one that has answered on this machine.
 - Live on one machine: `machine: <name>` in `PROFILE.md` (a Reason Network machine name, as `reason-network team` prints it) keeps the teammate there.
@@ -888,7 +882,6 @@ It refuses with `not_human` unless the human runs it ([Only the human decides](#
 `--dialog <tool_use_id>` is the asker's dialog hook's alone: it records only an item that call asked, while it is cleared and answering in `<ledger>/asks/` for the conversation `asker.json` records, and only under a process `asker.json` records, with `via: dialog` (else `terminal`).
 `--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
 `show` lists decisions in the task's history; they change no state.
-`cos retro` reads them as each closed task's `decisions[]`.
 
 Add `--json` to any command for machine output.
 Logs from ledger 0.1 and 0.2 still load: tasks, leads, states, and requests carry over; proofs are dropped.
@@ -925,7 +918,7 @@ Its status and owner are derived from them, never written:
 The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
 You reopen one with `ledger set <req> state=active`.
 `ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed), `children` and, when it has one, `when` and `armed` (see Promise triggers);
-`ledger stats` leaves them out, and `cos start`, `cos directory` and `cos retro` never take one for a lead's task.
+`ledger stats` leaves them out, and `cos start` and `cos directory` never take one for a lead's task.
 `cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each (a held one's ends `when <terms>`), cut to the terminal's width on your terminal and whole through a pipe or for a chief, which may run it on a terminal (agy does).
 It reads them from the ledger alone, so they print even when Restate or Rex does not answer.
 
@@ -1032,33 +1025,7 @@ Other tools read it through the admin SQL API:
 | `wake_key` | `<sha>/<flags>/<thread ids+seen>`, then `/<base sha>` while it conflicts, then `/c:<id>` and `/r:<id>` of `comments`: what a wake was sent for |
 
 `$LEDGER_DIR/wakes.jsonl` holds one JSON line per wake an earlier build delivered to a lead, and one per outcome.
-Nothing writes it now (`Ledger.log` was its only writer), so `cos retro` and `cos distill` find no new wakes in it.
-`cos retro` lists each closed task's wakes as `wakes[]` (`id`,
-`at`,
-`via`,
-`sha`,
-`flags`,
-`failed`,
-and the outcome's `after_s`,
-`pushed`,
-`cleared`,
-`still`,
-`state`,
-null while the wake has none,
-`lessons`: each `lesson:` note on the task written at or after the wake and before the next one,
-and `actions`: what the lead did after it,
-from `actions.jsonl`,
-or null).
-
-`cos distill`,
-on each run under its lease,
-writes `$LEDGER_DIR/actions.jsonl` (`cos/bin/actions.py`): one row per wake whose window has closed,
-joined with the lead's Claude Code transcript (`<home>/projects/*/<conv>.jsonl` under `$CLAUDE_CONFIG_DIR` (else `~/.claude`), `$COS_LEAD_CONFIG`, `~/.claude` and each `~/.claude-<account>` holding `.claude.json`; the newest when several match; a missing one is looked for again each run).
-The window opens at the first transcript record, in file order, holding the wake's `WAKE … · PR #<n> @ <sha7>` line, and ends at the lead's next prompt that is not a task or cos notification, the next wake for the PR, or the task's close (`end`: `prompt`, `next-wake`, `close`).
-Each tool call becomes labels from a fixed table (`git:merge`, `make:test`, `edit:python-heredoc`, `edit:tool`, `bookkeeping`, `other`, …; reads none);
-a row keeps labels, counts and `status` (`labelled`, `empty`, `unreceived`, `no-transcript`, `unsupported` for Codex, and, not counted, `no-conv`, `excluded-via` for a wake not sent to the lead or resumed, `two-prs` for each of two PRs' wakes sharing a window), never command text, paths or output.
-Rows carry the parser version `v`; the last row per wake wins, and each sync prunes rows older than 90 days or past 20,000 lines; an expired row is never counted.
-A wake or ledger that fails to sync is skipped with a report line.
+Nothing writes it now (`Ledger.log` was its only writer).
 
 | Field | Meaning |
 |---|---|
@@ -1147,7 +1114,7 @@ A late ack counts too: once the ack timer has marked the session `no ack` and th
 A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.
 `cos ack --ask <url> "<question>"` also pops you up once with the question and the session's resume line.
-`PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one), which `cos cost` counts.
+`PR` keeps the last 20 acks (`key`, `conv`, `reason`, `ask`, `popped`, `at`, and `late: true` for a late one).
 
 A candidate's `Owner` never sends the packet itself: it asks the session's own machine.
 Reason resolves a conversation's address only on that machine,
@@ -1347,7 +1314,7 @@ A relaunch keeps that backoff and cap by task, not conversation, since each rela
 Each pass reads each ledger's `chief.json` and reopens its Claude Code chief when none of its recorded processes runs,
 it left no clean-exit mark,
 Reason lists no live session for its conversation and no process here runs it,
-and `ledger inbox` holds an open item to `driver` from anyone else but the suggestion box (`ideas` on no task) filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
+and `ledger inbox` holds an open item to `driver` from anyone else but the old suggestion box (`ideas` on no task) filed since it died: in or after the second of its transcript's last write when `--auto` first saw it dead,
 a time kept until it is seen live,
 so a reopen that writes to the transcript and dies before it answers leaves that mail counting.
 It runs `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
@@ -1871,167 +1838,6 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 `after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering only a standing approval ([The asker](#the-asker)); it does not park a lead.
 A task without a PR must be marked done by its owner after verifying the result.
 
-## Self-improvement
-
-Leads and the chief record each correction as `ledger say <task> "lesson: …"`.
-`cos retro [--since <time>]` prints one JSON line per closed task across every ledger (read-only;
-it exits nonzero when a ledger cannot be read, and an unreadable `wakes.jsonl`, `actions.jsonl` or `outcomes.jsonl` costs one stderr line and that file's data): the cos release it ran on (`sha`, `cos-<version>`;
-tasks started before cos carry a `~/.utils` short sha),
-hours,
-blocked transitions,
-asks,
-lessons (each `{seq, at, text, outcome}`: `fixed-by` a merged PR that holds code, or `watching`, with `failed_fix` and its `merged_at` when the cause came back on a task created after that merge; the cause distill gave it, the count of distinct tasks with that cause and the newest lesson time),
-the wakes cos delivered (each with the lessons written after it and before the next wake) and PR counts (`pr_commits_after_open`, `pr_reviews`, `pr_review_comments`, null when `gh` fails).
-`cos distill` runs on Saturday and Sunday from 10:00 on the orchestrator, through `cos serve`, which runs a failed day again an hour later, 3 runs a day at most, and runs `cos improve decisions` before each.
-It feeds the retros since its last good run (seven days back on the first run) to a headless Claude session on `cos prompt distill`,
-which acts only on causes seen in several tasks and prepares one `distill-*` worktree per cause on this repo (`$COS_SRC`, default `~/Code/cos`) or `~/.claude`,
-listed in `<date>.prs.jsonl`.
-The session runs with `dontAsk` and an allowlist of commands without commit, push or PR creation.
-`cos distill` then commits the edits in each listed branch's worktree, its title the subject, and pushes and opens the draft PRs itself: at most 3 per run, each at most 150 changed lines;
-it refuses a branch holding a path with a part named like a secret (`.env*`, `*.pem`, `*.key`, `id_*`, `*credentials*`, `*secret*`, `.npmrc`, `.netrc`) or a file over 1 MB, and lists refused branches in the report.
-A branch of a repo with no `origin` remote stays local and is listed as such.
-You merge them.
-The session names a cause per lesson in `<date>.causes.jsonl` (a slug, or `null` for a one-off);
-`cos distill` checks each line against retro and appends a row to `~/.local/state/cos/distill/outcomes.jsonl`, the only record of lesson causes, which retro reads;
-each PR it opens gets a row there on its cause (a branch with no cause is not opened), and its merge or close when GitHub shows it.
-One run at a time per state: a second exits with a notice.
-A run whose retro reads no closed task while a ledger's `events.jsonl` shows one closed since the cursor (done or dropped, and no request) fails with a notice naming them and keeps its cursor: an empty read there is a broken read, not an empty week.
-A dry run prints that line and exits 1 too, with no notice and nothing written.
-The report names each failed fix with its PR and the tasks created after its merge, and says how many of the window's lessons were left unassigned.
-Reports and logs land in `~/.local/state/cos/distill/<date>.{md,log}`.
-A run that starts the session ends with a macOS notification of the PR links, or, when it opened none of the branches listed, `distill prepared N, opened 0:` and why each was refused.
-Before retro runs,
-distill syncs `actions.jsonl` and writes `<date>.actions.md`,
-which the session quotes under "Repeated fixes (report only)": the coverage line (`actions: eligible n, attributed n, …`) and,
-per flag,
-each label on at least 3 distinct tasks across all retained rows,
-with its rate on wakes without the flag.
-In v1 it proposes no change from them.
-Before the session,
-and in a week with no closed task too,
-distill runs `cos teammate tidy <name>` for each teammate `cos teammates --report` names (none on a dry run) and writes the window's report to `<date>.teammates.jsonl`,
-which the session reports under "Teammates (report only)": numbers per role version,
-lessons by cause,
-and the `PROFILE.md` change for a cause in three lessons of one teammate.
-A failed tidy or report is a line in the report, never a failed run.
-`cos distill --dry-run` prints how many closed tasks retro read and one line per task (`<ledger> <task> <outcome> <title>`), then the prompt for the current window.
-
-`cos improve` measures the attention agents cost you, by hand for now but for `decisions`, which `cos serve` also runs each weekend.
-A typed turn is a human prompt as `cos cost` counts it, with `<system-reminder>` and `<reason-message>` blocks cut and an empty one dropped; peer prompts, WAKE packets, cos notices, task notifications and tool results are not turns.
-A suggestion you accepted is a turn, also counted apart.
-A lead's brief (any brief file a ledger task named, matched by text) and `cos revive`'s notice arrive as human prompts and are not turns.
-A transcript that cannot be read is reported and the command exits 1, the rest still counted.
-A turn or API call is product when its checkout's GitHub origin is in the product list and it ran off that origin's default branch (a worktree's own branch read as `cos cost` reads it); everything else, every repository's default branch and agent tooling included, is overhead.
-The list is `${XDG_CONFIG_HOME:-~/.config}/cos/improve.json`, `{"product": ["<owner>/<repo>", ...], "tickets": ["<prefix>", ...]}`, default `Corgea/doghouse` and `Corgea/test-doghouse` and ticket prefix `COR`.
-`cos improve metrics [--weeks <n>]` writes `metrics/<ISO week>.json` for the last n complete weeks (UTC, default 4): transcript coverage (`full`, `partial`, `none`, or `incomplete` when a transcript could not be read;
-from the earliest call or transcript file kept, but no earlier than Claude Code's `cleanupPeriodDays`, default 30),
-product and overhead turns,
-accepted suggestions,
-merged product changes and PRs,
-product turns per change for the week and the 4 weeks to it (null unless transcripts cover all 4),
-and the guardrails: product PRs reverted or hot-fixed within 14 days,
-change-request rounds per merged product PR (distinct commits a review requested changes on),
-and token units on product and overhead calls.
-A change is one merged task: PRs join when they share a ticket key (a Linear issue link, or a key with a configured prefix leading the title or branch) or by a companion link, one PR's body naming exactly one PR in another repository that no other PR names (a revert links nothing);
-a shared prerequisite joins nothing, and `ambiguous_links` counts such PRs.
-A change lands in the week its last PR merged; a revert joins nothing.
-Each week a run reads, the earlier weeks of a rolling total included, is saved in `metrics/measured.json`, so a rerun that sees less of a week than an earlier run measured whole keeps the earlier transcript measures and refreshes the GitHub ones.
-Known limits: a hot-fix is a PR with hotfix in its title or branch that names the PR; turns typed to a chief on a default branch count as overhead even when they drive product work; a human message whose record also carries a WAKE or cos notice is lost with it.
-More known limits, from the self-review: a brief edited or deleted after launch no longer marks its kickoff, and `cos start --recover`'s resume text is counted;
-two tasks whose PRs link the same Linear issue join, and a companion link is judged within the PRs the search found, so `--weeks` can change it;
-a closed worktree's turns are shown the main checkout's rules, and every batch sees the CLAUDE.md of every Claude home;
-a subagent transcript is read only when its parent changed since the cutoff;
-change-request rounds read a PR's first 100 such reviews.
-`cos improve mine [--days <n>] [--max-budget-usd <usd>] [--batch <n>]` labels each typed turn of the last n days (default 14) not yet in `turns.jsonl`,
-and each ledger lesson not yet in `lessons.jsonl`,
-with one `claude -p` on Sonnet per batch of one repository's turns,
-with no tools,
-MCP servers,
-user settings or hooks,
-or saved session: a type (new-task, question, approval, correction, other),
-and for a correction what the agent did,
-what you wanted,
-the rule broken (file:line in the CLAUDE.md and AGENTS.md shown to it, else none),
-a theme and a draft replay case.
-A repository's rule file counts only when it resolves inside the repository, and each checkout, a worktree included, gets its own batches and rules.
-Only complete labels are kept, the rule `none` or a file:line within the rules shown; the rest are tried again next run.
-It stops before a batch once less than a cent of the cap (default $5) is left, and after a call whose cost Claude did not report; a run over the cap or with such a call exits 1.
-One run at a time: a second exits 1 before it spends anything.
-It prints counts by type and theme (a theme the model proposed outside the list counted, not printed) and its cost; a rerun labels only new turns.
-`cos improve sample [--seed <n>]` writes `sample-<date>.jsonl`,
-50 turns the miner flagged as corrections and 50 it did not,
-shuffled and showing only each turn's id,
-the agent's last reply,
-its text and an empty `label` for you to set,
-with the miner's answers in `sample-<date>.key.jsonl` beside it;
-it refuses with fewer than 50 of either and never writes over a sample or key that exists;
-`cos improve score <file>` prints precision and recall on corrections, recall weighted by each stratum's size, and the gate: provisional until 50 rows of each stratum and every sampled row carry a label, then pass when both unrounded estimates reach 80%.
-`cos improve decisions [--weeks <n>]` reads every ledger under the state root and reports how often you took the chief's recommendation: an ask's first option, the one its question marks Recommended, and a ready PR's merge.
-It writes `decisions/<ISO week>.json` for the last n ISO weeks (UTC, default 4, the current one partial), one group per decision kind and ledger with the agreement and its Wilson 95% interval, and prints one line per group.
-A row is your decision on an ask or a ready PR (a note is none), one per item and head, and one per key for an ask with a key, since a question asked again would leak its answer.
-Its class is agreed, other (another option), free text (a reason no option names), rejected, or unclear; agreement leaves unclear out of the denominator.
-A decision is unclear when its ask has no options (its question offers plain Approve and Reject and recommends neither), when it approves with no reason or with an option id two options share (`cos queue --next` sends the id alone), or when its ask is not found.
-Beside the class, `reversed` marks a later decision on the same key with another answer (class or option), and `later_lesson` a `lesson:` said on the task after it.
-`saved` counts the agreed asks, the interrupts a predictor at that agreement would have saved; a merge is protected: reported, never treated as permission.
-A Hold in the asker's question records nothing, so the merge figures cover recorded merges and send-backs only.
-Protection and a false approve's consequence follow the item kind, so an ask whose option itself merges counts as an ask.
-`saved` counts decisions, not whole dialogs you could have skipped.
-It also scores two predictors on one chronological split (the oldest 80% of rows train, the rest test) into `decisions/holdout.json`: the baseline always takes the recommendation,
-and the bucket predictor takes it when you agreed in its kind and ledger,
-or its kind when that has under 5 rows,
-with a Wilson lower bound of at least 0.5.
-Each prints its guesses, the correct ones, false approves by consequence (merge or ask) and the interrupts saved.
-Then it runs the bucket predictor in shadow mode: it appends to `decisions/shadow.jsonl` a guess for each row not yet in it, learned only from the rows decided before its ask was asked, so the asks of one dialog share one guess state.
-One run at a time: a second waits for the first.
-Nothing reads that file to act, nothing is approved for you, and no permission changes.
-`cos serve` runs it on the orchestrator before each weekend `cos distill` run, so the weekly report and the guesses need no one; a guess, once recorded for a predictor version, is never rewritten.
-
-### Suggestion box
-
-Friction an agent hits in another repo's tooling, or a change it would propose there, goes in that repo's suggestion box: `cos flag <repo> "<idea>" --idea --problem "<what it observed>" --evidence <path>`.
-It files an open item to `ideas` in the repo's ledger (`ledger ask - --to ideas --as flag`), keyed `idea:<hash of the ledger, the sender, the idea and its evidence paths>`, and rings no one: `cos board` counts it on its inbox line, and nothing waits on the chief for it.
-The same idea from another `<ledger>/<task>`, or with an evidence path it did not have, is an item of its own.
-An idea needs `--problem` or `--evidence`, since the box takes what an agent observed, not a wish; a defect that breaks work now stays a plain flag, which rings the chief.
-Its `--problem` takes one line, and no line of the idea may start with `problem: ` or `evidence: `, which mark those lines of the item.
-An idea takes no `--key`, which would hide a later filing's source and evidence, and one whose item the triage would not read back as written (a newline in its sender's repo path, say) is refused.
-No evidence path, a flag's included, may hold a newline once made absolute.
-Each `cos distill` run triages the box (`cos/bin/ideas.py`), an empty week included and a run that fails once its session would start, on the causes recorded so far; a triage that fails then goes in the day's log, and the run's own failure stands with its one notice.
-The session gives each idea with no cause a slug, reusing a lesson's or another idea's when the cause is the same, and distill records it as an `idea` row in `outcomes.jsonl`; an open idea with no cause filed since the window's start starts the session in a week with no closed task.
-An idea is an item `cos flag --idea` wrote: to `ideas`, from `flag`, on no task, with an `IDEA` header, on a line the ledger committed; a question to a lead named `ideas` is not one.
-Ideas fold into one row per ledger and cause.
-One with no cause joins the row of the last earlier idea of its identity (its ledger, its sender and its words, whatever their case and spacing), else is a row of its own, `#<seq>`, which no cause slug can be.
-Rows rank by their distinct sources (the `<ledger>/<task>` that filed each idea) plus the distinct tasks whose lessons carry the cause, then oldest first.
-The ledgers alone hold the box's asks and your answers.
-An ask's key names the ideas it covers: `idea-ask:<ledger>:<the ideas' numbers in order, each once, joined by +>`, `<ledger>` being the ledger's name when it is 1-64 of lowercase letters, digits, `.`, `_` and `-`, else `=` and its hash, as in `idea-outcome:` keys.
-An ask covers as many of its row's ideas as fit both its key's 128 characters and the 4000 characters of a question `cos queue` shows whole, taken in turn: the new evidence first, then the open ideas, each newest first, then the answered ones;
-it shows you those, and one it leaves out is judged as an idea filed after it.
-A row whose first idea and its evidence alone pass those 4000 characters is not asked, and the report says so.
-Only the box's own asks count: to you from the driver, on no task, with the options build, later and drop, keyed as the run writes it, naming only ideas filed before it; any other open ask on that prefix is ignored, and named in the report.
-Your answer is the decision `cos decide` records on the ask, never an answer's author: build, later or drop, or a reject, which drops, its reason kept; any other decision reads as later with a note.
-An ask whose decision was recorded without its answer is decided, and `ledger decide` refuses another decision on it.
-The run gives the ledger's driver the decision by an item from `ideas` keyed `idea-decided:<ask>`, since `cos decide`'s own copy comes after the answer and was lost with it, then writes the answer from the decision, so `cos queue` shows the ask no more.
-An ask answered with no decision of yours reads as later with a note, and only when no decision of yours reaches the row.
-Your decision reaches an idea through its identity, so it holds for the same idea filed again with other evidence or under another cause, an idea the run settled with a row you decided included.
-Only the run's own answer to an idea carries your decision so: one written after the decision, in the words the run writes for it.
-A row's status is never stored: asked while an ask reaching one of its ideas waits on you, else your latest decision on the asks reaching its ideas (building, later or dropped), else proposed.
-The box files at most 3 asks a week,
-counting each it filed in the last 7 days in any ledger (distill runs Saturday and Sunday, and retries a failed day),
-the highest ranked first,
-on proposed rows and on later or dropped rows with new evidence (an open idea no ask covered, from a source or with an evidence path that none of the ideas you saw for it has: those the deciding ask showed you, and those of each ask you decided that reaches its identity),
-and only as many as `cos queue`,
-read under the run's own state root,
-has room for under `COS_QUEUE_MAX` (5): none at the cap or when its output is no JSON list,
-whatever its exit code.
-The queue is counted once a run, so an ask someone else files during it can take the queue past the cap, as one during `cos start` can.
-A row with an open ask gets no other, so two rows that each have an open ask and then merge under one cause wait on both, and your later decision is the row's.
-A run asks once about an idea: a row that an ask filed in the same run reaches through an idea's identity waits on that ask, beside any it waited on already, neither asked nor settled.
-Each ask holds the ideas it covers, one a line, their evidence paths (one holding a character a line would not show, a tab say, written as Python writes it), the row's counts and the report's path, with the options build, later and drop.
-A row you answer build, or drop with no new evidence, is settled: for each open idea of it, its source ledger on this machine told by an item to driver from `ideas` keyed `idea-outcome:<ledger>:<idea>:<ask>`, which rings no one, then the idea answered with your decision.
-An idea whose tell or answer fails stays open and the row is not counted settled; a later run tells and answers it then, and tells only when its source's ledger never held an item on that key, open or closed, so each source hears of each decision once.
-A dropped idea filed again is answered with the drop, whatever row it lands in, unless it brings new evidence, which asks you again.
-The run writes the whole backlog to `distill/<date>.suggestions.md`, an empty box's too, the open rows ranked, then the decided ones, the asks it filed and why fewer than 3, and links it from the day's report.
-`cos distill --dry-run` prints that triage first, with the asks it would file, counting the room in `cos queue` the answers it would write make, and the rows it would settle, and files and writes none of it.
-
 ## Canary
 
 `cos serve` on the orchestrator runs the installed `cos check` contract, `make test` as a lead's check runs it, on the cos repo's main every 15 minutes, once per installed cos version and main SHA, so a release or a main that breaks a lead's check shows before a lead hits it.
@@ -2069,12 +1875,12 @@ A new verdict at the same SHA is a new key, so a pass rerun with `rm` that turns
 | File | Purpose |
 |---|---|
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `ack`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
-| `cos/serve.py` | `cos serve`: the endpoint, the host, the doctor, distill and the canary as threads of the one process launchd keeps alive |
+| `cos/serve.py` | `cos serve`: the endpoint, the host, the doctor and the canary as threads of the one process launchd keeps alive |
 | `cos/canary.py` | The canary `cos serve` runs on the orchestrator: the installed `cos check` on the cos repo's main, each failed unit rerun alone, and the record `cos doctor` reads |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its subscribe, wake order, report, failover, session, ack and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
-| `cos/bin/` | The tools, Bash scripts and two Python ones (`distill.py`, `revive.py`, for the system `python3`), run from the installed package; `actions.py` is what leads did after each wake, which distill imports; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `cost.py` is `cos cost`; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `improve.py` is `cos improve`, which imports it; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue`, `cos merge-verified` and `cos doctor` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue`, `cos merge-verified` and `cos doctor` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
-| `cos/agents/` | Prompts: `cos.md` (the chief), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `distill.md`, `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
+| `cos/agents/` | Prompts: `cos.md` (the chief), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
 | `cos/launchd/` | The `com.0xjgv.cos` and `com.0xjgv.restate-server` launchd job templates |
 | `docs/one-poller.md` | Design of the one poller on Restate: the `Ledger` and `Owner` objects that replaced the heartbeat |

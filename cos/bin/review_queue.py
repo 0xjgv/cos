@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """cos queue and cos decide: one ranked queue of what needs the human, and each decision on it
-recorded as a ledger event the learning loop (cos retro, cos distill) reads.
+recorded as a ledger event.
 
   cos queue [--json]                                  print the queue
   cos queue --serve [--port N]                        serve it as a local page for batch review
