@@ -343,6 +343,14 @@ def homes():
     return list(dict.fromkeys(os.path.normpath(h) for h in found if h))
 
 
+def transcript_homes():
+    """homes(), then each Orca profile home, ~/.orca/claude-profiles/<id>/home, that holds projects/: for callers that
+    only read transcripts. Never one that resumes, restarts, stops or revives a session from what it finds."""
+    orca = glob.glob(os.path.join(glob.escape(os.path.expanduser("~/.orca/claude-profiles")), "*", "home"))
+    found = [*homes(), *sorted(h for h in orca if os.path.isdir(os.path.join(h, "projects")))]
+    return list(dict.fromkeys(os.path.normpath(h) for h in found))
+
+
 def transcript(conv, *more):
     """The newest transcript of the Claude Code conversation conv in homes() and the config homes more, or None."""
     m = CONV.fullmatch(conv)

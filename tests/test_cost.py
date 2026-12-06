@@ -338,6 +338,31 @@ sys.exit(1 if errors else 0)
         by = {r["pr"]: r["tokens"] for r in json.loads(got.stdout)["rows"]}
         self.assertEqual(by[URL.format(5)]["after_open"], tokens(1, input=2, units=2))
 
+    def test_a_transcript_under_an_orca_profile_is_read_with_no_claude_config_dir(self):
+        # A session Orca launched, while this process's environment names no config home.
+        E = str(self.tmp / "repo" / ".worktrees" / "e")
+        self.ledger("cos-x", [("e", 12, {"worktree": E, "branch": "e", "pr": URL.format(5)})])
+        (self.tmp / "prs.json").write_text(json.dumps({"5": pr_node("OPEN", 10)}))
+        self.transcript("home/.orca/claude-profiles/p1/home", "s", [call("x1", E, "e", 4, inp=2)])
+        del self.env["CLAUDE_CONFIG_DIR"]
+        got = self.cos("cost", "--json")
+        self.assertEqual(got.returncode, 0, got.stderr)
+        by = {r["pr"]: r["tokens"] for r in json.loads(got.stdout)["rows"]}
+        self.assertEqual(by[URL.format(5)]["after_open"], tokens(1, input=2, units=2))
+
+    def test_an_orca_profile_is_a_transcript_home_but_never_a_home_cos_resumes_under(self):
+        # deliver, restart, revive and close walk homes(): an Orca session is never resumed, restarted or stopped.
+        orca = self.tmp / "home/.orca/claude-profiles"
+        (orca / "p1/home/projects").mkdir(parents=True)
+        (orca / "p2/home").mkdir(parents=True)  # no transcripts
+        code = (f"import json, sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import actions; "
+                "print(json.dumps([actions.homes(), actions.transcript_homes()]))")
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=self.env)
+        self.assertEqual(got.returncode, 0, got.stderr)
+        homes, transcript_homes = json.loads(got.stdout)
+        self.assertEqual(homes, [str(self.tmp / h) for h in ("claude", "lead", "home/.claude")])
+        self.assertEqual(transcript_homes, [*homes, str(orca / "p1/home")])
+
     def test_a_ledger_task_worktree_holds_calls_on_its_branch_or_none_of_its_own(self):
         R = self.tmp / "repo" / ".worktrees"
         A, N = str(R / "a"), str(R / "n")

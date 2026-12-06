@@ -236,7 +236,7 @@ def read(since):
 def retention():
     """The fewest days any home with transcripts keeps them (Claude Code's cleanupPeriodDays)."""
     days = []
-    for h in actions.homes():
+    for h in actions.transcript_homes():
         if not os.path.isdir(os.path.join(h, "projects")):
             continue
         try:
@@ -512,7 +512,7 @@ def rules(root):
     """(the global and repository CLAUDE.md and AGENTS.md, line-numbered, as one block of text, and {name: lines
     shown} for each). A repository's file counts only when it resolves inside the repository, so a symlink a repo
     plants cannot send another local file to the model."""
-    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in actions.homes()]
+    paths = [(os.path.join(h, "CLAUDE.md"), True) for h in actions.transcript_homes()]
     paths += [(os.path.join(root, f), False) for f in ("CLAUDE.md", "AGENTS.md")] if root else []
     inside = os.path.realpath(root) + os.sep if root else ""
     seen, out, shown = set(), [], {}

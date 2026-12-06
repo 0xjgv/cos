@@ -4,7 +4,7 @@
   cos cost [--since <YYYY-MM-DD>] [--json]
 
 It reads, whole, each transcript changed since the date (default: 7 days ago): <home>/projects/*/<session>.jsonl and its
-<session>/subagents/*.jsonl, for each config home cos knows (actions.homes(): each ~/.claude-<account> among them). Each
+<session>/subagents/*.jsonl, for each config home cos knows (actions.transcript_homes(): each ~/.claude-<account> and Orca profile among them). Each
 API call, one per message id, is charged to the PR of the worktree and branch it ran in, from its own record's cwd and
 gitBranch: a cwd inside a ledger task's worktree goes to that task's PR when the call ran on the task's branch or on
 none of its own (its repository's default, origin/HEAD, else main and master; a detached HEAD; none), as a lead's first
@@ -184,9 +184,9 @@ def resolve(prs, at, gh):
 
 
 def transcripts(since):
-    """Each session transcript changed since `since`, once, under each of actions.homes()."""
+    """Each session transcript changed since `since`, once, under each of actions.transcript_homes()."""
     found = {}
-    for home in actions.homes():
+    for home in actions.transcript_homes():
         for f in sorted(glob.glob(os.path.join(glob.escape(home), "projects", "*", "*.jsonl"))):
             try:
                 if os.path.getmtime(f) >= since:

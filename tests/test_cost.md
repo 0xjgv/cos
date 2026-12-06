@@ -14,6 +14,7 @@ ledger and `PR` object decisions;
 the `PR` object's `acks`;
 a transcript older than `--since` not read until the date reaches it;
 a transcript under `~/.claude-work`, which neither variable names, read;
+a transcript under an Orca profile home, `~/.orca/claude-profiles/<id>/home`, read with no `CLAUDE_CONFIG_DIR`, while `actions.homes()`, which `deliver`, `restart`, `revive` and `cos close` walk, leaves every Orca profile home out;
 the summary (median and p90 units, human prompts and decisions per merged PR, the in-wakes share, the units on PRs closed unmerged);
 the cohort (calls read equal to those charged plus those on no PR's branch, an unreadable transcript and the codex sessions counted apart, the top places on no PR's branch);
 the text report;
