@@ -149,7 +149,7 @@ class ServeTests(unittest.TestCase):
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
                                                          "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
-                                                         "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES")}
+                                                         "COS_AUTO_PROMISES")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -169,9 +169,9 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
-        # Stamps no loop here renews, from loops older cos serves ran on the orchestrator.
+        # Stamps no loop here renews, from loops older cos serves ran.
         (self.dir / "state/.sweeps").mkdir(parents=True)
-        for name in ("canary", "merge-verified"):
+        for name in ("canary", "merge-verified", "failover"):
             (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
         proc = self.spawn(code="import sys; from cos import serve; serve.DOCTOR_FIRST_S = 1; "
                                "sys.exit(serve.main(['--host-only']))")
@@ -180,7 +180,7 @@ class ServeTests(unittest.TestCase):
         wait_for(lambda: {"listen --as teammates", "listen --as cos-actions"}
                  <= {" ".join(c.split()[:3]) for c in self.calls()})
         self.assertIsNone(proc.poll())
-        for name in ("canary", "merge-verified"):
+        for name in ("canary", "merge-verified", "failover"):
             self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
 
     def test_a_restart_runs_no_doctor_while_the_parts_start(self):
@@ -200,8 +200,7 @@ class ServeTests(unittest.TestCase):
 
     def test_the_orchestrator_also_runs_the_endpoint(self):
         log = self.dir / "ran.log"
-        want = ["doctor --alert", "endpoint 19080", "failover --auto", "promises --auto", "revive --auto",
-                "watchdog --auto"]
+        want = ["doctor --alert", "endpoint 19080", "promises --auto", "revive --auto", "watchdog --auto"]
         code = f"""import sys, threading, time, types
 from pathlib import Path
 from cos import serve, teammate
@@ -223,21 +222,21 @@ teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
         self.env["COS_AUTO_RESTART"] = "0"
-        # Stamps no loop here renews, from loops older cos serves ran on the orchestrator.
+        # Stamps no loop here renews, from loops older cos serves ran.
         (self.dir / "state/.sweeps").mkdir(parents=True)
-        for name in ("canary", "merge-verified"):
+        for name in ("canary", "merge-verified", "failover"):
             (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()), want)
-        for name in ("canary", "merge-verified"):
+        for name in ("canary", "merge-verified", "failover"):
             self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
 
     def test_the_orchestrator_starts_its_endpoint_when_its_stamps_cannot_be_removed(self):
         (self.dir / "state").mkdir()
         (self.dir / "state/.sweeps").write_text("not a directory")
-        # The endpoint returns once each of the 6 loops has made its first stamp and printed its failure, so no
+        # The endpoint returns once each of the 5 loops has made its first stamp and printed its failure, so no
         # daemon thread holds stderr while the process exits, which aborts CPython.
         code = """import sys, threading, types
 from cos import serve, teammate
@@ -246,7 +245,7 @@ def counted(name, deadline):
     stamp(name, deadline)
     stamped.release()
 def endpoint(port):
-    for _ in range(6):
+    for _ in range(5):
         stamped.acquire()
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -260,7 +259,7 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 1, err)
         self.assertIn("cos serve: endpoint stopped (exit 0)\n", err)
-        self.assertEqual(err.count("cos serve: no stamp for "), 6, err)
+        self.assertEqual(err.count("cos serve: no stamp for "), 5, err)
         self.assertIn(f"cos serve: no stamp removed for canary: [Errno 20] Not a directory: "
                       f"'{self.dir / 'state/.sweeps/canary'}'\n", err)
 
@@ -322,15 +321,6 @@ sys.exit(serve.main(["--host-only"]))
         stopped, revives = count("watchdog"), count("revive")
         wait_for(lambda: count("revive") >= revives + 3)
         self.assertEqual(count("watchdog"), stopped, "off in machine.json stops the watchdog with no restart")
-
-    def test_failover_runs_each_tick_and_machine_json_off_stops_it_at_its_next_tick(self):
-        count = self.ticks()
-        wait_for(lambda: count("failover") >= 2)
-        (self.dir / "state/machine.json").write_text(json.dumps({"reason": "air", "auto_failover": "off"}))
-        time.sleep(0.5)
-        stopped, revives = count("failover"), count("revive")
-        wait_for(lambda: count("revive") >= revives + 3)
-        self.assertEqual(count("failover"), stopped, "off in machine.json stops failover with no restart")
 
     def test_promises_run_each_tick_and_machine_json_off_stops_them_at_their_next_tick(self):
         count = self.ticks()

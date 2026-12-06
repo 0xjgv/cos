@@ -117,7 +117,6 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
 | `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
-| `cos failover [--dry-run] \| --auto` | Moves a lead or chief whose Claude account hit its usage cap to the next account |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
@@ -219,7 +218,7 @@ When `claude` fails to start, `cos asker` puts back the record it replaced, so a
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
 While the chief runs in a Rex pane, `cos revive --auto` reopens the asker beside it once its process is gone, a pane you closed included, on the second minute's pass that finds it so (see Revive on demand).
 After a third reopen in an hour it stops and pops you up once, naming the line that starts it by hand, until the asker runs again.
-Neither Stale sessions nor Account failover moves the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
+Stale sessions does not move the asker: it stays on its Claude Code version and account until it exits, and the reopen starts it on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -680,10 +679,9 @@ While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, wher
 `--recover` skips both; `--dry-run` checks the queue and the cap's value but reads no load.
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
-Four things supervise a lead.
+Three things supervise a lead.
 `cos revive --auto` (see Revive on demand), on unless `cos machine --write --auto-revive off`, resumes a dead one only when there is work for it.
 `cos watchdog --auto` (see Lead watchdog), on unless `cos machine --write --auto-watchdog off`, nudges a quiet one with no PR, then tells its chief, then pops you up.
-`cos failover --auto` (see Account failover), on unless `cos machine --write --auto-failover off`, moves one whose Claude account hit its usage cap to the next account.
 Auto-close closes it once its PR ends.
 Past that, cos does not chase a quiet lead, release its wait or hold its PR from you until `cos evidence` passes.
 The chief runs `cos evidence` by hand, `cos revive` for what `--auto` leaves, and `cos close` for what Auto-close leaves.
@@ -971,7 +969,7 @@ and keeps the marks in its `prs[<pr>].rerequested`.
 Leads never re-request.
 A failure is one pop-up for you per (sha, reviewers), not tried again at that head.
 
-**Lead accounts.** A lead starts on its `--account`, and `cos failover` may move it to the next account at a usage cap and record the new one in the task's `account` field, which `cos start --recover` then uses (see Account failover).
+**Lead accounts.** A lead starts on its `--account` and keeps it: the task's `account` field records it, and `cos start --recover` relaunches on it.
 An account is a Claude Code config dir: `<name>` is `~/.claude-<name>`, known while it holds `.claude.json`, and `default` is no `CLAUDE_CONFIG_DIR` at all, so Claude Code reads `~/.claude` and `~/.claude.json` (`CLAUDE_CONFIG_DIR=~/.claude` would read `~/.claude/.claude.json` and lose the login).
 A `<name>` is `[a-z0-9][a-z0-9_-]*`, so a copy such as `~/.claude-work.bak`, `.old`, `~` or `.2026-12-02` is no account (a copy named with a dash, such as `~/.claude-work-old`, still is): cos reads no transcript, registry entry or memory there, `cos doctor` checks none and `cos start` lists none.
 `cos start --account <name>|default` picks a Claude lead's account.
@@ -983,7 +981,8 @@ Three things keep it: rex-agents records the launch's `--env CLAUDE_CONFIG_DIR=<
 and `cos start` unsets `CLAUDE_CONFIG_DIR` for a `default` lead.
 A task from before accounts has no `account` field, so `--recover` runs it on the caller's `COS_LEAD_CONFIG`.
 A `default` lead that another path resumes from a shell with `CLAUDE_CONFIG_DIR` set gets that dir, since its rex-agents record names none (a known limit).
-`cos failover` is the only fallback, and only at a usage cap: a lead whose account is logged out, or rate limited per minute, stops.
+No lead moves to another account by itself: one whose account hits its usage cap, is logged out, or is rate limited per minute stops where it is.
+Once the cap resets, the chief or you tell it to carry on; to keep the work going sooner, start a new lead on another account with `cos start --account <name>`.
 `cos doctor` checks each account a lead can run on: no login, no `reason-network` or no `pstack` plugin is a problem, since a Claude lead is the poteto lead, which needs pstack.
 
 **Root hub.** Leads work in worktrees; the repo's main checkout is the hub they draw from (teammates' `PROFILE.md`, `.worktreeinclude`, agent config).
@@ -1050,7 +1049,7 @@ and `ledger inbox` holds an open item to `driver` from anyone else but the old s
 a time kept until it is seen live,
 so a reopen that writes to the transcript and dies before it answers leaves that mail counting.
 It runs `cd <cwd> && env CLAUDE_CONFIG_DIR=<the config chief.json records> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for `~/.claude`),
-the line `cos failover` types for a chief,
+the line cos restart-stale types for a chief,
 under `COS_CHIEF_REVIVE=1` in a new Rex session labeled with the ledger's name.
 `cos chief` gives claude `COS_CHIEF_PROMPT` as its last argument and keeps it out of the flags `chief.json` records, so no later reopen replays it.
 It waits 3 minutes after it first sees the chief so, and keeps a lead's backoff, cap and pop-up; the pop-up names that line.
@@ -1139,18 +1138,16 @@ A Claude Code without `/restart` (one outside its native install root, `${XDG_DA
 A session launched with a flag `/restart` cannot carry over (`--append-system-prompt-file`, a tool allowlist or restricted settings) answers "Can't switch to the new version from inside this session".
 The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
-A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt, but by exit and resume, as Account failover moves one: its Remote Control is yours, and `/restart` refuses it.
+A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt, but by exit and resume: its Remote Control is yours, and `/restart` refuses it.
 It gets `/exit` only while its own process is its pane's foreground: a chief suspended under another program, another Claude Code say, gets no key.
 cos types `/exit`,
 waits for its process to end and its pane to show its shell,
 then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` on the default account),
-the line Account failover types,
 and Enter.
 It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
 A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
-`cos restart-stale` and `cos failover` each reopen a chief only while they hold its ledger's `chief.reopen.lock`, so when one is reopening it the other types nothing and leaves it to its next pass.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.
@@ -1321,26 +1318,6 @@ A PR whose lead has a `cos teammate ask` in flight that started under an hour ag
 Each stuck PR is one problem per head, keyed `stuck:<hash of the PR and head>` and filed in its task's ledger.
 It names the flags, the age, the bound and how it is made, and the lead's pane as `cos board` reads it from Rex (unknown when Rex does not answer).
 It says what to do: the steps its WAKE named (a conflict: merge the base in), or, with no pane, resume the lead (`cos revive`) or reassign the task.
-
-**Account failover.** When a running lead or chief hits its Claude account's usage cap, `cos failover --auto` moves it to your next Claude account and it carries on in the same conversation, with no one typing.
-An account is the default (no `CLAUDE_CONFIG_DIR`: `~/.claude`, its login in `~/.claude.json`) or each `~/.claude-*` directory holding a `.claude.json`, such as `~/.claude-work`; `CLAUDE_CONFIG_DIR=~/.claude` is another, unconfigured account, so cos never sets it.
-A session is capped when the last reply in its transcript is Claude Code's usage-limit error (`apiError: usage_limit_reached`, its reset `apiErrorParams.rate_limit_info.resetsAt`), read from those fields and never the text; a per-minute 429 or a 529 is not, since Claude Code retries those itself.
-At a safe point, idle 2 minutes with an empty prompt as in Stale sessions, cos types `/exit`, then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory; the original stays as it was.
-A lead then resumes with `rex-agents resume --env CLAUDE_CONFIG_DIR=<dir>` (an empty value for the default, with no `CLAUDE_CONFIG_DIR` in rex-agents' own environment), and its task gets `account=<dir>` and a `failover:` line.
-A chief gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT="<why>" LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` for the default) typed into its pane's shell, the exit and resume a stale chief gets, so `chief.json` records its new account;
-its flags (`--model`, `--settings`, ...)
-are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
-`ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
-A lead's pane that Rex has not closed after `/exit` is closed before the resume, so a lead never has two.
-A session that does not exit, a transcript copy that fails, a pane with no shell after `/exit` and a resume that fails each pop you up, with the exact command when one is left to run.
-A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
-A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
-The two accounts are different organizations, so Claude Code drops the earlier thinking on resume ("Claude can't use thinking from another organization") and the first turn after a move rebuilds the cache.
-When every account is capped, nothing moves, and you get one pop-up per earliest reset, naming that reset, its account and how many sessions wait.
-`cos serve` runs it each minute on every machine unless `cos machine --write --auto-failover off` (read each minute, so with no restart) or `COS_AUTO_FAILOVER=0` in its environment switches it off.
-`cos failover` alone runs one pass and prints it; `--dry-run` reads its record and prints what it would do, writing nothing.
-`<state root>/.sessions/failover.json` holds each capped account's reset, the cap each moved session left, and the reset last popped up.
-Known gaps: a session resumed on an account whose `settings.json` lacks Rex's SessionStart hook runs without `REX_BLOCK`, and a session under a config dir that is no account (a `COS_LEAD_CONFIG` outside `~/.claude-*`) is not watched.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
 A working pane is hung when it has had no Rex status update for `COS_HUNG_MIN` minutes (30): its newest report, root or child, arrived that long ago.

@@ -24,7 +24,7 @@ with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claud
 never one without it nor a copy such as `~/.claude-work.bak`,
 `.old`,
 `~` or `.2026-12-02`,
-on the account holding its newest copy when `cos failover` left one in each (and on the default with none when that copy is the newest),
+on the account holding its newest copy when more than one account holds one (and on the default with none when that copy is the newest),
 and none for one under `~/.claude` while `CLAUDE_CONFIG_DIR` is `~/.claude/`,
 failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
@@ -67,18 +67,16 @@ and `cos machine --write --orchestrator <person>`,
 `--auto-revive on|off`,
 `--auto-restart on|off`,
 `--auto-watchdog on|off`,
-`--auto-failover on|off`,
 `--auto-promises on|off` and `--auto-chief-revive on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
 bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
 `--auto-revive` with no value, `block`, `1`, `--auto_revive`;
 `--auto-restart OFF`;
 `--auto-watchdog` with no value or `0`;
-`--auto-failover no`;
 `--auto-promises` with no value or `1`;
 `--auto-chief-revive` with no value or `yes`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;
-a `machine.json` that still holds the retired `auto_canary` read with its other settings kept and that key left out, `--auto-canary off` refused (exit 2) with the file unchanged, and the next write dropping only that key;
+a `machine.json` that still holds the retired `auto_canary` and `auto_failover` read with its other settings kept and those keys left out, `--auto-canary off` and `--auto-failover off` refused (exit 2) with the file unchanged, and the next write dropping only those keys;
 a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos`) reads without them, and the next write drops them.
 A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.
 With `LEDGER_DIR` a ledger linked into the state root from elsewhere, `cos machine` and `cos machine --write` read and write the state root's `machine.json`, never the one beside the link's target.

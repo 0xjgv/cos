@@ -361,7 +361,7 @@ def launch(args):
                     "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
                     else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    # Its own flags, which cos failover passes again when it moves the chief to another account.
+                    # Its own flags, which a reopen (revive.chief_line) passes again.
                     "args": args})
             if os.environ.get("REX_BLOCK"):
                 try:

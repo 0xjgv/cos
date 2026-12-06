@@ -293,7 +293,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "resumed")
         self.assertEqual(self.acts(calls)[0]["argv"][7:10], ["--", "/usr/bin/env", f"CLAUDE_CONFIG_DIR={work}"])
 
-    def test_a_session_cos_failover_moved_resumes_on_the_account_with_its_newest_copy(self):
+    def test_a_session_with_a_copy_in_two_accounts_resumes_on_the_account_with_its_newest_copy(self):
         work = self.home / ".claude-work"
         self.transcript()
         self.transcript(work)
@@ -769,17 +769,20 @@ class Deliver(unittest.TestCase):
             self.assertTrue(both.wait(5))
         self.assertEqual(sorted(heard), [("cos-actions", False), ("teammates", False)])
 
-    def test_a_machine_json_holding_the_retired_auto_canary_reads_and_a_write_drops_only_that_key(self):
+    def test_a_machine_json_holding_retired_switches_reads_and_a_write_drops_only_those_keys(self):
         self.world({"who": {"machine": "laptop", "person": "laptop-person"}})
         machine = Path(__file__).resolve().parents[1] / "cos" / "bin" / "machine.py"
         run = lambda *args: subprocess.run([sys.executable, str(machine), *args], capture_output=True, text=True)
-        seeded = '{"reason": "laptop", "person": "laptop-person", "auto_canary": "off", "auto_promises": "off"}\n'
+        retired = ("auto_canary", "auto_failover")
+        seeded = json.dumps({"reason": "laptop", "person": "laptop-person", "auto_promises": "off",
+                             **{k: "off" for k in retired}}) + "\n"
         (self.state / "machine.json").write_text(seeded)
         got = run()
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         self.assertEqual(json.loads(got.stdout)["auto_promises"], "off")
-        self.assertNotIn("auto_canary", json.loads(got.stdout))
-        self.assertEqual(run("--write", "--auto-canary", "off").returncode, 2)
+        for key in retired:
+            self.assertNotIn(key, json.loads(got.stdout))
+            self.assertEqual(run("--write", "--" + key.replace("_", "-"), "off").returncode, 2, key)
         self.assertEqual((self.state / "machine.json").read_text(), seeded, "a refused write changes nothing")
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
         written = json.loads((self.state / "machine.json").read_text())
@@ -795,7 +798,7 @@ class Deliver(unittest.TestCase):
         self.assertEqual(run("--write", "--orchestrator", ME).returncode, 0)
         want = {"reason": "laptop", "person": "laptop-person", "rex": None, "orchestrator": ME, "notify": None,
                 "stop_gate": None, "auto_revive": None, "auto_restart": None, "auto_watchdog": None,
-                "auto_failover": None, "auto_promises": None, "auto_chief_revive": None}
+                "auto_promises": None, "auto_chief_revive": None}
         self.assertEqual(written(), want)
         self.assertEqual((run("--write").returncode, written()), (0, want))
         self.assertEqual(run("--write", "--notify", "phone").returncode, 0)
@@ -821,11 +824,6 @@ class Deliver(unittest.TestCase):
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
                          (0, dict(want, auto_watchdog="off")), "a later write keeps it")
         want["auto_watchdog"] = "off"
-        self.assertEqual((run("--write", "--auto-failover", "off").returncode, written()),
-                         (0, dict(want, auto_failover="off")))
-        self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
-                         (0, dict(want, auto_failover="off")), "a later write keeps it")
-        want["auto_failover"] = "off"
         self.assertEqual((run("--write", "--auto-promises", "off").returncode, written()),
                          (0, dict(want, auto_promises="off")))
         self.assertEqual((run("--write", "--notify", "tablet").returncode, written()),
@@ -843,7 +841,7 @@ class Deliver(unittest.TestCase):
                      ["--write", "--auto-revive"], ["--write", "--auto-revive", "block"], ["--write", "--auto-revive", "1"],
                      ["--write", "--auto-restart", "OFF"], ["--write", "--auto_revive", "on"],
                      ["--write", "--auto-watchdog"], ["--write", "--auto-watchdog", "0"],
-                     ["--write", "--auto-failover", "no"], ["--write", "--auto-promises"],
+                     ["--write", "--auto-promises"],
                      ["--write", "--auto-promises", "1"],
                      ["--write", "--auto-chief-revive"], ["--write", "--auto-chief-revive", "yes"]):
             self.assertEqual(run(*args).returncode, 2, args)

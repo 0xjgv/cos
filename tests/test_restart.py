@@ -1,6 +1,5 @@
 """`cos restart-stale` (cos/bin/restart.py): which sessions run a stale Claude Code, when one is safe to restart, and
 the keys it types. Rex, the Claude session registry, Reason, the ledgers and the clock are faked; nothing real runs."""
-import fcntl
 import io
 import json
 import os
@@ -315,7 +314,7 @@ class Homes(Base):
         (work / ".claude.json").write_text("{}")
         (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
         live, left = (h / "projects" / "-p" / f"{self.c.sid}.jsonl" for h in (work, home / ".claude"))
-        for path in (left, live):  # cos failover leaves a copy in the account it moved the session from
+        for path in (left, live):  # a session moved between accounts leaves a copy in the one it left
             path.parent.mkdir(parents=True)
             path.write_text("{}\n")
         with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(restart, "registry", REAL_REGISTRY), \
@@ -646,16 +645,6 @@ class Chief(Base):
                       f"to restart it onto {NEW}, but its pane shows no shell to reopen it in. By hand: "
                       + self.line(f"cos: restarted onto {NEW}."), text)
         self.assertEqual(self.c.typed, [])
-
-    def test_a_chief_another_pass_is_reopening_gets_no_key(self):
-        # cos serve runs failover beside this pass: two reopens at once would each type a line into the other's
-        with open(self.ledger / "chief.reopen.lock", "a") as held:
-            fcntl.flock(held, fcntl.LOCK_EX)
-            _, out = self.run_main("--auto")
-        self.assertIn("lead-a: not restarted: another pass is reopening it", out)
-        self.assertEqual((self.c.keys, self.popped), ([], []))
-        self.run_main("--auto")
-        self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}.")])
 
     def test_a_second_reopen_replays_neither_the_first_ones_note_nor_its_resume(self):
         self.run_main("--auto")

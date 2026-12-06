@@ -147,7 +147,7 @@ def read_board(env=None):
 
 # rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A
 # reader someone waits on (cos board and cos queue, deliver, cos watch) gives up after REX_STATUS_S; the
-# per-minute supervisors cos serve runs in its own threads (revive, watchdog, failover and restart-stale --auto), whom
+# per-minute supervisors cos serve runs in its own threads (revive, watchdog and restart-stale --auto), whom
 # no one waits on, after SUPERVISOR_S.
 REX_STATUS_S, SUPERVISOR_S = 10, 60
 

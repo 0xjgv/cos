@@ -23,7 +23,6 @@ its `read` is the one reader of a record, for its `judge` (a record's verdict an
 `cos evidence` runs `covers.py` (which imports `effects.py`),
 the one rule for a later head keeping an earlier one's review,
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
-`cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py` and `identities.py`),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
@@ -96,8 +95,6 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   which it runs each minute to nudge a no-PR lead gone quiet,
   then tell its chief,
   then pop up the human (README's Lead watchdog),
-  `cos failover --auto`,
-  which it runs each minute to move a lead whose Claude account hit its usage cap to the next account (README's Account failover),
   and `PR.report`,
   which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.

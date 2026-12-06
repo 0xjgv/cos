@@ -7,13 +7,13 @@ when the installed version is newer than its own; an older one, a flip back, lea
 been idle IDLE_S gets Claude Code's /restart typed into its prompt: the same process, pane and conversation, on the
 installed binary, with no SessionEnd. cos starts leads without Remote Control, which /restart refuses, so a worker a
 human attached it to gets no key, nor does one whose folder is gone. A stale chief idle IDLE_S exits and comes back by
-`cos chief --resume` typed into its pane's shell (reopen_chief, which cos failover shares), so its Remote Control, the
-human's, comes back by itself on the same link; each failure that leaves it down pops up the human with the line to run
-by hand. A worker cos cannot restart (Remote Control, its folder gone, a shell held SHELL_S, CAP failed tries, no
-/restart) is reported once per session, installed version and kind: to the chief of the task it leads, else to the human
-by pop-up. A session's record keeps its tries and what was reported per installed version, so a flip back and forth
-repeats neither, and its tries RETRY_S apart on any version; it outlives a pass that misses its session (a failed pane
-read) until the session is unseen FORGET_S.
+`cos chief --resume` typed into its pane's shell (reopen_chief), so its Remote Control, the human's, comes back by
+itself on the same link; each failure that leaves it down pops up the human with the line to run by hand. A worker
+cos cannot restart (Remote Control, its folder gone, a shell held SHELL_S, CAP failed tries, no /restart) is reported
+once per session, installed version and kind: to the chief of the task it leads, else to the human by pop-up. A
+session's record keeps its tries and what was reported per installed version, so a flip back and forth repeats
+neither, and its tries RETRY_S apart on any version; it outlives a pass that misses its session (a failed pane read)
+until the session is unseen FORGET_S.
 
 cos restart-me, run by a Claude Code session in a Rex pane, asks for its own restart: it writes REQUEST to
 <state root>/.sessions/restart-me/<sessionId>.json, unless one is pending, this machine's pass is off, or (without
@@ -29,7 +29,6 @@ leaves a session with a request alone. A restart reloads the Claude Code binary,
 hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
 terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
 terms anew."""
-import fcntl
 import json
 import os
 import re
@@ -256,7 +255,7 @@ def reloads(pid, config=None):
 
 def transcript(pid, config=None):
     """The session's transcript, <config>/projects/<dir>/<sessionId>.jsonl in its config dir (home_of), or None: a
-    session cos failover moved left an older copy in the account it left."""
+    session moved between accounts left an older copy in the account it left."""
     home = home_of(pid, config)
     sid = (registry(pid, home) or {}).get("sessionId") if home else None
     return next(home.glob(f"projects/*/{sid}.jsonl"), None) if sid else None
@@ -559,16 +558,15 @@ def restart(s, landed, goal):
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def reopen_chief(s, text, stuck, to=None, config=None, after=None):
+def reopen_chief(s, text, stuck, to=None):
     """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
     (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
-    its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
-    typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
-    with why naming its version when to is given and it runs another. entered: whether /exit was; each failure after
-    it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
-    pane, pid, sid = s["pane"], s["pid"], s["conv"].split(":", 1)[1]
-    config = config or s["config"]
+    its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once a Claude
+    Code process in its pane runs that conversation, with why naming its version when to is given and it runs another.
+    entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human: stuck, then why
+    and the line to run by hand."""
+    pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
     except (OSError, ValueError):
@@ -576,44 +574,34 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None):
     # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
     default = not config or Path(config) == Path.home() / ".claude"
     line = revive.chief_line(s["ledger"], rec if isinstance(rec, dict) else {}, sid, text, "" if default else config)
-    # cos serve runs this pass and failover side by side: two reopens at once would type each one's line into the
-    # Claude Code the other's started, so the second waits for its next pass.
-    with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return False, "another pass is reopening it", False
 
-        def check():  # a suspended chief has another program in front of it, which a key would reach instead
-            if foreground(pane) != pid:
-                return f"its pane's foreground is not its Claude Code (pid {pid})"
-            return ready(pane, pid, s["config"])
-        ok, why, _ = type_command(pane, pid, "/exit", check)
-        if not ok:
-            return False, why, False
+    def check():  # a suspended chief has another program in front of it, which a key would reach instead
+        if foreground(pane) != pid:
+            return f"its pane's foreground is not its Claude Code (pid {pid})"
+        return ready(pane, pid, config)
+    ok, why, _ = type_command(pane, pid, "/exit", check)
+    if not ok:
+        return False, why, False
 
-        def down(why, by_hand=True):
-            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
-            return False, why, True
-        if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
-        if not until(lambda: effects.husk(pane), EXIT_S):
-            return down("its pane shows no shell to reopen it in")
-        failed = after and after()
-        if failed:
-            return down(failed)
-        rex_send(pane, line)
-        rex_key(pane, "enter")
+    def down(why, by_hand=True):
+        popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+        return False, why, True
+    if not until(lambda: not alive(pid, s["start"]), EXIT_S):
+        return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+    if not until(lambda: effects.husk(pane), EXIT_S):
+        return down("its pane shows no shell to reopen it in")
+    rex_send(pane, line)
+    rex_key(pane, "enter")
 
-        def back():  # its registry, once a Claude Code in its pane runs its conversation
-            fg = foreground(pane)
-            reg = registry(fg, config) if fg else None
-            return reg if reg and reg["sessionId"] == sid else None
-        reg = until(back, START_S)
-        if not reg:
-            return down(f"cos chief did not bring it back in {START_S} s")
-        version = reg.get("version")
-        return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
+    def back():  # its registry, once a Claude Code in its pane runs its conversation
+        fg = foreground(pane)
+        reg = registry(fg, config) if fg else None
+        return reg if reg and reg["sessionId"] == sid else None
+    reg = until(back, START_S)
+    if not reg:
+        return down(f"cos chief did not bring it back in {START_S} s")
+    version = reg.get("version")
+    return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
 
 def alive(pid, start):

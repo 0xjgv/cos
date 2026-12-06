@@ -62,7 +62,7 @@ def flags(args):
 
 def chief_line(ledger, rec, conv, text, config):
     """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
-    and text as its first prompt, on the Claude config directory config ("" for the default account): cos failover
+    and text as its first prompt, on the Claude config directory config ("" for the default account): cos restart-stale
     types it into the chief's pane, the --auto chief pass runs it in a new Rex session. The text goes in
     COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays it."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
@@ -71,25 +71,19 @@ def chief_line(ledger, rec, conv, text, config):
          "--resume", conv])
 
 
-def resume_argv(t, text, config=None):
-    """The rex-agents resume reopen runs for t's lead, before leadpane places it; config as reopen's."""
-    argv = ["rex-agents", "resume", "--name", t.get("lead") or t.get("id"), "--task", text]
-    return argv + ["--env", f"CLAUDE_CONFIG_DIR={config}"] if config is not None else argv
+def resume_argv(t, text):
+    """The rex-agents resume reopen runs for t's lead, before leadpane places it."""
+    return ["rex-agents", "resume", "--name", t.get("lead") or t.get("id"), "--task", text]
 
 
-def reopen(ledger, t, pane, text, say, config=None):
+def reopen(ledger, t, pane, text, say):
     """Closes the lead's husk pane, if any, and resumes it as its task's owner, placed by leadpane; whether it
     resumed, here or by another reviver since effects.look() saw it gone. A lead whose recorded model is retired is
     not resumed, since its conversation reruns that model: the human is asked for another. Nor is one whose
     rex-agents record runs another model or effort than its task's (the human's pick): cos start --recover relaunches
-    it on the task's. Either way its husk pane is closed, since that relaunch refuses a lead rex-agents still lists.
-    config: the Claude Code config dir it resumes on from now, "" for the default account (none); None keeps the one
-    rex-agents recorded."""
+    it on the task's. Either way its husk pane is closed, since that relaunch refuses a lead rex-agents still lists."""
     env, f, lead = dict(os.environ, LEDGER_DIR=ledger), t.get("fields") or {}, t.get("lead") or t.get("id")
     owner, model, effort, task = f["owner"], f.get("model") or "", f.get("effort") or "", t.get("id")
-    if config is not None:
-        # rex-agents puts its caller's own CLAUDE_CONFIG_DIR back over an empty one.
-        env.pop("CLAUDE_CONFIG_DIR", None)
     if profiles.retired(model):
         stop = profiles.unavailable_text(task, model)
         ok, _, err = effects.run("ledger", "ask", task, stop, "--to", "human", "--key",
@@ -104,7 +98,7 @@ def reopen(ledger, t, pane, text, say, config=None):
         say(f"failed: {stop}" + (f"; {husk_err}" if husk_err else ""))
         return False
     try:
-        got, err = effects.resume_placed(ledger, t, resume_argv(t, text, config), pane, env, deliver.RESUME_S)
+        got, err = effects.resume_placed(ledger, t, resume_argv(t, text), pane, env, deliver.RESUME_S)
     except (leadpane.Error, OSError) as exc:
         say(f"failed: no place in the playground: {exc}")
         return False

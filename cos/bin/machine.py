@@ -3,14 +3,14 @@
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
 runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
 machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
-else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover" and "auto_promises": <off: `cos serve`
-stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` or
-`cos promises --auto`; else on>, "auto_chief_revive": <off: `cos revive --auto` reopens no dead chief; else on>}, kept
-in <state root>/machine.json so the hooks and the host name their machine with no network call. A read keeps only
-these keys. A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so two
-writes never drop each other's keys.
+else off>, "auto_revive", "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve` stops running
+`cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto` or `cos promises --auto`; else on>,
+"auto_chief_revive": <off: `cos revive --auto` reopens no dead chief; else on>}, kept in <state root>/machine.json
+so the hooks and the host name their machine with no network call. A read keeps only these keys. A write probes
+first, then holds the flock on machine.lock beside it from its read to its replace, so two writes never drop each
+other's keys.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] [--auto-chief-revive on|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off] [--auto-chief-revive on|off]]
 """
 import fcntl
 import json
@@ -23,12 +23,12 @@ import effects
 from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
-         "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] "
+         "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] "
          "[--auto-promises on|off] [--auto-chief-revive on|off]]")
-NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_failover",
-         "auto_promises", "auto_chief_revive")
+NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_promises",
+         "auto_chief_revive")
 CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
-           "auto_watchdog": ("on", "off"), "auto_failover": ("on", "off"), "auto_promises": ("on", "off"),
+           "auto_watchdog": ("on", "off"), "auto_promises": ("on", "off"),
            "auto_chief_revive": ("on", "off")}
 
 
@@ -47,7 +47,7 @@ def valid(m):
 
 def read():
     """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
-    auto_watchdog, auto_failover, auto_promises, auto_chief_revive}, or None when it is missing or malformed."""
+    auto_watchdog, auto_promises, auto_chief_revive}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
