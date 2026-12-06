@@ -1269,8 +1269,10 @@ def stop(s, start, check, cap, to, moved, stopping, save, say, stuck, held=lambd
     not it still finds its session, reads ps once more and sends nothing. None once it ended, its conversation then
     marked and its PRs told it went offline (claim.end_mark, claim.ended) as a clean exit's SessionEnd hook does, since
     SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit, and a wake it holds goes on;
-    else move's result, said: True when no signal went or ps cannot tell yet, False when it outlived its SIGTERM (the
-    human popped up: stuck, its cap still recorded)."""
+    no PR is told so while Claude Code registers that conversation again (registrations: another pid, or a status
+    written since the stop was recorded), a resume elsewhere, which holds those wakes now; else move's result, said:
+    True when no signal went or ps cannot tell yet, False when it outlived its SIGTERM (the human popped up: stuck, its
+    cap still recorded)."""
     sid, pid, read = s["sid"], s["pid"], None  # read: what ps last printed for pid
     fresh = sid not in stopping  # else an earlier pass signalled it, and this one reads ps again
     if fresh:
@@ -1300,7 +1302,7 @@ def stop(s, start, check, cap, to, moved, stopping, save, say, stuck, held=lambd
         say(f"waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next pass looks again"
             if fresh else "waits: ps still cannot read whether it ended after its SIGTERM; the next pass looks again")
         return True
-    del stopping[sid]
+    since = stopping.pop(sid)["since"]
     save()
     if read == start:
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
@@ -1312,11 +1314,23 @@ def stop(s, start, check, cap, to, moved, stopping, save, say, stuck, held=lambd
         mark.write_text("failover")
     except OSError as exc:
         say(f"its end mark was not written ({exc}): cos revive --auto may resume it should this move fail")
+    again = next((r for r in registrations(sid) if r["pid"] != pid or (r.get("statusUpdatedAt") or 0) / 1000 > since),
+                 None)
+    if again:  # a resume elsewhere since: an offline event, which names only the conversation, would take its wakes
+        say(f"its PRs are not told it went offline: Claude Code registers its conversation again (pid {again['pid']})")
+        return None
     try:
         claim.ended(f"claude-code:{s['sid']}", time.monotonic() + HANDOFF_S)
     except (ingress.Error, OSError) as exc:
         say(f"its PRs were not told it went offline ({exc}): a wake it holds waits out its acknowledgement")
     return None
+
+
+def registrations(sid):
+    """Claude Code's registry entry of each process that registers the conversation sid, under each account
+    (restart.registry)."""
+    return [reg for a in accounts() for f in (home(a) / "sessions").glob("*.json") if f.stem.isdigit()
+            and (reg := restart.registry(int(f.stem), str(home(a)))) and reg["sessionId"] == sid]
 
 
 def exited(s):

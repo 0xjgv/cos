@@ -101,6 +101,7 @@ a lead that outlives its SIGTERM for 30 s pops up the human once, the pass sayin
 a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume and no pop-up, the pass saying ps cannot tell, its cap and its stop kept in `failover.json`;
 the next pass reads ps once more and sends nothing, and once ps reads it still running the human gets one pop-up, and it gets no second signal;
 a lead its SIGTERM ended while ps could not be read moves on a later pass that no longer finds it: its end mark, its PR's offline event and its resume follow from the stop `failover.json` kept, with no second signal;
+a lead whose conversation registers again once it ended, before cos reads its end (a resume in another pane under another pid, or its own pid reused with a status written since the stop), tells its PRs nothing, so no offline event takes the wakes back from the resume;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;

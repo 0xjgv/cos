@@ -1188,6 +1188,27 @@ class Leads(World):
                          "lead-1's PR.session(live=False), as its SessionEnd hook sends on a clean exit; lead-2 got no "
                          "signal, so none")
 
+    def test_a_lead_resumed_elsewhere_before_cos_reads_its_end_gets_no_pr_offline_event(self):
+        a, b = self.lead(1), self.lead(2)
+        self.subscribers = {f"https://github.com/o/r/pull/{c.pid}": [{"conv": f"claude-code:{c.sid}",
+                                                                       "status": "active"}] for c in (a, b)}
+
+        def resumed_on_exit(c, pid):  # it exits, and its conversation registers again, as a resume in another pane
+            signalled = c.term
+
+            def term():
+                signalled()
+                reg = {"pid": pid, "sessionId": c.sid, "status": "busy", "statusUpdatedAt": int(self.t * 1000) + 1}
+                (self.config("default") / "sessions" / f"{pid}.json").write_text(json.dumps(reg))
+            c.term = term
+        resumed_on_exit(a, 999)  # another process
+        resumed_on_exit(b, b.pid)  # its own pid, reused, its status written since the stop
+        _, out = self.run_main("--auto")
+        self.assertEqual(self.handed, [], "no PR.session(live=False) after the resume's live=True")
+        for c, pid in ((a, 999), (b, b.pid)):
+            self.assertIn(f"{c.name}: its PRs are not told it went offline: Claude Code registers its conversation "
+                          f"again (pid {pid})", out)
+
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)
         real = shutil.copyfile
