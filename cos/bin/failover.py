@@ -27,18 +27,19 @@ take of a copy's rebind, which is offered it, else its acknowledgement timeout h
 copied there, and a lead resumes through rex-agents as cos revive --auto resumes one, its old pane closed only when it
 is a husk (effects.husk: a bare shell with no agent status records), as cos revive closes one (any other pane Rex still
 has once it ended, or one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of
-its block: still open, or unreadable), a chief through cos chief run as the command of a Rex session of its own
-(revive.open_chief, as cos revive --auto reopens a chief), read there alone (chief_pane: the one live process chief.json
-records in the session Rex's reply to the launch named, once it runs on that account and Claude Code there registers it
-with the conversation moved, pinned, so its screen is read only while that process is in front), under the ledger's
-chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left as it is. It stays there
-after the reset, since a move rebuilds its prompt cache. With every account capped nothing moves, and the human gets one
-pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not resumed: once its status reads idle
-or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM (stop), only while asker.json still
-records the asker cos found (its pid, start and conversation), that process is its pane's foreground and that pid is
-still that process, and a fresh asker opens on the next account beside its chief, on any harness, in a pane Rex has
-(swap); it is moved once asker.json records that fresh asker on that account and Claude Code there registers its pid
-with the conversation asker.json records.
+its block once the resume ran, failed or not: still open, a husk its placement did not close included, or unreadable; a
+refused resume is live only by a pane other than the one it left), a chief through cos chief run as the command of a Rex
+session of its own (revive.open_chief, as cos revive --auto reopens a chief), read there alone (chief_pane: the one live
+process chief.json records in the session Rex's reply to the launch named, once it runs on that account and Claude Code
+there registers it with the conversation moved, pinned, so its screen is read only while that process is in front),
+under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left as it is.
+It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing moves, and the
+human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not resumed: once its
+status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM (stop), only while
+asker.json still records the asker cos found (its pid, start and conversation), that process is its pane's foreground
+and that pid is still that process, and a fresh asker opens on the next account beside its chief, on any harness, in a
+pane Rex has (swap); it is moved once asker.json records that fresh asker on that account and Claude Code there
+registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -1423,11 +1424,13 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     lists, as known, each conversation with a transcript under to's projects/ before the move (inventory); one whose
     list cannot be read waits. A lead resumes as cos revive --auto resumes one (revive.reopen), which closes its old
     pane only when it is a husk (effects.husk true), as cos revive does; any other pane Rex still has once it ended, or
-    one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block just
-    after (still open, or Rex cannot read it), never by an earlier one. Its pane after is never the one it left
-    (lead_pane), so a resume rex-agents read as live by that pane alone failed. It is recorded pending just before its
-    resume launches, so a pass that dies after the launch leaves it to the next, then again with what its pane shows
-    within restart.START_S. False when it failed after the signal went."""
+    one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block once
+    the resume ran, whether it failed or not (still open, a husk its placement did not close included, or Rex cannot
+    read it), never by an earlier one. A refused resume reads as live only by a pane other than the one it left
+    (revive.reopen's old), so one refused beside that pane's label fails, and a listing that fails after the read that
+    found it live fails nothing: it stays pending. Its pane after is never the one it left (lead_pane). It is recorded
+    pending just before its resume launches, so a pass that dies after the launch leaves it to the next, then again with
+    what its pane shows within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1505,20 +1508,17 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     # Rex closes a lead's pane with its process. cos closes only a husk it leaves; any other pane is the human's.
     restart.until(lambda: exited(s), restart.EXIT_S)
     husk = s["pane"] if effects.husk(s["pane"]) else None
-    try:  # what the human is told of a pane that is no husk: Rex's own read of its block, right after
-        why = None if husk or leadpane.view(p["old"]) is None else f"its old pane {p['old']} is still open"
-    except leadpane.Error as exc:
-        why = f"Rex cannot read whether its old pane {p['old']} is still open ({exc})"
-    left = f" {why[0].upper()}{why[1:]}, and cos closes no pane but a husk: look at it." if why else ""
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
-    resumed = revive.reopen(ledger, t, husk, text, notes.append, config)
-    if resumed:
-        lead_pane(s["sid"], t, p)
-    if resumed and not p["pane"] and notes[-1:] != ["resumed"]:  # live by a pane, not rex-agents' own resume
-        resumed, notes[-1:] = False, [f"rex-agents read the pane it left, {p['old']}, as it running, and refuses "
-                                      "its resume while that pane keeps its label"]
+    # A refused resume is live only by a pane other than the one it left, whose label outlives it.
+    resumed = revive.reopen(ledger, t, husk, text, notes.append, config, old=p["old"])
+    try:  # what the human is told of the pane it left: Rex's own read of its block once the resume ran
+        why = None if leadpane.view(p["old"]) is None else f"its old pane {p['old']} is still open"
+    except leadpane.Error as exc:
+        why = f"Rex cannot read whether its old pane {p['old']} is still open ({exc})"
+    tail = "" if husk else ", and cos closes no pane but a husk"  # a husk the resume's placement did not close
+    left = f" {why[0].upper()}{why[1:]}{tail}: look at it." if why else ""
     if not resumed:
         # It may have launched all the same (a reply lost to a timeout): it stays pending, so a later pass that finds
         # its pane takes it on, and one still pending PENDING_S after is let go with a pop-up.
@@ -1527,8 +1527,8 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         return False
     if left:
         popup(f"{stuck}; its resume: {notes[-1] if notes else 'done'}.{left}")
-        say(f"{why}, and cos closes no pane but a husk")
-    if p["pane"]:
+        say(f"{why}{tail}")
+    if lead_pane(s["sid"], t, p):
         restart.until(lambda: shows(s["sid"], p, "dialog", "running"), restart.START_S)
     return landed(s["sid"], p, pending, save)
 

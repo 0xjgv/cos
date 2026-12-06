@@ -1911,8 +1911,10 @@ A lead resumes as `cos revive --auto` resumes one,
 and cos closes its old pane only when it is a husk (a bare shell with no agent status records, as Rex leaves one after a restart),
 as `cos revive` does: any other pane Rex still has once its process ended (another process in that block, or one Rex cannot read) stays as it is,
 and you get one pop-up naming it,
-by Rex's own read of that block right after: still open,
+by Rex's own read of that block once the resume ran,
+whether it failed or not: still open (a husk its placement did not close too),
 or that Rex cannot read it.
+A resume `rex-agents` refuses counts as live only by a pane other than the one the lead left, whose label outlives it, so a listing that fails after the one that found that pane fails nothing, and the lead stays pending.
 A session whose end nothing shows within 30 s of its SIGTERM, a transcript copy that fails, a Rex session Rex does not open, a chief not back within 30 s and a resume that fails each pop you up, with the exact command when one is left to run.
 A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.

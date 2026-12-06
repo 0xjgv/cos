@@ -55,8 +55,10 @@ as `cos revive` does: a lead resumes as `cos revive --auto` resumes one,
 and any other pane Rex still has once its process ended,
 or one Rex cannot read,
 stays as it is,
-with one pop-up naming it as Rex's own read of that block finds it,
-still open or unreadable;
+with one pop-up naming it as Rex's own read of that block once the resume ran finds it,
+failed or not,
+still open (a husk its placement did not close too) or unreadable;
+a refused resume counts as live only by a pane other than the one it left, so a listing that fails after the one that found that pane fails nothing;
 its new pane is the one `rex-agents` lists for it,
 never the one it left,
 whose Claude Code `ps` reads and Claude Code on the new account registers with the conversation moved or a copy's branch,

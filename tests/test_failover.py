@@ -371,6 +371,7 @@ class World(unittest.TestCase):
         self.refused, self.reused = None, {}
         self.arm_s = 0.5  # how long a copy confirmation draws no cursor row once open (Claude Code 2.1.337: 500 ms)
         self.listed_late = False  # whether rex-agents lists a resumed lead's pane only once the test says so
+        self.kept = []  # each frozen pane (no shell) Rex keeps once the lead that ran there resumed elsewhere
         self.lag = False  # whether a copied session's registry names the id it was copied from until the test says
         self.prs = {}  # task id -> (url, state) effects.lead_pr gives, else its recorded pr, open
         self.on_resume = None  # the dialog a session shows once it comes back on its new account
@@ -431,17 +432,17 @@ class World(unittest.TestCase):
         """leadpane.rex, which revive.open_chief and leadpane.view call here: `rex new` opens a Rex session,
         session:new, whose command is a chief's reopen line, where cos chief brings the chief back (back), unless
         records is false; Rex refuses it with refuses, when set. `rex session inspect <block or session>` gives the Rex
-        session of the pane that block is, or that session, with the block of each pane here it holds, and finds no
-        block or session no pane here is in, nor one of a pane Rex closed."""
+        session of the pane that block is, or that session, with the block of each pane here it holds, a frozen one
+        Rex kept (kept) included, and finds no block or session no pane here is in, nor one of a pane Rex closed."""
         if args[:2] == ("session", "inspect"):
-            live = [c for c in self.claudes if c.state != "gone"]
-            c = next((c for c in live if args[2] in (c.pane["block"], c.pane["session"])), None)
-            if c is None:
+            panes = [c.pane for c in self.claudes if c.state != "gone"] + self.kept
+            pane = next((x for x in panes if args[2] in (x["block"], x["session"])), None)
+            if pane is None:
                 raise leadpane.Error(f'{"session" if args[2].startswith("session:") else "block"} target "{args[2]}" '
                                      "not found")
-            session = c.pane["session"]
+            session = pane["session"]
             return {"session_id": session, "windows": [{"layers": [{"blocks": [
-                {"block_id": x.pane["block"]} for x in live if x.pane["session"] == session]}]}]}
+                {"block_id": x["block"]} for x in panes if x["session"] == session]}]}]}
         self.assertEqual(args[0], "new")
         self.launched.append(args)
         if self.refuses:
@@ -506,6 +507,8 @@ class World(unittest.TestCase):
             self.assertTrue(new.log.exists(), "the move copied its transcript")
             new.listed = not self.listed_late
             new.show(self.on_resume)
+            if old.state == "frozen":  # Rex keeps that pane, open with no shell
+                self.kept.append(old.pane)
             self.claudes[self.claudes.index(old)] = new
         self.seen = len(self.calls("rex-agents"))
 
@@ -1484,8 +1487,7 @@ class Leads(World):
         os.environ["STUB_FAIL"] = "lead-1"  # rex-agents refuses its resume beside that label
         _, out = self.run_main("--auto")
         del os.environ["STUB_FAIL"]
-        self.assertIn("lead-1: failed: rex-agents read the pane it left, block:101, as it running, and refuses its "
-                      "resume while that pane keeps its label; it stays pending", out)
+        self.assertIn("lead-1: failed: failed: rex-agents resume failed; it stays pending", out)
         (text,) = self.popups
         self.assertIn("its resume failed", text)
         self.assertIn("Its old pane block:101 is still open", text)
@@ -1502,6 +1504,50 @@ class Leads(World):
         _, out = self.run_main("--auto")
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual(self.state_file()["pending"], {})
+
+    def test_the_old_pane_a_lead_s_receipt_names_is_read_once_its_resume_ran_whether_that_failed_or_not(self):
+        frozen, husk = self.lead(1), self.lead(2)
+        frozen.on_exit, husk.on_exit = "frozen", "shell"  # kept open with no shell; a husk
+
+        def place(ledger, command, execute, owner=None, ignore=None):
+            if "lead-2" in command:  # placement fails before it closes the husk
+                raise leadpane.Error("no room in its owner's playground")
+            frozen.state = "gone"  # Rex closes lead-1's old pane during placement
+            return self.place(ledger, command, execute, owner, ignore)
+        with mock.patch.object(leadpane, "run", place):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertNotIn("lead-1: its old pane", out)
+        self.assertIn("lead-2: failed: failed: no place in the playground", out)
+        (text,) = self.popups
+        self.assertIn("lead-2", text)
+        self.assertIn("its resume failed", text)
+        self.assertIn("Its old pane block:102 is still open: look at it.", text)
+        self.assertEqual(self.calls("rex"), [], "no rex block close")
+
+    def test_a_resume_rex_agents_reads_live_in_a_new_pane_fails_nothing_though_the_next_listing_fails(self):
+        c = self.lead(1)
+        placed, listed = [], effects.live_workers
+
+        def lost(ledger, command, execute, owner=None, ignore=None):  # it launched, but rex-agents' reply timed out
+            self.place(ledger, command, execute, owner, ignore)
+            placed.append("placed")
+            return False, "Command '[rex-agents resume ...]' timed out after 120 seconds"
+
+        def flaky(env=None, timeout=None):  # the listing after the one that read its new pane live fails that pass
+            if placed:
+                placed.append("listed")
+                if len(placed) > 2:
+                    return None
+            return listed(env=env, timeout=timeout)
+        with mock.patch.object(leadpane, "run", lost), mock.patch.object(effects, "live_workers", flaky):
+            code, out = self.run_main()
+        self.assertEqual((code, self.popups), (0, []))
+        self.assertNotIn("failed", out)
+        self.assertNotIn("moved", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
 
     def test_a_worker_that_only_shares_a_lead_s_label_and_owner_is_never_taken_for_the_pane_it_resumed_in(self):
         self.listed_late = True  # rex-agents lists each resumed pane only once the test says so
