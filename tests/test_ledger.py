@@ -81,6 +81,12 @@ class Ledger(unittest.TestCase):
         self.assertIn("key=value", self.run_l("set", "x", "oops", ok=False).stderr)
         self.assertEqual(len(self.log()), 1)
 
+    def test_blocked_moves_to_and_from_review_and_to_done(self):
+        self.run_l("new", "x", "X")
+        for state in ("active", "review", "blocked", "review", "blocked", "done"):
+            self.run_l("set", "x", f"state={state}")
+        self.assertEqual(self.json("show", "x")["state"], "done")
+
     def test_wait_for_must_name_another_live_task(self):
         self.run_l("new", "a", "A")
         self.run_l("new", "b", "B")
@@ -181,9 +187,13 @@ class Ledger(unittest.TestCase):
                           (("ask", "x", "go?", "--wait"), "unrecognized arguments"),
                           (("inbox", "--wait"), "unrecognized arguments"),
                           (("inbox", "--after", "1"), "unrecognized arguments"),
-                          (("ask", "x", "go?", "--timeout", "1"), "unrecognized arguments")):
+                          (("ask", "x", "go?", "--timeout", "1"), "unrecognized arguments"),
+                          (("stats",), "invalid choice: 'stats'"),
+                          (("update",), "invalid choice: 'update'"),
+                          (("update", "v0.6.0"), "invalid choice: 'update'")):
             r = self.run_l(*argv, ok=False)
             self.assertEqual(r.returncode, 2, argv)
+            self.assertIn("usage: ledger", r.stderr)
             self.assertIn(why, r.stderr)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
