@@ -735,6 +735,32 @@ class Chief(Base):
         self.assertIn(f"after typing /exit, its Claude Code (pid {self.c.pid}) runs another conversation now", out)
         self.assertEqual((self.c.keys, self.c.typed), ([("send", "/exit")], []))
 
+    def test_a_chief_whose_registry_read_fails_before_a_key_gets_no_key_though_the_next_read_finds_it_ready(self):
+        # A failed read proves nothing: a /resume landing just after it leaves the next read idle on another
+        # conversation, where /exit would end that one, and an Enter answer whatever it shows (Add funds, say).
+        other, real, failing = "5e551011-0000-4000-8000-0000000000ff", restart.reopen_chief, []
+
+        def registry(pid, config=None):  # a read the test arms fails, and the /resume lands right after it
+            if failing:
+                failing.clear()
+                self.c.sid = other
+                return None
+            return self.c.registry() if self.up(pid) else None
+
+        def found(s, *args):  # its first read in reopen_chief fails
+            failing.append(True)
+            return real(s, *args)
+        with mock.patch.object(restart, "reopen_chief", found), mock.patch.object(restart, "registry", registry):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-a: not restarted: its registry entry is gone", out)
+        self.assertEqual((self.c.keys, self.popped), ([], []))
+        self.c.sid = "5e551011-0000-4000-8000-000000000001"
+        self.c.after_type = lambda c: failing.append(True)  # the read after typing /exit fails
+        with mock.patch.object(restart, "registry", registry):
+            _, out = self.run_main("--auto")
+        self.assertIn("after typing /exit, its registry entry is gone", out)
+        self.assertEqual((self.c.keys, self.c.typed, self.c.state), ([("send", "/exit")], [], "claude"))
+
     def test_a_suspended_chief_with_another_claude_code_in_front_gets_no_key(self):
         # Its registry says idle, and the prompt on screen is the other session's: /exit would end that one.
         with mock.patch.object(restart, "foreground", lambda pane: self.c.pid + 1):
