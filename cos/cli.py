@@ -756,7 +756,9 @@ HELP = (
          ("asker [--wait]",), (
             "opened by `cos chief` in Rex beside the chief, below its side pane, and reopened there by "
             "`cos revive --auto` while the chief runs; run it yourself with LEDGER_DIR set: a Claude Code session "
-            "on Sonnet with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too",
+            "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
+            "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
+            "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone",
             "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
             "a second is refused while that process runs, saying where it runs",
             "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "

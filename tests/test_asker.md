@@ -1,6 +1,8 @@
 `tests/test_asker.py`: `cos asker` (`cos/bin/asker.py`) against a stub `claude` that reports its argv, environment, pid and cwd, and the source tree's `ledger`.
-The asker is `claude --session-id <new> --model sonnet --remote-control "<ledger> decisions"` with `cos/agents/asker.md` appended, `--dangerously-skip-permissions` and the first prompt `Start the loop.`;
+The asker is `claude --session-id <new> --model haiku --remote-control "<ledger> decisions"` with `cos/agents/asker.md` as its whole system prompt (`--system-prompt`, never `--append-system-prompt`), `--dangerously-skip-permissions` and the first prompt `Start the loop.`;
+it loads only its loop's tools (`--tools Bash,AskUserQuestion`), no MCP server (`--strict-mcp-config` with no `--mcp-config`) and no user, project or local settings file (`--setting-sources ""`), and never `--bare`;
 its `--settings` run `cos claim-hook --harness claude-code || true` (900-second timeout) on `PreToolUse` for `Bash|AskUserQuestion` and on `PostToolUse` for `AskUserQuestion`;
+they also skip the bypass-permissions prompt and keep phone pushes on, with the advisor tool, auto-memory and the `cc-plugin-easel` plugin off;
 its environment has `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`, and none of the inherited `CLAUDECODE`, `CLAUDE_CODE_SESSION_ID`, Reason variables, `COS_PROFILE` or `COS_TERMS`;
 `<ledger>/asker.json` records claude's own pid (exec keeps it) with its start time, the conversation, `REX_BLOCK`, the cwd and `CLAUDE_CONFIG_DIR` as `config` (null when it is unset or empty).
 The pane command (`asker.command`) built by an opener whose state root is its `XDG_STATE_HOME`'s, run where `COS_STATE` names another, hands the asker the opener's as `COS_STATE`, so its queue reads the `cos verify` records the chief's does.
