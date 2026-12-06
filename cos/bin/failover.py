@@ -519,14 +519,15 @@ def retire(p, answers=None, why=None):
 
 def lapse(sid, p, answers, running=None):
     """Retires p's ask (retire) once an observation of its pinned process says the dialog it covered ended: running,
-    landing()'s registry of it running on p["to"], else its registry alone (ended()), whatever its pane shows; cos owes
-    the answer that it runs there while that registry reads LIVE, else that the session changed. Whether it did."""
-    reg = running or ended(sid, p)
-    if not reg:
-        return False
-    if reg.get("status") in LIVE:
+    landing()'s registry of it running on p["to"], a confirmed landing, cos owing the answer that it runs there; else
+    its registry alone (ended()), whatever its pane shows, cos owing the answer that the session changed. Whether it
+    did."""
+    if running:
         retire(p, answers, f"it runs on {short(p['to'])}")
         return True
+    reg = ended(sid, p)
+    if not reg:
+        return False
     why = (f"its process runs another conversation, {reg['sessionId']}" if reg["sessionId"] != sid else
            f"Claude Code on {short(p['to'])} registers it as " +
            " for ".join(filter(None, (reg.get("status"), reg.get("waitingFor")))))

@@ -2113,6 +2113,21 @@ class Copy(World):
         self.assertIn(f"lead-1: the session changed: its process runs another conversation, {sid(77)}", answer[3])
         self.assertEqual(new.keys, [])
 
+    def test_an_open_ask_whose_process_runs_another_conversation_behind_a_pane_rex_cannot_read_says_the_session_changed(
+            self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        new.dialog, new.registered = None, sid(77)  # idle in another conversation, never copied
+        new.set("idle")
+        self.unread = True
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: waits: ask #41 covers it no more: its process runs another conversation, {sid(77)}", out)
+        answer = self.ledger_calls()[-1]
+        self.assertEqual(answer[:3] + answer[4:], ["ledger", "answer", "41", "--as", "failover"])
+        self.assertEqual(answer[3], f"cos failover: lead-1: the session changed: its process runs another conversation, "
+                                    f"{sid(77)}.")
+
     def test_a_registry_that_names_no_status_on_the_copy_dialog_keeps_its_ask(self):
         c = self.lead(1)
         self.run_main("--auto")
