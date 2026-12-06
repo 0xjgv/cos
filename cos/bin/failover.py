@@ -818,9 +818,9 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     key: on a dialog it drives one key sequence (press), this pass alone, and one that stops short leaves the session to
     a new ask, the conversation an earlier copy pinned and its rebind kept, which only a later copy's branch, seen
     running, replaces (pin); a wait whose Esc went, or whose session had closed, stops an earlier copy's rebind, saved
-    before its hold, so nothing moves its task after it. One whose pane runs another Claude Code than the one cos pinned
-    there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this
-    pass read it."""
+    then, and again on the pass that holds it, before its hold, so nothing moves its task after it. One whose pane runs
+    another Claude Code than the one cos pinned there is left alone once the human got one pop-up about it, never asked
+    about. boards: each ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -890,6 +890,8 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     if got and got[0] == "running":
         return finish(sid, p, got[1], t, rebinds, notices, save)
     if got and got[0] == "gone" and spent.get("choice") == "wait":
+        if rebinds.pop(sid, None):  # an earlier copy's, which a pass that died after the Esc left: saved before the
+            save()  # hold, so nothing moves its task after it
         gone = changed(sid, p, t)
         if gone:
             say(f"closed: the human chose to wait (ask #{spent['n']}), but {gone}, so cos holds nothing")

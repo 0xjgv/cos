@@ -3136,6 +3136,26 @@ class Copy(World):
         self.assertEqual(self.ledger_calls()[-1][-2:], [f"held_until={RESET}", "account=default"])
         self.assertEqual((self.rebound(), self.state_file()["rebind"]), ([], {}))
 
+    def test_a_wait_whose_pass_dies_once_its_esc_went_stops_the_first_copy_s_rebind_before_the_next_pass_holds_it(self):
+        c = self.wired(self.restate([]))
+        new = self.reopened(c)
+        with mock.patch.object(failover, "follow", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")  # it files ask #42, then dies before it reads the first copy's rebind
+        self.decide("approve", "wait", n=42)
+        real = restart.rex_key
+
+        def dies(pane, name):  # the pass dies right after Esc closes the session
+            real(pane, name)
+            raise KeyboardInterrupt
+        with mock.patch.object(restart, "rex_key", dies), self.assertRaises(KeyboardInterrupt):
+            self.run_main("--auto")
+        self.assertEqual((new.keys[-1], new.state), (("key", "escape"), "gone"))
+        self.worker(sid(501))  # rex-agents names the first copy's conversation now
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: closed: the human chose to wait (ask #42)", out)
+        self.assertEqual(self.ledger_calls()[-1][-2:], [f"held_until={RESET}", "account=default"])
+        self.assertEqual((self.rebound(), self.state_file()["rebind"]), ([], {}))
+
     def test_a_moved_lead_s_rebind_lets_its_pr_s_end_close_its_task(self):
         """failover's rebind chained into deliver's close path: the PR's end notice goes to its owner, and cos close
         runs only for a close from the conversation the task and its rex-agents record both name."""
