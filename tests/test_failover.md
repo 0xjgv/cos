@@ -136,7 +136,18 @@ shows nothing: no end mark,
 no pane closed,
 no resume,
 the pass saying nothing shows it exited,
-and ps and the `rex-agents` listing read in that window are each given only the time left of it;
+and ps,
+read in that window,
+is given only the time left of it,
+with no `rex-agents` listing read;
+with ps unread once signalled and its registry entry gone,
+a lead whose block Rex closed while a lagging listing still names it,
+and a chief whose block Rex closed,
+each move on that pass with its end mark,
+since Rex itself finds that block no more,
+while a lead whose block Rex fails to read gets no end mark and no resume,
+one pop-up naming it,
+the pass saying nothing shows it exited;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended tells its PRs nothing, as after an unclean exit, whether its resume succeeds or fails: no `PR.session` goes, though each lists it as an active subscriber, so a wake it holds waits for its resume, and its end mark is written all the same;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
@@ -408,5 +419,5 @@ One whose fresh asker never records itself, records itself on the default accoun
 One another asker replaced after the pass found it, the same pid with another start and conversation in `asker.json`, gets no signal, records no move and opens nothing, the pass saying `asker.json` no longer records the asker it found.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
-One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on that pass, its registry entry gone and its pane on its shell, with one signal and no stop record.
+One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on that pass, its registry entry gone and its pane on its shell, with one signal and no stop record; so does one whose block Rex closed and finds no more, with one signal and no pop-up.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.

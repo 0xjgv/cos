@@ -13,10 +13,10 @@ holds): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it
 first (draft), is still empty, and then its process is its pane's foreground, still the one cos found and registered
 idle with that conversation (stop); once strong evidence shows its end within restart.EXIT_S (ps reading its pid gone
 or another process's start; or, while ps cannot be read, its registry entry absent, its stat raising FileNotFoundError,
-and its pane ready too: its shell, or a lead's closed by Rex, which Rex no longer finds; ps reading that process still
-there shows it runs, read once more after that evidence, just before the mark, a registry entry stat fails on otherwise
-tells nothing, ps and the rex-agents listing get only
-what is left of that window, and a sign read after it says nothing; with weak, unknown or no evidence, the human gets
+and its pane ready too, whatever its role: its shell, or a block Rex itself no longer finds, never a listing that
+lags it; ps reading that process still there shows it runs, read once more after that evidence, just before the
+mark, a registry entry stat fails on otherwise tells nothing, ps gets only what is left of that window, and a sign
+read after it says nothing; with weak, unknown or no evidence, the human gets
 one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then
 its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it
 to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose
@@ -170,12 +170,12 @@ PENDING_S; and two moves of one session on cap records with no uuid share one fa
 never said. A session whose end no strong evidence shows within EXIT_S of its SIGTERM is never stopped again for that
 cap: the human gets one pop-up, and a lead or chief that ended later is resumed by cos revive --auto on the account it
 hit and moves on its next cap there, while an asker that ended later gets a fresh asker from cos revive --auto on the
-next account not capped. A read of a SIGTERM's end (ps, the rex-agents listing, Rex) still running when EXIT_S is up
-holds the pass, and its lock, until it answers, and that answer counts for nothing. A lead's old pane Rex still has once
-its process ended is never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets
-the pop-up naming it with the line to run once it is closed, a resume rex-agents read as live by that pane alone
-included, and no pass takes that pane for the one it resumed in. Text typed into a capped session's prompt between cos's last read of it (draft) and its
-SIGTERM is lost with the session: the resumed one's prompt is empty.
+next account not capped. A read of a SIGTERM's end (ps, Rex) still running when EXIT_S is up holds the pass, and its
+lock, until it answers, and that answer counts for nothing. A lead's old pane Rex still has once its process ended is
+never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets the pop-up naming it
+with the line to run once it is closed, a resume rex-agents read as live by that pane alone included, and no pass takes
+that pane for the one it resumed in. Text typed into a capped session's prompt between cos's last read of it (draft) and
+its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1328,14 +1328,14 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     before the signal; no signal drops cap. Its end counts only on strong evidence, read for up to restart.EXIT_S: ps
     reading its pid gone or another process's start; or, while ps cannot be read, Claude Code's registry entry for its
     pid absent (its stat raising FileNotFoundError: any other error tells nothing) and its pane ready too (exited: its
-    shell, or a lead's closed by Rex). ps reading that process still there shows it runs, read once more after that
-    evidence and just before the mark. ps and the rex-agents listing are each given no more time than is left of that
+    shell, or a block Rex itself no longer finds, whatever its role). ps reading that process still there shows it
+    runs, read once more after that evidence and just before the mark. ps is given no more time than is left of that
     window, and a read that answers after it shows nothing. None once that evidence shows, its conversation only then
-    marked as a clean exit's SessionEnd hook marks it
-    (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit; its
-    PRs are told nothing, as after an unclean exit (the module docstring says where a wake it holds goes); else move's
-    result, said: True when no signal went, False when no strong evidence shows it ended (nothing marked, copied or
-    resumed, the human popped up: stuck, its cap still recorded, so no pass stops it again for that cap)."""
+    marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean one, so cos revive
+    --auto leaves it to this move, as after /exit; its PRs are told nothing, as after an unclean exit (the module
+    docstring says where a wake it holds goes); else move's result, said: True when no signal went, False when no strong
+    evidence shows it ended (nothing marked, copied or resumed, the human popped up: stuck, its cap still recorded, so
+    no pass stops it again for that cap)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1363,7 +1363,7 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         try:
             own.stat()
         except FileNotFoundError:
-            return exited(s, left())
+            return exited(s)
         except OSError:  # an entry cos cannot look up tells nothing
             return False
         return False
@@ -1385,16 +1385,12 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     return None
 
 
-def exited(s, timeout=None):
-    """Whether the session's pane is ready for its next step once it ended: a shell, or for a lead closed by Rex,
-    which closes a rex-agents worker's pane with its process: rex-agents, read within timeout (effects.live_workers'
-    default for None), lists it no more and Rex itself finds no such block, since one listing can miss a pane Rex still
-    has."""
+def exited(s):
+    """Whether the session's pane is ready for its next step once it ended, whatever its role: a shell, or a block Rex
+    itself finds no more (Rex closes a rex-agents worker's pane with its process), never by a listing, which can lag
+    Rex; a block Rex cannot read is neither."""
     if effects.husk(s["pane"]):
         return True
-    live = effects.live_workers(timeout=timeout) if s["kind"] == "lead" else None
-    if live is None or any(w["block"] == s["pane"]["block"] for w in live):
-        return False
     try:
         return leadpane.view(s["pane"]["block"]) is None
     except leadpane.Error:
@@ -1409,8 +1405,9 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     list cannot be read waits. A lead resumes as cos revive --auto resumes one (revive.reopen), which closes its old
     pane only when it is a husk (effects.husk true), as cos revive does; any other pane Rex still has once it ended, or
     one Rex cannot read, stays as it is, and the human gets one pop-up naming it. Its pane after is never the one it
-    left (lead_pane), so a resume rex-agents read as live by that pane alone failed. It is recorded pending just before its resume launches, so a pass that dies after the launch leaves it to the next,
-    then again with what its pane shows within restart.START_S. False when it failed after the signal went."""
+    left (lead_pane), so a resume rex-agents read as live by that pane alone failed. It is recorded pending just before
+    its resume launches, so a pass that dies after the launch leaves it to the next, then again with what its pane shows
+    within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)

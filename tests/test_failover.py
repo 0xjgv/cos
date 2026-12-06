@@ -1288,7 +1288,32 @@ class Leads(World):
         self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
         ((at, first),) = signalled
         self.assertEqual([timeout is not None and t + timeout <= at + restart.EXIT_S for t, timeout in reads[first:]],
-                         [True, True], "ps and the listing, each given only the time left")
+                         [True], "ps, given only the time left, and no listing")
+
+    def test_with_ps_unread_a_block_rex_itself_finds_no_more_shows_a_lead_or_chief_ended_whatever_a_listing_says(self):
+        stale, unread, chief = self.lead(1), self.lead(2), self.chief()
+        for c in (stale, unread, chief):  # Rex closes its block, its registry entry goes, and ps reads nothing for it
+            c.on_exit, self.reused[c.pid] = "gone", None
+        listed, rex = effects.live_workers, self.rex
+
+        def lagging(env=None, timeout=None):  # a listing that still names stale's block once Rex closed it
+            got = listed(env=env, timeout=timeout)
+            return got if stale.pane in got else got + [stale.pane]
+
+        def failing(*args, **kwargs):  # Rex fails to read unread's block
+            if args[:3] == ("session", "inspect", unread.pane["block"]):
+                raise leadpane.Error("rex session inspect: connection refused")
+            return rex(*args, **kwargs)
+        with mock.patch.object(effects, "live_workers", lagging), mock.patch.object(leadpane, "rex", failing):
+            _, out = self.run_main("--auto")
+        for c in (stale, chief):
+            self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
+            self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+        self.assertIn(f"lead-2: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{unread.sid}").exists(), "a Rex error shows nothing")
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1"])
+        (text,) = self.popups
+        self.assertIn("lead-2", text)
 
     def test_a_lead_its_sigterm_ended_tells_its_prs_nothing_so_a_wake_it_holds_waits_for_its_resume(self):
         moved, failed = self.lead(1), self.lead(2)
@@ -3913,6 +3938,20 @@ class Askers(World):
         self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])
         self.assertIn("cos-x asker: moved from default to ~/.claude-work", out)
         self.assertNotIn("stopping", self.state_file())
+
+    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_rex_finds_its_block_no_more(
+            self):
+        self.asker.set("shell")
+        self.reused[300] = None  # ps reads nothing for its pid once it ended
+        self.asker.on_exit = "gone"  # its registry entry goes, and Rex closes its block
+        rex_has = lambda target: None if target == "block:300" and self.asker.state == "gone" else {
+            "session_id": "session:s"}
+        with mock.patch.object(failover.leadpane, "view", rex_has):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.signals, [signal.SIGTERM], "one signal")
+        self.assertEqual(self.opened, [(str(self.ledger), "block:109", "/repo", self.work)])
+        self.assertIn("cos-x asker: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.popups, [])
 
     def test_one_whose_pid_another_process_takes_while_its_move_is_saved_gets_no_signal(self):
         self.asker.set("shell")
