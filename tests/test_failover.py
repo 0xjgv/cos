@@ -2934,6 +2934,28 @@ class Copy(World):
         self.assertEqual(answer[:3], ["ledger", "answer", "41"])
         self.assertIn("lead-1: it runs on ~/.claude-work", answer[3])
 
+    def test_a_copy_seen_running_while_its_board_cannot_be_read_pins_that_branch_so_a_later_conversation_takes_nothing(
+            self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.now_on("lead-1")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane, ask #41 still open
+        with mock.patch.object(effects, "read_board", lambda env=None: None):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its ledger cannot be read", out)
+        saved = self.state_file()
+        self.assertEqual((saved["pending"][c.sid]["n"], saved["pending"][c.sid]["conv"]), (None, self.NEW))
+        self.assertEqual(({k: r["conv"] for k, r in saved["rebind"].items()}, sent), ({c.sid: self.NEW}, []))
+        other = f"claude-code:{sid(77)}"
+        new.registered = sid(77)  # /resume of another task's conversation in that process, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task no longer follows it: its process runs {other} now, not {self.NEW}", out)
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it")
+
     def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
         sent = []
         c = self.wired(self.restate(sent))

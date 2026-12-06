@@ -260,6 +260,8 @@ So is one whose task changes hands while its PR is looked up for the take, the t
 An `account=` the ledger refuses holds back neither the rebind nor its PR take, which run in the same pass, and the next pass moves it with nothing left over.
 Once that rebind is done, a retry of `account=` after the process resumed another task's conversation, which rex-agents then records, moves it with no rebind, no PR take and no `lead_conversation` for that conversation.
 A pass that dies right after the ledger takes `account=` has already saved the copy's conversation and its rebind, so once the process resumes another task's conversation, which rex-agents records, the next pass moves it with no PR take, no rebind and no `lead_conversation` for that conversation.
+A copy the human made in its pane, first seen running while its board cannot be read, has that branch pinned with its rebind in the save that ends its ask, nothing taken or set while the board cannot be read;
+once its process resumes another task's conversation, which rex-agents records, the next pass moves it and the rebind stops, saying its process runs that conversation now, with no PR take and no `lead_conversation` for it.
 A pass that dies right after the first save that ends the open ask of a lead the human copied in its pane has saved,
 in that save,
 the copy's conversation,
