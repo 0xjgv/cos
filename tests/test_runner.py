@@ -128,6 +128,14 @@ class RunnerTests(unittest.TestCase):
                 self.assertEqual(seen["UV_CACHE_DIR"], subprocess.run([uv, "cache", "dir"], env=env, text=True,
                                                                       capture_output=True).stdout.strip())
 
+    def test_each_workflow_line_running_make_test_requires_the_durable_tests(self):
+        workflows = sorted((RUNNER.parents[1] / ".github" / "workflows").glob("*.yml"))
+        lines = [(wf.name, line.strip()) for wf in workflows for line in wf.read_text().splitlines()
+                 if re.search(r"\bmake test\b", line) and not line.lstrip().startswith("#")]
+        self.assertTrue(lines, "no workflow runs make test")
+        for name, line in lines:
+            self.assertTrue(line.startswith("COS_REQUIRE_DURABLE=1 make test"), f"{name}: {line}")
+
     def test_a_unit_starts_only_once_a_slot_of_the_machine_s_budget_is_free(self):
         # As another runner whose units hold every slot, one per core.
         root = self.tree({"ok.sh": "echo ran >ran.txt\n"})
