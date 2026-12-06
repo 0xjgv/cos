@@ -128,11 +128,19 @@ a lead whose registry cos can no longer look in once its SIGTERM went (its sessi
 an end whose only read, Rex's look for a lead's closed pane, answers 40 s after its SIGTERM shows nothing: no end mark, no pane closed, no resume, the pass saying nothing shows it exited, and ps and the `rex-agents` listing read in that window are each given only the time left of it;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
-its PRs are told so only once its own registry entry gone or ps showed it ended and no process that runs has its conversation: of five leads that all move,
+its PRs are told so only once ps showed it ended and no process that runs has its conversation: of five leads that all move,
 one whose entry stays (its status time no number) with an older process's entry for its conversation that ps reads gone,
 and one whose pid ps reads taken by a process started after its entry,
 tell their PRs;
 one whose conversation a resume in another pane registers for a pid that runs, one only its pane showed ended, and one whose conversation is registered for a pid ps cannot read tell theirs nothing, the pass naming why;
+of four more that all move, only one tells its PRs: the one whose conversation an entry on the next account registers for a pid ps reads taken by a later process than both that entry's procStart and its startedAt name;
+one whose SIGTERM took its registry entry while ps reads nothing for it tells nothing,
+only that entry showing it ended,
+and so does one whose conversation an entry registers for a pid whose start ps prints as that entry's procStart,
+its startedAt half a second earlier,
+and one whose entry's procStart and startedAt disagree on whether that pid is still its process,
+the pass naming that pid;
+a lead ps showed ended tells its PRs nothing while an entry on another account cannot be read or that account's sessions directory cannot be listed, the pass naming the file or the directory;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
 a lead whose process exited but whose pane Rex left open with no shell gets that pane closed (`rex block close`) before its one resume;

@@ -1305,7 +1305,7 @@ class Leads(World):
                          "lead-1's PR.session(live=False), as its SessionEnd hook sends on a clean exit; lead-2 got no "
                          "signal, so none")
 
-    def test_its_prs_are_told_it_went_offline_only_once_its_entry_or_ps_shows_it_ended_and_no_live_process_has_it(self):
+    def test_its_prs_are_told_it_went_offline_only_once_ps_shows_it_ended_and_no_live_process_has_it(self):
         stale, resumed, by_pane, unread, reused = (self.lead(n) for n in range(1, 6))
         prs = {c.name: f"https://github.com/o/r/pull/{c.pid}" for c in (stale, resumed, by_pane, unread, reused)}
         self.subscribers = {prs[c.name]: [{"conv": f"claude-code:{c.sid}", "status": "active"}]
@@ -1344,6 +1344,53 @@ class Leads(World):
         self.assertIn("lead-3: its PRs are not told it went offline: only its pane shows it ended", out)
         self.assertIn("lead-4: its PRs are not told it went offline: cos cannot tell whether pid 997, which Claude "
                       "Code registers it for, runs", out)
+
+    def test_its_prs_are_told_nothing_while_only_its_registry_shows_it_ended_or_a_copy_s_proc_start_is_ps_s(self):
+        unread, exact, reused, mixed = (self.lead(n) for n in range(1, 5))
+        prs = {c.name: f"https://github.com/o/r/pull/{c.pid}" for c in (unread, exact, reused, mixed)}
+        self.subscribers = {prs[c.name]: [{"conv": f"claude-code:{c.sid}", "status": "active"}]
+                            for c in (unread, exact, reused, mixed)}
+        began = "Sat Dec  5 10:00:00 2026"  # as ps prints a start
+        ms = lambda *hms: int(datetime(2026, 12, 5, *hms, tzinfo=timezone.utc).timestamp() * 1000)
+        sessions = Path(self.work) / "sessions"
+        sessions.mkdir(parents=True)
+
+        def entry(pid, c, start, **fields):  # an entry on ~/.claude-work naming c's conversation; ps reads start
+            (sessions / f"{pid}.json").write_text(json.dumps(dict({"pid": pid, "sessionId": c.sid}, **fields)))
+            self.reused[pid] = start
+        self.reused[unread.pid] = None  # its SIGTERM takes its registry entry, and ps reads nothing for it
+        entry(996, exact, began, procStart=began, startedAt=ms(10, 0, 0) - 500)  # startedAt half a second early
+        entry(995, reused, "Sat Dec  5 11:00:00 2026", procStart=began, startedAt=ms(10, 0, 0))  # a later process
+        entry(994, mixed, began, procStart="Sat Dec  5 09:00:00 2026", startedAt=ms(10, 0, 1))  # the two disagree
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        for c in (unread, exact, reused, mixed):
+            self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
+        self.assertEqual([x[1] for x in self.handed], [prs["lead-3"]], "only where ps showed it ended and every "
+                         "start an entry for its conversation gives shows a later process holds that pid")
+        self.assertIn("lead-1: its PRs are not told it went offline: only its registry entry shows it ended", out)
+        for c, pid in ((exact, 996), (mixed, 994)):
+            self.assertIn(f"{c.name}: its PRs are not told it went offline: Claude Code registers it for pid {pid}, "
+                          "which runs", out)
+
+    def test_its_prs_are_told_nothing_while_a_sessions_directory_cannot_be_listed_or_an_entry_cannot_be_read(self):
+        sessions = Path(self.work) / "sessions"
+        sessions.mkdir(parents=True)
+        hidden = sessions / "993.json"  # another process's entry, which cos cannot read
+        hidden.write_text(json.dumps({"pid": 993, "sessionId": sid(93)}))
+        self.addCleanup(hidden.chmod, 0o600)
+        self.addCleanup(sessions.chmod, 0o700)
+        for n, (path, mode, why) in enumerate(((hidden, 0o000, f"cos cannot read {hidden}"),
+                                               (sessions, 0o300, f"cos cannot list {sessions}")), 1):
+            c = self.lead(n)
+            pr = f"https://github.com/o/r/pull/{c.pid}"
+            self.subscribers = {pr: [{"conv": f"claude-code:{c.sid}", "status": "active"}]}
+            path.chmod(mode)  # searchable but not listable, for the directory
+            _, out = self.run_main("--auto")
+            path.chmod(0o600 if path == hidden else 0o700)
+            self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
+            self.assertIn(f"{c.name}: its PRs are not told it went offline: {why}", out)
+            self.assertEqual(self.handed, [], "no PR offline event")
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)

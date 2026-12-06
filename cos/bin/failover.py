@@ -1290,17 +1290,18 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     ends with this cap, which is not its new account's: acted), and the signal goes only once held() gives no reason
     against it (what its prompt holds, read first, since that read takes time), then only while that process is its
     pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
-    before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: Claude Code's
-    registry entry for its pid gone, its pane ready (exited: its shell, or a lead's closed by Rex), or ps reading its
-    pid gone or another process's start (a ps that cannot be read, or a registry cos cannot look in, tells nothing); ps
+    before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: ps reading its pid
+    gone or another process's start, Claude Code's registry entry for its pid gone, or its pane ready (exited: its
+    shell, or a lead's closed by Rex). A ps that cannot be read, or a registry cos cannot look in, tells nothing; ps
     reading that process still there outweighs the rest, so a registry entry gone or a pane missing from a listing then
     shows nothing. ps and the rex-agents listing are each given no more time than is left of that window, and a read
-    that answers after it shows nothing. None once one shows it, its conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
-    one, so cos revive --auto leaves it to this move, as after /exit; and its PRs told it went offline as that hook
-    tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
-    and no process that runs has that conversation (live), else a wake it holds waits out its acknowledgement, as after
-    an unclean exit; else move's result, said: True when no signal went, False when none shows it ended (the human
-    popped up: stuck, its cap still recorded, so no pass stops it again for that cap)."""
+    that answers after it shows nothing. None once one shows it, its conversation then marked as a clean exit's
+    SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this
+    move, as after /exit; and its PRs told it went offline as that hook tells them (claim.ended), so a wake it holds
+    goes on, only once ps showed it ended and a scan of every registry entry finds no process that may run that
+    conversation (live), else a wake it holds waits out its acknowledgement, as after an unclean exit; else move's
+    result, said: True when no signal went, False when none shows it ended (the human popped up: stuck, its cap still
+    recorded, so no pass stops it again for that cap)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1321,12 +1322,12 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     end = restart.now() + restart.EXIT_S
     left = lambda: max(0.0, end - restart.now())
 
-    def ended():  # what shows it ended: its own registry entry gone or ps ("own"), else its pane alone ("pane")
+    def ended():  # what shows it ended: ps ("ps"), its own registry entry gone ("own") or its pane alone ("pane")
         ps = identities.lstart(pid, timeout=left())
         if ps == start:  # it runs, whatever else shows
             return None
         if ps is not None:
-            return "own"
+            return "ps"
         try:
             if not own.exists():
                 return "own"
@@ -1348,7 +1349,8 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         mark.write_text("failover")
     except OSError as exc:
         say(f"its end mark was not written ({exc}): cos revive --auto may resume it should this move fail")
-    why = "only its pane shows it ended" if how == "pane" else live(s["sid"])
+    why = {"own": "only its registry entry shows it ended", "pane": "only its pane shows it ended"}.get(how) \
+        or live(s["sid"])
     if why:  # an offline event names only the conversation, so it would take a live one's wakes too
         say(f"its PRs are not told it went offline: {why}")
         return None
@@ -1360,21 +1362,41 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
 
 
 def live(sid):
-    """Why a process may still run the conversation sid, else None: Claude Code, under any account, registers sid for a
-    pid that ps reads running and started no later than that registry entry (its startedAt: a pid reused since runs
-    another process, as cos close tells one), or for a pid whose start ps does not give."""
+    """Why a process may still run the conversation sid, else None. Every registry entry Claude Code keeps, under every
+    account, is read: a sessions/ directory cos cannot list, or an entry it cannot read, may hide one. An entry naming
+    sid for a pid that ps reads running may be it unless every start the entry gives shows a later process holds that
+    pid (a pid reused since runs another process, as cos close tells one): its procStart, as ps prints a start, not the
+    one ps prints for that pid, and its startedAt before that one. One that gives neither, or a pid whose start ps does
+    not give, may be it."""
     for a in accounts():
-        for f in (home(a) / "sessions").glob("*.json"):
-            reg = restart.registry(int(f.stem), str(home(a))) if f.stem.isdigit() else None
-            ps = identities.lstart(reg["pid"]) if reg and reg["sessionId"] == sid else ""
+        where = home(a) / "sessions"
+        try:
+            with os.scandir(where) as found:
+                names = [x.name for x in found if x.name.endswith(".json") and x.name[:-5].isdigit()]
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            return f"cos cannot list {where} ({exc.strerror})"
+        for name in names:
+            try:
+                reg = json.loads((where / name).read_text())
+            except FileNotFoundError:  # gone since the listing
+                continue
+            except (OSError, ValueError) as exc:
+                return f"cos cannot read {where / name} ({exc})"
+            pid = int(name[:-5])
+            ps = identities.lstart(pid) if isinstance(reg, dict) and reg.get("sessionId") == sid else ""
             if ps == "":  # no entry for sid, or no such process
                 continue
+            proc, at = reg.get("procStart"), restart.started(reg)
             try:
                 began = datetime.strptime(ps, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
             except (TypeError, ValueError):
-                return f"cos cannot tell whether pid {reg['pid']}, which Claude Code registers it for, runs"
-            if not restart.started(reg) or began <= restart.started(reg) / 1000:
-                return f"Claude Code registers it for pid {reg['pid']}, which runs"
+                return f"cos cannot tell whether pid {pid}, which Claude Code registers it for, runs"
+            later = ([" ".join(proc.split()) != " ".join(ps.split())] if isinstance(proc, str) else []) + \
+                ([began > at / 1000] if at else [])
+            if not later or not all(later):
+                return f"Claude Code registers it for pid {pid}, which runs"
     return None
 
 
