@@ -554,13 +554,16 @@ def pin(sid, p, reg, t, rebinds):
     when that is another than sid or its task's rex-agents record names another. sid is pinned once its task t reads,
     and only while nothing is pinned. Any other conversation is pinned only as a copy's branch (branch), the first one
     too, so a /resume of another task's conversation takes nothing: on the pass that first sees it run, its board read
-    or not (t None), its rebind writing nothing while that board cannot be read. A later copy's branch replaces the pin
-    and its rebind. Whether it pinned."""
+    or not (t None), its rebind writing nothing while that board cannot be read. A branch replaces another, with its
+    rebind, only once a copy dialog opened since that one was pinned (p["expect"], which each branch pin consumes), so
+    a /resume of an earlier copy takes nothing back. Whether it pinned."""
     conv, moved = f"claude-code:{reg['sessionId']}", f"claude-code:{sid}"
     if conv == p["conv"] or conv == moved and (p["conv"] or t is None):
         return False
-    if conv != moved and not branch(p, reg["sessionId"]):
-        return False
+    if conv != moved:
+        if p["conv"] not in (None, moved) and not p["expect"] or not branch(p, reg["sessionId"]):
+            return False
+        p["expect"] = False
     p["conv"] = conv
     if conv != moved or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
         rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
@@ -568,14 +571,23 @@ def pin(sid, p, reg, t, rebinds):
 
 
 def branch(p, conv):
-    """Whether the conversation conv is a copy of the one p moved: its transcript under p["to"] names the cap record p
-    moved for (p["uuid"]), which a copy's history carries (acted) and no other conversation's does."""
-    path = next(home(p["to"]).glob(f"projects/*/{conv}.jsonl"), None)
+    """Whether the conversation conv is a copy of the one p moved: its transcript under p["to"] holds the cap record p
+    moved for, a record whose uuid is p["uuid"] that classify reads as a cap, which a copy's history carries (acted)
+    and no other conversation's does. A line that only quotes that uuid is none."""
+    path, key = next(home(p["to"]).glob(f"projects/*/{conv}.jsonl"), None), (p["uuid"] or "").encode()
     try:
         with open(path, "rb") as f:
-            return bool(p["uuid"]) and any(p["uuid"].encode() in line for line in f)
+            lines = [line for line in f if key and key in line]
     except (OSError, TypeError):
         return False
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict) and record.get("uuid") == p["uuid"] and (classify(record) or (None,))[0] == "cap":
+            return True
+    return False
 
 
 def rebind(ledger, t, old, r, say):
@@ -747,7 +759,7 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
             p["pane"] = mine[0] if len(mine) == 1 else None
     got = landing(sid, p)
     if got and got[0] == "dialog":  # a copy from it is a new one: SAME_S counts from that copy's own first run under
-        p["same"], p["opened"] = None, True  # the id it copied, its ledger read or not
+        p["same"], p["opened"], p["expect"] = None, True, True  # the id it copied, its ledger read or not
     running = got[1] if got and got[0] == "running" else None
     if running and p["kind"] == "lead" and running["sessionId"] != sid and not (read and changed(sid, p, t)) \
             and pin(sid, p, running, None, rebinds):
@@ -1172,7 +1184,8 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos typed /exit to move it to {dst}"
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": s["pane"], "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
-         "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None, "conv": None}
+         "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
+         "conv": None}
     if s["kind"] == "chief":
         def after():  # its transcript copied, it is pending before its reopen line runs
             failed = copy(s["transcript"], to)

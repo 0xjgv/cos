@@ -2644,6 +2644,37 @@ class Copy(World):
         self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
         self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and the rebind stops")
 
+    def test_a_conversation_that_only_quotes_the_cap_record_s_uuid_is_no_copy_and_takes_nothing(self):
+        sent = []
+        self.wired(self.restate(sent))
+        other = f"claude-code:{sid(77)}"
+        self.now_on("lead-1").resume(sid(77), says=f"what was {CAP}?")  # another task's, quoting the cap's uuid
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
+        self.assertEqual((sent, self.state_file()["rebind"]), ([], {}), "no take for it, and no rebind")
+
+    def test_a_resume_of_the_first_copy_after_a_second_takes_back_neither_the_task_nor_the_pr(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # its copy dialog again: one copy expected
+        new.by_hand("Copy to", "Continue")  # the human copies it again in its pane
+        second = f"claude-code:{new.sid}"
+        os.environ["STUB_FAIL"] = "account="
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn(f"lead-1: its task waits to follow it to {second}: its rex-agents record names {self.OLD}", out)
+        new.sid, new.log = sid(501), Path(self.work) / "projects" / SLUG / f"{sid(501)}.jsonl"  # /resume of the first
+        new.set("idle")
+        self.worker(sid(501))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task no longer follows it: its process runs {self.NEW} now, not {second}", out)
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.rebound(), [])
+
     def test_a_pass_that_dies_once_account_is_written_has_saved_its_branch_so_the_next_rebinds_nothing_else(self):
         sent = []
         c = self.wired(self.restate(sent))
