@@ -102,6 +102,7 @@ a chief whose human has text in its prompt gets no key;
 a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
 a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;
 a chief whose transcript copy fails after `/exit` gets nothing typed in its shell, and the human one pop-up with the error and the line to reopen it;
+a chief whose shell runs a Claude Code by the time its transcript is copied gets no reopen line, its pane read again after the copy: the pass fails, saying its pane shows no shell, and the human gets one pop-up with the line to reopen it;
 a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets no key and no record of a move, and moves on the next pass;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
@@ -166,6 +167,7 @@ and that the decision is spent,
 and the next pass files ask #42,
 which names the other as the login the account is logged in as.
 A wait on a copy whose account's `.claude.json` names no login by then still gets its Esc, which copies nothing, and is held.
+A usage menu that opens, its cursor on `3. Add funds`, while that `.claude.json` is read before `Continue`'s Enter gets no Enter: the login is read before the last read of the pane, which no longer shows the confirmation, and the pass says so and that the decision is spent.
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
@@ -202,6 +204,8 @@ yet says the ask covers it no more and saves it ended,
 so once its process reopens the conversation moved onto its copy dialog the next pass sends no key and files ask #42.
 So does one whose copy the human made while the pass cannot read its board: that pass says it waits on its ledger, yet saves the ask ended.
 So does one whose copy the human made while its branch still registers the id it was copied from, waiting for a permission prompt: the pass says the ask covers it no more, naming that registration, and saves it ended.
+So does one whose process reopens the conversation moved onto its copy dialog right after the read that finds the copy running: that read ends the ask, saved by that pass.
+So does one whose copy the human made while `rex-agents` cannot be read: that pass reads no pane and exits 1, yet the registry of its pinned process ends the ask, saved.
 One whose process registers another conversation right after the first key of an approved copy gets that Down alone, the pass saying so and that the decision is spent; once it runs the conversation moved again, the next pass sends no key and files ask #42 under another key.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.

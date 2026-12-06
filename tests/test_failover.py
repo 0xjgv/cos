@@ -1168,6 +1168,21 @@ class Chiefs(World):
         self.assertIn(f"cos chief --resume {c.sid}", text)
         self.assertIn("cos-x chief: failed: copying its transcript there failed", out)
 
+    def test_a_chief_whose_pane_runs_another_program_once_its_transcript_is_copied_gets_no_reopen_line(self):
+        c = self.chief()
+        real = failover.copy
+
+        def copied(transcript, to):  # a Claude Code starts in its shell while the transcript is copied
+            got = real(transcript, to)
+            c.state = "claude"
+            return got
+        with mock.patch.object(failover, "copy", copied):
+            code, out = self.run_main()
+        self.assertEqual((code, c.keys[2:], self.typed), (1, [], []))
+        self.assertIn("cos-x chief: failed: its pane shows no shell to reopen it in", out)
+        (text,) = self.popups
+        self.assertIn(f"cos chief --resume {c.sid}", text)
+
     def test_a_chief_another_pass_is_reopening_waits_with_no_key_and_moves_on_the_next_pass(self):
         c = self.chief()
         with open(self.ledger / "chief.reopen.lock", "a") as held:  # cos restart-stale reopening it
@@ -1737,6 +1752,47 @@ class Copy(World):
         self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
         self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
 
+    def reopen(self, new, c):
+        """new, the process cos resumed, runs the conversation moved again (/resume), on its copy dialog."""
+        new.registered, new.sid = None, c.sid
+        new.log = Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")
+
+    def test_an_approved_ask_whose_copy_the_human_made_ends_on_the_read_that_finds_it_running_whatever_follows(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane before the pass acts on #41
+        real, reads = failover.composer, []
+
+        def reopened(pane):  # its process reopens the conversation moved right after the read that finds it running
+            got = real(pane)
+            if got and not reads:
+                reads.append(pane)
+                self.reopen(new, c)
+            return got
+        with mock.patch.object(failover, "composer", reopened):
+            self.run_main("--auto")
+        self.assertEqual(self.state_file()["pending"][c.sid]["n"], None)
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
+    def test_an_approved_ask_whose_copy_the_human_made_while_rex_agents_cannot_be_read_copies_no_later_dialog(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        self.decide("approve", "copy")
+        new.by_hand("Copy to", "Continue")  # the human copies it in its pane before the pass acts on #41
+        with mock.patch.object(effects, "live_workers", lambda env=None, timeout=None: None):
+            code, _ = self.run_main("--auto")
+        self.assertEqual((code, new.keys, self.state_file()["pending"][c.sid]["n"]), (1, [], None))
+        self.reopen(new, c)
+        _, out = self.run_main("--auto")
+        self.assertEqual((new.keys, new.picked), ([], ["Copy to juan@corgea.com and continue", "Continue"]))
+        self.assertIn("lead-1: waits on the human's copy decision (ask #42)", out)
+
     def test_another_conversation_registered_mid_sequence_spends_the_decision_and_its_return_gets_a_new_ask(self):
         c = self.lead(1)
         self.run_main("--auto")
@@ -2182,6 +2238,24 @@ class Copy(World):
         again = [c for c in self.ledger_calls() if c[1] == "ask"][1]
         self.assertIn("which Claude Code would copy it to as juan@corgea.com (logged in there as other@corgea.com)",
                       again[3])
+
+    def test_a_usage_menu_that_opens_while_the_login_is_read_before_continue_gets_no_enter_on_add_funds(self):
+        self.lead(1)
+        self.run_main("--auto")
+        new = self.now_on("lead-1")
+        read = failover.logged_in
+
+        def opened(account):  # the usage menu opens, its cursor on Add funds, while .claude.json is read before
+            login = read(account)  # Continue's Enter
+            if new.dialog == "copy-confirm" and new.cursor == 0:
+                new.dialog, new.cursor = "usage-cap-dialog", 2
+            return login
+        self.decide("approve", "copy")
+        with mock.patch.object(failover, "logged_in", opened):
+            _, out = self.run_main("--auto")
+        self.assertEqual((new.keys[-1], new.picked), (("key", "up"), ["Copy to juan@corgea.com and continue"]))
+        self.assertIn("lead-1: waits: its pane no longer shows its confirm dialog as it did; no key; ask #41's decision "
+                      "is spent", out)
 
     def test_a_wait_on_a_copy_whose_account_names_no_login_still_gets_its_esc(self):
         self.lead(1)

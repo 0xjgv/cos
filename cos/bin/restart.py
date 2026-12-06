@@ -576,8 +576,9 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None, back=None):
     while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
     (type_command) while its own process is its pane's foreground and registers that conversation, checked before each
     key, then, once its process ended and its pane shows
-    its shell, after() when given (why it failed, or None), and revive.chief_line, with text as its first prompt,
-    typed there, under config (its own by default). ok once a Claude Code process in its pane runs that conversation,
+    its shell, after() when given (why it failed, or None), its pane read again as a shell after it, and
+    revive.chief_line, with text as its first prompt, typed there, nothing between that read and the line, under config
+    (its own by default). ok once a Claude Code process in its pane runs that conversation,
     or back() is truthy when given (cos failover's: its pane shows a dialog or its prompt on the new account), with why
     naming its version when to is given and it runs another. entered: whether /exit was; each failure after it leaves
     the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
@@ -619,6 +620,8 @@ def reopen_chief(s, text, stuck, to=None, config=None, after=None, back=None):
         failed = after and after()
         if failed:
             return down(failed)
+        if after and not effects.husk(pane):  # after() can outlast the read that showed its shell
+            return down("its pane shows no shell to reopen it in")
         rex_send(pane, line)
         rex_key(pane, "enter")
 
