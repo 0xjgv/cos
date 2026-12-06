@@ -1705,11 +1705,12 @@ def chief_pane(sid, p):
         there = inspect(p["session"]) or {}  # read once: a process recorded in a block outside it never counts
     except leadpane.Error:
         return None
-    try:  # windows, layers and blocks lists of objects, each block with its id, or the read decides nothing
-        blocks = {b["block_id"] for w in there["windows"] for layer in w["layers"] for b in layer["blocks"]}
+    try:
+        blocks = {b["block_id"] for w in objects(there, "windows") for layer in objects(w, "layers")
+                  for b in objects(layer, "blocks")}
     except (KeyError, TypeError):
         return None
-    if not all(isinstance(b, str) for b in blocks):
+    if not all(isinstance(b, str) and b for b in blocks):
         return None
     mine = []  # each process recorded there that may run, and whether ps proves it the one recorded
     for x in rec.get("procs") or []:
@@ -1725,6 +1726,14 @@ def chief_pane(sid, p):
         p["pane"] = {"session": p["session"], "block": x["pane"]}
         p["pid"], p["start"] = x["pid"], str(x["start"])  # pinned: landing accepts no other in front
     return p["pane"]
+
+
+def objects(x, key):
+    """x[key], a list of objects in Rex's JSON object x; else TypeError (KeyError when x has no key)."""
+    got = x[key]
+    if not isinstance(got, list) or not all(isinstance(i, dict) for i in got):
+        raise TypeError(f"{key}: no list of objects")
+    return got
 
 
 def landed(sid, p, pending, save):

@@ -2394,6 +2394,45 @@ class Copy(World):
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #42)", out)
 
+    def test_a_partly_malformed_inspection_hiding_the_reopened_chief_never_gets_its_joined_chief_a_key(self):
+        old = self.chief()
+        back, rex, joins = self.back, self.rex, []
+
+        def join(account):  # a second chief process joined there runs its conversation on its copy dialog too
+            new = back(account)
+            other = Claude(self, new.pid + 1, int(new.sid[-12:]), account, "chief", kind="chief", transcript=None)
+            other.pane["session"] = "session:new"
+            other.show("copy-dialog")
+            self.claudes.append(other)
+            joins.append(other)
+            rec = json.loads((self.ledger / "chief.json").read_text())
+            procs = [{"pid": 4242, "start": "", "pane": "block:4242", "session": None, "config": account}] + \
+                rec["procs"] + [{"pid": other.pid, "start": "s", "pane": other.pane["block"], "session": None,
+                                 "config": account}]  # first, a row with no start whose pid is gone
+            (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=procs)))
+            return new
+        self.back = join
+        shapes = iter([{"layers": {}}, {"layers": ""}, {"layers": [{"blocks": {}}]}, {"layers": [{"blocks": ""}]},
+                       {"layers": [{"blocks": [{"block_id": ""}]}]}, {"layers": [{"blocks": [{"block_id": None}]}]}])
+        shape = next(shapes)
+
+        def partial(*args, **kwargs):  # the join's window, then one whose shape hides the chief cos reopened
+            if args[:3] == ("session", "inspect", "session:new"):
+                return {"session_id": "session:new", "windows": [
+                    {"layers": [{"blocks": [{"block_id": joins[0].pane["block"]}]}]}, shape]}
+            return rex(*args, **kwargs)
+        with mock.patch.object(leadpane, "rex", partial):
+            self.run_main("--auto")
+            self.decide("approve", "wait")
+            for shape in [shape, *shapes]:
+                with self.subTest(window=shape):
+                    _, out = self.run_main("--auto")
+                    self.assertNotIn(("key", "escape"), joins[0].keys)
+                    self.assertNotEqual(joins[0].state, "gone")
+                    self.assertIsNone(self.state_file()["pending"][old.sid]["pane"])
+                    self.assertNotIn("moved", out)
+        self.assertEqual(self.ledger_calls(), [], "no ask about either")
+
     def test_a_chief_recorded_outside_the_rex_session_it_was_reopened_in_holds_back_nothing_though_rex_fails_on_it(
             self):
         old = self.chief()
