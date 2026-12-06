@@ -857,11 +857,11 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     pass that finds its copy dialog or its confirmation, and once it closed, its hold, an earlier copy's rebind dropped
     and saved first, so nothing moves its task after it; a copy gets no key, but one pop-up (told) while its copy dialog
     or its confirmation shows and Claude Code registers its process as on it with the conversation asked about (guard),
-    that opening saved as expected (expect) first and its pane read again just before, still on either dialog, naming
-    its pane, the task and PR its ask named, and the rows the human picks there. One whose session closed while the
-    decision on its ask cannot be read waits for it. One whose pane runs another Claude Code than the one cos pinned
-    there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this
-    pass read it."""
+    then a fresh read of its pane shows either dialog, that opening saved as expected (expect) only then, and both read
+    so again just before the pop-up, naming its pane, the task and PR its ask named, and the rows the human picks there.
+    One whose session closed while the decision on its ask cannot be read waits for it. One whose pane runs another
+    Claude Code than the one cos pinned there is left alone once the human got one pop-up about it, never asked about.
+    boards: each ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -949,15 +949,16 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     elif closed:
         say(f"waits: its ask #{p['n']} was closed again with no decision of the human's, so cos asks no more")
     elif choice == "copy" and menu in ("copy", "confirm") and not p["told"]:
-        why = guard(sid, p)
+        # Its process, then its screen, read afresh: menu is from before the ledger reads, and the save takes time.
+        opening = lambda: guard(sid, p) or (None if dialog(p["pane"]) in ("copy", "confirm") else
+                                            "its pane no longer shows its copy dialog")
+        why = opening()
+        if not why:
+            p["expect"] = True  # that opening verified, saved before the pop-up sends the human to copy it there
+            save()
+            why = opening()
         if why:
             say(f"waits: the human chose to copy it (ask #{p['n']}), but {why}, so cos pops up no one yet")
-            return None, False
-        p["expect"] = True  # the opening guard verified, saved before the pop-up sends the human to copy it there
-        save()
-        if dialog(p["pane"]) not in ("copy", "confirm"):  # read again: the ledger reads took time
-            say(f"waits: the human chose to copy it (ask #{p['n']}), but its pane no longer shows its copy dialog, so "
-                "cos pops up no one yet")
             return None, False
         p["told"] = popup(f"cos failover: you chose to copy {label(p, p['pr'])} in {Path(p['ledger']).name} to "
                           f"{short(p['to'])} (ask #{p['n']}). cos presses no key for a copy: in its pane "

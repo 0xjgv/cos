@@ -1684,6 +1684,44 @@ class Copy(World):
         self.assertIn("lead-1: waits: the human chose to copy it (ask #41), but its pane no longer shows its copy dialog, "
                       "so cos pops up no one yet", out)
 
+    def test_the_copy_pop_up_and_its_expectation_wait_for_its_process_and_its_copy_dialog_read_together(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new, popped = self.now_on("lead-1"), len(self.popups)
+        self.decide("approve", "copy")
+        state = self.state_file()
+        state["pending"][c.sid]["expect"] = False  # as a branch pin consumes it
+        (self.state / ".sessions" / "failover.json").write_text(json.dumps(state))
+        real_entry, reads = failover.entry, []
+
+        def entry(p):  # its first registry read fails; by the second its pane shows a usage-cap menu instead
+            reads.append(p["pid"])
+            if len(reads) == 2:
+                new.dialog = "usage-cap-dialog"
+            return {} if len(reads) == 1 else real_entry(p)
+        with mock.patch.object(failover, "entry", entry):
+            _, out = self.run_main("--auto")
+        self.assertEqual((len(self.popups), self.state_file()["pending"][c.sid]["expect"]), (popped, False),
+                         "no pop-up, and no copy expected")
+        self.assertIn("lead-1: waits: the human chose to copy it (ask #41), but its pane no longer shows its copy dialog",
+                      out)
+        new.show("copy-dialog")
+        real, switched = revive.os.replace, []
+
+        def replace(src, dst):  # another process takes its pane, on a copy dialog of its own, while cos saves
+            real(src, dst)
+            pending = json.loads(Path(dst).read_text()).get("pending", {}) if Path(dst).name == "failover.json" else {}
+            if not switched and pending.get(c.sid, {}).get("expect"):
+                switched.append(new.pid)
+                new.pid += 1
+                new.set(new.status)
+        with mock.patch.object(revive.os, "replace", replace):
+            _, out = self.run_main("--auto")
+        self.assertEqual((len(switched), len(self.popups), self.state_file()["pending"][c.sid]["told"]),
+                         (1, popped, False), "no pop-up for another process's copy dialog")
+        self.assertIn("lead-1: waits: the human chose to copy it (ask #41), but its pane may run another process than "
+                      "the one the human was asked about", out)
+
     def test_the_copy_pop_up_names_the_pr_the_ask_named(self):
         self.lead(1)
         self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/7"

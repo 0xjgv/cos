@@ -163,6 +163,10 @@ The pop-up to copy waits for the copy dialog of the conversation asked about: wi
 with another conversation's copy dialog after a `/resume` in that process, the pass says Claude Code registers its process as that conversation, not the one moved, so cos pops up no one yet;
 once the conversation asked about is back on its copy dialog, the human gets one pop-up to copy it.
 A usage-cap menu drawn over its copy dialog while cos reads the human's decision gets no pop-up either, the pass saying its pane no longer shows its copy dialog, and `told` stays false.
+On copy,
+the copy expectation is saved only once its process (guard) and then a fresh read of its pane show its copy dialog,
+and the pop-up goes only once both read so again after that save: a usage-cap menu drawn by the time the guard reads saves no expectation,
+and another process taking its pane during the save gets no pop-up.
 The pop-up names the PR the ask named, though its task names another by the human's decision.
 On a `wait` with its cursor on the Copy row,
 the pass sends Esc alone,
