@@ -1257,43 +1257,51 @@ def draft(s):
     return "its prompt holds text, which its SIGTERM would lose" if typed else None
 
 
-def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
-    """Ends the process of s, which started at start, for its move, by SIGTERM, which types nothing, so no dialog that
-    opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
-    ends with this cap, which is not its new account's: acted), and the signal goes only once held() gives no reason
-    against it (what its prompt holds, read first, since that read takes time), then only while that process is its
-    pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
-    before the signal. None once ps
-    says it ended within restart.EXIT_S, pid gone or another process's start, its conversation then marked and its PRs
-    told it went offline (claim.end_mark, claim.ended) as a clean exit's SessionEnd hook does, since SIGTERM's is no
-    clean one, so cos revive --auto leaves it to this move, as after /exit, and a wake it holds goes on; else move's
-    result, said: True when no signal went, or ps could not tell whether it ended, which proves nothing (cap no longer
-    recorded, so a pass that finds it running stops it again), False when it outlived its SIGTERM (the human popped up:
-    stuck)."""
-    moved[s["sid"]] = cap
-    save()
-    pid, read = s["pid"], None  # read: what ps last printed for pid
-    why = held() or (f"its pane's foreground is not its Claude Code (pid {pid})" if restart.foreground(s["pane"]) != pid
-                     else None if restart.alive(pid, start) else f"pid {pid} no longer runs the process cos found") \
-        or check()
-    if not why:
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError as exc:
-            why = str(exc)
-    why = why and f"no SIGTERM went: {why}"
+def stop(s, start, check, cap, to, moved, stopping, save, say, stuck, held=lambda: None):
+    """Ends the process of s, which started at start, for its move to the account to, by SIGTERM, which types nothing,
+    so no dialog that opens meanwhile can take it: moved records cap (the conversation it resumes still ends with this
+    cap, which is not its new account's: acted), and stopping the stop (s, start, cap, to, and since, when it was
+    recorded), both saved before the signal, and the signal goes only once held() gives no reason against it (what its
+    prompt holds, read first, since that read takes time), then only while that process is its pane's foreground,
+    still that process, and check() gives no reason against it, all read after held() and just before the signal; no
+    signal drops both. Then only ps tells whether it ended: pid gone or another process's start, read for up to
+    restart.EXIT_S; a ps that cannot be read keeps both, so a later pass, which takes each stop in stopping whether or
+    not it still finds its session, reads ps once more and sends nothing. None once it ended, its conversation then
+    marked and its PRs told it went offline (claim.end_mark, claim.ended) as a clean exit's SessionEnd hook does, since
+    SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit, and a wake it holds goes on;
+    else move's result, said: True when no signal went or ps cannot tell yet, False when it outlived its SIGTERM (the
+    human popped up: stuck, its cap still recorded)."""
+    sid, pid, read = s["sid"], s["pid"], None  # read: what ps last printed for pid
+    fresh = sid not in stopping  # else an earlier pass signalled it, and this one reads ps again
+    if fresh:
+        moved[sid] = cap
+        stopping[sid] = {"session": dict(s, transcript=str(s["transcript"])), "start": start, "cap": cap, "to": to,
+                         "since": now()}
+        save()
+        why = held() or (f"its pane's foreground is not its Claude Code (pid {pid})"
+                         if restart.foreground(s["pane"]) != pid else None if restart.alive(pid, start) else
+                         f"pid {pid} no longer runs the process cos found") or check()
+        if not why:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError as exc:
+                why = str(exc)
+        if why:
+            del moved[sid], stopping[sid]
+            save()
+            say(f"waits: no SIGTERM went: {why}")
+            return True
 
     def ended():  # only a read of ps tells: pid gone, or another process's start
         nonlocal read
         read = identities.lstart(pid)
         return read not in (None, start)
-    if not why and not restart.until(ended, restart.EXIT_S) and read is None:
-        why = f"ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next pass looks again"
-    if why:
-        del moved[s["sid"]]
-        save()
-        say(f"waits: {why}")
+    if not restart.until(ended, restart.EXIT_S if fresh else 0) and read is None:
+        say(f"waits: ps cannot read whether it ended {restart.EXIT_S} s after its SIGTERM; the next pass looks again"
+            if fresh else "waits: ps still cannot read whether it ended after its SIGTERM; the next pass looks again")
         return True
+    del stopping[sid]
+    save()
     if read == start:
         popup(f"{stuck}, but it has not exited after {restart.EXIT_S} s; look at its pane.")
         say(f"failed: not exited after {restart.EXIT_S} s of SIGTERM")
@@ -1320,14 +1328,15 @@ def exited(s):
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
 
 
-def move(s, at, uuid, to, moved, pending, save, dry, drafted):
+def move(s, at, uuid, to, moved, stopping, pending, save, dry, drafted):
     """Moves the capped session s (capped until at) to the account to, at a safe point (safe) with nothing in its prompt
     (draft), its process ended by SIGTERM (stop); one whose prompt holds text, or cannot be read, waits, and the human
-    gets one pop-up per cap naming its pane (notice; drafted keeps its reset once it went). A lead's pending entry
-    lists, as known, each conversation with a transcript under to's projects/ before the move (inventory); one whose
-    list cannot be read waits. It is recorded pending just before its resume launches, so a pass that dies after the
-    launch leaves it to the next, then again with what its pane shows within restart.START_S. False when it failed after
-    the signal went."""
+    gets one pop-up per cap naming its pane (notice; drafted keeps its reset once it went). One an earlier pass
+    signalled (stopping) is neither checked nor signalled again: its move goes on once ps says it ended. A lead's
+    pending entry lists, as known, each conversation with a transcript under to's projects/ before the move
+    (inventory); one whose list cannot be read waits. It is recorded pending just before its resume launches, so a pass
+    that dies after the launch leaves it to the next, then again with what its pane shows within restart.START_S. False
+    when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1352,11 +1361,13 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         # What reopen runs, as its owner, before leadpane places it.
         by_hand = shlex.join(["env", "-u", "CLAUDE_CONFIG_DIR", *identities.env_args(owner), f"LEDGER_DIR={ledger}",
                               *revive.resume_argv(t, text, config)])
-    start = identities.lstart(s["pid"]) or None  # read before any key, so a pid reused after it reads as another
+    signalled = stopping.get(s["sid"])
+    # Read before any key, so a pid reused after it reads as another.
+    start = signalled["start"] if signalled else identities.lstart(s["pid"]) or None
     if start is None:
         say("waits: ps cannot read its process")
         return True
-    if dialog(s["pane"]) == "usage-cap":  # it shows no prompt until answered; the idle window then starts over
+    if not signalled and dialog(s["pane"]) == "usage-cap":  # no prompt until answered; the idle window then starts over
         why = press(s["pane"], "usage-cap", "stop", lambda: stoppable(s, start))
         capture = None  # the last read after the Esc, "" while Rex captures nothing
 
@@ -1371,7 +1382,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         return True
     stuck = f"cos failover: {s['name']} hit {src}'s usage cap, resets {when(at)}, and cos stopped it to move it to {dst}"
     if s["kind"] == "asker":
-        return swap(s, at, uuid, to, moved, save, say, stuck)
+        return swap(s, at, uuid, to, moved, stopping, save, say, stuck)
     try:
         there = inventory(to, s["sid"]) if s["kind"] == "lead" else []
     except OSError as exc:
@@ -1381,16 +1392,16 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
          "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
          "conv": None, "pr": None, "known": there, "session": None}
-    wait = safe(s)
+    wait = None if signalled else safe(s)
     if wait:
         say(f"waits: {wait}")
         return True
-    held = draft(s)
+    held = None if signalled else draft(s)
     if held:
         notice(s, at, held, f"send or clear what its prompt holds, in its pane {s['pane']['block']}", drafted, False)
         return True
     # Both read again: its prompt first, then its process, conversation and idle, just before its SIGTERM.
-    stop_it = lambda: stop(s, start, lambda: safe(s), [uuid, at, s["account"]], moved, save, say, stuck,
+    stop_it = lambda: stop(s, start, lambda: safe(s), [uuid, at, s["account"]], to, moved, stopping, save, say, stuck,
                            lambda: draft(s))
     if s["kind"] == "chief":
         return reopen(s, stop_it, text, p, pending, save, say, stuck)
@@ -1420,14 +1431,15 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     return landed(s["sid"], p, pending, save)
 
 
-def swap(s, at, uuid, to, moved, save, say, stuck):
+def swap(s, at, uuid, to, moved, stopping, save, say, stuck):
     """The capped asker s stops and a fresh one opens on the account to beside its chief (asker.open_pane): its
     conversation holds only dialogs, so it is neither copied nor asked about. Its status can stay shell for good (its
     `cos asker --wait` runs in the background), so no idle window: SIGTERM (stop), only while its registry reads idle or
     shell (no turn, no hook and no dialog mid-way) and, checked again just before, asker.json still records the asker
-    cos found (its pid, start and conversation, as discovery read them). Its chief, on any harness, is found as cos
-    revive --auto finds it (revive.chief_panes). Moved once asker.json records a fresh asker on to whose Claude Code
-    registers its pid there with the conversation asker.json records. False when it failed after the signal."""
+    cos found (its pid, start and conversation, as discovery read them); one an earlier pass signalled (stopping) is
+    checked no more, and its stop reads ps again. Its chief, on any harness, is found as cos revive --auto finds it
+    (revive.chief_panes). Moved once asker.json records a fresh asker on to whose Claude Code registers its pid there
+    with the conversation asker.json records. False when it failed after the signal."""
     src, dst = short(s["account"]), short(to)
     chief, panes = revive.chief_panes(s["ledger"])
     try:
@@ -1438,7 +1450,8 @@ def swap(s, at, uuid, to, moved, save, say, stuck):
     if pane is None:
         say("waits: its chief runs in no Rex pane to open a fresh asker beside")
         return True
-    status = (restart.registry(s["pid"], str(home(s["account"]))) or {}).get("status")
+    signalled = s["sid"] in stopping
+    status = "idle" if signalled else (restart.registry(s["pid"], str(home(s["account"]))) or {}).get("status")
     if status not in ("idle", "shell"):
         say("waits: " + restart.BUSY.get(status, f"status {status!r} is neither idle nor shell"))
         return True
@@ -1452,11 +1465,11 @@ def swap(s, at, uuid, to, moved, save, say, stuck):
         return None
     cwd = rec.get("cwd") or chief.get("cwd") or str(Path.home())
     by_hand = f"cd {shlex.quote(cwd)} && {shlex.join(asker.command(s['ledger'], config))}"
-    why = gone()
+    why = None if signalled else gone()
     if why:
         say(f"waits: {why}")
         return True
-    stopped = stop(s, s["start"], gone, [uuid, at, s["account"]], moved, save, say, stuck)
+    stopped = stop(s, s["start"], gone, [uuid, at, s["account"]], to, moved, stopping, save, say, stuck)
     if stopped is not None:
         return stopped
     try:
@@ -1639,6 +1652,10 @@ def main(argv):
         crowded = recs["crowded"] = {sid: r for sid, r in (recs.get("crowded") or {}).items() if r > t}
         clashed = recs["clashed"] = {sid: r for sid, r in (recs.get("clashed") or {}).items() if r > t}
         drafted = recs["drafted"] = {sid: r for sid, r in (recs.get("drafted") or {}).items() if r > t}
+        stopping = recs["stopping"] = {sid: x for sid, x in (recs.get("stopping") or {}).items() if x["cap"][1] > t}
+        for x in list(stopping.values()) if found is not None else []:  # signalled, its end not read yet; found or not
+            s = dict(x["session"], transcript=Path(x["session"]["transcript"]))
+            failed += not move(s, x["cap"][1], x["cap"][0], x["to"], moved, stopping, pending, save, dry, drafted)
         panes, capped = collections.defaultdict(set), {}  # each conversation's panes; each capped one's cap
         for s in found or []:
             panes[s["sid"]].add(s["pane"]["block"])
@@ -1660,7 +1677,7 @@ def main(argv):
                 notice(s, at, why, "set that file aside or put what that link names in its place, to keep it, or "
                        "bring its transcript back", clashed, dry)
             else:
-                failed += not move(s, at, uuid, to, moved, pending, save, dry, drafted)
+                failed += not move(s, at, uuid, to, moved, stopping, pending, save, dry, drafted)
         if dry:
             preview(pending, rebinds, answers, notices)
         else:

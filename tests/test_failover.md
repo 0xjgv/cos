@@ -98,7 +98,9 @@ the pass saying it cannot list the conversations there,
 naming that directory,
 and it moves once that directory can be listed;
 a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
-a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume, no move recorded and no pop-up, the pass saying ps cannot tell, and the next pass, ps reading it again still running, signals it again and moves it;
+a lead whose start ps cannot read after its SIGTERM is not taken for ended: no end mark, no `rex block close`, no resume and no pop-up, the pass saying ps cannot tell, its cap and its stop kept in `failover.json`;
+the next pass reads ps once more and sends nothing, and once ps reads it still running the human gets one pop-up, and it gets no second signal;
+a lead its SIGTERM ended while ps could not be read moves on a later pass that no longer finds it: its end mark, its PR's offline event and its resume follow from the stop `failover.json` kept, with no second signal;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
@@ -334,4 +336,5 @@ One whose fresh asker never records itself, records itself on the default accoun
 One another asker replaced after the pass found it, the same pid with another start and conversation in `asker.json`, gets no signal, records no move and opens nothing, the pass saying `asker.json` no longer records the asker it found.
 One whose pid another process takes while `failover.json` is written gets no signal, records no move and opens nothing, the pass saying no SIGTERM went and why.
 One whose SIGTERM fails (no such process) records no move and opens nothing.
+One its SIGTERM ended while ps could not be read gets its fresh asker on `~/.claude-work` on a later pass that no longer finds it, with no second signal.
 The fake `os.kill` raises for any pid but the asker's, so a regression cannot signal a real process.
