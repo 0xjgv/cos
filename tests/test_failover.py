@@ -1451,6 +1451,37 @@ class Leads(World):
         self.assertIn("lead-1: moved from default to ~/.claude-work", out)
         self.assertEqual(self.state_file()["pending"], {})
 
+    def test_a_worker_that_only_shares_a_lead_s_label_and_owner_is_never_taken_for_the_pane_it_resumed_in(self):
+        self.listed_late = True  # rex-agents lists each resumed pane only once the test says so
+        self.lead(1), self.lead(2)
+        twins = []
+        (self.config(self.work) / "projects" / SLUG).mkdir(parents=True)
+        for n, name in ((91, "lead-1"), (92, "lead-2")):  # an unrelated worker with that label and owner, idle on
+            twin = Claude(self, 900 + n, n, self.work, name, transcript=None)  # the next account with a conversation
+            twin.resume(sid(n))  # of its own that was there before the move
+            self.claudes.append(twin)
+            twins.append(twin)
+        unread = self.config(self.work) / "sessions" / f"{twins[0].pid}.json"
+        unread.unlink()  # lead-1's twin's registry cannot be read on the first pass
+        _, first = self.run_main("--auto")
+        twins[0].set("idle")
+        _, second = self.run_main("--auto")
+        for out in (first, second):
+            self.assertNotIn("moved", out)
+            self.assertNotIn("left alone", out)
+            for name in ("lead-1", "lead-2"):
+                self.assertIn(f"{name}: waits: cos has found no pane where Claude Code on ~/.claude-work runs it yet",
+                              out)
+        self.assertEqual((self.calls("ledger"), [t.keys for t in twins]), ([], [[], []]), "no account=, no key")
+        self.assertEqual({sid: p["pane"] for sid, p in self.state_file()["pending"].items()},
+                         {sid(1): None, sid(2): None})
+        for name in ("lead-1", "lead-2"):  # rex-agents lists the pane it resumed in
+            self.now_on(name).listed = True
+        _, out = self.run_main("--auto")
+        for name in ("lead-1", "lead-2"):
+            self.assertIn(f"{name}: moved from default to ~/.claude-work", out)
+        self.assertEqual([x["argv"][2] for x in self.calls("ledger") if x["argv"][1] == "set"], ["t1", "t2"])
+
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
         self.reused[c.pid] = "a later start"
@@ -2566,8 +2597,7 @@ class Copy(World):
             (self.config(self.work) / "sessions" / f"{self.now_on('lead-1').pid}.json").unlink()
         self.resumed = unregistered
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: Claude Code on ~/.claude-work registers no conversation for its process, so cos "
-                      "asks the human nothing yet", out)
+        self.assertIn("lead-1: waits: cos has found no pane where Claude Code on ~/.claude-work runs it yet", out)
         self.assertEqual(self.ledger_calls(), [])
         new = self.now_on("lead-1")
         new.set("idle")
@@ -2743,7 +2773,7 @@ class Copy(World):
         new = self.now_on("lead-1")
         new.listed, new.start = True, None
         _, out = self.run_main("--auto")
-        self.assertIn("lead-1: waits: ps cannot read the process its pane runs", out)
+        self.assertIn("lead-1: waits: cos has found no pane where Claude Code on ~/.claude-work runs it yet", out)
         self.assertEqual(self.ledger_calls(), [])
         new.start = "s"
         _, out = self.run_main("--auto")

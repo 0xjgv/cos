@@ -53,6 +53,12 @@ or one Rex cannot read,
 stays as it is,
 with one pop-up naming it as Rex's own read of that block finds it,
 still open or unreadable;
+its new pane is the one `rex-agents` lists for it,
+never the one it left,
+whose Claude Code `ps` reads and Claude Code on the new account registers with the conversation moved or a copy's branch,
+so a worker that only shares its label and owner,
+or one whose process or registry cannot be read,
+is never taken and the session stays pending;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,

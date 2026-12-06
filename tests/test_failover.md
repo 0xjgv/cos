@@ -175,6 +175,14 @@ and one Rex closed is named nowhere though a lagging listing still names it,
 each lead resumed;
 a lead whose pane Rex keeps with no shell, whose resume rex-agents refuses beside that pane's label and then reads as live by that pane, fails, the pass and one pop-up saying so and naming that pane, its pending entry keeping that block and no pane;
 a Claude Code that then runs the conversation moved, idle, on the account it moved to, in that block gets nothing typed, no `account=` and no move, and once the human closes it and resumes the lead in a pane of its own, the next pass moves it there;
+two leads whose resumed panes `rex-agents` lists only late,
+each beside an unrelated worker with its label and owner idle on the next account in a conversation there before the move,
+one of those workers' registry unreadable on the first pass,
+are neither moved nor left alone on two passes,
+each pass saying cos found no pane where it runs: no `account=`,
+no key,
+and no pane in their pending entries;
+once `rex-agents` lists the panes they resumed in, the next pass moves both, `account=` on each task;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.

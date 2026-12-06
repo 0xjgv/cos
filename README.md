@@ -1763,7 +1763,16 @@ then sent each pass until the ledger takes it,
 and dropped unsent once the ledger's events hold a line from `failover` on that task with that key,
 so a move says it once and another move's line that reads alike is no receipt for it;
 a pass that cannot read those events sends none.
-That Claude Code is the first one its pane runs after the resume, pinned by its pid and start, and only while Claude Code under the new account registers no other conversation for it; ps must read it to pin it.
+That Claude Code is pinned by its pid and start,
+with its pane,
+only once ps reads it and Claude Code under the new account registers it with the conversation moved: a lead's pane is the one `rex-agents` lists for its lead,
+never the one it left,
+whose Claude Code registers that conversation or a copy's branch,
+so a worker that only shares the lead's label and owner,
+or one whose process or registry cannot be read,
+is never taken,
+and the session stays pending;
+a chief's is found as below.
 It is pending in `failover.json` from just before its resume launches, so a pass that dies after the launch, a resume whose reply is lost, or a chief that comes back after its 30 s, leaves it to a later pass, and each pass reads its pane again;
 a session pending so is not moved again until that resolves.
 A pane Rex cannot read, a process ps cannot read, one that runs none yet, or a shell in front of the pinned Claude Code while ps says it still runs decides nothing: its session stays pending, with no key, no hold and no answer to its ask.

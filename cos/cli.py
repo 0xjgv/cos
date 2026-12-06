@@ -1086,7 +1086,10 @@ HELP = (
             "link; the copy puts each file in place only while that place is as its check found it (absent, or the "
             "same size and still the original's first bytes), so a file written there meanwhile stops it",
             "a session is pending from just before its resume launches until the Claude Code cos pinned in its pane "
-            "(the first after the resume, by pid and start) runs there, its registry idle, busy or shell, never "
+            "(by pid and start, once ps reads it and Claude Code there registers it with the conversation moved, a "
+            "lead's in the one pane rex-agents lists for it, never the one it left, its Claude Code registering that "
+            "conversation or a copy's branch, so a worker that only shares its label and owner is never taken) runs "
+            "there, its registry idle, busy or shell, never "
             "waiting, with its prompt the last thing on screen, below it only its footer, each line blank or indented, "
             "one numbered status line included (a ❯ row, two numbered rows or a menu's footer is a menu, there and in "
             "the draft check before the stop), read so again after the ledger writes the move, and again, the same "
