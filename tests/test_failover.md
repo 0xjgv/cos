@@ -34,8 +34,8 @@ While either shows, the process's registry entry is the probe's, `registry-dialo
 When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so.
 `os.kill` takes only SIGTERM, and only to a modelled Claude Code that runs, which takes it as an exit whatever its screen shows: its registry entry goes and its pane closes (a lead's) or shows its shell (a chief's), unless the test has it outlive the signal; any other signal or pid fails the test.
-`leadpane.rex` takes only `rex new` and records its arguments, and the Rex session it opens runs the chief's reopen line.
-There `cos chief` brings the chief back as a new Claude Code in a new pane on the account the line names, with the copied transcript, and records that process and pane in `chief.json`.
+`leadpane.rex` takes only `rex new`, which records its arguments and opens `session:new`, a Rex session that runs the chief's reopen line, and `rex session inspect <block>`, which names the Rex session of the pane that block is.
+There `cos chief` brings the chief back as a new Claude Code in a new pane of that session on the account the line names, with the copied transcript, and records that process and pane in `chief.json`.
 When the test says so, the chief comes back on a dialog, `cos chief` records nothing and brings nothing back, or Rex refuses to open the session.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation, each copy's its own, whose transcript is a copy of the old one;
 Enter on `Exit Claude Code` ends it;
@@ -176,6 +176,7 @@ A pass that dies just after the resume launches leaves the lead pending, so the 
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
 A chief whose `cos chief` brings nothing back within 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
+Meanwhile a restart of that chief on the account it left, in a pane of another Rex session, which `chief.json` then records, is never read as its pane: once the chief cos reopened comes back on its copy dialog in the session `rex new` opened, a later pass asks the human about it there.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.

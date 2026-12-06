@@ -422,9 +422,15 @@ class World(unittest.TestCase):
         c.term()
 
     def rex(self, *args, parse=True, stdin=None):
-        """leadpane.rex, which only revive.open_chief calls here: `rex new` opens a Rex session whose command is a
-        chief's reopen line, where cos chief brings the chief back (back), unless records is false; Rex refuses it with
-        refuses, when set."""
+        """leadpane.rex, which revive.open_chief and leadpane.view call here: `rex new` opens a Rex session,
+        session:new, whose command is a chief's reopen line, where cos chief brings the chief back (back), unless
+        records is false; Rex refuses it with refuses, when set. `rex session inspect <block>` names the Rex session of
+        the pane that block is, and finds no block no pane here is."""
+        if args[:2] == ("session", "inspect"):
+            c = next((c for c in self.claudes if c.pane["block"] == args[2]), None)
+            if c is None:
+                raise leadpane.Error(f'block target "{args[2]}" not found')
+            return {"session_id": c.pane["session"]}
         self.assertEqual(args[0], "new")
         self.launched.append(args)
         if self.refuses:
@@ -435,10 +441,12 @@ class World(unittest.TestCase):
         return {"session_id": "session:new"}
 
     def back(self, account):
-        """cos chief runs the chief's conversation as a new Claude Code in a new pane on account, records that process
-        and pane in chief.json, as it records itself before it becomes Claude Code, and it shows on_resume."""
+        """cos chief runs the chief's conversation as a new Claude Code in a new pane of session:new, the Rex session
+        `rex new` opened, on account, records that process and pane in chief.json, as it records itself before it
+        becomes Claude Code, and it shows on_resume."""
         old = next(c for c in self.claudes if c.kind == "chief")
         new = Claude(self, old.pid + 1000, int(old.sid[-12:]), account, "chief", kind="chief", transcript=None)
+        new.pane["session"] = "session:new"
         self.assertTrue(new.log.exists(), "the move copied its transcript")
         rec = json.loads((self.ledger / "chief.json").read_text())
         proc = {"pid": new.pid, "start": "s", "pane": new.pane["block"], "session": None,
@@ -1704,6 +1712,22 @@ class Copy(World):
         self.back(self.work)  # it came back late
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+
+    def test_a_chief_another_restart_records_on_the_account_it_left_meanwhile_is_never_read_as_the_one_reopened(self):
+        old = self.chief()
+        self.records = False  # cos chief brings nothing back within the pass
+        self.run_main("--auto")
+        there = Claude(self, 300, 9, "default", "chief", kind="chief", transcript=None)  # restarted by hand, say
+        self.claudes.append(there)
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        proc = {"pid": there.pid, "start": "s", "pane": there.pane["block"], "session": None, "config": None}
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[proc], pane=proc["pane"], config=None)))
+        _, out = self.run_main("--auto")
+        self.assertIsNone(self.state_file()["pending"][old.sid]["pane"], "its pane is not the one cos reopened")
+        self.back(self.work)  # the chief cos reopened comes back late, on its copy dialog
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits on the human's copy decision (ask #41)", out)
+        self.assertEqual(self.state_file()["pending"][old.sid]["pane"]["session"], "session:new")
 
     def test_an_ask_closed_by_anyone_but_the_human_sends_no_key_and_is_asked_once_more(self):
         c = self.lead(1)

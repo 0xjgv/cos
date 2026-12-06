@@ -1369,7 +1369,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": None, "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
          "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
-         "conv": None, "pr": None, "known": there}
+         "conv": None, "pr": None, "known": there, "session": None}
     wait = safe(s)
     if wait:
         say(f"waits: {wait}")
@@ -1475,7 +1475,8 @@ def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
     its process ended (stop, while check() gives no reason against it), its transcript copied, it is pending (p, its
     pane None), then cos chief resumes it there as the command of a Rex session of its own (revive.open_chief, as cos
     revive --auto reopens a chief), so nothing is typed into any pane; its pane is the one cos chief records in
-    chief.json (chief_pane). False when it failed after the signal went: a pop-up names the line to run by hand."""
+    chief.json in that session (chief_pane). False when it failed after the signal went: a pop-up names the line to run
+    by hand."""
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
     except (OSError, ValueError):
@@ -1496,12 +1497,14 @@ def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
             return False
         landed(s["sid"], p, pending, save)
         try:
-            revive.open_chief(s["ledger"], rec, line)
+            made = revive.open_chief(s["ledger"], rec, line)
         except leadpane.Error as exc:
             popup(f"{stuck}, but Rex did not open a session for it ({exc}). By hand: {line}")
             say(f"failed: Rex did not open a session for it: {exc}; it stays pending, so a later pass reads its pane if "
                 "it came up")
             return False
+        p["session"] = (made or {}).get("session_id")
+        landed(s["sid"], p, pending, save)  # the session its pane is read in, saved before the wait below
         if not restart.until(lambda: chief_pane(s["sid"], p) and shows(s["sid"], p, "dialog", "running"),
                              restart.START_S):
             popup(f"{stuck}, but cos chief did not bring it back in {restart.START_S} s. By hand: {line}")
@@ -1512,13 +1515,26 @@ def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
 
 
 def chief_pane(sid, p):
-    """p's pane, the chief sid's, set here once: the pane of the one live process its ledger's chief.json records while
-    that names sid, as cos chief records itself, from the Rex session cos reopened it in, before it becomes Claude Code
-    (revive.chief_panes); None until then."""
-    if not p["pane"]:
-        rec, panes = revive.chief_panes(p["ledger"])
-        if (rec or {}).get("conv") == sid and len(panes) == 1:
-            p["pane"] = {"session": panes[0], "block": panes[0]}
+    """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
+    chief.json records on p["to"] while that names sid, as cos chief records itself before it becomes Claude Code, in
+    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it); None until then, so a
+    chief started meanwhile on another account or in another Rex session is never read as the one cos reopened."""
+    if p["pane"] or not p["session"]:
+        return p["pane"]
+    try:
+        rec = json.loads((Path(p["ledger"]) / "chief.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(rec, dict) or rec.get("conv") != sid:
+        return None
+    blocks = [x["pane"] for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
+              and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))]
+    try:
+        mine = [b for b in blocks if (leadpane.view(b) or {}).get("session_id") == p["session"]]
+    except leadpane.Error:
+        return None
+    if len(mine) == 1:
+        p["pane"] = {"session": p["session"], "block": mine[0]}
     return p["pane"]
 
 
