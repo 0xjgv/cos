@@ -765,12 +765,41 @@ class Leads(World):
         self.assertEqual((c.keys, self.calls("rex-agents")), ([], []))
         self.assertIn("lead-1: waits: its registry says idle but not since when", out)
 
-    def test_text_in_its_prompt_holds_back_neither_its_stop_nor_its_move_and_nothing_is_typed(self):
-        c = self.lead(1)
-        c.composer = "continue"  # as Claude Code may leave it after its usage-cap dialog, or a draft
+    def test_a_draft_or_a_continue_in_its_prompt_holds_back_its_stop_with_one_pop_up_naming_its_pane(self):
+        a, b = self.lead(1), self.lead(2)
+        a.composer = "a reply half written"
+        b.composer = "continue"  # as Claude Code may leave it once its usage-cap dialog closes
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, len(self.calls("rex-agents"))), ([("signal", "SIGTERM")], 1))
-        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual((a.keys, b.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], [], {}))
+        self.assertIn("lead-1: waits: its prompt holds text, 'a reply half written', which its SIGTERM would lose", out)
+        self.assertIn("lead-2: waits: its prompt holds text, 'continue', which its SIGTERM would lose", out)
+        self.assertEqual(len(self.popups), 2)
+        for c, text in zip((a, b), self.popups):
+            self.assertIn(f"{c.name} hit default's usage cap", text)
+            self.assertIn(f"send or clear what its prompt holds, in its pane {c.pane['block']}", text)
+        self.run_main("--auto")
+        self.assertEqual((a.keys, b.keys, len(self.popups)), ([], [], 2), "one pop-up per cap")
+        a.composer = b.composer = ""
+        _, out = self.run_main("--auto")
+        self.assertEqual(([c.keys for c in (a, b)], len(self.calls("rex-agents"))), ([[("signal", "SIGTERM")]] * 2, 2))
+
+    def test_a_prompt_cos_cannot_read_holds_back_its_stop_and_so_does_a_draft_typed_while_its_move_is_saved(self):
+        c = self.lead(1)
+        with mock.patch.object(restart, "vt", lambda p: ""):  # Rex captures nothing; its process reads as before
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: cos cannot read its prompt, which may hold a draft its SIGTERM would lose", out)
+        self.assertEqual((c.keys, self.calls("rex-agents"), len(self.popups)), ([], [], 1))
+        real = revive.os.replace
+
+        def replace(src, dst):  # the human types once cos read its prompt
+            real(src, dst)
+            if Path(dst).name == "failover.json" and c.sid in json.loads(Path(dst).read_text())["moved"]:
+                c.composer = "wait,"
+        with mock.patch.object(revive.os, "replace", replace):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: no SIGTERM went: its prompt holds text, 'wait,', which its SIGTERM would lose",
+                      out)
+        self.assertEqual((c.keys, self.calls("rex-agents"), self.state_file()["moved"]), ([], [], {}))
 
     def test_a_lead_on_its_usage_cap_dialog_gets_esc_alone_then_moves_once_idle_again(self):
         c = self.lead(1)
@@ -877,7 +906,8 @@ class Leads(World):
         c.above = ["❯ 1. Stop and wait for limit to reset" if line.startswith("❯") else line
                    for line in DIALOGS["usage-cap-dialog"]]
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("signal", "SIGTERM")], []), "SIGTERM, which picks no row, and no key")
+        self.assertEqual((c.keys, c.picked), ([], []), "no key and no signal: no prompt cos can read shows")
+        self.assertIn("lead-1: waits: cos cannot read its prompt", out)
         self.assertNotIn("answered its usage-cap dialog", out)
 
     def test_a_wrapped_usage_heading_below_an_earlier_menu_gets_no_key(self):
@@ -886,7 +916,8 @@ class Leads(World):
         c.above = list(DIALOGS["usage-cap-dialog"])  # an earlier menu, its cursor drawn on 1
         c.heading = ["What do you want", "to do?"]
         _, out = self.run_main("--auto")
-        self.assertEqual((c.keys, c.picked), ([("signal", "SIGTERM")], []), "SIGTERM, which picks no row, and no key")
+        self.assertEqual((c.keys, c.picked), ([], []), "no key and no signal: no prompt cos can read shows")
+        self.assertIn("lead-1: waits: cos cannot read its prompt", out)
         self.assertNotIn("answered its usage-cap dialog", out)
 
     def test_only_a_complete_menu_the_screen_ends_with_is_read_and_one_with_two_cursors_is_none(self):
@@ -1206,6 +1237,18 @@ class Chiefs(World):
         self.back = footer
         _, out = self.run_main("--auto")
         self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_with_a_draft_in_its_prompt_gets_no_signal_and_no_rex_session_and_one_pop_up(self):
+        c = self.chief()
+        c.composer = "a reply half written"
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: waits: its prompt holds text, 'a reply half written', which its SIGTERM would "
+                      "lose", out)
+        self.assertEqual((c.keys, self.launched, len(self.popups)), ([], [], 1))
+        self.assertIn(f"in its pane {c.pane['block']}", self.popups[0])
+        c.composer = ""
+        self.run_main("--auto")
+        self.assertEqual((c.keys, len(self.launched)), ([("signal", "SIGTERM")], 1))
 
     def test_a_chief_whose_pane_has_another_program_in_front_gets_no_key_on_its_usage_cap_dialog(self):
         c = self.chief()

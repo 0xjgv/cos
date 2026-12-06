@@ -7,18 +7,20 @@ one whose sessions/<pid>.json registers it. A session is a lead (a rex-agents pa
 chief.json) or an asker (a ledger's asker.json, in a Rex pane). The last assistant record of its transcript says whether
 its account is capped, by Claude Code's error fields, never its text. A capped session moves to the next account that is
 not capped (accounts() order, round), at a safe point (idle restart.IDLE_S, its registry naming the conversation cos
-found): SIGTERM, which types nothing, so no dialog that opens meanwhile takes it, sent only while its process is its
-pane's foreground and still the one cos found (stop); once ps says it ended, its conversation is marked as a clean exit
-marks it, so cos revive --auto leaves it to the move; then its transcript is copied there, and a lead resumes through
-rex-agents, a chief through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive
---auto reopens a chief), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening),
-its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account
-capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so
-it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it
-gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid, start and conversation), that
-process is its pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside
-its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that
-account and Claude Code there registers its pid with the conversation asker.json records.
+found, nothing in its prompt: one holding text, a draft or the "continue" Claude Code may leave once its usage-cap
+dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane): SIGTERM, which
+types nothing, so no dialog that opens meanwhile takes it, sent only while its process is its pane's foreground and
+still the one cos found (stop); once ps says it ended, its conversation is marked as a clean exit marks it, so cos
+revive --auto leaves it to the move; then its transcript is copied there, and a lead resumes through rex-agents, a chief
+through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
+chief), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left
+as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing
+moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not
+resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM
+(stop), only while asker.json still records the asker cos found (its pid, start and conversation), that process is its
+pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside its chief, on
+any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that account and Claude
+Code there registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -120,25 +122,24 @@ the conversation it left gets no decline. Each pass tries what is left, dropping
 task read again just before any PR take, and REBIND_S after the move the human gets one pop-up naming the task and what
 is stale.
 
-Known limits, each a trigger and what the human sees. A draft in a capped session's prompt goes with its SIGTERM, unless
-Claude Code keeps it, which cos did not check. Another writer on the files the copy writes or replaces while it runs,
-since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a source
-rewritten in place while staged, a link planted under the next account's projects/ or swapped in after plan): the moved
-session lacks the turns written meanwhile, or holds a file prefix() never compared. The usage cap's Esc: Claude Code
-2.1.337's bundle binds Esc on that dialog to its cancel, which logs and closes it as "Stop and wait" does, and a probe
-pane saw Esc take that path from any row on its copy dialog, built the same way, but nothing ran live on the usage-cap
-dialog, where another live UI (a survey prompt, say) could take the Esc first: the dialog then stays and each pass says
-so. A frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an automatic
-continue, say). With tengu_jade_anvil_4 on, its rows come in another order, which cos does not read as that dialog: no
-key. A copy made entirely within cos's account= write, after an earlier copy's branch was pinned: cos never saw its
-dialog open, so its task and PR do not follow it, since adopting a copy unseen would also adopt a /resume of the earlier
-one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that drops it
-is moved with its task and PR left on the conversation moved. So is one Claude Code writes elsewhere than the moved
-transcript's projects/ directory, or whose transcript, when cos reads it, ends on a whole line before the cap record. A
-reopened chief whose cos chief never records a live process for its conversation in chief.json has no pane cos reads: it
-stays pending until PENDING_S. A cap record with no uuid, or one that is no string: a copy of its session is never
-confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
-one failover: line key, so the second line is never said.
+Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
+runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
+source rewritten in place while staged, a link planted under the next account's projects/ or swapped in after plan): the
+moved session lacks the turns written meanwhile, or holds a file prefix() never compared. The usage cap's Esc: Claude
+Code 2.1.337's bundle binds Esc on that dialog to its cancel, which logs and closes it as "Stop and wait" does, and a
+probe pane saw Esc take that path from any row on its copy dialog, built the same way, but nothing ran live on the
+usage-cap dialog, where another live UI (a survey prompt, say) could take the Esc first: the dialog then stays and each
+pass says so. A frame of it left over a live prompt gives that prompt the Esc, which cancels what Esc cancels there (an
+automatic continue, say). With tengu_jade_anvil_4 on, its rows come in another order, which cos does not read as that
+dialog: no key. A copy made entirely within cos's account= write, after an earlier copy's branch was pinned: cos never
+saw its dialog open, so its task and PR do not follow it, since adopting a copy unseen would also adopt a /resume of the
+earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
+drops it is moved with its task and PR left on the conversation moved. So is one Claude Code writes elsewhere than the
+moved transcript's projects/ directory, or whose transcript, when cos reads it, ends on a whole line before the cap
+record. A reopened chief whose cos chief never records a live process for its conversation in chief.json has no pane cos
+reads: it stays pending until PENDING_S. A cap record with no uuid, or one that is no string: a copy of its session is
+never confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid
+share one failover: line key, so the second line is never said.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -158,16 +159,16 @@ send, did a line per session it covered of what cos did], "notices": [{ledger, t
 failover: line still to say on its task, text ending with (key), key the move's, "move <a hash of the cap's uuid and its
 session id>"; a say on that task by failover whose text carries key shows it said], "crowded": {session id: the reset of
 the cap whose pop-up about its panes went}, "clashed": {session id: the reset of the cap whose pop-up about the file its
-copy would overwrite, the link it would follow, or its transcript gone, went}, "rebind": {the moved lead's session id
-before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), uuid (the cap's), slug
-and known (its pending entry's, which branch and the rebind read), conv (claude-code:<the sessionId its copy continued
-in: a copy's branch the registry of that process named past the one moved, the one moved before>), since (when its move
-was confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up), expect
-(whether it takes the next branch not known that registry names: its move ended with a copy dialog shown since its last
-branch)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a
-fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on the account it
-hit, for another session there, a fork that shares its record (acted); one whose record names no account counts again
-for every other session."""
+copy would overwrite, the link it would follow, or its transcript gone, went}, "drafted": {session id: the reset of the
+cap whose pop-up about what its prompt holds went}, "rebind": {the moved lead's session id before its move: {kind, name,
+ledger, task, lead, owner, to, pid and start (its pending entry's), uuid (the cap's), slug and known (its pending
+entry's, which branch and the rebind read), conv (claude-code:<the sessionId its copy continued in: a copy's branch the
+registry of that process named past the one moved, the one moved before>), since (when its move was confirmed), took
+(the PR whose wakes conv owns, null before), told (whether the human got its pop-up), expect (whether it takes the next
+branch not known that registry names: its move ended with a copy dialog shown since its last branch)}}}. A cap is known
+by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a fresh cap on the new account
+can carry the same reset. One cos moved a session for counts again only on the account it hit, for another session
+there, a fork that shares its record (acted); one whose record names no account counts again for every other session."""
 import collections
 import fcntl
 import hashlib
@@ -1195,13 +1196,23 @@ def stoppable(s, start):
 
 def safe(s):
     """None when the session may be stopped: its registry names its conversation (registered) and has said idle
-    restart.IDLE_S (restart.settled, as restart-stale waits); else why not. Its screen is not read: SIGTERM types
-    nothing, so neither a prompt holding text nor a dialog drawn there can take it."""
+    restart.IDLE_S (restart.settled, as restart-stale waits); else why not. SIGTERM types nothing, so no dialog drawn
+    there can take it; what its prompt holds is draft's."""
     reg, why = registered(s)
     if why:
         return why
     wait = restart.settled(restart.session(reg, s["pane"], s["kind"], str(home(s["account"]))), now(), restart.IDLE_S)
     return wait and wait[len("wait: "):]
+
+
+def draft(s):
+    """Why the SIGTERM of s would lose what its prompt holds, else None: its composer, read undimmed (restart.prompt,
+    so Claude Code's dim suggestion reads as empty), holds text, a draft or the "continue" Claude Code may leave there
+    once its usage-cap dialog closes, which cos cannot tell from one; or cos cannot read it."""
+    typed = restart.prompt(s["pane"])
+    if typed is None:
+        return "cos cannot read its prompt, which may hold a draft its SIGTERM would lose"
+    return f"its prompt holds text, {typed[:60]!r}, which its SIGTERM would lose" if typed else None
 
 
 def stop(s, start, check, cap, moved, save, say, stuck):
@@ -1259,12 +1270,13 @@ def exited(s):
     return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
 
 
-def move(s, at, uuid, to, moved, pending, save, dry):
-    """Moves the capped session s (capped until at) to the account to, at a safe point, its process ended by SIGTERM
-    (stop). A lead's pending entry lists, as known, each conversation with a transcript in its transcript's directory on
-    to before the move. It is recorded pending just before its resume launches, so a pass that dies after the launch
-    leaves it to the next, then again with what its pane shows within restart.START_S. False when it failed after the
-    signal went."""
+def move(s, at, uuid, to, moved, pending, save, dry, drafted):
+    """Moves the capped session s (capped until at) to the account to, at a safe point (safe) with nothing in its prompt
+    (draft), its process ended by SIGTERM (stop); one whose prompt holds text, or cannot be read, waits, and the human
+    gets one pop-up per cap naming its pane (notice; drafted keeps its reset once it went). A lead's pending entry
+    lists, as known, each conversation with a transcript in its transcript's directory on to before the move. It is
+    recorded pending just before its resume launches, so a pass that dies after the launch leaves it to the next, then
+    again with what its pane shows within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1316,13 +1328,18 @@ def move(s, at, uuid, to, moved, pending, save, dry):
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
          "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
          "conv": None, "pr": None, "slug": slug, "known": known}
-    if s["kind"] == "chief":
-        return reopen(s, start, [uuid, at, s["account"]], text, p, moved, pending, save, say, stuck)
     wait = safe(s)
     if wait:
         say(f"waits: {wait}")
         return True
-    stopped = stop(s, start, lambda: safe(s), [uuid, at, s["account"]], moved, save, say, stuck)
+    held = draft(s)
+    if held:
+        notice(s, at, held, f"send or clear what its prompt holds, in its pane {s['pane']['block']}", drafted, False)
+        return True
+    check = lambda: safe(s) or draft(s)  # read again just before its SIGTERM
+    if s["kind"] == "chief":
+        return reopen(s, start, check, [uuid, at, s["account"]], text, p, moved, pending, save, say, stuck)
+    stopped = stop(s, start, check, [uuid, at, s["account"]], moved, save, say, stuck)
     if stopped is not None:
         return stopped
     failed = copy(s["transcript"], to)
@@ -1411,12 +1428,12 @@ def swap(s, at, uuid, to, moved, save, say, stuck):
     return True
 
 
-def reopen(s, start, cap, text, p, moved, pending, save, say, stuck):
+def reopen(s, start, check, cap, text, p, moved, pending, save, say, stuck):
     """The capped chief s moves to p["to"], under its ledger's chief.reopen.lock (restart.reopening), at a safe point:
-    its process ended (stop), its transcript copied, it is pending (p, its pane None), then cos chief resumes it there
-    as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), so nothing is
-    typed into any pane; its pane is the one cos chief records in chief.json (chief_pane). False when it failed after
-    the signal went: a pop-up names the line to run by hand."""
+    its process ended (stop, while check() gives no reason against it), its transcript copied, it is pending (p, its
+    pane None), then cos chief resumes it there as the command of a Rex session of its own (revive.open_chief, as cos
+    revive --auto reopens a chief), so nothing is typed into any pane; its pane is the one cos chief records in
+    chief.json (chief_pane). False when it failed after the signal went: a pop-up names the line to run by hand."""
     try:
         rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
     except (OSError, ValueError):
@@ -1427,11 +1444,7 @@ def reopen(s, start, cap, text, p, moved, pending, save, say, stuck):
         if not mine:
             say("waits: another pass is reopening it")
             return True
-        wait = safe(s)
-        if wait:
-            say(f"waits: {wait}")
-            return True
-        stopped = stop(s, start, lambda: safe(s), cap, moved, save, say, stuck)
+        stopped = stop(s, start, check, cap, moved, save, say, stuck)
         if stopped is not None:
             return stopped
         failed = copy(s["transcript"], p["to"])
@@ -1555,6 +1568,7 @@ def main(argv):
         notices = recs["notices"] = recs.get("notices") or []
         crowded = recs["crowded"] = {sid: r for sid, r in (recs.get("crowded") or {}).items() if r > t}
         clashed = recs["clashed"] = {sid: r for sid, r in (recs.get("clashed") or {}).items() if r > t}
+        drafted = recs["drafted"] = {sid: r for sid, r in (recs.get("drafted") or {}).items() if r > t}
         panes, capped = collections.defaultdict(set), {}  # each conversation's panes; each capped one's cap
         for s in found or []:
             panes[s["sid"]].add(s["pane"]["block"])
@@ -1576,7 +1590,7 @@ def main(argv):
                 notice(s, at, why, "set that file aside or put what that link names in its place, to keep it, or "
                        "bring its transcript back", clashed, dry)
             else:
-                failed += not move(s, at, uuid, to, moved, pending, save, dry)
+                failed += not move(s, at, uuid, to, moved, pending, save, dry, drafted)
         if dry:
             preview(pending, rebinds, answers, notices)
         else:

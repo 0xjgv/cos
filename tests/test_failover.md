@@ -66,7 +66,9 @@ a directory beside the transcript that is a link to another one gets no signal a
 a busy lead gets no signal and no record, and moves at a later pass once idle;
 a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
-text in its prompt (`continue`, as Claude Code may leave it after its usage-cap dialog, or a draft) holds back neither its SIGTERM nor its move, and nothing is typed;
+a draft in its prompt, or `continue`, as Claude Code may leave it once its usage-cap dialog closes, holds back its SIGTERM, nothing is typed, and the human gets one pop-up per cap naming its pane;
+once its prompt is empty it moves;
+a prompt Rex cannot capture holds back its SIGTERM the same way, and so does a draft typed while cos saves its move, the pass saying no SIGTERM went;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no signal, and the pass prints why;
 a lead whose pane shows the usage-cap dialog gets Esc alone, no digit and no Enter, which closes it with no row picked, and the pass says it answered it;
@@ -77,8 +79,8 @@ one whose dialog still shows 30 s after its Esc (a frame Claude Code does not re
 one whose pane Rex cannot capture after its Esc is not said to have answered it: the pass says its pane cannot be read, and it gets no further key and no resume;
 with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
 a lead whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no resume and no move recorded, the pass saying no SIGTERM went and naming that conversation;
-with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets SIGTERM, which picks no row, and no key, so nothing picks `Change login`, and no answer is reported;
-with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets SIGTERM and no key, so nothing picks `Add funds`;
+with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key and no signal, since no prompt cos can read shows, so nothing picks `Change login`, and no answer is reported;
+with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key and no signal, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
 a lead left on the capped account whose transcript ends with the cap record another moved for, a fork that shares it, moves once idle;
 so does one beside a receipt in `failover.json` that names no account (`[uuid, reset]`, as cos wrote it before it kept the account), which holds back its own session alone;
@@ -104,6 +106,7 @@ a chief that comes back on its usage-cap dialog, its cursor on `Add funds`, gets
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief on its usage-cap dialog gets Esc alone, and moves once idle 120 s after it;
 a chief whose new Claude Code's footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
+a chief with a draft in its prompt gets no signal and no Rex session, and the human one pop-up naming its pane, and once its prompt is empty it moves;
 a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 a chief whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no Rex session and no move recorded, the pass saying no SIGTERM went and naming that conversation;
 one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no signal or key in either and no Rex session, and its transcript there stays as it was;
