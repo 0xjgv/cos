@@ -1660,24 +1660,39 @@ idle 2 minutes by its registry as in Stale sessions,
 its prompt empty,
 cos sends its process SIGTERM,
 which types nothing,
-so no dialog that opens meanwhile can take it (only while that process is its pane's foreground, still the one cos found, and Claude Code still registers it with the conversation cos found, so a `/resume` there since gets none, and while its prompt, read again just before, is still empty),
+so no dialog that opens meanwhile can take it (only while its prompt,
+read again first,
+is still empty,
+and then,
+read last,
+that process is its pane's foreground,
+still the one cos found,
+and Claude Code still registers it,
+idle,
+with the conversation cos found,
+so a `/resume` there since gets none),
 then,
-once `ps` says it ended (its pid gone, or another process's start; a `ps` that cannot be read says nothing, so the move waits for a later pass),
+once `ps` says it ended (its pid gone, or another process's start),
 marks its conversation as a clean exit marks it,
 since SIGTERM's end is no clean one,
 and tells its PRs it went offline as a clean exit's `SessionEnd` hook does,
 so `cos revive --auto` leaves it to the move and a wake it holds goes on at once,
+unless Claude Code registers that conversation again by then (another process, or its pid with a status written since the stop: a resume elsewhere),
+which keeps those wakes,
 then copies the transcript,
 and the directory of the same name beside it,
 into the next account that is not capped,
 under the same project directory;
 the original stays as it was.
+A `ps` that cannot be read says nothing: cos keeps the stop in `failover.json`, saved before the signal, and each later pass reads `ps` again for it, whether or not it still finds the session, and sends nothing;
+once `ps` says it ended, the move goes on from there, and one `ps` finds still running pops you up once.
 A lead or chief whose prompt holds text,
 a draft or the `continue` Claude Code may leave there once its usage-cap dialog closes,
 which cos cannot tell apart,
 or whose prompt cos cannot read,
 gets no SIGTERM: you get one pop-up per cap naming its pane,
 to send or clear what it holds,
+which neither the pop-up nor the pass's output quotes,
 and a later pass moves it once its prompt is empty.
 A lead or chief whose copy would overwrite a file there that holds what the original does not,
 its transcript or one in that directory (one that is the original's first bytes, as an earlier copy is, is overwritten; a file named as that directory is no part of the conversation and is never copied),
@@ -1719,8 +1734,12 @@ never waiting (on a dialog or a prompt, whatever an older frame shows),
 with its prompt the last thing on its screen,
 read from its pane for up to 30 s: below it only its footer,
 each line blank or indented as Claude Code draws it,
-a numbered status line (`1. Review queue · idle`) included,
+one numbered status line (`1. Review queue · idle`) included,
 since cos types nothing there,
+but a `❯` row,
+two or more numbered rows,
+or a menu's footer (`Enter to confirm · Esc to cancel`) read as a menu,
+there and in the draft check before the stop,
 so a shell's echo or a menu's heading below a prompt an earlier screen left keeps it pending;
 it is never moved while either copy dialog below shows;
 cos reads its pane and registry so once more after it writes the move to the ledger, and again after it reads any transcript that read names, right before it says moved, which must show the same conversation running, so a dialog its process reopened meanwhile keeps it pending;
@@ -1754,10 +1773,9 @@ Only your own decision acts: an ask anyone else answers, the chief marking it a 
 Each pass reads your decision from the ledger.
 cos presses no key for a copy.
 On an approve with `copy`,
-each session the ask named gets one pop-up while its copy dialog or its confirmation shows,
-read again just before it,
-and Claude Code registers its pinned process there with the conversation moved,
-the copy it asks for saved as expected first,
+each session the ask named gets one pop-up while Claude Code registers its pinned process there with the conversation moved and then a fresh read of its pane shows its copy dialog or its confirmation,
+the copy it asks for saved as expected only then,
+and both read so again just before the pop-up,
 so that copy's branch takes the task and PR: its name,
 its task and the PR its ask named,
 its ledger,
@@ -1776,7 +1794,9 @@ A conversation other than the one moved is pinned,
 or taken by a rebind,
 only as a copy's branch,
 the first one too: its transcript,
-in any project directory under the new account (Claude Code may file a copy under another one),
+the one in its process's own project directory (named after the cwd its registry names),
+else the only one of that name in any project directory under the new account (Claude Code may file a copy under another one),
+two or more and none in its own keeping it pending,
 holds the cap record the move was for,
 a JSON record whose uuid is the cap's and that reads as a usage cap,
 as a copy's history does (a copy's branch ends with the cap it copied) and no other conversation's;
@@ -1846,6 +1866,7 @@ so `chief.json` records its new account and its new pane,
 which cos then reads only from a live process,
 by pid and start,
 that `chief.json` records on that account in the Rex session the launch's `--json` reply named,
+and only while that process is its pane's foreground,
 so a chief restarted meanwhile elsewhere is never read as the one reopened;
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
@@ -1869,6 +1890,7 @@ or that the line would wait while those events cannot be read.
 `<state root>/.sessions/failover.json` holds each capped account's reset,
 the cap records cos acted on (a copy's branch ends with the same record, so it counts for no account),
 the reset last popped up,
+each stop whose end `ps` has not told yet,
 each session pending from its resume,
 with when it resumed,
 its ask,
@@ -1892,6 +1914,8 @@ Known limits, each its trigger and what you see:
 - A copy whose transcript drops the cap record's uuid, which the branch test assumes Claude Code keeps (the copies tested here keep it): the session is moved, and its task and PR stay with the conversation moved.
   So does a copy whose transcript, when cos reads it, ends on a whole line before the cap record.
 - A reopened chief whose `cos chief` never records a live process for its conversation in `chief.json` on its new account, in the Rex session its launch named, or whose launch reply Rex lost: cos has no pane to read, so it stays pending until the day's pop-up.
+- A chief you bring up by hand on its new account, as the pop-up says, after Rex refused its `rex new`: cos has no Rex session to read it in, so it is not adopted, its copy dialog gets no ask, and it stays pending until the day's pop-up.
+- An ask whose `ledger ask` committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask, which names the first PR, and the pop-up on your copy names the later one.
 - A cap record with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until the day's pop-up; two moves of one session on cap records with no uuid share one `failover:` line key, so the second move's line is never said.
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
