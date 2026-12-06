@@ -1434,6 +1434,40 @@ class Copy(World):
         self.run_main("--auto")
         self.assertEqual(len(self.popups), popped + 1)
 
+    def test_the_copy_pop_up_waits_for_the_copy_dialog_of_the_conversation_asked_about(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new, popped = self.now_on("lead-1"), len(self.popups)
+        self.decide("approve", "copy")
+        new.dialog = "usage-cap-dialog"  # a usage-cap menu over its copy dialog
+        _, out = self.run_main("--auto")
+        self.assertEqual((len(self.popups), self.state_file()["pending"][c.sid]["told"]), (popped, False))
+        self.assertIn("lead-1: waits: its pane shows its usage-cap dialog", out)
+        new.resume(sid(77))  # its process resumes another conversation, which opens its own copy dialog
+        new.show("copy-dialog")
+        _, out = self.run_main("--auto")
+        self.assertEqual(len(self.popups), popped, "no pop-up to copy another conversation")
+        self.assertIn(f"lead-1: waits: the human chose to copy it (ask #41), but Claude Code on ~/.claude-work "
+                      f"registers its process as {sid(77)}, not {c.sid}, the conversation moved, so cos pops up no one "
+                      "yet", out)
+        new.resume(c.sid)  # the conversation asked about, back on its copy dialog
+        new.show("copy-dialog")
+        self.run_main("--auto")
+        self.run_main("--auto")
+        (text,) = self.popups[popped:]
+        self.assertIn("you chose to copy lead-1 (task t1)", text)
+
+    def test_the_copy_pop_up_names_the_pr_the_ask_named(self):
+        self.lead(1)
+        self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/7"
+        self.run_main("--auto")
+        self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/8"  # the task's PR, read again, is another now
+        popped = len(self.popups)
+        self.decide("approve", "copy")
+        self.run_main("--auto")
+        (text,) = self.popups[popped:]
+        self.assertIn("lead-1 (task t1, https://github.com/o/r/pull/7)", text)
+
     @contextmanager
     def keyed(self, new):
         """new's pane read and keyed: each read joins read as the name of the capture it is (PROBES), None for a screen

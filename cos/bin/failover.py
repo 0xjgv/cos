@@ -768,10 +768,11 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     the others of the ask closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the
     rest of its step goes on. The human's decision is read from the ledger each pass: a wait gets Esc (press) on each
     pass that finds its copy dialog or its confirmation, and once it closed, its hold, an earlier copy's rebind dropped
-    and saved first, so nothing moves its task after it; a copy gets no key, but one pop-up (told) while its dialog
-    shows, naming its pane and the rows the human picks there. One whose pane runs another Claude Code than the one cos
-    pinned there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board,
-    as this pass read it."""
+    and saved first, so nothing moves its task after it; a copy gets no key, but one pop-up (told) while its copy dialog
+    or its confirmation shows and Claude Code registers its process as on it with the conversation asked about (guard),
+    naming its pane, the task and PR its ask named, and the rows the human picks there. One whose pane runs another
+    Claude Code than the one cos pinned there is left alone once the human got one pop-up about it, never asked about.
+    boards: each ledger's board, as this pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -855,16 +856,19 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
             asks.setdefault((p["ledger"], again), []).append((sid, p, url))
     elif closed:
         say(f"waits: its ask #{p['n']} was closed again with no decision of the human's, so cos asks no more")
-    elif choice == "copy" and menu and not p["told"]:
-        url = effects.lead_pr(t)[0] if t else None
-        p["told"] = popup(f"cos failover: you chose to copy {label(p, url)} in {Path(p['ledger']).name} to "
+    elif choice == "copy" and menu in ("copy", "confirm") and not p["told"]:
+        why = guard(sid, p)
+        if why:
+            say(f"waits: the human chose to copy it (ask #{p['n']}), but {why}, so cos pops up no one yet")
+            return None, False
+        p["told"] = popup(f"cos failover: you chose to copy {label(p, p['pr'])} in {Path(p['ledger']).name} to "
                           f"{short(p['to'])} (ask #{p['n']}). cos presses no key for a copy: in its pane "
                           f"{p['pane']['block']}, pick \"Copy to ... and continue\", then \"Continue\". cos moves it "
                           "once it runs there.")
         say(f"waits: the human chose to copy it (ask #{p['n']}); cos presses no key for a copy, and popped them up to "
             "copy it in its pane" if p["told"] else f"waits: the human chose to copy it (ask #{p['n']}), and the pop-up "
             "telling them to copy it in its pane failed; the next pass tries again")
-    elif choice == "copy" and menu:
+    elif choice == "copy" and menu in ("copy", "confirm"):
         say(f"waits for the human to copy it in its pane (ask #{p['n']})")
     elif p["n"] and not choice and menu:
         say(f"waits on the human's copy decision (ask #{p['n']})")
@@ -914,8 +918,8 @@ def settle(pending, rebinds, answers, notices, save):
         if not named:
             continue
         n, why = ask(ledger, named)
-        for _, p, _ in named:
-            p["n"], p["reached"] = n, False
+        for _, p, url in named:
+            p["n"], p["reached"], p["pr"] = n, False, url
             print(f"{p['name']}: " + (f"waits on the human's copy decision (ask #{n})" if n else
                                       f"waits: ledger ask failed: {why}"))
     save()
@@ -1233,7 +1237,7 @@ def move(s, at, uuid, to, moved, pending, save, dry):
     p = {"kind": s["kind"], "name": s["name"], "ledger": s["ledger"], "task": None, "pane": None, "pid": None,
          "start": None, "src": s["account"], "to": to, "at": at, "uuid": uuid, "n": None, "opened": False,
          "expect": False, "refiled": False, "reached": False, "told": False, "lead": None, "owner": None, "same": None,
-         "conv": None}
+         "conv": None, "pr": None}
     if s["kind"] == "chief":
         return reopen(s, start, [uuid, at, s["account"]], text, p, moved, pending, save, say, stuck)
     wait = safe(s)
