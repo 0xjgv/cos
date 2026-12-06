@@ -392,8 +392,8 @@ def landing(sid, p):
     """What the pane of p, the session sid moved to p["to"], shows, by the process cos pins there: the first Claude Code
     its pane runs after its resume, its pid and start set here once, while its registry under p["to"] names no other
     conversation than sid (Claude Code may write it late). The process comes first, then the screen: ("dialog", its
-    DIALOGS name) while that process is its pane's foreground and one of DIALOGS shows; ("running", its registry) while it runs
-    under p["to"], its registry status LIVE, never waiting, with its composer at the screen's end (composer());
+    DIALOGS name) while that process is its pane's foreground and one of DIALOGS shows; ("running", its registry) while
+    it runs under p["to"], its registry status LIVE, never waiting, with its composer at the screen's end (composer());
     ("other", a pid) while another Claude Code is its pane's foreground, or one runs another conversation before any was
     pinned; ("gone", None) once ps says the pinned process ended, or, with none pinned yet, while no Claude Code is in
     front; ("unread", why) while Rex cannot read its pane, ps cannot read that process, or another program is in front
@@ -513,34 +513,47 @@ def reach(ledger, n, caps):
 
 def finish(sid, p, reg, t, rebinds, notices, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
-    has the lead and owner it had at its move gets the conversation reg names pinned (pin), with its rebind, unless one
-    is pinned already and reg's is no later copy's branch. Both are saved (save), with an ask's end step saw this pass,
+    has the lead and owner it had at its move gets the conversation reg names pinned (pin), with its rebind, as pin
+    allows, and waits with no write while that conversation's transcript cannot be read to tell. Both are saved (save)
     before any ledger write, so no failed write below holds them back, and no retry of that write, nor a pass after one
     that died in it, rebinds it to a conversation its process ran since; then account=<to>, written only while the task
     has them. One whose task changed hands is moved with its task as it was. Its pane and registry are read again last
-    (landing), since the ledger work can outlast what they showed: moved only while it still runs there, and only then
+    (landing), since the ledger work can outlast what they showed: moved only while it still runs there, the
+    conversation that read names pinned as pin allows (a copy Claude Code registered during the writes), and only then
     does a lead's task get its failover: line, queued in notices, which settle saves with the move done and tend says
-    once. (what cos did, whether a write failed) as step gives it: what cos did once moved, else None, having said why
-    it waits: the account write failed, or it no longer runs there (its process reopened a dialog, say), and the next
-    pass tries again."""
+    once. A copy dialog opened with no branch pinned since (p["expect"]) leaves its rebind expecting one (rebind). (what
+    cos did, whether a write failed) as step gives it: what cos did once moved, else None, having said why it waits: a
+    transcript it cannot read yet, the account write failed, or it no longer runs there (its process reopened a dialog,
+    say), and the next pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
+    lead = p["kind"] == "lead" and not gone
     env = dict(os.environ, LEDGER_DIR=p["ledger"])
-    if p["kind"] == "lead" and not gone:
-        pin(sid, p, reg, t, rebinds)
-    save()  # the pin with its rebind and an ask's end, before the first ledger write below
-    if p["kind"] == "lead" and not gone:
+    if lead and pin(sid, p, reg, t, rebinds) is None:
+        say(f"waits: it runs claude-code:{reg['sessionId']} on {dst}, whose transcript cos cannot read yet to tell "
+            "whether it is a copy; the next pass reads it again")
+        return None, False
+    save()  # the pin with its rebind, before the first ledger write below
+    if lead:
         ok, _, err = effects.run("ledger", "set", p["task"], "--as", "failover", "--if", f"lead={p['lead']}", "--if",
                                  f"owner={p['owner']}", f"account={p['to']}", env=env, timeout=20)
         if not ok:
             say(f"waits: it runs on {dst}, but ledger set account={p['to']} failed: {err.strip()}; the next pass tries "
                 "again")
             return None, True
-    if not shows(sid, p, "running"):
+    got = shows(sid, p, "running")
+    if not got:
         say(f"waits: read again, its pane no longer shows it running on {dst}; the next pass reads it again")
         return None, False
-    if p["kind"] == "lead" and not gone:  # its key, the move's: one per cap a session moved for (acted)
+    if lead and pin(sid, p, got[1], t, rebinds) is None:
+        say(f"waits: read again, it runs claude-code:{got[1]['sessionId']} on {dst}, whose transcript cos cannot read "
+            "yet to tell whether it is a copy; the next pass reads it again")
+        return None, False
+    if lead and p["expect"] and p["conv"] not in (None, f"claude-code:{sid}"):
+        rebinds.setdefault(sid, dict({k: p[k] for k in KEPT}, conv=p["conv"], since=now(), took=None,
+                                     told=False))["expect"] = True
+    if lead:  # its key, the move's: one per cap a session moved for (acted)
         key = "move " + hashlib.sha256(f"{p['uuid']} {sid}".encode()).hexdigest()[:12]
         notices.append({"ledger": p["ledger"], "task": p["task"], "key": key,
                         "text": f"failover: {src} hit its usage cap, resets {when(p['at'])}; moved to {dst} ({key})"})
@@ -556,30 +569,35 @@ def pin(sid, p, reg, t, rebinds):
     too, so a /resume of another task's conversation takes nothing: on the pass that first sees it run, its board read
     or not (t None), its rebind writing nothing while that board cannot be read. A branch replaces another, with its
     rebind, only once a copy dialog opened since that one was pinned (p["expect"], which each branch pin consumes), so
-    a /resume of an earlier copy takes nothing back. Whether it pinned."""
+    a /resume of an earlier copy takes nothing back. True once it pinned, None while the transcript that tells is
+    unread, else False."""
     conv, moved = f"claude-code:{reg['sessionId']}", f"claude-code:{sid}"
     if conv == p["conv"] or conv == moved and (p["conv"] or t is None):
         return False
     if conv != moved:
-        if p["conv"] not in (None, moved) and not p["expect"] or not branch(p, reg["sessionId"]):
+        if p["conv"] not in (None, moved) and not p["expect"]:
             return False
+        copy = branch(p, reg["sessionId"])
+        if not copy:
+            return copy  # None while its transcript cannot be read
         p["expect"] = False
     p["conv"] = conv
     if conv != moved or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
-        rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
+        rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False, expect=False)
     return True
 
 
 def branch(p, conv):
     """Whether the conversation conv is a copy of the one p moved: its transcript under p["to"] holds the cap record p
     moved for, a record whose uuid is p["uuid"] that classify reads as a cap, which a copy's history carries (acted)
-    and no other conversation's does. A line that only quotes that uuid is none."""
+    and no other conversation's does. A line that only quotes that uuid is none. None while no transcript of conv
+    there can be read."""
     path, key = next(home(p["to"]).glob(f"projects/*/{conv}.jsonl"), None), (p["uuid"] or "").encode()
     try:
         with open(path, "rb") as f:
             lines = [line for line in f if key and key in line]
-    except (OSError, TypeError):
-        return False
+    except (OSError, TypeError):  # TypeError: no such file (path None)
+        return None
     for line in lines:
         try:
             record = json.loads(line)
@@ -590,32 +608,42 @@ def branch(p, conv):
     return False
 
 
-def rebind(ledger, t, old, r, say):
-    """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its copy continued in: the
-    first one other than old that the registry of the process cos resumed (r's pid and start) names while it runs, read
-    each pass and pinned then, once it is a copy's branch (branch). Nothing follows while that registry still names old,
-    and once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the
-    rebind stops, with no task write and no PR take, once the human got one pop-up about it. The PR its lead has (effects.lead_pr, recorded on its task or found from its branch) goes first:
-    r["conv"] takes its wakes (PR.subscribe with take), only while the task, read afresh just before, has the lead and
-    owner it had at the move, checked by reading the PR's owner back, and r["took"] keeps that PR, so no later pass
-    reads it again; old gets no decline, its clean exit took it offline. Then, once its rex-agents record names
-    r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe only later), the task's
-    lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it), so cos close and cos
-    revive find it. Each step is tried each pass until done, neither waiting on the other. None once done, stopped or
-    its task changed hands (and said), else why it waits."""
+def rebind(ledger, t, old, r, say, settling):
+    """One step of a moved lead's rebind r: its task t follows r["conv"], the conversation its copy continued in: the first
+    one other than old that the registry of the process cos resumed (r's pid and start) names while it runs, read each
+    pass and pinned then, once it is a copy's branch (branch). Nothing follows while that registry still names old, and
+    once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the rebind
+    stops, with no task write and no PR take, once the human got one pop-up about it. A rebind that expects a copy
+    (r["expect"]: a copy dialog opened with no branch pinned since) waits while that registry names old, and takes the
+    first branch it names instead of r["conv"]. A change waits while the transcript that tells cannot be read, and while
+    the move is settling (still pending), whose pin decides it. The PR its lead has (effects.lead_pr, recorded on its
+    task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the task,
+    read afresh just before, has the lead and owner it had at the move, checked by reading the PR's owner back, and
+    r["took"] keeps that PR, so no later pass reads it again; old gets no decline, its clean exit took it offline. Then,
+    once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the conversation, maybe
+    only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos start records it),
+    so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on the other. None
+    once done, stopped or its task changed hands (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
     seen = f"claude-code:{reg['sessionId']}" if reg else r["conv"]
-    if r["conv"] == old and seen != old and branch(r, reg["sessionId"]):
-        r["conv"] = seen
-    elif seen != r["conv"]:
-        stop = (f"its process runs {seen} now, which is no copy of {old}" if r["conv"] == old else
-                f"its process runs {seen} now, not {r['conv']}, the conversation its copy continued in")
-        if not popup(f"cos failover: {r['name']} moved to another Claude account, and {stop}, so cos makes task "
-                     f"{r['task']} in {Path(ledger).name} follow neither: it sets no lead_conversation and takes no PR "
-                     "for it. Look at its pane."):
-            return f"{stop}, and the pop-up about it failed; the next pass tries again"
-        say(f"its task no longer follows it: {stop}")
-        return None
+    if seen != r["conv"]:
+        if settling:
+            return f"its process runs {seen} now, and its move is not confirmed yet"
+        if seen == old and r["expect"]:
+            return f"Claude Code still registers it as {old}, the conversation it copied"
+        copy = seen != old and branch(r, reg["sessionId"])
+        if copy is None:
+            return f"cos cannot read the transcript of {seen}, the conversation its process runs now, yet"
+        if not copy or r["conv"] != old and not r["expect"]:
+            stop = (f"its process runs {seen} now, which is no copy of {old}" if r["conv"] == old else
+                    f"its process runs {seen} now, not {r['conv']}, the conversation its copy continued in")
+            if not popup(f"cos failover: {r['name']} moved to another Claude account, and {stop}, so cos makes task "
+                         f"{r['task']} in {Path(ledger).name} follow neither: it sets no lead_conversation and takes no "
+                         "PR for it. Look at its pane."):
+                return f"{stop}, and the pop-up about it failed; the next pass tries again"
+            say(f"its task no longer follows it: {stop}")
+            return None
+        r.update(conv=seen, took=None, expect=False)
     new, why, url = r["conv"], [], r["took"]
     if new == old:
         return f"Claude Code still registers it as {old}, the conversation it ran before its move"
@@ -651,7 +679,7 @@ def rebind(ledger, t, old, r, say):
     return None
 
 
-def follow(rebinds, save):
+def follow(rebinds, pending, save):
     """Takes each moved lead's rebind a step on and says why one still waits. A rebind is dropped once done, or once
     its task is gone, closed, or led or owned by another than at its move (read each pass, before any PR take); one
     still waiting REBIND_S after its move pops up the human once (told), naming its task and what is stale, and is
@@ -674,7 +702,7 @@ def follow(rebinds, save):
                 say(f"its task no longer follows it: {gone}")
                 del rebinds[old]
                 continue
-            why = rebind(ledger, t, f"claude-code:{old}", r, say)
+            why = rebind(ledger, t, f"claude-code:{old}", r, say, old in pending)
         if not why:
             del rebinds[old]
             continue
@@ -1425,7 +1453,7 @@ def main(argv):
         else:
             if found is not None:  # what reads a pane waits for rex-agents
                 failed += settle(pending, rebinds, answers, notices, save)
-                follow(rebinds, save)
+                follow(rebinds, pending, save)
             tend(pending, caps, answers, notices, save)
     return 1 if found is None or failed and argv != ["--auto"] else 0
 

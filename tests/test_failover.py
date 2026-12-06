@@ -2783,6 +2783,81 @@ class Copy(World):
                           if a.startswith("lead_conversation=") and x[i - 1] != "--if"], [f"lead_conversation={second}"])
         self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
 
+    def test_a_second_copy_whose_transcript_shows_a_pass_late_takes_the_task_and_pr_once_it_does(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # its copy dialog again
+        new.by_hand("Copy to", "Continue")  # the human copies it again in its pane
+        second, later = f"claude-code:{new.sid}", new.log.with_suffix(".later")
+        new.log.rename(later)  # Claude Code writes the copy's transcript only after the next read
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: it runs {second} on ~/.claude-work, whose transcript cos cannot read yet", out)
+        self.assertEqual((list(self.state_file()["pending"]), self.state_file()["rebind"][c.sid]["conv"]),
+                         ([c.sid], self.NEW))
+        later.rename(new.log)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+
+    def second(self, c):
+        """wired()'s lead-1 copied into NEW, which its task and PR follow, its account= refused; then its process
+        reopens the conversation moved on its copy dialog, and the human copies it again, Claude Code registering that
+        copy as the conversation it copied until the test says. The second copy's conversation."""
+        self.worker(sid(501))
+        self.copy()
+        os.environ["STUB_FAIL"] = "account="
+        self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertEqual(self.rebound()[-1][-2], f"lead_conversation={self.NEW}")
+        new = self.now_on("lead-1")
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"  # /resume of the one moved
+        new.show("copy-dialog")  # in the same process: its copy dialog again
+        self.run_main("--auto")
+        self.lag = True
+        self.copy()
+        self.run_main("--auto")
+        self.t += failover.SAME_S
+        self.worker(new.sid)
+        return f"claude-code:{new.sid}"
+
+    def test_a_second_copy_registered_past_its_settling_time_takes_the_task_and_pr_once_registered(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        second = self.second(c)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: Claude Code still registers it as "
+                      f"{self.OLD}", out)
+        new = self.now_on("lead-1")
+        new.registered = None  # Claude Code registers the second copy's conversation at last
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.state_file()["rebind"], {})
+
+    def test_a_second_copy_registered_while_account_is_written_takes_the_task_and_pr(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        second = self.second(c)
+        new, run = self.now_on("lead-1"), effects.run
+
+        def registers(*argv, **kwargs):  # Claude Code registers the second copy's conversation during that write
+            if argv[:2] == ("ledger", "set") and any(a.startswith("account=") for a in argv):
+                new.registered = None
+                new.set("idle")
+            return run(*argv, **kwargs)
+        with mock.patch.object(effects, "run", registers):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+        self.assertEqual(self.state_file()["rebind"], {})
+
     def test_a_wait_whose_esc_went_stops_the_first_copy_s_rebind_so_nothing_moves_its_task_after_the_hold(self):
         c = self.wired(self.restate([]))
         self.reopened(c)
