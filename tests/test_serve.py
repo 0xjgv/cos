@@ -237,7 +237,7 @@ sys.exit(serve.main([]))
     def test_the_orchestrator_starts_its_endpoint_when_its_stamps_cannot_be_removed(self):
         (self.dir / "state").mkdir()
         (self.dir / "state/.sweeps").write_text("not a directory")
-        # The endpoint returns once each of the 7 loops has made its first stamp and printed its failure, so no
+        # The endpoint returns once each of the 6 loops has made its first stamp and printed its failure, so no
         # daemon thread holds stderr while the process exits, which aborts CPython.
         code = """import sys, threading, types
 from cos import serve, teammate
@@ -246,7 +246,7 @@ def counted(name, deadline):
     stamp(name, deadline)
     stamped.release()
 def endpoint(port):
-    for _ in range(7):
+    for _ in range(6):
         stamped.acquire()
     return 0
 app = types.ModuleType("cos.durable.app")
@@ -260,7 +260,7 @@ sys.exit(serve.main([]))
         _, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 1, err)
         self.assertIn("cos serve: endpoint stopped (exit 0)\n", err)
-        self.assertEqual(err.count("cos serve: no stamp for "), 7, err)
+        self.assertEqual(err.count("cos serve: no stamp for "), 6, err)
         self.assertIn(f"cos serve: no stamp removed for canary: [Errno 20] Not a directory: "
                       f"'{self.dir / 'state/.sweeps/canary'}'\n", err)
 
