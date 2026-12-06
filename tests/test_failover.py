@@ -1560,6 +1560,22 @@ class Copy(World):
         (text,) = self.popups[popped:]
         self.assertIn("you chose to copy lead-1 (task t1)", text)
 
+    def test_a_usage_cap_menu_drawn_while_cos_reads_the_decision_gets_no_copy_pop_up(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        new, popped = self.now_on("lead-1"), len(self.popups)
+        self.decide("approve", "copy")
+        real = failover.decided
+
+        def decided(ledger, n):  # a usage-cap menu over its copy dialog once cos read its screen
+            new.dialog = "usage-cap-dialog"
+            return real(ledger, n)
+        with mock.patch.object(failover, "decided", decided):
+            _, out = self.run_main("--auto")
+        self.assertEqual((len(self.popups), self.state_file()["pending"][c.sid]["told"]), (popped, False))
+        self.assertIn("lead-1: waits: the human chose to copy it (ask #41), but its pane no longer shows its copy dialog, "
+                      "so cos pops up no one yet", out)
+
     def test_the_copy_pop_up_names_the_pr_the_ask_named(self):
         self.lead(1)
         self.tasks[0]["fields"]["pr"] = "https://github.com/o/r/pull/7"
@@ -2939,6 +2955,43 @@ class Copy(World):
         self.assertEqual([a for x in self.ledger_calls() for i, a in enumerate(x)
                           if a.startswith("lead_conversation=") and x[i - 1] != "--if"], [f"lead_conversation={second}"])
         self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+
+    def test_the_copy_pop_up_goes_once_its_opening_is_saved_so_the_copy_it_asks_for_takes_the_task_and_pr(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.decide("approve", "copy")
+        real_entry, reads, real_popup, expected = failover.entry, [], failover.popup, []
+
+        def entry(p):  # the pass's first registry read of its process fails
+            reads.append(p["pid"])
+            return {} if len(reads) == 1 else real_entry(p)
+
+        def popup(text):  # what failover.json holds as the human is sent to copy it
+            expected.append(self.state_file()["pending"][c.sid]["expect"])
+            return real_popup(text)
+        with mock.patch.object(failover, "entry", entry), mock.patch.object(failover, "popup", popup):
+            self.run_main("--auto")
+        self.assertEqual(expected, [True], "saved before the pop-up")
+        new.by_hand("Copy to", "Continue")  # the human copies it as the pop-up says
+        second = f"claude-code:{new.sid}"
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual(self.takes(sent), [self.NEW, second])
+
+    def test_a_rebind_takes_nothing_while_its_pending_move_expects_a_copy_and_its_registry_cannot_be_read(self):
+        c = self.wired(self.restate([]))
+        new = self.reopened(c)
+        self.run_main("--auto")  # its copy dialog again: its pending move expects a copy
+        self.assertTrue(self.state_file()["pending"][c.sid]["expect"])
+        self.worker(sid(501))  # rex-agents names the first copy now
+        (Path(self.work) / "sessions" / f"{new.pid}.json").unlink()  # no registry entry of its process reads
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: cos reads no registry entry of its process, "
+                      "so the copy it expects is not known yet", out)
+        self.assertEqual((self.rebound(), list(self.state_file()["rebind"])), ([], [sid(1)]))
 
     def test_a_second_copy_whose_transcript_shows_a_pass_late_takes_the_task_and_pr_once_it_does(self):
         sent = []

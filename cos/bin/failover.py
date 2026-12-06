@@ -684,21 +684,21 @@ def rebind(ledger, t, old, r, say, settling):
     each pass and pinned then, once it is a copy's branch (branch) and not known (r["known"]: there before the move, or
     pinned before). Nothing follows while that registry still names old, and once it names another than the one pinned,
     or a first one that is no copy (a /resume in that process), the rebind stops, with no task write and no PR take,
-    once the human got one pop-up about it. A rebind that expects a copy (r["expect"]: a copy dialog opened with no
-    branch pinned since) waits while that registry names old or r["conv"], or cannot be read, with no take and no drop,
-    and takes the first branch not known it names instead of r["conv"]. A change waits while the transcript does not
-    tell (branch), and while the move is settling (still pending), whose pin decides it. The PR its lead has
-    (effects.lead_pr, recorded on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe
-    with take), only while the task, read afresh just before, has the lead and owner it had at the move, checked by
-    reading the PR's owner back, and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the
-    take makes r["conv"] the owner. Then, once its rex-agents record names r["conv"] too (rex-agents rewrites it when a
-    copy branches the conversation, maybe only later), the task's lead_conversation becomes r["conv"]
-    (identities.remember_worker, as cos start records it), so cos close and cos revive find it. Each step is tried each
-    pass until done, neither waiting on the other. None once done, stopped or its task changed hands (and said), else
-    why it waits."""
+    once the human got one pop-up about it. A rebind that expects a copy (r["expect"], or while its move is settling,
+    settling["expect"]: a copy dialog opened with no branch pinned since) waits while that registry names old or
+    r["conv"], or cannot be read, with no take and no drop, and takes the first branch not known it names instead of
+    r["conv"]. A change waits while the transcript does not tell (branch), and while the move is settling (settling, its
+    pending entry while still pending, else None), whose pin decides it. The PR its lead has (effects.lead_pr, recorded
+    on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the
+    task, read afresh just before, has the lead and owner it had at the move, checked by reading the PR's owner back,
+    and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the take makes r["conv"] the
+    owner. Then, once its rex-agents record names r["conv"] too (rex-agents rewrites it when a copy branches the
+    conversation, maybe only later), the task's lead_conversation becomes r["conv"] (identities.remember_worker, as cos
+    start records it), so cos close and cos revive find it. Each step is tried each pass until done, neither waiting on
+    the other. None once done, stopped or its task changed hands (and said), else why it waits."""
     reg = restart.registry(r["pid"], str(home(r["to"]))) if restart.alive(r["pid"], r["start"]) else None
     seen = f"claude-code:{reg['sessionId']}" if reg else None
-    if r["expect"] and seen in (None, r["conv"]):
+    if (r["expect"] or settling and settling["expect"]) and seen in (None, r["conv"]):
         return (f"Claude Code registers it as {seen}" if seen else "cos reads no registry entry of its process") + \
             ", so the copy it expects is not known yet"
     seen = seen or r["conv"]
@@ -757,10 +757,10 @@ def rebind(ledger, t, old, r, say, settling):
 
 
 def follow(rebinds, pending, save):
-    """Takes each moved lead's rebind a step on and says why one still waits. A rebind is dropped once done, or once
-    its task is gone, closed, or led or owned by another than at its move (read each pass, before any PR take); one
-    still waiting REBIND_S after its move pops up the human once (told), naming its task and what is stale, and is
-    tried on."""
+    """Takes each moved lead's rebind a step on, its pending entry while its move is still pending, and says why one
+    still waits. A rebind is dropped once done, or once its task is gone, closed, or led or owned by another than at its
+    move (read each pass, before any PR take); one still waiting REBIND_S after its move pops up the human once (told),
+    naming its task and what is stale, and is tried on."""
     boards = {}
     for old, r in list(rebinds.items()):
         say = lambda msg, name=r["name"]: print(f"{name}: {msg}")
@@ -779,7 +779,7 @@ def follow(rebinds, pending, save):
                 say(f"its task no longer follows it: {gone}")
                 del rebinds[old]
                 continue
-            why = rebind(ledger, t, f"claude-code:{old}", r, say, old in pending)
+            why = rebind(ledger, t, f"claude-code:{old}", r, say, pending.get(old))
         if not why:
             del rebinds[old]
             continue
@@ -850,8 +850,9 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     pass that finds its copy dialog or its confirmation, and once it closed, its hold, an earlier copy's rebind dropped
     and saved first, so nothing moves its task after it; a copy gets no key, but one pop-up (told) while its copy dialog
     or its confirmation shows and Claude Code registers its process as on it with the conversation asked about (guard),
-    naming its pane, the task and PR its ask named, and the rows the human picks there. One whose session closed while
-    the decision on its ask cannot be read waits for it. One whose pane runs another Claude Code than the one cos pinned
+    that opening saved as expected (expect) first and its pane read again just before, still on either dialog, naming
+    its pane, the task and PR its ask named, and the rows the human picks there. One whose session closed while the
+    decision on its ask cannot be read waits for it. One whose pane runs another Claude Code than the one cos pinned
     there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this
     pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
@@ -944,6 +945,12 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
         why = guard(sid, p)
         if why:
             say(f"waits: the human chose to copy it (ask #{p['n']}), but {why}, so cos pops up no one yet")
+            return None, False
+        p["expect"] = True  # the opening guard verified, saved before the pop-up sends the human to copy it there
+        save()
+        if dialog(p["pane"]) not in ("copy", "confirm"):  # read again: the ledger reads took time
+            say(f"waits: the human chose to copy it (ask #{p['n']}), but its pane no longer shows its copy dialog, so "
+                "cos pops up no one yet")
             return None, False
         p["told"] = popup(f"cos failover: you chose to copy {label(p, p['pr'])} in {Path(p['ledger']).name} to "
                           f"{short(p['to'])} (ask #{p['n']}). cos presses no key for a copy: in its pane "

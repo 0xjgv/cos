@@ -155,6 +155,7 @@ A pop-up to copy that fails is tried again on the next pass, as the failing pass
 The pop-up to copy waits for the copy dialog of the conversation asked about: with a usage-cap menu over that dialog, the pass says its pane shows its usage-cap dialog, pops up no one, and leaves `told` false;
 with another conversation's copy dialog after a `/resume` in that process, the pass says Claude Code registers its process as that conversation, not the one moved, so cos pops up no one yet;
 once the conversation asked about is back on its copy dialog, the human gets one pop-up to copy it.
+A usage-cap menu drawn over its copy dialog while cos reads the human's decision gets no pop-up either, the pass saying its pane no longer shows its copy dialog, and `told` stays false.
 The pop-up names the PR the ask named, though its task names another by the human's decision.
 On a `wait` with its cursor on the Copy row,
 the pass sends Esc alone,
@@ -279,6 +280,8 @@ the pass that moves it takes no PR for that conversation and sets no `lead_conve
 One whose Esc went, after a pass that found the reopened dialog died before reading the first copy's rebind, holds it, and that rebind stops: no `lead_conversation` is set to the first copy, which rex-agents names by then, after the hold.
 So does one whose pass dies right after its Esc closed the session: the next pass stops that rebind before it writes the hold, so the hold is the last ledger write and no `lead_conversation` follows it.
 A second copy the human makes in its pane once its process shows the copy dialog again takes the task and the PR's wakes to its own branch, whose transcript holds the cap record the move was for, in place of the first copy's pin and rebind, and `lead_conversation` is set to that branch alone.
+So does one the human makes on the pop-up to copy it, on their copy decision, though the pass's first registry read of its process failed: `failover.json` expects the copy as that pop-up goes.
+While its pending move expects that second copy, a pass that reads no registry entry for its process, rex-agents naming the first copy by then, sets no `lead_conversation` and keeps the first copy's rebind, saying its task waits as cos reads no registry entry.
 One whose transcript Claude Code writes only after the next read is not moved on that pass: the pass says it runs that conversation, whose transcript does not tell cos yet, and the first copy's rebind stays;
 once the transcript is there, the pass after moves it, and the task and the PR's wakes follow the second copy.
 A copy whose transcript is empty when read is not moved either, the pass saying it runs the copy, whose transcript does not tell cos yet whether it is a copy; once it is written, the pass after moves it, and the task and the PR's wakes follow it.
