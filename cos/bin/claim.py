@@ -402,10 +402,8 @@ def subscribed(conv, statuses, timeout):
     return found
 
 
-def ended(conv, stop):
-    """A clean end of conv hands each wake it holds on: PR.session(live=False) for each PR it is an active subscriber
-    of, all by stop (time.monotonic()): END_S from the hook's start, or cos failover's own budget once it stopped a
-    session by SIGTERM, whose SessionEnd is no clean one."""
+def ended(conv):
+    stop = STARTED + END_S
     left = lambda: max(stop - time.monotonic(), 0.01)
     for key in subscribed(conv, ("active",), left()):
         ingress.send("PR", key, "session", {"conv": conv, "live": False}, timeout=left())
@@ -957,7 +955,7 @@ def main(kind=None):
                 if event == "Stop":
                     stopped(conv, harness["stop"])
                 elif event == "SessionEnd":
-                    ended(conv, STARTED + END_S)
+                    ended(conv)
                 else:
                     resumed(conv, hook.get("cwd") or os.getcwd())
             except (ingress.Error, OSError) as e:
