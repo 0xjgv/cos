@@ -1,0 +1,2 @@
+A new skill, `evidence-gate`, tells an Orca coordinator and an Orca worker how to gate a worker's done on `cos evidence`, with a review by another model family: the coordinator mirrors each Orca Task into a ledger task of its own and runs `cos evidence` on the worker's `worker_done`.
+The installer links every skill the package ships into `${CLAUDE_CONFIG_DIR:-~/.claude}/skills` and `$COS_LEAD_CONFIG`'s, not only `teammates`, with the same rules: a link into a cos install or a dangling one renewed, the user's own directory or link left alone.

@@ -1,0 +1,76 @@
+---
+name: evidence-gate
+description: Gate an Orca worker's "done" on `cos evidence`, with a review by another model family. Use as an Orca coordinator before you accept a worker's PR, or as an Orca worker whose spec names this skill, `LEDGER_DIR` and `LEDGER_AS`.
+---
+
+# Evidence gate
+
+`cos evidence <task>` and `cos verify <task>` read one record, `ledger show --json <task>`, and from it the fields `pr`, `worktree`, `evidence`, `check`, `model` and `harness`. So the coordinator mirrors each gated Orca Task into a ledger task, and the worker proves its head against that task.
+
+The gate is a convention the coordinator follows. Nothing in Orca stops a coordinator that skips `cos evidence`: a `worker_done` with `--outcome succeeded` settles the Task on the worker's word.
+
+## Coordinator
+
+Per gated Task, before you start its worker:
+
+```sh
+export LEDGER_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/cos/orca-<repo>   # a ledger of its own, never a chief's cos-<repo>
+ledger new --as driver <task> "<title>"                                   # no --lead
+ledger set --as driver <task> check="<the repo's one check, e.g. make test>" evidence=.cos/evidence.json model=<resolved model ID, e.g. claude-opus-5-5> harness=<claude|codex>:<model>
+```
+
+`model` is the resolved ID the worker is launched with (`worker-start --model`): the review is judged against its family, the first `-` segment (`claude`, `gpt`, `gemini`). An alias such as `opus` names no family.
+
+Start the worker with `orca orchestration worker-start`. Its spec names this skill (or carries the Worker section below) and the two variables, `LEDGER_DIR=<the path above>` and `LEDGER_AS=<task>`. Then, from its receipt:
+
+```sh
+ledger set --as driver <task> worktree=<the worker's worktree path>
+```
+
+On the worker's `worker_done`, run `cos evidence <task>` yourself.
+
+- Exit 0 lets the work proceed.
+- Any other exit goes back to the worker with the stderr lines: `orca orchestration send --to dispatch:<id> --subject "cos evidence failed" --body "<the lines>"`.
+- Two `unverified:` lines are expected for an Orca worker and are not failures: `unverified: brief check: no Claude Code transcript of <task>'s lead on this machine` and `unverified: rules: <task>'s terms predate the rules list`.
+
+A later Task that must wait for the gate cannot depend on the worker's Task: Orca unblocks dependents as soon as a Task succeeds. Create a companion Task and make the dependents depend on it:
+
+```sh
+orca orchestration task-create --task-title "<task> gate" --spec "cos evidence <task> passes" --deps '["<worker task id>"]'
+# after cos evidence <task>:
+orca orchestration task-update --id <gate task id> --status completed|failed --result "<the cos evidence line>"
+```
+
+The PR does not appear in `cos queue` or the asker. Tell the human the PR URL, its head and the `cos evidence` result, and that the merge is theirs.
+
+The worker's push subscribes its session to the PR's cos wakes. Keep the worker open until the PR merges or closes, or have it run `cos unwatch <PR URL>` before you release it.
+
+After the merge: `ledger set --as driver <task> state=done`.
+
+## Worker
+
+In order, from your worktree:
+
+1. Export the two variables your spec gives: `export LEDGER_DIR=<path> LEDGER_AS=<task>`. Use `command cos` if `cos` is a shell function.
+2. Commit. Keep `.cos/` out of git: `x=$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude; grep -qxF .cos/ "$x" || echo .cos/ >>"$x"`.
+3. Run `cos verify` (it takes minutes: run it in the background, and edit nothing in the worktree while it runs). It runs the task's `check` on your HEAD merged onto the default branch's tip, in a clean worktree, and records the verdict at that head. Push only a head it passed. A commit after it starts needs its own run.
+4. Open the PR, then `ledger set <task> pr=<PR URL>`.
+5. Ask a reviewer of another model family than yours: a teammate named `reviewer` or `reviewer-<x>` (`cos teammates` lists them; the `harness` line of its `PROFILE.md` names its model). Commit first, then from your worktree: `cos teammate ask reviewer "<question>"`. The question carries the PR diff at your head (`git diff <base>...HEAD`, saved to a file and passed as `"$(cat <file>)"`), and the task as first written, word for word, not your own verdict or the evidence, so the reviewer judges the code against what was asked. It asks the reviewer to name each behaviour rule the task does not ask for; for each stored field or state transition whose meaning changed, every writer and what it now does; and for each path that deletes or overwrites data, the inputs that reach it. Fix or answer with evidence each finding of major severity or above. A fix you commit needs another round on the same thread: `cos teammate ask reviewer --thread <id> "<the fix delta>"`. A review you run yourself (`codex exec`, a subagent) does not count.
+6. Write `.cos/evidence.json`:
+
+   ```json
+   {"pr": "<PR URL>", "sha": "<full 40-character PR head>",
+    "criteria": [{"criterion": "<done criterion, as the task words it>", "command": "<command you ran>",
+      "exit_code": 0, "output_tail": "<last lines of its output>", "pass": true}],
+    "review": [{"where": "<file:line>", "why": "<what a reviewer should check there>"}],
+    "consults": [{"teammate": "reviewer", "thread": "<thread id it printed>", "question": "<one line>",
+      "outcome": "<what you changed, or why you declined>"}],
+    "assumptions": ["<choice that affects scope, compatibility or safety>"],
+    "open_risks": ["<what remains unproven>"]}
+   ```
+
+   One `criteria` entry per done criterion, in the task's order; a criterion that is not a test takes the command that shows it, and `pass` says whether the output meets it. `review` names the 1 to 3 places where a wrong line would cost the most. `consults` cites each teammate thread you asked, the reviewer's included. After every push, rerun what the push could change and rewrite the file, so `sha` stays the PR head.
+7. Run `cos evidence <task>` until it exits 0, fixing each line it reports.
+8. Send `worker_done` with `--report-path <worktree>/.cos/evidence.json` and the head SHA in `--subject`. Do not add `--payload`: `worker_done` refuses it beside `--report-path` (`invalid_argument: Use either --payload or structured payload flags, not both.`).
+
+Never merge the PR.
