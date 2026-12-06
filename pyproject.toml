@@ -21,3 +21,10 @@ cos = ["bin/*", "shims/*", "agents/*.md", "agents/harness/*.md", "agents/teammat
 
 [tool.setuptools.dynamic]
 version = {attr = "cos.__version__"}
+
+# `make test` runs ruff (pinned there) on the whole tree; cos/bin must parse under the system python3, 3.9.
+[tool.ruff]
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["F", "S110"]

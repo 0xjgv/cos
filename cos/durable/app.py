@@ -7,7 +7,8 @@ import restate
 from .. import __commit__, __version__
 from ..bin import ingress
 from .owner import owner
-from .poller import branch, poller, pr
+from .objects import pr
+from .poller import branch, poller
 
 REGISTER_S = 60
 

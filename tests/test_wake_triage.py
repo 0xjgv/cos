@@ -68,7 +68,7 @@ RECORDS = [
     *bash("m10", 35, "git push -q", ""),
     wake("W5", 40, f"thread: src/d.py:2 corgea: :orange_circle: **Medium** · Quality — x {URL}#discussion_r44",
          sha="0123456", flags="ci-failed+review-threads"),
-    *bash("m7", 41, f"gh api repos/o/r/pulls/7/comments/44/replies -f body='Declined: x cannot happen'", "{}"),
+    *bash("m7", 41, "gh api repos/o/r/pulls/7/comments/44/replies -f body='Declined: x cannot happen'", "{}"),
     prompt(42, '<reason-message from="m/chief" agent="claude-code" id="P2">\nnew task\n</reason-message>', "peer"),
     *tool("m8", 43, "Write", {"file_path": f"{CWD}/src/e.py", "content": "e"}, "ok"),
     *bash("m9", 44, "git commit -qam e && git push", PUSH),

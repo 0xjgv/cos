@@ -13,6 +13,7 @@ help:
 
 test:
 	$(PYTHON) scripts/reflow.py --check README.md AGENTS.md tests/*.md $(wildcard changes/*.md)
+	uvx ruff@0.17.6 check
 	$(PYTHON) scripts/test.py $(UNITS)
 
 package:

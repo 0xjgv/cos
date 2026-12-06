@@ -48,6 +48,7 @@ and the canary (`cos/canary.py`, the installed `cos check` on the cos repo's mai
 
 - `make test`: every test.
   It is cos's `check` (`cos start --check "make test"`).
+  It runs ruff, pinned in the `Makefile` and fetched by `uvx`, with the rules in `pyproject.toml`: pyflakes (`F`) and silent `except: pass` (`S110`), for Python 3.9.
   It runs `scripts/test.py`, which runs each `tests/*.sh` and each `TestCase` class in `tests/test_*.py` as its own process, one per core (`-j N` sets how many), and prints each failed unit's output at the end.
   A unit gets no variable of the runner's but `PATH`, `LANG`, `LC_ALL` and `TMPDIR` (its `PASSED`), so nothing a chief or lead exports reaches a test, while test discovery and each unit get it alike;
   `HOME` is a temp dir of the unit's own, with `PYTHONUSERBASE` and `UV_CACHE_DIR` still at the runner's, so `restate-sdk` stays in reach;
