@@ -18,7 +18,6 @@ item is answered first; the task's record keeps the item rung, and goes once its
 reads.
 """
 import hashlib
-import json
 import os
 import sys
 from pathlib import Path
@@ -29,7 +28,7 @@ import prstate
 import review_queue
 import revive
 import waiting
-from claim import person, state_root
+from claim import person
 from revive import now
 
 USAGE = "usage: cos watchdog [--auto]"
@@ -144,15 +143,6 @@ def watch(ledger, live, recs, save, auto):
     follow(ledger, board["tasks"], live, recs, save, items, auto)
 
 
-def peek():
-    """The --auto record as it stands, for the read-only print: no lock and no write."""
-    try:
-        recs = json.loads((Path(state_root()) / ".sessions" / RECORD).read_text())
-    except (OSError, ValueError):
-        return {}
-    return recs if isinstance(recs, dict) else {}
-
-
 def main(argv):
     if argv not in ([], ["--auto"]):
         print(USAGE, file=sys.stderr)
@@ -162,7 +152,7 @@ def main(argv):
         print("cos watchdog: rex-agents status --all failed", file=sys.stderr)
         return 1
     if not argv:
-        recs, ledgers = peek(), effects.ledgers()[1]
+        recs, ledgers = revive.peek(RECORD), effects.ledgers()[1]
         for ledger in ledgers:
             watch(ledger, live, recs, lambda: None, False)
         return 0

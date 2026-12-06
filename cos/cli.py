@@ -366,7 +366,9 @@ HELP = (
             "and `cos evidence` requires at the PR head (README's Local check)",
             "`--code-mode` pilots Claude Code's Code Mode on one lead: mode=codemode on the task, kept by "
             "`--recover`; `--recover --code-mode` is refused",
-            "`--recover <lead>` relaunches a lead whose conversation is lost, after rerunning `wt-impl <branch>` from "
+            "`--recover <lead>` relaunches a lead whose conversation is lost (one killed before its first transcript "
+            "included), refused while rex-agents lists a pane of that name, the husk Rex restores included: close "
+            "the one `cos revive --dry-run` names first; it runs after rerunning `wt-impl <branch>` from "
             "the root to refresh its worktree's include files (a failure only warns), as the poteto lead whatever "
             "`profile` field an older task records",
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
@@ -686,8 +688,11 @@ HELP = (
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
          ("asker [--wait]",), (
-            "opened by `cos chief` in Rex on the chief's right, a third of its tab; once it exits, nothing reopens "
-            "it: run it yourself with LEDGER_DIR set: a Claude Code session "
+            "opened by `cos chief` in Rex on the chief's right, a third of its tab, when it starts a chief; once it "
+            "exits, nothing reopens it: run `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> "
+            "COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker` (`env -u CLAUDE_CONFIG_DIR` for a "
+            "null config) in a Rex pane beside the chief, since `cos asker` records the caller's directory and "
+            "CLAUDE_CONFIG_DIR as its account for every later `cos chief`: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
             "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone",
@@ -802,8 +807,11 @@ HELP = (
             "harness to relaunch it on; and one whose rex-agents record runs another model or effort than its "
             "task's, naming its `cos start --recover` line; it closes the last two's husk panes so that relaunch "
             "finds no live worker (README's Model limits)",
-            "exits 1 when any action failed; nothing runs it for you: a lead that died stays down until you or "
-            "the chief run it")),
+            "a lead killed before it wrote a transcript is a lost conversation: `--dry-run` prints the `husk: rex "
+            "--autostart=false block close ...` line for its restored pane; run it, then `cos start --recover <task>` "
+            "from the chief that owns the task, since that refuses a lead rex-agents still lists",
+            "exits 1 when any action failed; no periodic sweep runs it: a PR wake resumes the gone lead it is for "
+            "(README's Revive on demand), and any other lead that died stays down until you or the chief run it")),
         ("restart-stale", "[--dry-run] [--name <worker>] | --auto", "move idle agent sessions onto the installed Claude Code",
          "wL", ("restart-stale [--dry-run] [--name <worker>]", "restart-stale --auto"), (
             "a rex-agents worker on this machine whose Claude Code is older than the version ~/.local/bin/claude links "

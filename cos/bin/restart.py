@@ -29,6 +29,7 @@ leaves a session with a request alone. A restart reloads the Claude Code binary,
 hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
 terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
 terms anew."""
+import fcntl
 import json
 import os
 import re
@@ -576,33 +577,41 @@ def reopen_chief(s, text, stuck, to=None):
     default = not config or Path(config) == Path.home() / ".claude"
     line = revive.chief_line(s["ledger"], rec if isinstance(rec, dict) else {}, sid, text, "" if default else config)
 
-    def check():  # a suspended chief has another program in front of it, which a key would reach instead
-        if foreground(pane) != pid:
-            return f"its pane's foreground is not its Claude Code (pid {pid})"
-        return ready(pane, pid, config)
-    ok, why, _ = type_command(pane, pid, "/exit", check)
-    if not ok:
-        return False, why, False
+    # Two restart passes can reach one ledger, linked into another state root: two reopens at once would type each
+    # one's line into the Claude Code the other's started, so the second waits for its next pass.
+    with open(Path(s["ledger"]) / "chief.reopen.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False, "another pass is reopening it", False
 
-    def down(why, by_hand=True):
-        popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
-        return False, why, True
-    if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-        return down(f"it has not exited after {EXIT_S} s", by_hand=False)
-    if not until(lambda: effects.husk(pane), EXIT_S):
-        return down("its pane shows no shell to reopen it in")
-    rex_send(pane, line)
-    rex_key(pane, "enter")
+        def check():  # a suspended chief has another program in front of it, which a key would reach instead
+            if foreground(pane) != pid:
+                return f"its pane's foreground is not its Claude Code (pid {pid})"
+            return ready(pane, pid, config)
+        ok, why, _ = type_command(pane, pid, "/exit", check)
+        if not ok:
+            return False, why, False
 
-    def back():  # its registry, once a Claude Code in its pane runs its conversation
-        fg = foreground(pane)
-        reg = registry(fg, config) if fg else None
-        return reg if reg and reg["sessionId"] == sid else None
-    reg = until(back, START_S)
-    if not reg:
-        return down(f"cos chief did not bring it back in {START_S} s")
-    version = reg.get("version")
-    return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
+        def down(why, by_hand=True):
+            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+            return False, why, True
+        if not until(lambda: not alive(pid, s["start"]), EXIT_S):
+            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+        if not until(lambda: effects.husk(pane), EXIT_S):
+            return down("its pane shows no shell to reopen it in")
+        rex_send(pane, line)
+        rex_key(pane, "enter")
+
+        def back():  # its registry, once a Claude Code in its pane runs its conversation
+            fg = foreground(pane)
+            reg = registry(fg, config) if fg else None
+            return reg if reg and reg["sessionId"] == sid else None
+        reg = until(back, START_S)
+        if not reg:
+            return down(f"cos chief did not bring it back in {START_S} s")
+        version = reg.get("version")
+        return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
 
 def alive(pid, start):

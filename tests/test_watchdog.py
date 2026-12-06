@@ -394,6 +394,22 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT] * 3), "answered: not filed or rung again")
 
+    def test_a_ring_is_unreachable_only_when_each_chief_conversation_is(self):
+        native = "c41ef000-2222-4333-8444-555555555555"  # a Claude Code chief in this process too, read first
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
+                                                                                  "sessionId": native}))
+        (self.tmp / "who-fails").write_text(native + "\n")
+        (self.tmp / "queued").write_text(CHIEF_AT + "\n")
+        wake = self.missed()
+        self.assertIn("its chief unknown, tried again next pass", self.tick())
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(wake), "open")], [CHIEF_AT]))
+        self.assertNotIn("told", self.record().get("cos-x/a", {}), "one unknown, the other queued: rung again")
+        (self.tmp / "queued").unlink()
+        self.assertIn("told its chief", self.tick(MIN))
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT, CHIEF_AT]))
+        self.assertEqual(self.record()["cos-x/a"], {"told": self.orphan(wake)})
+
     def test_the_pr_pass_needs_only_the_ingress(self):
         # Every machine but the orchestrator: no admin API (COS_RESTATE_ADMIN is a closed port here), only the ingress.
         missed = "b" * 40 + "/conflict/"

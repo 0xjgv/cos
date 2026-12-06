@@ -216,7 +216,9 @@ It runs in the chief's directory, which Claude Code already trusts (in a folder 
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 When `claude` fails to start, `cos asker` puts back the record it replaced, so a reopen keeps the account recorded there.
 A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
-Once its process is gone, a pane you closed included, nothing reopens the asker: run `LEDGER_DIR=<ledger> cos asker` in a Rex pane beside the chief (see Revive on demand).
+Once its process is gone, a pane you closed included, nothing reopens the asker while the chief runs: `cos chief` opens it only when it starts a chief.
+Start it by hand as `cos chief` would, in a Rex pane beside the chief: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `asker.json`'s `config` is null (the default account).
+Run any other way, `cos asker` records the caller's directory and `CLAUDE_CONFIG_DIR` in `asker.json` as its account, which every later `cos chief` reuses, and reads the queue under the caller's state root.
 Stale sessions does not move the asker: it stays on its Claude Code version and account until it exits, and `cos chief` opens the next one on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
@@ -993,14 +995,19 @@ A lead's first build is cold, and its `target/` holds its builds, often several 
 `cos close` stops with `worktree <path> has uncommitted changes` when `git status --porcelain` reports a change, as it does for build files in a `target/` the repo does not ignore.
 
 `cos board` counts a lead live while a rex-agents pane of the conversation its task records as `owner` is open in any Rex session (`rex-agents status --all`), so the board reads the same from any shell.
-A gone lead stays gone until there is work for it (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.
+A gone lead stays gone until a PR wake brings it back (see Revive on demand), or the chief runs `cos revive` or `cos start --recover`.
 
 **Revive on demand.** A dead session comes back only when someone brings it back or there is work for it, never after a clean exit, and never as a lead whose PR is merged or closed.
-A lead with an open PR comes back on its PR's next WAKE (`deliver`'s resume).
-Nothing else comes back by itself: a dead lead, chief or asker stays down until you or the chief run the command for it.
-A lead whose task is active, in review or blocked: `cos revive` (its ledger's `LEDGER_DIR`, or `--all`), or `cos start --recover <task>` once its conversation is lost or it died before it wrote a transcript, since `rex-agents resume` reopens such a conversation and claude exits at once.
-A chief: `cos chief` in its repo, in a Rex pane, which resumes the last chief's conversation on the account `chief.json` records and opens the asker beside it.
-An asker: `LEDGER_DIR=<ledger> cos asker` in a pane beside its chief.
+No periodic sweep reopens dead sessions: nothing scans for a dead lead, chief or asker and brings it back on a timer.
+A PR wake is the one event that resumes a session by itself (`deliver`'s resume): it brings back the gone lead of a ledger task whose PR it is for, and a Claude Code subscriber with no rex-agents record whose transcript and directory exist on the machine.
+Anything else stays down until you or the chief run the command for it.
+A lead whose task is active, in review or blocked: `cos revive` (its ledger's `LEDGER_DIR`, or `--all`), or `cos start --recover <task>` once its conversation is lost.
+A lead killed before it wrote a transcript is a lost conversation too, since `rex-agents resume` reopens it and claude exits at once.
+When Rex restored its pane after a restart, that pane is a husk, a bare shell with no agent status records still labelled with the lead, and `cos start --recover` refuses a lead rex-agents still lists.
+So first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
+Run that line, then `LEDGER_DIR=<ledger> cos start --recover <task>` from the chief that owns the task.
+A chief: `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane, which resumes the last chief's conversation on the account `chief.json` records and opens the asker beside it; plain `cos chief` in the repo does the same for the repo's default ledger.
+An asker: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `asker.json`'s `config` is null (the default account), in a Rex pane beside its chief (see The asker).
 `cos start` sets a new task `active` once its launch succeeded, so `cos revive` brings back a lead killed before its own first `ledger set` too.
 Every resume path,
 `deliver`,
@@ -1085,6 +1092,7 @@ It counts once a Claude Code process in that pane runs the same conversation, on
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
 A chief in no Rex pane is left alone, and one from cos 0.9.0 (`chief.lock`, no `chief.json`) is not found.
+A chief is reopened only while its ledger's `chief.reopen.lock` is held, so when a ledger linked into two state roots has two restart passes, the one that finds it reopening types nothing and leaves it to its next pass.
 Each try is written to `<state root>/.sessions/restarts.json` before any key is typed; a pass that typed no key (the session busy again, its prompt holding a human's draft) takes the try back.
 A session gets at most 3 tries per installed version, 10 minutes apart on any version, then the pass names it each minute for a restart by hand; its record, with its tries and what was reported for each version, stays while the session is seen, current or not, and goes once it has been unseen a day.
 A Reason message that lands in the second or so while a session re-execs can be lost: one of eleven in testing stayed `accepted` and never reached the session.

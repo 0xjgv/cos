@@ -58,6 +58,7 @@ a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt g
 a suspended chief with another Claude Code in front of it in its pane gets no key, though its registry says idle and a prompt shows;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;
 a chief whose status stays shell 3600 s waits and alerts nobody, since the hung-shell notice is a worker's;
+a chief another restart pass is reopening (its ledger's `chief.reopen.lock` held, as a pass under another state root the ledger is linked into holds it) gets no key and no pop-up, and is reopened on the next pass;
 a chief in no Rex pane is left alone.
 The alert: a stale worker cos cannot restart is reported in one line that names it, its conversation, both versions, its ledger and why, to the chief of the task it leads, once per kind, and again on a new installed version;
 a long shell is told once per installed version across 2.1.334 and 2.1.335 flipping back and forth;
