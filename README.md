@@ -42,7 +42,7 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
 Either does nothing when that version is already installed.
 Every install then runs `cos install-launchd --refresh`: it stops this install's old heartbeat loops and retired commands (such as an old `cos teammate serve`),
-removes launchd jobs that run this cos but that it no longer ships (the distill, durable, doctor, teammate host and heartbeat jobs),
+removes launchd jobs that run this cos but that it no longer ships (the distill, durable, teammate host and heartbeat jobs; a LaunchDaemon only once an admin runs the commands it prints),
 and,
 when a job here runs this cos,
 installs this machine's jobs with their own `PATH` and `REX_SERVER` and restate-server state dir.
