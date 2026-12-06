@@ -16,11 +16,11 @@ is still empty,
 and then that process is its pane's foreground,
 still the one found,
 and registered idle with the conversation cos found,
-and once `ps` says it ended marks its conversation and tells its PRs it went offline as a clean exit's hook does,
-so `cos revive --auto` leaves it to the move and a wake it holds goes on at once,
-unless Claude Code registers that conversation again by then (a resume elsewhere),
-which keeps those wakes;
-the stop is saved in `failover.json` before the signal, so a `ps` that cannot be read leaves it to later passes, which read `ps` again for it whether or not they still find the session, and one still running then pops the human up once;
+and once its end shows within 30 s as an `/exit`'s did (its registry entry gone, its pane on its shell or closed by Rex, or `ps` reading its pid gone) marks its conversation as a clean exit's hook does,
+so `cos revive --auto` leaves it to the move,
+and tells its PRs it went offline only once its own registry entry or `ps` showed it ended and no running process has that conversation (one `ps` cannot read counts as running),
+so a wake it holds goes on at once;
+a `ps` that cannot be read says nothing, and with nothing showing its end the human gets one pop-up, nothing moves and its cap stays recorded;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,
@@ -28,6 +28,7 @@ under its ledger's `chief.reopen.lock`,
 so failover types nothing into any pane,
 and its pane is read only in that session,
 from a live process `chief.json` records on its new account,
+registered there with its conversation,
 while that process is its pane's foreground.
 Each line `restart.type_command` types (`cos restart-stale`'s `/exit` and `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it,
 its cursor on "Add funds" or a numbered option row with no cursor drawn say,
@@ -129,9 +130,8 @@ A lead that continues as a new conversation stays pending until Claude Code regi
 its task follows the conversation its copy continued in, the first the pinned process registers past the one moved, read each pass and pinned then, whenever that differs from the one moved or the rex-agents record's;
 a conversation other than the one moved counts only as a copy's branch,
 the first one too: its transcript,
-the one in its process's own project directory (named after its registry's cwd),
-else the only one of that name in any project directory under the new account,
-two and none its own keeping it pending,
+the one file of that name in any project directory under the new account,
+two or more keeping it pending,
 holds the move's cap record (a record with the cap's uuid that reads as a cap, not a line that quotes it),
 and never one with a transcript there before the move or one pinned before,
 so a `/resume` of another task's conversation or of an earlier copy takes nothing,
@@ -167,8 +167,14 @@ Known limits, in README's Account failover, each its trigger and what the human 
 the usage cap's Esc rests on Claude Code's bundle, not a live run, so a dialog whose Esc another live prompt takes first stays, and a stale frame of it gives a live prompt the Esc, which cancels what Esc cancels there (an automatic continue, say);
 a copy made entirely within the `account=` write, after an earlier copy's branch was pinned, is not followed by its task or PR;
 a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
-a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account, in the Rex session its launch named, or whose launch reply Rex lost, has no pane cos reads and stays pending until its day's pop-up;
+a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account,
+in the Rex session its launch named,
+whose process Claude Code there never registers with its conversation,
+or whose launch reply Rex lost,
+has no pane cos reads and stays pending until its day's pop-up;
 a chief the human brings up by hand after Rex refused its `rex new` is not adopted, its copy dialog gets no ask, and it stays pending until its day's pop-up;
 an ask whose committed reply was lost, retried once its task names another PR, names the first PR while the human's copy pop-up names the later one;
 a copy of a session whose cap record has no uuid, or one that is no string, is never confirmed and stays pending until its day's pop-up;
-and two moves of one session on cap records with no uuid share one `failover:` line.
+two moves of one session on cap records with no uuid share one `failover:` line;
+text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
+and a dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of their `/exit` or reopen line, as on main.

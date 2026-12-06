@@ -157,7 +157,8 @@ session to read it in, so its copy dialog gets no ask. An ask whose ledger ask c
 retried once its task names another PR: the ledger hands back the first ask, naming the first PR, and the human's copy
 pop-up names the later one. A cap record with no uuid, or one that is no string: a copy of its session is never
 confirmed as one, so it stays pending until PENDING_S; and two moves of one session on cap records with no uuid share
-one failover: line key, so the second line is never said.
+one failover: line key, so the second line is never said. Text typed into a capped session's prompt between cos's last
+read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
