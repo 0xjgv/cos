@@ -2,18 +2,7 @@
 set -u
 
 die() { echo "cos-evidence: $*" >&2; exit 1; }
-# --strict, as cos merge-verified runs it: the independent review passes on a reviewer's answer alone, never a waiver,
-# and only at the head and PR it judged (want, want_pr): GitHub's head or the task's PR another fails first, and
-# evidence whose sha is not that whole head fails. A review at an earlier head is judged against the base commit it
-# names (want_base, the tip the merger fetched), not GitHub's baseRefOid.
-usage="usage: cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>"
-strict= want= want_pr= want_base=
-if [[ ${1-} == --strict ]]; then
-  [[ $# -eq 5 && $2 =~ ^[0-9a-f]{40}$ && $4 =~ ^[0-9a-f]{40}$ ]] || die "$usage"
-  strict=1 want=$2 want_pr=$3 want_base=$4
-  shift 4
-fi
-[[ $# -eq 1 && $1 != -* ]] || die "$usage"
+[[ $# -eq 1 && $1 != -* ]] || die "usage: cos evidence <task>"
 id=$1
 t=$(ledger show --json "$id" 2>/dev/null) &&
   jq -e --arg t "$id" '.id == $t and .state != "done" and .state != "dropped"' <<<"$t" >/dev/null 2>&1 ||
@@ -21,7 +10,6 @@ t=$(ledger show --json "$id" 2>/dev/null) &&
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 pr=$(field .fields.pr) wt=$(field .fields.worktree) ev=$(field .fields.evidence)
 [[ -n $pr && -n $wt && -n $ev ]] || die "$id: needs fields pr, worktree and evidence"
-[[ -z $strict || $pr == "$want_pr" ]] || die "$id: pr: the task's is $pr, not $want_pr"
 [[ $ev == /* ]] || ev="$wt/$ev"
 
 [[ -f $ev ]] || die "$id: no evidence file $ev"
@@ -41,17 +29,11 @@ gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOi
   -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
   die "$id: gh pr view $pr failed"
 read -r head url base <<<"$gh"
-[[ -z $strict || $head == "$want" ]] || die "$id: head: GitHub reads $head, not $want"
-[[ -z $strict ]] || base=$want_base
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
 bad=0
-if [[ -n $strict && -n $sha && $sha != "$head" && $head == "$sha"* ]]; then
-  # The lead's terms name the full SHA; a short one, of any length, is no stale file to wait on, so cos
-  # merge-verified lapses on it.
-  problem "sha: evidence at $sha, not at the whole PR head $head, which --strict takes alone"
-elif [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
+if [[ ${#sha} -lt 7 || $head != "$sha"* ]]; then
   problem "stale: evidence at $sha, PR head $head"
 fi
 while IFS= read -r line; do
@@ -157,18 +139,12 @@ family=$(fam "$(field .fields.model)")
 # A model that names no family, as an alias (opus) does, leaves the harness's: agy's only when it runs a gemini model.
 [[ -n $family ]] || case $(field .fields.harness) in claude:*) family=claude ;; codex:*) family=gpt ;;
   agy:gemini | agy:gemini-* | agy:gemini:*) family=gemini ;; esac
-covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit (covers.py: merges of the PR's base
-  # alone since, the head landing on its base commit as git's merge of that commit with it), 1 when it does not, 2
-  # when git failed or the head's merge with its base conflicts, printing covers.py's stderr line
-  # In the worktree's repo, or, when cos merge-verified runs this, in its own (COS_VERIFY_REPO: what it fetched from
-  # GitHub alone).
+covers() {  # covers <commit>: 0 when the PR head keeps the review at that commit (covers.py, in the worktree's repo:
+  # merges of the PR's base alone since, the head landing on its base commit as git's merge of that commit with it), 1
+  # when it does not, 2 when git failed or the head's merge with its base conflicts, printing covers.py's stderr line
   [[ $1 == "$head" ]] && return
   [[ $1 =~ ^[0-9a-f]{40,64}$ ]] || return 1
-  if [[ -n ${COS_VERIFY_REPO-} ]]; then
-    (export GIT_DIR=$COS_VERIFY_REPO && python3 "$coverspy" "$1" "$head" --base "$base" 2>&1 >/dev/null)
-  else
-    (cd "$wt" && python3 "$coverspy" "$1" "$head" --base "$base" 2>&1 >/dev/null)
-  fi
+  (cd "$wt" && python3 "$coverspy" "$1" "$head" --base "$base" 2>&1 >/dev/null)
 }
 coverspy="$(dirname "$(realpath "$0")")/covers.py"
 waived=$(field '.fields.review_waived | strings | gsub("^\\s+|\\s+$"; "") | gsub("\\s+"; " ")') waiver=
@@ -210,12 +186,10 @@ while IFS=$'\x1f' read -r name thread outcome; do
   done <<<"$answers"
 done < <(jq -r 'def line: tostring | gsub("\\s+"; " ");
   (.consults // [])[] | "\(.teammate | line)\u001f\(.thread | line)\u001f\(.outcome | line)"' <<<"$doc" 2>/dev/null)
-if [[ -z $independent && ( -z $waiver || -n $strict ) ]]; then
-  # A git failure is no verdict on the review: cos merge-verified waits on this line rather than lapsing.
+if [[ -z $independent && -z $waiver ]]; then
+  # A git failure is no verdict on the review.
   if [[ -n $unjudged ]]; then
     problem "independent review: could not judge the answer at $unjudged"
-  elif [[ -n $waiver ]]; then
-    problem "independent review: none at ${head:0:7}, and --strict takes no waiver ($waiver)"
   elif [[ -z $family ]]; then
     problem "independent review: $id's model and harness name no family (claude, gpt or gemini) to tell another by;" \
       "the chief sets review_waived=<reason>"

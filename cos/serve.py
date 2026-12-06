@@ -63,8 +63,8 @@ def machine():
 
 
 def supervised(key, env=os.environ):
-    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover, auto_promises or
-    auto_merge, and why: COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
+    """Whether `cos serve` with env runs auto_revive, auto_restart, auto_watchdog, auto_failover or auto_promises, and
+    why: COS_AUTO_<KEY> at 1 or 0, else machine.json's on or off, else on."""
     name = "COS_" + key.upper()
     if env.get(name) in ("0", "1"):
         return env[name] == "1", f"{name}={env[name]}"
@@ -108,9 +108,9 @@ def main(args):
     except BlockingIOError:
         print(f"cos serve: another cos serve holds {path}", file=sys.stderr)
         return 1
-    # Stamps no loop here renews: the canary's, a loop older cos serves ran on the orchestrator, and on a machine that
-    # was the orchestrator, the merger's. One it cannot remove costs a line, not the start.
-    for name in ("canary", *(["merge-verified"] if args else [])):
+    # Stamps no loop here renews, from loops older cos serves ran on the orchestrator. One it cannot remove costs a
+    # line, not the start.
+    for name in ("canary", "merge-verified"):
         try:
             (profiles.state_root() / ".sweeps" / name).unlink(missing_ok=True)
         except OSError as e:
@@ -128,8 +128,6 @@ def main(args):
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
     if args:
         threading.Event().wait()
-    # Orchestrator only: `cos machine --write --auto-merge off` stops it.
-    keep("merge-verified", lambda: supervise("auto_merge", "merge-verified", "--auto"))
     from .durable.app import serve
     # In the main thread, where uvicorn handles SIGTERM: in-flight invocations wind down before the process exits.
     print(f"cos serve: endpoint stopped (exit {serve(ingress.PORT)})", file=sys.stderr, flush=True)

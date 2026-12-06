@@ -1,8 +1,7 @@
 `tests/test_serve.py`: `cos serve` (`cos/serve.py`) against a stub `reason-network` and a temp state root: `--host-only` listening as `teammates` and `cos-actions` and running `cos doctor --alert` after its first wait (its pop-up sent) and none while the listeners start while it keeps running,
-and removes the stamps no loop there renews: the canary's,
-from an older `cos serve`,
-and `cos merge-verified`'s,
-from an orchestrator past,
+and removes the stamps no loop there renews,
+the canary's and `cos merge-verified`'s,
+from loops older `cos serve`s ran on the orchestrator,
 its supervised loops reading a stub `rex-agents`;
 `cos revive --auto` and `cos restart-stale --auto` running each tick by default, and `off` for either in `machine.json` stopping it at its next tick while the other runs and the process stays up;
 `cos watchdog --auto` running each tick and stopped by `machine.json`'s `auto_watchdog` `off` at its next tick while revive runs on;
@@ -18,8 +17,8 @@ the doctor,
 `cos revive --auto`,
 `cos watchdog --auto`,
 `cos failover --auto`,
-`cos promises --auto` and `cos merge-verified --auto` (`COS_AUTO_RESTART=0`),
-removing the canary's stamp from an older `cos serve`,
+and `cos promises --auto` (`COS_AUTO_RESTART=0`),
+removing the canary's and `cos merge-verified`'s stamps,
 and exiting 1 when the endpoint returns;
 the orchestrator with `.sweeps` a regular file still starting its endpoint, with one line for the stamp it cannot remove;
 one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off, stamping `.sweeps/restart-stale` with its 900 s deadline and `serve.uptime()`, and one of `doctor` stamping `.sweeps/doctor` with 2700;

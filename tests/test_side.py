@@ -248,20 +248,19 @@ class Render(unittest.TestCase):
 
     def queued(self):
         """Every ledger's queue items: this ledger's ask (5m), prompt and ask of unknown age, another ledger's ask
-        (5h), ready PR (2d), held one and one merging when verified, and a cos watch PR (4h)."""
+        (5h), ready PR (2d), held one, and a cos watch PR (4h)."""
         return [self.item(1, age="5m", age_s=300), self.item(2, kind="prompt", age="3d", age_s=3 * 86400),
                 self.item(85, ledger="cos-dx-go", age="5h", age_s=5 * 3600, ask="Deploy tonight? It is late"),
                 self.item(718, kind="ready", ledger="cos-corgea", age="2d", age_s=2 * 86400,
                           ask="merge #718 Harness fixes (review APPROVED, checks SUCCESS)"),
                 self.item(9, kind="ready", ledger="cos-corgea", held=True, age="9d", age_s=9 * 86400),
-                self.item(10, kind="ready", ledger="cos-corgea", merging="waits on CI", age="8d", age_s=8 * 86400),
                 self.item(214, kind="ready", ledger="watch", age="4h", age_s=4 * 3600,
                           ask="merge #214 add the cli (review NONE, checks SUCCESS)"),
                 self.item(3, age="-", age_s=None)]
 
     def test_the_waiting_decisions_list_every_ledgers_oldest_first_and_mark_the_late(self):
         waiting = side.decisions(self.queued())
-        # Decisions only (asks, ready PRs neither held nor merging when verified), every ledger's and cos watch's, oldest first, unknown age last.
+        # Decisions only (asks, ready PRs not held), every ledger's and cos watch's, oldest first, unknown age last.
         self.assertEqual([i["id"] for i in waiting], ["cos-corgea:ready:#718", "cos-dx-go:ask:#85", "watch:ready:#214",
                                                       "cos-x:ask:#1", "cos-x:ask:#3"])
         lines, late = side.waiting_rows(waiting, 80, 20)
@@ -312,8 +311,6 @@ class Render(unittest.TestCase):
                         (self.item(1, kind="ready", task="g", pr=PR + "184"), "Next: a then y → merge #184"),
                         (self.item(1, kind="ready", task="g", pr=PR + "184", held=True),
                          "Next: nothing to press: #184 is held until its lead pushes again"),
-                        (self.item(1, kind="ready", task="g", pr=PR + "184", merging="waits on CI"),
-                         "Next: nothing to press: cos merges #184 when verified; r sends it back"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "Next: answer it in its pane: rex block focus -s session:s -b block:b"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"),
@@ -469,7 +466,6 @@ class Render(unittest.TestCase):
                         (self.item(1, options=[]), "a approve · r reject · n note · s skip · ? keys"),
                         (ready, "a merge · r send back · s skip · ? keys"),
                         (dict(ready, held=True), "r send back · s skip · ? keys"),
-                        (dict(ready, merging="waits on CI"), "r send back · s skip · ? keys"),
                         (self.item(1, kind="prompt", task="p", session="session:s", block="block:b"),
                          "answer in its pane · s skip · ? keys"),
                         (self.item(1, kind="stalled", task="s", pr=PR + "7"), "n note · r reject · s skip · ? keys")):

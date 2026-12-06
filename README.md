@@ -122,7 +122,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
-| `cos evidence [--strict <head> <PR URL> <base>] <task>` | Checks a lead's evidence file against its PR head |
+| `cos evidence <task>` | Checks a lead's evidence file against its PR head |
 | `cos audit <task> <skill>...` | Which of the named skills a lead ran, from its transcripts here |
 | `cos profile [--harness <spec>]` | Opens an interactive session as the poteto lead, here |
 | `cos teammate new\|ask\|tidy\|host` | Creates a teammate, asks it one question now, tidies its memory, or answers other machines' questions ([Teammates](#teammates)) |
@@ -274,14 +274,14 @@ Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (m
 
 Its prompt (`cos/agents/asker.md`) is a loop.
 It runs `cos asker --wait` in the background and ends its turn, so it spends no model turn while nothing waits.
-`cos asker --wait` blocks until the ledger holds a decision for you that this conversation has not asked: an ask to the human, or a ready PR neither held nor merging when verified (below), ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone).
+`cos asker --wait` blocks until the ledger holds a decision for you that this conversation has not asked: an ask to the human, or a ready PR not held (below), ranked as `cos queue` ranks them and read without Rex (with restate-server down, the asks alone).
 It prints that one question and exits; the asker asks it exactly as printed, and runs the wait again once the dialog closes.
 The wait stats the ledger's `events.jsonl` every 2 s and reads the queue again when it changed, and restate-server once a minute for a PR turned ready, so a new ask comes within seconds and a ready PR within a minute.
 One dialog at a time, with no timeout: it stays open until you answer it, and the chief works on meanwhile, since the open dialog holds the asker's turn, not the chief's.
 The chief cannot call `AskUserQuestion` (`cos chief` launches Claude Code with `--disallowedTools=AskUserQuestion`): it files each decision for you with `ledger ask --to human`, and your answer reaches it as a message from `cos decide`, as any answer does.
 
 An ask shows its whole text and its options as filed, the pick of whoever filed it first and labelled `(Recommended)`, the rest of an option's text as its description; one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
-A ready PR offers `Merge #<n> @<sha7>`, `Merge when verified @<sha7>` (its repo on the merge list, below) and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
+A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
 When the brief check at the PR's head marks rules UNASKED,
 which no line of the ticket asks for (Rules list, under [Leads](#leads)),
 the text names them before the PR,
@@ -300,7 +300,7 @@ a lead started before the rules list has terms that ask for none, and its questi
 Each question's text ends with its queue id, `[cos <id>]`, since the dialog's header holds 12 characters.
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
-each answer to a ready PR (a merge, a Merge when verified or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
+each answer to a ready PR (a merge or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
 shows another base or head than the question (a PR retargeted before Restate read it);
@@ -311,168 +311,13 @@ so it comes back only as another question,
 a ready PR at its next head,
 a decision that left the queue and came back (a PR the chief held, then released),
 or in a new asker.
-Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue or is no longer one the asker asks (merging when verified, say).
+Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue or is no longer one the asker asks (one the chief held since, say).
 The side pane decides these too, whether or not the asker runs ([The side pane](#the-side-pane)).
 
-Merge when verified approves a PR once,
-at the head the question shows,
-and merges nothing then: a standing approval,
-which `ledger decide --standing` records as yours alone,
-as it records every decision ([Only the human decides](#only-the-human-decides)),
-with that PR's URL (`--pr`),
-its base branch (`--base`) and its whole head (`--sha`, 40 hex digits, never a ref that moves such as `HEAD`).
-The question's text shows all three, `<PR URL> into <base> at <head>.`, and the asker's hook records your answer only while each is still the PR's: a base retargeted or a head pushed since the question was shown records nothing.
-`cos decide --standing <id>@<sha>...`, or `--sha <sha>` with one id, gives one too, naming the whole head you saw, 40 hex digits: it refuses without one or with a prefix, and records nothing when the PR's head is another now.
-So does the Merge when verified button of `cos queue --serve`, whose confirm names the URL, base and whole head the page shows, and which records nothing unless each is still the PR's.
-A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`: `ledger set` and `ledger decide` refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say),
-and nothing offers,
-judges or merges a PR by any other,
-so the repo the merge list admits is the one every GitHub read and the merge name.
-Only a PR whose repo is on the merge list takes one: `merge_repos` in the `machine.json` beside the ledger, `<owner>/<repo>` names joined by commas, which `cos machine --write --merge-repos <owner>/<repo>,...` writes and `off` empties.
-That is the `machine.json` of the state root the ledger is found under: a ledger linked into it from elsewhere takes the root's list, never the one beside its target.
-The list is empty until you write it, and it never admits a Corgea repo (owner or name `corgea`, in any case, as `Corgea/fusion` or `<you>/corgea`): a write that names one is refused with one line and writes nothing.
-Only you add a repo to it: a write that adds one passes the same human check as a decision and, inside an agent, is refused with one line and writes nothing, while anyone may remove one or write `off`.
-Off the list the question and `cos queue --serve` offer no Merge when verified,
-`cos decide` points an after= PR at no `--standing`,
-`ledger decide --standing` refuses with `not_listed`,
-and a live approval whose repo leaves the list stops merging: `cos queue`,
-`cos board` and `cos merge-verified` pass it by,
-and the merger reads the list again right before it merges.
-Removing a repo from the merge list pauses its approvals, and adding it back resumes them, each still re-verified at its head.
-While it lives `cos queue` lists the PR last, as `merging when verified: waits on <why>`, what `cos merge-verified` last noted it waits on at the PR's head, or `merging when verified: not judged at <sha7> yet`, and `cos board` shows the same as the task's next.
-Nothing asks you about it again: it takes no approve, from `cos decide`, `cos queue --next`, `cos side` or `cos queue --serve`, and the asker never asks it.
-A reject of yours of the PR, from its ready row or its stalled one, ends it, and one of another of the task's items, or of another PR, does not: a decision is keyed by its PR's URL as GitHub matches it, the owner and repo in any case.
-Its merge ends it too, so the task's next PR is yours to decide.
-To withdraw it meanwhile, have the chief send the PR back as it sends back any ready PR (`ledger set <lead> held=<its head sha>`): held= at the head Restate last read lapses it.
-A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers `Merge when verified @<sha7>` (on the merge list) and `Hold`, but no merge now; `cos decide` takes no other approve of it.
-`cos queue`, the asker's question and `cos merge-verified` take that hold from one reading of after=.
-Off the merge list it offers no merge at all, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it.
-`cos merge-verified --auto`,
-which `cos serve` runs each minute on the orchestrator unless `cos machine --write --auto-merge off`,
-merges the PR later at its head H' as Restate last read it,
-once it is verified there: the PR ready and MERGEABLE,
-the after= task's PR merged (an after= that names no task waits, saying so),
-`cos verify`'s record at H' passing,
-of the task's check field,
-`cos evidence --strict <H'> <PR URL> <B>` passing,
-judged by its exit alone,
-on the read right before the merge (or beside another wait, so its lapse wins),
-which judges exactly that head and PR (GitHub's head or the task's PR another fails first, and the merger waits),
-takes a reviewer's answer (its independent review) at H' or at an earlier head H' keeps against B,
-the base tip the merger fetched,
-never the chief's `review_waived`,
-so a waiver lapses the approval and you merge it yourself,
-and H' keeping the approval at the approved head H.
-H' keeps it when H is in H', each commit on H''s first-parent line back to H is a merge of two parents whose second is in the base B, and what H' lands on B is git's merge of H with B and nothing more.
-B is the tip of the PR's base branch as fetched from GitHub.
-What H' lands is its own tree when H' holds B, else `git merge-tree --write-tree`'s merge of H' with B; one that conflicts waits, since nothing lands until the lead merges the base.
-So the merges since H are judged by what they land together, never one at a time: a base change the PR merged that a later base commit reverted lands nothing of its own.
-A `merge` attribute committed in H,
-B or what lands (a `.gitattributes` merge driver, `merge` set, or unset as the `binary` macro unsets it) on a path H or H' does not hold as B does voids,
-`<path>: a committed merge attribute changes git's merge; merge it yourself`: GitHub's merge reads it,
-and this judgment reads no attribute.
-What lands holds each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it, its blob and its mode, with no path more or fewer.
-Its root tree is that of git's merge with each path git conflicts on as what lands holds it, so a tree that holds more or less than any file shows, an empty directory say, voids too.
-Each path merge-tree reports conflicted is a text file (no NUL byte) of one regular mode (100644 or 100755) in H and B's one merge-base,
-H,
-B and what lands,
-and what lands holds both sides' line edits from that merge-base,
-applied together (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned).
-Those edits may not overlap: both changing one base line, or both inserting at one place, voids, while edits to adjacent lines, which git calls a conflict, are both applied in base order, unless that runs a line one side left with no newline at its end into the next.
-Anything else voids too, naming what lands and the path: a mode or type change, a file that is not text, a path one side deleted or both added, H and B with two merge-bases, or a conflict git reports of any kind but one in a file's lines, alone or beside a text conflict.
-That last is read from the messages `git merge-tree -z --messages` reports: each must be `Auto-merging` or `CONFLICT (contents)` in a file merge-tree lists conflicted, so `CONFLICT(directory rename unclear split)`, for a directory renamed to more than one place, voids.
-So a merge that resolves a conflict beside the PR's change by keeping both keeps the approval; one that resolves a conflict any other way, edits any path, or moves a line lapses it.
-It fetches the PR's head (`refs/pull/<n>/head`) and its base branch from GitHub's own repo, `https://github.com/<owner>/<repo>.git`, as the owner's gh account, never from the lead's `origin`, which the lead may point anywhere.
-They go into a bare repo of the verifier's own, `<state root>/.verify/<owner>/<repo>.git`, as `refs/cos/verify/<n>/head` and `base`, fetched with no system or global config and no hooks; the lead's repo is neither read nor written.
-That repo holds only what git fetched from GitHub and hashed as it came, so its first fetch of a repo brings the history the PR's head and base reach, and each one after only what is new.
-Git judges in it with no system,
-global or lead config,
-no system attributes file (`GIT_ATTR_NOSYSTEM`) and no `info/attributes`,
-attributes coming from the empty tree,
-so nothing the lead writes (a `.gitattributes`, `.git/info/attributes`, a `merge.<driver>` in its config) picks a merge driver or shapes a diff.
-The `cos evidence --strict` it runs judges a review at an earlier head in that repo too (`COS_VERIFY_REPO`).
-`cos/bin/covers.py <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory (in a bare repo of its own whose objects are that repo's, deleted after), its base `origin/HEAD` unless `--base` names one;
-it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage, a git failure or a merge of H' with the base that conflicts, and writes nothing in that repo.
-`cos evidence` takes a reviewer's answer at an earlier head by the same rule.
-Right before it merges it reads again, in this order: GitHub, `cos verify`'s record at H', `cos evidence --strict`, then the ledger, so nothing is read between that ledger read and the merge.
-Once GitHub reads the PR at H' and its base's tip at B, the record and the evidence are judged before GitHub's readiness, so their lapse wins over GitHub reading the PR not ready or UNKNOWN.
-On GitHub the PR must be open, ready and at H', in the repo approved, its base the one approved with its tip at B, with no merge queue on that base, neither GitHub's merge queue nor auto-merge holding it, the repo allowing a squash merge, and its review threads resolved on every page.
-The record at H' must pass, of the check field it was judged by, and the evidence must pass as it is then, so a model or evidence changed since the judgment counts.
-The ledger is read last: its board,
-for the task's after= as `cos queue` resolves it,
-then the task's fields and history in one `ledger show` read,
-which must hold the task open,
-its held=,
-PR,
-after=,
-worktree,
-evidence,
-check,
-model,
-harness,
-review_waived,
-mode and lead_conversation fields and the approval (its repo still on the list) as judged.
-It waits on any change but another base, open review threads or changes requested, more review thread pages than it reads, a merge queue or auto-merge, a repo with no squash merge, a record at H' now failed or of another command or head, or failing evidence, which lapse it;
-so a check changed after the evidence passed waits, and the next run lapses it.
-That read lapses it too when GitHub names the PR in another repo than the task's: GitHub follows a moved repo's old name, so a repo moved off the list, to Corgea say, is caught there.
-That GitHub read is whole or it waits: a failed `gh` call, or an answer with errors, though it holds a ready PR.
-It reads review threads past the first 100 a page at a time (`endCursor`),
-each page's cursor new,
-at most 11 pages: an open one on any page lapses the approval as one on the first does,
-and so do more pages,
-`more review threads than cos reads; check them yourself`,
-while a page it cannot read or a cursor that does not advance waits,
-and the sweep goes on to the next PR.
-A PR with no checks reads ready on that GitHub read as Restate reads it: once Restate's `no_checks_since` at H' is 2 minutes old (`COS_NO_CHECKS_S`).
-cos never submits a merge GitHub would make later: a base that merges through GitHub's merge queue lapses the approval, `its base <base> merges through GitHub's merge queue, which cos never submits to; merge #<n> yourself`.
-It merges by squash alone, which lands git's merge of H' with B as one commit, whatever the repo's default: a merge commit lands H''s merges of the base as history, and a rebase replays its commits, so either can land other than what was judged.
-A repo that allows no squash merge lapses the approval, naming its default, `the repo allows no squash merge, and cos merges by squash alone, never by a merge commit; merge it yourself` (or `never by rebase`).
-It merges as `cos decide` does, by squash (`--squash`), at H' alone (`--match-head-commit`), then reads the PR again and, once GitHub reads it merged at H', tells the lead and you, naming H, H' and the merge method.
-A merge GitHub takes but has not made,
-as when its merge queue takes the PR,
-ends the approval at once: once `gh pr merge` exits 0 it reads the PR once,
-and unless GitHub reads it merged at H' it notes `standing-lapsed:<seq>: GitHub queued #<n> to merge at <sha7>; watch it or dequeue it`,
-then asks you the same,
-and the PR stays in `cos queue`.
-No run waits on that or submits the merge again, and a PR GitHub reads in its merge queue or with auto-merge on, on the read right before the merge, lapses the same way, unmerged.
-Open risk: GitHub's merge takes no base condition, so a base branch moved or retargeted between that last read and the merge lands H' on a base cos did not judge.
-It waits, asking nothing, while checks run, GitHub reads the PR CONFLICTING or UNKNOWN (its lead merges the base), the after= PR is open, the evidence or `cos verify`'s record is not yet written at H' (or its run there is in progress), or a git, gh or ledger call fails, `cos evidence`'s included.
-A fault of its own judging one PR, an error it did not expect, waits that PR alone, naming the error on one stderr line, and the sweep goes on to the next PR; the run exits 1.
-Each wait notes on the task what it waits on, `standing-waits:<seq>@<sha7>: <why>`, when that changed since its latest such note: a failed call's note names what failed without the call's own words, which change from run to run and go to stderr alone.
-The approval lapses when the task names another PR,
-GitHub names it in another repo,
-the PR another base,
-on a commit of the lead's own,
-a merge of anything but the base,
-or anything landing but git's merge of H with the base,
-a committed merge attribute on a path the merge touches,
-an empty directory anywhere in what lands,
-`an empty directory may not survive the squash; merge it yourself` (git's squash drops one, and whether GitHub's keeps it is unverified),
-a task with no check field (nothing verifies it) or a `cos verify` record of another command or head,
-failing evidence or check at H',
-evidence that passes on a waiver alone,
-the chief's held= at H',
-open review threads or changes requested,
-more review threads than it reads,
-a merge queue on its base,
-a repo that allows no squash merge,
-or GitHub's merge queue or auto-merge holding the PR,
-or a closed PR,
-as Restate reads it or as GitHub reads it right before the merge (`its PR was closed`, though it reopens before Restate reads it closed, or `its PR was merged`, by another).
-`cos merge-verified` first notes `standing-lapsed:<seq>: <why>` on the task, which ends the approval whatever fails next, then asks you why, naming the approved PR (key `standing-lapsed:<seq>`), then notes `standing-told:<seq>` once asked.
-The PR is back in `cos queue`,
-ready or not,
-with `approval lapsed: <why>` on its own line under its row,
-until you decide that PR after the lapse (a decision of another PR on the task counting for nothing),
-a decision of yours from before it counting for nothing (`ledger decide` takes one again at a head of that approval's PR decided before the lapse),
-or it closes;
-when Restate holds no good read of the PR, or does not answer, it stays listed as a stalled PR, saying why.
-A failed note lapses nothing, and the next run tries again; a failed ask prints one line to stderr, and each next run asks again from the note until one is asked, merging nothing meanwhile, from the ledger alone, with no read of the PR or Restate down.
+A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`: `ledger set` and `ledger decide` refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say), and nothing offers, judges or merges a PR by any other.
+A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
+`cos queue` and the asker's question take that hold from one reading of after=.
 A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, with a good read of it in Restate or none, never hidden.
-`cos merge-verified --dry-run` reads all a run reads, the reads right before the merge included, prints each task's verdict, and why, and writes and merges nothing (no note, no ask), so an agent may run it too.
-It refuses unless you run it, by the check `ledger decide` makes (no agent marker, no agent CLI above it, a terminal); `--auto`, which `cos serve` runs with no terminal, skips the terminal alone.
-No agent records a standing approval.
-
 
 Only your answer decides, never the model's, and only in the asker.
 Claude Code lets a model pass `answers` in its own `AskUserQuestion` input,
@@ -872,7 +717,7 @@ A log holding old `remind` events still loads, and `show` lists them in the task
 `decide TASK|- approve|reject|note --id ID --kind KIND` appends one `decision` event (`by: human`, `via`, `item`, `item_kind`, `verdict`, `reason`, `sha`; `n` with `--answer N`, which answers that open item under the same lock, so a closed one records nothing).
 `--tell NAME --text TEXT`, under the same lock, opens an item for NAME holding TEXT, keyed `decision:<ID>#<seq>`, and `--json` gives its number as `tell`: `cos decide` files the answer for its asker there before it sends it, so a crash never loses it.
 `reject` and `note` need `--reason`.
-A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`, unless a standing approval of that item came after the first: once that lapses, cos queue lists the PR again, at whatever head it reads.
+A second approve or reject of the same item at the same non-empty `--sha` is refused with `decided`; a decision event marked `standing`, which older versions wrote, decides no head.
 An open item N whose decision the ledger wrote without its answer,
 stopping between the two,
 takes no other: `--answer N` with another verdict or reason is refused with `decided`,
@@ -1687,7 +1532,7 @@ and whose `head`,
 the asker's worktree `HEAD` that `cos teammate ask` logs,
 is the PR head or an earlier commit whose change the head keeps through merges of the PR's base commit (`baseRefOid`) alone.
 A family is `claude`, `gpt` or `gemini`, a model ID's first `-` segment; a task whose `model` names none, as an alias such as `opus` does, takes its `harness`'s (`claude`, `codex` as `gpt`, and `agy` as `gemini` when it runs a gemini model); an unknown family on either side never counts.
-An earlier commit counts by the rule a standing approval survives by ([The asker](#the-asker); `cos/bin/covers.py`): each commit after it on the head's first-parent line a merge whose second parent is in the base commit,
+An earlier commit counts by `cos/bin/covers.py`'s rule: each commit after it on the head's first-parent line a merge whose second parent is in the base commit,
 and what the head lands on the base commit git's merge of that earlier commit with it,
 so a merge of the base keeps the review,
 a conflict beside the change resolved keeping both included,
@@ -1695,14 +1540,35 @@ while a commit of the lead's own,
 a merge that resolves a conflict any other way or edits anything else,
 a merge of another branch and a rebase each need another,
 as does a reviewed commit missing from the worktree.
-A git failure judging it, a base commit missing from the worktree say, or a head whose merge with the base commit conflicts, fails the evidence with `independent review: could not judge the answer at <sha7>: <git's line>`, which `cos merge-verified` waits on rather than lapsing.
-Run by `cos merge-verified`, it judges that rule in the merger's own repo of what it fetched from GitHub (`COS_VERIFY_REPO`), not the worktree's.
+In full, with H the reviewed commit, H' the PR head and B the PR's base commit: H' keeps H when H is in H', each commit on H''s first-parent line back to H is a merge of two parents whose second is in B, and what H' lands on B is git's merge of H with B and nothing more.
+What H' lands is its own tree when H' holds B, else `git merge-tree --write-tree`'s merge of H' with B; one that conflicts gives no verdict, since nothing lands until the lead merges the base.
+So the merges since H are judged by what they land together, never one at a time: a base change the PR merged that a later base commit reverted lands nothing of its own.
+A `merge` attribute committed in H,
+B or what lands (a `.gitattributes` merge driver, `merge` set, or unset as the `binary` macro unsets it) on a path H or H' does not hold as B does voids,
+`<path>: a committed merge attribute changes git's merge; merge it yourself`: GitHub's merge reads it,
+and this judgment reads no attribute.
+What lands holds each path `git merge-tree --write-tree H B` merges cleanly as merge-tree writes it, its blob and its mode, with no path more or fewer.
+Its root tree is that of git's merge with each path git conflicts on as what lands holds it, so a tree that holds more or less than any file shows, an empty directory say, voids too.
+Each path merge-tree reports conflicted is a text file (no NUL byte) of one regular mode (100644 or 100755) in H and B's one merge-base,
+H,
+B and what lands,
+and what lands holds both sides' line edits from that merge-base,
+applied together (git diff's histogram diff with no context, as merge-tree aligns lines, each option that shapes a hunk pinned).
+Those edits may not overlap: both changing one base line, or both inserting at one place, voids, while edits to adjacent lines, which git calls a conflict, are both applied in base order, unless that runs a line one side left with no newline at its end into the next.
+Anything else voids too, naming what lands and the path: a mode or type change, a file that is not text, a path one side deleted or both added, H and B with two merge-bases, or a conflict git reports of any kind but one in a file's lines, alone or beside a text conflict.
+That last is read from the messages `git merge-tree -z --messages` reports: each must be `Auto-merging` or `CONFLICT (contents)` in a file merge-tree lists conflicted, so `CONFLICT(directory rename unclear split)`, for a directory renamed to more than one place, voids.
+It judges in a bare repo of its own whose objects are the worktree's,
+deleted after,
+with no system,
+global or lead config,
+no system attributes file (`GIT_ATTR_NOSYSTEM`) and no `info/attributes`,
+attributes coming from the empty tree,
+so nothing the lead writes (a `.gitattributes`, `.git/info/attributes`, a `merge.<driver>` in its config) picks a merge driver or shapes a diff.
+`cos/bin/covers.py <H> <H'> [--base <ref>]` runs that rule alone, from git alone, in the repo of the current directory, its base `origin/HEAD` unless `--base` names one;
+it prints `keep: <H'> keeps the approval at <H>` and exits 0, or `void: <why>` and exits 1, or exits 2 on bad usage, a git failure or a merge of H' with the base that conflicts, and writes nothing in that repo.
+A git failure judging it, a base commit missing from the worktree say, or a head whose merge with the base commit conflicts, fails the evidence with `independent review: could not judge the answer at <sha7>: <git's line>`.
 A teammate on another machine logs its answers there, so its consult stays unverified here and does not count; nor does a review the lead ran itself, or an answer logged before `model` and `head` were.
 The chief waives the review for a small change, a doc-only one say, with `ledger set <task> review_waived="<reason>"`: `cos evidence` prints `review waived by driver: <reason>`, and `cos queue` and the merge question lead the PR's title with `[review waived: <reason>]`.
-`cos evidence --strict <head> <PR URL> <base> <task>`, which `cos merge-verified` runs, takes no waiver: it passes only on a reviewer's answer, so the human, not cos, merges a PR whose review was waived.
-It judges an answer at an earlier head against `<base>`, the 40-hex base tip the merger fetched, not GitHub's `baseRefOid`.
-It judges only that whole head and PR: a task naming another PR, or GitHub reading another head, fails first with `pr: the task's is <url>, not <PR URL>` or `head: GitHub reads <sha>, not <head>`.
-Evidence whose `sha` is short of that whole head, of any length, fails too, `sha: evidence at <sha>, not at the whole PR head <head>, which --strict takes alone`, so `cos merge-verified` lapses on it.
 `cos evidence` reads the evidence file once and judges every field from that read, so a file replaced while it reads GitHub lends it nothing.
 A waiver is refused when an actor other than `driver` set it last (`driver` is the ledger's actor when `LEDGER_AS` is unset, as `cos chief` leaves it unless its shell exports one, while a lead runs as its task, and `cos start` refuses a lead named `driver`) or its reason is blank.
 Known limits: the ledger's actor is self-declared (`--as`), so a lead could forge the chief's waiver, as it could any ledger field;
@@ -1780,14 +1646,7 @@ no why (an empty one reads `failed`),
 and no unit not run or dropped.
 `cos queue` takes the notes it shows from that same read, and ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it;
 the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
-Keyed by the SHA alone,
-a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
-`cos merge-verified` waits on none or a run in progress,
-read by itself or on `cos evidence`'s verify line,
-and lapses on a failed one or one of another command,
-and `cos queue` lists a ready PR at such a head as stalled,
-`not verified at <sha7>: <why>`,
-so the chief never asks it.
+Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so the chief never asks it.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);
@@ -1835,7 +1694,7 @@ ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=
 ```
 
 `--if key=value` (repeatable; key is `state`, `lead`, `title` or a field; an empty value means unset) makes `ledger set` refuse with `condition_failed` unless every condition holds when it takes the lock, so a wait the lead changed first is never overwritten.
-`after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering only a standing approval ([The asker](#the-asker)); it does not park a lead.
+`after=<task>` only keeps a PR from merging now until that task's PR reads merged, or the task is done or dropped: `cos queue` lists it, offering no merge until then ([The asker](#the-asker)); it does not park a lead.
 A task without a PR must be marked done by its owner after verifying the result.
 
 ## Files
@@ -1845,7 +1704,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/cli.py` | The `cos` command; `pr`, `watch`, `unwatch`, `ack`, `prompt`, `doctor`, `install-launchd`, `durable`, `update` |
 | `cos/serve.py` | `cos serve`: the endpoint, the host and the doctor as threads of the one process launchd keeps alive |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its subscribe, wake order, report, failover, session, ack and end handlers), `Branch` (`o/r branch`) and `Poller` (GitHub owner) objects; `poller.py` the poll loop, `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue`, `cos merge-verified` and `cos doctor` use; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue` and `cos doctor` use; `covers.py` is the rule by which `cos evidence` takes a review at an earlier head; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |

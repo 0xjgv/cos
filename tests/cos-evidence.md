@@ -24,16 +24,14 @@ when a merge is of a branch the base lacks (which the local `origin/main` holds)
 when the head adds a commit of the lead's own,
 at the head or under a base merge,
 or when the head dropped the reviewed commit or the worktree lacks it;
-a base commit the worktree lacks fails git, so it is refused as `could not judge`, which `cos merge-verified` waits on.
+a base commit the worktree lacks fails git, so it is refused as `could not judge`;
+and an answer whose base merge predates the base commit GitHub names, which edits the changed line, is refused.
 The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it);
 one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason (a space or one newline) are refused with the missing review.
-`--strict <head> <PR URL> <base>`, as `cos merge-verified` runs it, refuses the chief's waiver alone (`independent review: none at <sha7>, and --strict takes no waiver (...)`) and passes a reviewer's answer beside it;
-it fails first when GitHub's head is not the one named (`head: GitHub reads <sha>, not <head>`) or the task's PR not the one named (`pr: the task's is <url>, not <PR URL>`).
-It judges the evidence file as read once, before GitHub: one at another head whose criteria pass, copied into its place while `gh pr view` runs (the `gh` stub runs the shell in `on-view` once), lends it no field, so the failing criterion of the file it read fails it;
-and evidence at a 7-character or a 6-character SHA of the head fails (`sha: evidence at <sha7>, not at the whole PR head <head>, which --strict takes alone`), which the plain run accepts at 7.
-It judges an answer at an earlier head against the base it is given, not GitHub's `baseRefOid`: the answer at the change kept through a merge of main against that main, and refused against main's commit that edits the changed line.
+The evidence file is read once, before GitHub: one at another head whose criteria pass, copied into its place while `gh pr view` runs (the `gh` stub runs the shell in `on-view` once), lends it no field, so the failing criterion of the file it read fails it;
+and evidence at a 7-character SHA of the head passes.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
-No task, two tasks, `--strict` with no head, PR, base or task, a head or base that is not 40 hex digits, or another flag before the task prints the usage line, `cos evidence [--strict <40-hex head> <PR URL> <40-hex base>] <task>`.
+No task, two tasks, or a flag before the task prints the usage line, `cos evidence <task>`.
 The rules list: a task whose terms file (`<brief>.terms.md`, its brief's name with `.md` replaced) holds `.cos/brief-check/` is gated on the brief check's file at the PR head, `.cos/brief-check/<head>.md`.
 It refuses an UNASKED rule there that the evidence's `rules` lack, one whose text the evidence carries under another id, and one the evidence marks `removed` that the head's brief check still names;
 no file;

@@ -153,8 +153,8 @@ End with one line: after this summary, run `cos board` and `ledger inbox` before
 
 
 def state_root():
-    """LEDGER_DIR's parent as named, never a link's target's (human.merge_repos reads the same machine.json), else
-    COS_STATE, else <XDG_STATE_HOME or ~/.local/state>/cos."""
+    """LEDGER_DIR's parent as named, never a link's target's, else COS_STATE, else <XDG_STATE_HOME or
+    ~/.local/state>/cos."""
     if os.environ.get("LEDGER_DIR"):
         return os.path.dirname(os.path.abspath(os.environ["LEDGER_DIR"]))
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")

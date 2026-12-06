@@ -149,8 +149,7 @@ class ServeTests(unittest.TestCase):
         (self.dir / "bin" / "rex-agents").chmod(0o755)
         self.env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_CODE_SESSION_ID", "CLAUDECODE", "LEDGER_DIR", "LEDGER_AS",
                                                          "COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG",
-                                                         "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES",
-                                                         "COS_AUTO_MERGE")}
+                                                         "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES")}
         self.env.update(PATH=f"{self.dir / 'bin'}:{os.environ['PATH']}",
                         REASON_NETWORK=str(reason), COS_STATE=str(self.dir / "state"), HOME=str(self.dir / "home"),
                         PYTHONPATH=str(ROOT))
@@ -170,8 +169,7 @@ class ServeTests(unittest.TestCase):
         return proc
 
     def test_host_only_runs_the_host_and_the_doctor_and_keeps_running(self):
-        # Stamps no loop here renews: the canary's, from an older cos serve, and the merger's, from when this machine
-        # was the orchestrator.
+        # Stamps no loop here renews, from loops older cos serves ran on the orchestrator.
         (self.dir / "state/.sweeps").mkdir(parents=True)
         for name in ("canary", "merge-verified"):
             (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
@@ -202,8 +200,8 @@ class ServeTests(unittest.TestCase):
 
     def test_the_orchestrator_also_runs_the_endpoint(self):
         log = self.dir / "ran.log"
-        want = ["doctor --alert", "endpoint 19080", "failover --auto", "merge-verified --auto",
-                "promises --auto", "revive --auto", "watchdog --auto"]
+        want = ["doctor --alert", "endpoint 19080", "failover --auto", "promises --auto", "revive --auto",
+                "watchdog --auto"]
         code = f"""import sys, threading, time, types
 from pathlib import Path
 from cos import serve, teammate
@@ -225,14 +223,16 @@ teammate.host = lambda: threading.Event().wait()
 sys.exit(serve.main([]))
 """
         self.env["COS_AUTO_RESTART"] = "0"
-        # The canary's stamp, from an older cos serve, which no loop here renews.
+        # Stamps no loop here renews, from loops older cos serves ran on the orchestrator.
         (self.dir / "state/.sweeps").mkdir(parents=True)
-        (self.dir / "state/.sweeps/canary").write_text("5400 0\n")
+        for name in ("canary", "merge-verified"):
+            (self.dir / "state/.sweeps" / name).write_text("5400 0\n")
         proc = self.spawn(code=code)
         _, err = proc.communicate(timeout=60)
         self.assertEqual((proc.returncode, err), (1, "cos serve: endpoint stopped (exit 0)\n"))
         self.assertEqual(sorted(log.read_text().splitlines()), want)
-        self.assertFalse((self.dir / "state/.sweeps/canary").exists(), "the canary's old stamp goes")
+        for name in ("canary", "merge-verified"):
+            self.assertFalse((self.dir / "state/.sweeps" / name).exists(), f"{name}'s old stamp goes")
 
     def test_the_orchestrator_starts_its_endpoint_when_its_stamps_cannot_be_removed(self):
         (self.dir / "state").mkdir()

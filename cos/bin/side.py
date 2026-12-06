@@ -130,7 +130,6 @@ def next_line(i):
                 else f"Next: a → approve #{i['n']}, or r → reject with a reason")
     if i["kind"] == "ready":
         return (f"Next: nothing to press: {pr} is held until its lead pushes again" if i.get("held")
-                else f"Next: nothing to press: cos merges {pr} when verified; r sends it back" if i.get("merging")
                 else f"Next: a then y → merge {pr}")
     if i["kind"] == "prompt":
         return f"Next: {review_queue.focus(i)}"
@@ -235,9 +234,8 @@ def merge_rows(prs, width, cap):
 
 
 def decision(i):
-    """Whether queue item i is a decision waiting on the human: an ask, or a ready PR neither held nor merging when
-    verified."""
-    return i["kind"] == "ask" or i["kind"] == "ready" and not (i.get("held") or i.get("merging"))
+    """Whether queue item i is a decision waiting on the human: an ask, or a ready PR not held."""
+    return i["kind"] == "ask" or i["kind"] == "ready" and not i.get("held")
 
 
 def decisions(items):
@@ -306,7 +304,7 @@ def hints(i, many, hidden=False):
             else ["a approve"]
         keys += ["r reject", "n note", "s skip"]
     elif i["kind"] == "ready":
-        keys = ([] if i.get("held") or i.get("merging") else ["a merge"]) + ["r send back", "s skip"]
+        keys = ([] if i.get("held") else ["a merge"]) + ["r send back", "s skip"]
     elif i["kind"] == "prompt":
         keys = ["answer in its pane", "s skip"]
     else:

@@ -441,12 +441,11 @@ def has_lead(t):
     return bool(t.get("lead"))
 
 
-def board_rows(prs, live, rows, inbox=None, activity=None, human=(), merging=None):
+def board_rows(prs, live, rows, inbox=None, activity=None, human=()):
     """The board after its header, as render prints it: its header lines, {group: [(task, line)]} and the recent
     [(task, line)]. prs maps a task to its PR's read (with task_url and checked_at), live names the tasks whose lead
     has a pane, activity maps a task to (its pane's line, prompt, pane state), human holds the lines for asks and
-    answers waiting in the inbox, first under needs the human with no task, and merging maps a task whose open PR cos
-    merge-verified merges to what it waits on, its next, under quiet."""
+    answers waiting in the inbox, first under needs the human with no task."""
     live = f" {live} "
     groups = {"needs the human": [(None, h) for h in human], "leads stuck": [], "leads working": [], "quiet": []}
     for t, after, wait_for, wait_status in rows:
@@ -480,8 +479,6 @@ def board_rows(prs, live, rows, inbox=None, activity=None, human=(), merging=Non
                 nxt = "close"
             elif nxt:
                 pass
-            elif t["id"] in (merging or {}):
-                nxt = f"merging when verified: {merging[t['id']]}"
             elif gone:
                 nxt = "resume"
             else:

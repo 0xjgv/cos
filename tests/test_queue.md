@@ -1,21 +1,9 @@
 `tests/test_queue.py`: `cos queue` ranking across ledgers (a prompt-waiting lead, asks oldest first, ready PRs, stalled PRs, each PR as its `PR` object's `last` from a stub admin `/query`;
-a ready PR held by its after field alone listed last of the ready PRs with its `after`, which only a standing approval approves (`cos decide` and `--next`'s `a` refused before any `y`), and after nothing once that task's PR reads merged;
-off the merge list, that refusal tells the human to approve it once that PR has merged and names no `--standing`;
+a ready PR held by its after field alone listed last of the ready PRs with its `after`, which takes no approve (`cos decide` and `--next`'s `a` refused before any `y`, telling the human to approve it once that PR has merged), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
-a live standing approval (at an older head or the one shown) listing its PR last as its ready item,
-`merging` `not judged at <sha7> yet`,
-until a `standing-lapsed:<seq>:` note ends it,
-then `merging when verified: waits on <why>` from a `standing-waits:<seq>@<sha7>:` note at its head (the rendered line exact) and not judged again from a note of another head,
-an approve and a second standing approve refused by `cos decide` and `--next`'s `a` with nothing recorded,
-the asker never asking it,
-the human's reject sending it back and ending the approval,
-its next head a plain ready PR,
-and a `standing` field set by `ledger set` making nothing merging;
-a lapsed approval keeping its PR in `cos queue` with `approval lapsed: <why>` on its own line under the row (`lapsed` in `--json`), as a ready PR, then, not ready and flagged with a review thread, as a stalled one, until the human's reject takes it out, its next head a ready PR with no why;
-a reject at the PR's head that predates the approval and its lapse leaving the lapsed PR listed, and a reject after the lapse taking it out;
-an after= PR off the merge list, which offers no merge, left out of the asker's questions while `cos queue` lists it;
-a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line, its standing approval unread, so not merging;
-a ready PR off the merge list (`machine.json`'s `merge_repos` beside the ledgers, which names o/r in every case but this) offered Merge and Hold alone, `cos decide --standing` refused with `not_listed` and nothing written, and a standing approval recorded while it was listed making nothing merging;
+a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
+an after= PR, which offers no merge, left out of the asker's questions while `cos queue` lists it;
+a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
 a ready PR whose task carries `review_waived` led by `[review waived: <reason>]` in its ask and its merge question, another ready PR not;
@@ -62,13 +50,6 @@ and a merge once GitHub shows that base),
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;
-`cos decide --standing` on several ids, each `<id>@<head>`, recording a standing approval at each one's head, PR and base with no merge, telling a reachable lead that a commit of its own ends it, refused on an ask and inside an agent;
-refused with nothing written for an id that names no head,
-`--sha` beside two ids,
-a head of 7 or 39 characters or not hex (`--standing names the whole head you saw, 40 hex digits`),
-or another whole head (`head is <sha7> now, not <shown> as shown`),
-and `--sha <40-hex head>` with one id recording that head;
-the after= refusal's hint naming the whole head (`cos decide --standing <id>@<40-hex head>`);
 with `tests/fixtures/bin/ps` first on `PATH` (every case's), `codex` among its parents with the markers empty refused by `cos decide` and `claude` with them unset refused by `--next`, with nothing written, and the human's decision recorded with `via: terminal`;
 `tests/test_human.py` runs every marker, parent and missing terminal through the check itself.
 `cos queue --next` showing one item in full with the recommended option,
@@ -83,8 +64,6 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
-its Merge when verified (`standing: true`) recording a standing approval at the head, PR and base shown with no merge, a `standing` that is not a boolean, or no `pr` or `base`, refused (400), and another base, PR or a head of 7 characters refused (409) with nothing written;
-its `/items` marking `when_verified` only the ready PRs whose repo is on the merge list, none once the list names another, and its page hiding the Merge when verified button for an item not so marked;
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
@@ -100,8 +79,8 @@ a dialog closed with no `PostToolUse` (dismissed) not handed again in that conve
 a Bash command in the asker that names `ledger decide` or `cos decide` denied, `cos asker --wait` let through, and in the chief a `ledger decide` left to the human check;
 a tagged call in the chief (`COS_ROLE=chief`) or in a session with no `COS_ROLE` denied, naming `cos asker`, and recording nothing, an untagged one let through in both, and the chief's prompt filed as a request with no decision handed to it;
 an untagged question in the asker (a waiting question with its `[cos <id>]` dropped) denied with `the asker asks only the questions cos asker --wait prints, exactly as printed`, its `PostToolUse` recording nothing, and the question handed again by `cos asker --wait`;
-a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head, where it offers Merge when verified too;
-Merge when verified recording a standing approval at the head its label names, its PR and its base (`via: dialog`) with no merge, and recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`);
+a merge label merging at the head it names (7 characters), refused with nothing recorded and no `gh pr merge` once the head moved, Hold recording nothing, and Other text sending the PR back at its next head, where it offers Merge and Hold;
+a merge label recording nothing once the PR's base is another than the question's text shows (`its base is release now, not main as shown`);
 a merge refused with nothing recorded and no `gh pr merge` when GitHub,
 read right before it (the stub `gh`'s `github-<n>.json`, which each Restate sync writes as Restate reads the PR),
 shows another base (`its base is release on GitHub, not main as shown`) or head than the question while Restate still reads the old;
@@ -118,8 +97,8 @@ a ready PR the human held, which the chief then held and released at the same he
 past 100 asked (a seeded state of 103 waiting questions and one no longer waiting) the question no longer waiting dropped, the one left unasked handed next rather than an asked one again, and a question cleared with Restate down keeping the asked ready PRs, so none is handed again;
 an answer whose record raises (the state folder unlistable, so reading the queue raises `PermissionError`) saying `cos: <id>: PermissionError: ...; asked again while it still waits`, recording nothing, and handed again by `cos asker --wait`;
 a merge of a PR the chief held after the question was asked refused with nothing merged;
-a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), off the merge list too, and the new PR's question then merging it;
-a send-back from a dialog left open while the PR was approved elsewhere to merge when verified refused as no question the asker asks now, the approval left standing;
+a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
+a send-back from a dialog left open while the PR came to wait for another (after=) refused as no question the asker asks now, nothing recorded;
 a ready PR's question naming the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
 before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.` with ` Its brief check is incomplete, so there may be more.` for one id on two lines (one with trailing blanks and a CR) beside an asked rule,
 and for 5 the first 3 joined by `; `,
@@ -137,20 +116,13 @@ a repeated option id shown whole and,
 picked,
 delivering that option,
 not the first with its id,
-and a ready PR's Merge,
-Merge when verified and Hold,
-an after= PR's question naming the task it waits for and offering Merge when verified and Hold alone,
+and a ready PR's Merge and Hold,
+an after= PR's question naming the task it waits for and offering Hold alone,
 each ready PR's text showing the PR,
 base and whole head its answer acts on,
-on the merge list or off it,
-and Merge when verified offered only for a ledger's ready PR whose repo the merge list beside its ledger names,
-a label the merge pattern does not match.
+and the head a merge label names,
+as the merge pattern reads it.
 A ready PR's question adds nothing for its rules when its task names no brief, or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread), or the file at its head holds `(none)`, asked rules alone, or an UNASKED line only under `## Writers`.
-`covering()` taking a live standing approval only for a PR whose repo the `machine.json` beside its ledger lists (owner and repo in any case, spaces around a comma),
-never for no list,
-another repo or an entry that is no <owner>/<repo>,
-and never for a Corgea repo (owner or name corgea),
-listed in any case.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.

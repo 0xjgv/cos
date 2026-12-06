@@ -83,23 +83,20 @@ def git(repo, *args, codes=(0,), timeout=effects.GIT_S, raw=False, input=None):
 
 
 @contextmanager
-def verifier(own=None, alternate=None):
-    """The environment of a bare repo of the verifier's own to judge in: own, kept between runs, made on first use,
-    else one made here and deleted after, whose objects are alternate's (objects/info/alternates: the repo covers runs
-    in). A lead's repo could name a merge driver (its info/attributes, its config's merge.<driver>) or shape a diff
-    (diff.algorithm), and so resolve a conflict or move a line; here no system, global or lead config and no system attributes file is read, HOME is a directory of its
-    own, the repo has no hooks or info/attributes (no template), and attributes come from the empty tree (git 2.42
-    on), not from any tree's .gitattributes."""
+def verifier(alternate):
+    """The environment of a bare repo of the verifier's own to judge in, made here and deleted after, whose objects are
+    alternate's (objects/info/alternates: the repo covers runs in). A lead's repo could name a merge driver (its
+    info/attributes, its config's merge.<driver>) or shape a diff (diff.algorithm), and so resolve a conflict or move a
+    line; here no system, global or lead config and no system attributes file is read, HOME is a directory of its own,
+    the repo has no hooks or info/attributes (no template), and attributes come from the empty tree (git 2.42 on), not
+    from any tree's .gitattributes."""
     with tempfile.TemporaryDirectory(prefix="cos-verify-") as tmp:
-        home, repo = Path(tmp, "home"), Path(own or Path(tmp, "repo.git"))
+        home, repo = Path(tmp, "home"), Path(tmp, "repo.git")
         home.mkdir()
         env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "GIT_CONFIG_NOSYSTEM": "1",
                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1", "GIT_ATTR_SOURCE": EMPTY_TREE}
-        if not (repo / "HEAD").exists():
-            repo.parent.mkdir(parents=True, exist_ok=True)
-            git(env, "init", "--quiet", "--bare", "--template=", str(repo))
-        if alternate:
-            (repo / "objects/info/alternates").write_text(alternate + "\n")
+        git(env, "init", "--quiet", "--bare", "--template=", str(repo))
+        (repo / "objects/info/alternates").write_text(alternate + "\n")
         yield dict(env, GIT_DIR=str(repo))
 
 

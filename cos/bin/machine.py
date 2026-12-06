@@ -3,17 +3,14 @@
 "rex": <its Rex tailnet URL, or null>, "orchestrator": <the Reason person whose deliver requests `cos teammate host`
 runs here, or null>, "notify": <the Reason person the human's pop-ups and doctor alerts go to, or null for this
 machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a wake unanswered, on the orchestrator;
-else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover", "auto_promises" and
-"auto_merge": <off: `cos serve` stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`,
-`cos failover --auto`, `cos promises --auto` or `cos merge-verified --auto`; else on>, "auto_chief_revive":
-<off: `cos revive --auto` reopens no dead chief; else on>, "merge_repos": <the repos, <owner>/<repo> comma-separated,
-whose PRs the human may approve to merge when verified and `cos merge-verified` merges (human.merge_repos), never a
-Corgea one, which a write refuses; off or null: none; a write that adds one passes human.not_human, one that removes
-them does not>}, kept in <state root>/machine.json so the hooks and the host name their machine with no network call.
-A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so the merge list
-check judges the file it replaces.
+else off>, "auto_revive", "auto_restart", "auto_watchdog", "auto_failover" and "auto_promises": <off: `cos serve`
+stops running `cos revive --auto`, `cos restart-stale --auto`, `cos watchdog --auto`, `cos failover --auto` or
+`cos promises --auto`; else on>, "auto_chief_revive": <off: `cos revive --auto` reopens no dead chief; else on>}, kept
+in <state root>/machine.json so the hooks and the host name their machine with no network call. A read keeps only
+these keys. A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so two
+writes never drop each other's keys.
 
-usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] [--auto-merge on|off] [--auto-chief-revive on|off] [--merge-repos <owner>/<repo>,...|off]]
+usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] [--auto-promises on|off] [--auto-chief-revive on|off]]
 """
 import fcntl
 import json
@@ -23,18 +20,16 @@ import tempfile
 from pathlib import Path
 
 import effects
-import human
 from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
          "[--auto-revive on|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-failover on|off] "
-         "[--auto-promises on|off] [--auto-merge on|off] [--auto-chief-revive on|off] "
-         "[--merge-repos <owner>/<repo>,...|off]]")
+         "[--auto-promises on|off] [--auto-chief-revive on|off]]")
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_revive", "auto_restart", "auto_watchdog", "auto_failover",
-         "auto_promises", "auto_merge", "auto_chief_revive", "merge_repos")
+         "auto_promises", "auto_chief_revive")
 CHOICES = {"stop_gate": ("block", "off"), "auto_revive": ("on", "off"), "auto_restart": ("on", "off"),
            "auto_watchdog": ("on", "off"), "auto_failover": ("on", "off"), "auto_promises": ("on", "off"),
-           "auto_merge": ("on", "off"), "auto_chief_revive": ("on", "off")}
+           "auto_chief_revive": ("on", "off")}
 
 
 def flag(key):
@@ -52,8 +47,7 @@ def valid(m):
 
 def read():
     """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_revive, auto_restart,
-    auto_watchdog, auto_failover, auto_promises, auto_merge, auto_chief_revive, merge_repos}, or None when
-    it is missing or malformed."""
+    auto_watchdog, auto_failover, auto_promises, auto_chief_revive}, or None when it is missing or malformed."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
@@ -96,18 +90,11 @@ def main(args):
     named = dict(zip(args[1::2], args[2::2]))
     if args and not (args[0] == "--write" and len(args) % 2 and len(named) == len(args) // 2
                      and set(named) <= {flag(k) for k in NAMED}
-                     # A person or a switch holds no slash; the merge list's repos each hold one.
-                     and all(v and not v.startswith("-") and ("/" not in v or k == flag("merge_repos"))
-                             for k, v in named.items())
+                     # A person or a switch holds no slash.
+                     and all(v and not v.startswith("-") and "/" not in v for v in named.values())
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
-    # Every reader drops a Corgea repo, so one written would read as listed here and merge nowhere.
-    corgea = [r.strip() for r in named.get(flag("merge_repos"), "").split(",") if human.corgea(r)]
-    if corgea:
-        print(f"cos machine: cos never merges a Corgea repo's PRs, so {', '.join(corgea)} goes on no merge list; "
-              "nothing written", file=sys.stderr)
-        return 1
     if not args:
         m = read() or probe()
     else:
@@ -115,18 +102,10 @@ def main(args):
         probed = probe()
         target = path()
         target.parent.mkdir(parents=True, exist_ok=True)
-        # One write at a time from its read to its replace, so the merge list check judges the file it replaces: an
-        # agent's shrink judged before the human's off would add the human's revoked repos back.
+        # One write at a time from its read to its replace, so two writes never drop each other's keys.
         with open(target.with_suffix(".lock"), "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             kept = read() or {}
-            # Shrinking the merge list is safe; only the human widens it.
-            added = human.repos(named.get(flag("merge_repos"))) - human.repos(kept.get("merge_repos"))
-            why = human.not_human() if added else None
-            if why:
-                print(f"cos machine: only the human adds {', '.join(sorted(added))} to the merge list, and {why}; "
-                      "nothing written", file=sys.stderr)
-                return 1
             # A write with Reason down keeps the recorded identity, so a switch still lands.
             m = probed or kept
             if m:
