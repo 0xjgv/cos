@@ -233,6 +233,12 @@ def read(since):
         unreadable
 
 
+def sources(homes):
+    """The transcript directories homes hold, resolved: an Orca profile's projects/ may link to ~/.claude/projects."""
+    return sorted({os.path.realpath(os.path.join(h, "projects")) for h in homes
+                   if os.path.isdir(os.path.join(h, "projects"))})
+
+
 def retention():
     """The fewest days any home with transcripts keeps them (Claude Code's cleanupPeriodDays)."""
     days = []
@@ -378,7 +384,7 @@ def metrics(args):
     now = time.time()
     starts = week_starts(n + 3, now)
     repos, teams = config()
-    homes = actions.transcript_homes()
+    read_from = sources(actions.transcript_homes())
     product = frozenset(r.lower() for r in repos)
     turns, calls, first_call, unreadable = read(starts[0])
     first = covered_from(first_call, now)
@@ -426,15 +432,17 @@ def metrics(args):
         measured = {}
     for k, w in weeks.items():
         old = measured.get(k) if isinstance(measured.get(k), dict) else {}
-        # a measurement before transcript_homes() covered homes(): one that missed a home now read is not kept
+        # a measurement written before sources were stored read homes()' transcripts
+        covered = old["sources"] if isinstance(old.get("sources"), list) else sources(actions.homes())
         if old.get("transcripts") == "full" and w["transcripts"] != "full" and old.get("product_repos") == repos \
-                and set(homes) <= set(old.get("homes", actions.homes())):
+                and set(read_from) <= set(covered):
             w.update(transcripts="full", product_turns=old["product_turns"], overhead_turns=old["overhead_turns"],
                      accepted_suggestions=old["accepted_suggestions"], turns_measured=old["turns_measured"],
                      units={s: {"units": old["units"][s]} for s in ("product", "overhead")})
         else:
             w["turns_measured"] = day(now)
-        measured[k] = {"transcripts": w["transcripts"], "product_repos": repos, "homes": homes,
+            covered = read_from
+        measured[k] = {"transcripts": w["transcripts"], "product_repos": repos, "sources": covered,
                        "turns_measured": w["turns_measured"],
                        "product_turns": w["product_turns"], "overhead_turns": w["overhead_turns"],
                        "accepted_suggestions": w["accepted_suggestions"],

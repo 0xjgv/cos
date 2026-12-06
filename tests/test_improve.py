@@ -262,6 +262,20 @@ print(json.dumps({{"result": "```json\\n" + json.dumps(out) + "\\n```", "total_c
         again = json.loads(f.read_text())
         self.assertEqual((again["transcripts"] == "full", again["product_turns"]), (False, 5))
 
+    def test_a_rerun_that_reads_the_same_transcripts_by_another_home_keeps_the_week(self):
+        self.sessions(LAST)
+        self.keep(365)
+        old = monday(9) + timedelta(days=1)
+        self.transcript("claude", "s0", [reply("m9", "old", self.cosrepo, "fix-y", old)])
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        orca = self.tmp / "home/.orca/claude-profiles/p1/home"  # its projects/ links to one already read
+        orca.mkdir(parents=True)
+        (orca / "projects").symlink_to(self.tmp / "claude" / "projects")
+        (orca / "settings.json").write_text(json.dumps({"cleanupPeriodDays": 1}))
+        self.assertEqual(self.run_improve("metrics", "--weeks", "1").returncode, 0)
+        again = json.loads((self.tmp / "state" / "improve" / "metrics" / f"{week(monday(1))}.json").read_text())
+        self.assertEqual((again["transcripts"], again["product_turns"]), ("full", 4))
+
     def test_a_rerun_keeps_every_week_of_a_rolling_total(self):
         self.sessions(LAST)
         self.keep(365)

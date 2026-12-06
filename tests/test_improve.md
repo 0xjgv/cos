@@ -12,6 +12,7 @@ transcript coverage from the earliest call or transcript file (one untouched sin
 a turn before its first reply counted,
 a rerun after sessions were deleted keeping the week measured whole and every earlier week of its rolling total,
 a rerun that reads a new transcript home (an Orca profile home) measuring the week again,
+one that reads the same transcripts through a profile's linked `projects/` keeping it,
 one file per week and a paginated search;
 an unreadable transcript reported, coverage `incomplete` and exit 1.
 The join rules on their own: distinct CVE titles and dated branches apart,
