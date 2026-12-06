@@ -1632,12 +1632,12 @@ def reopen(s, stop_it, text, p, pending, save, say, stuck):
 
 def chief_pane(sid, p):
     """p's pane, the chief sid's, set here once: the pane of the one live process (by pid and start) its ledger's
-    chief.json records on p["to"] while that names sid, as cos chief records itself before it becomes Claude Code, in
-    the Rex session cos reopened it in (p["session"], as Rex's reply to the launch names it), once Claude Code there
-    registers that process with sid, with that process pinned (p's pid and start), so landing reads its screen only
-    while that process is in front, and its first screen only after its registry named the conversation moved; None
-    until then, so a chief started meanwhile on another account or in another Rex session, or one that runs another
-    conversation, is never read as the one cos reopened."""
+    chief.json records, while that names sid, in the Rex session cos reopened it in (p["session"], as Rex's reply to the
+    launch names it), as cos chief records itself before it becomes Claude Code, once that process is on p["to"] and
+    Claude Code there registers it with sid, with that process pinned (p's pid and start), so landing reads its screen
+    only while that process is in front, and its first screen only after its registry named the conversation moved;
+    None until then, so a chief started meanwhile on another account or in another Rex session, one that runs another
+    conversation, or one of two live in that session (one joined there, say), is never read as the one cos reopened."""
     if p["pane"] or not p["session"]:
         return p["pane"]
     try:
@@ -1647,15 +1647,16 @@ def chief_pane(sid, p):
     if not isinstance(rec, dict) or rec.get("conv") != sid:
         return None
     procs = [x for x in rec.get("procs") or [] if isinstance(x, dict) and x.get("pane")
-             and account_of(x.get("config")) == p["to"] and restart.alive(x.get("pid"), str(x.get("start")))
-             and (restart.registry(x["pid"], str(home(p["to"]))) or {}).get("sessionId") == sid]
+             and restart.alive(x.get("pid"), str(x.get("start")))]
     try:
         mine = [x for x in procs if (leadpane.view(x["pane"]) or {}).get("session_id") == p["session"]]
     except leadpane.Error:
         return None
-    if len(mine) == 1:  # that process is the one pinned: landing accepts no other in front
+    # The one live process in that session first, and only then whether it is the chief moved there.
+    if len(mine) == 1 and account_of(mine[0].get("config")) == p["to"] \
+            and (restart.registry(mine[0]["pid"], str(home(p["to"]))) or {}).get("sessionId") == sid:
         p["pane"] = {"session": p["session"], "block": mine[0]["pane"]}
-        p["pid"], p["start"] = mine[0]["pid"], str(mine[0]["start"])
+        p["pid"], p["start"] = mine[0]["pid"], str(mine[0]["start"])  # pinned: landing accepts no other in front
     return p["pane"]
 
 
