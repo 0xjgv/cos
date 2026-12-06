@@ -68,7 +68,7 @@ no asker opens while the ledger's `asker.json` names a live process (the test's 
 a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open it costs a warning naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts.
-`--harness` first, with any value or none, exits 2 with one line, launching and recording nothing.
+`--harness` first, with any value or none, and `--no-side` before `--` each exit 2 with one line, launching and recording nothing, while a `--no-side` after `--` reaches claude.
 With no `LEDGER_DIR` and `COS_STATE` set, in a repo whose `cos-<repo dir>` a Codex or agy chief recorded first, the chief takes `cos-<repo dir>.claude`, saying so, and leaves that record as it was;
 a ledger holding only a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record, is the chief's own.
 A chief whose memory folder cannot be made (the state root a file) warns and starts with no `autoMemoryDirectory`.

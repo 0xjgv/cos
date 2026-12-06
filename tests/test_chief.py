@@ -189,6 +189,14 @@ sys.stdin.readline()
             self.assertEqual(result.stderr, "cos chief: a chief runs on Claude Code only: --harness is refused\n")
             self.assertFalse((self.root / "ledger" / "chief.json").exists())
 
+    def test_no_side_before_double_dash_is_refused_and_after_it_goes_to_claude(self):
+        result = self.cli("chief", "--report", "--no-side")
+        self.assertEqual((result.returncode, result.stdout), (2, ""))
+        self.assertEqual(result.stderr, "cos chief: the chief opens no side pane: --no-side is refused\n")
+        self.assertFalse((self.root / "ledger" / "chief.json").exists())
+        args = self.launched(self.cli("chief", "--report", "--", "--no-side"))
+        self.assertEqual(args[args.index("--"):], ["--", "--no-side"])
+
     def script(self, name, source):
         path = self.bin / name
         path.write_text(source)

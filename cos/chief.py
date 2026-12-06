@@ -269,6 +269,9 @@ def launch(args):
     if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
         print("cos chief: a chief runs on Claude Code only: --harness is refused", file=sys.stderr)
         return 2
+    if "--no-side" in (args[:args.index("--")] if "--" in args else args):
+        print("cos chief: the chief opens no side pane: --no-side is refused", file=sys.stderr)
+        return 2
     args = list(args)
     # cos chief's own flag, never passed to claude.
     own = {a for a in (args[:args.index("--")] if "--" in args else args) if a == "--fresh"}

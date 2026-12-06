@@ -20,7 +20,7 @@ LEAD = PKG / "agents/poteto"  # the lead's overlays and LEAD.md
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 DEFAULT_HARNESS = "claude:opus:medium"
 KINDS = ("claude", "codex")
-AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
+AGY = ("cos runs no lead on agy, only a teammate: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
 EFFORTS = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")  # the grammar, and the limits' rank
 # The human's caps when ~/.config/cos/limits.json is absent: fnmatch patterns on the resolved model ID. Astra runs at

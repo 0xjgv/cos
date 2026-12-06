@@ -293,7 +293,8 @@ HELP = (
             "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
             "when a Codex or agy chief recorded cos-<repo dir> first, the chief takes cos-<repo dir>.claude "
             "(README's Two chiefs for one repo)",
-            "arguments go to claude: `cos chief --resume <id>` reopens a chief; `--harness` first is refused",
+            "arguments go to claude: `cos chief --resume <id>` reopens a chief; `--harness` first, and `--no-side` "
+            "before `--`, are refused",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
             "in Rex it opens `cos asker` on the chief's right, a third of its tab, unless the ledger's asker runs; a "
