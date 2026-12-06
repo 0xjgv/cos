@@ -10,11 +10,14 @@ not capped (accounts() order, round), at a safe point (idle restart.IDLE_S, its 
 found, nothing in its prompt: one holding text, a draft or the "continue" Claude Code may leave once its usage-cap
 dialog closes, or one cos cannot read, waits, and the human gets one pop-up per cap naming its pane): SIGTERM, which
 types nothing, so no dialog that opens meanwhile takes it, sent only while its process is its pane's foreground and
-still the one cos found (stop); once ps says it ended, its conversation is marked as a clean exit marks it, so cos
-revive --auto leaves it to the move; then its transcript is copied there, and a lead resumes through rex-agents, a chief
-through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
-chief), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left
-as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing
+still the one cos found (stop); once ps says it ended, pid gone or another process's start (a ps that cannot be read
+says nothing, so the move waits for a pass that finds it again), its conversation is marked, and its PRs are told it
+went offline, as a clean exit's SessionEnd hook does (claim.end_mark, claim.ended), so cos revive --auto leaves it to
+the move and a wake it holds goes on; then its transcript is copied there, and a lead resumes through rex-agents, a
+chief through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens
+a chief), read there alone (chief_pane: the process chief.json records on that account in the session Rex's reply to the
+launch named), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane
+left as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing
 moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not
 resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM
 (stop), only while asker.json still records the asker cos found (its pid, start and conversation), that process is its
@@ -61,13 +64,14 @@ for>, its options wait and then copy (the first is the one cos queue recommends)
 While the ledger's asker is down, cannot be read or is capped, each pass pops up the human about an ask they have not
 decided, until one pop-up went. Each pass reads the human's own decision from the ledger. cos sends no key for a copy:
 on copy, each session the ask named gets one pop-up while its copy dialog or its confirmation shows and Claude Code
-registers its pinned process as on it with the conversation moved (guard), naming it, its task and the PR its ask named,
-its ledger, the account it goes to and the ask, with its pane and the rows to pick there, "Copy to ... and continue",
-then "Continue" (told; one that fails is tried on the next pass). Any other decision, a bare approve included, gets Esc
-alone on each pass that finds either dialog, whatever row the cursor is on, which exits Claude Code from its copy dialog
-(Esc on its confirmation first goes back to that dialog), and never copies, and cos revive --auto resumes it on the
-account it left once that resets (held_until on a lead's task while it has the lead and owner it had at its move, held
-in a chief's chief.json while it names that conversation; none once either changed). An ask anyone else closed decides
+registers its pinned process as on it with the conversation moved (guard), that opening saved as expected first (expect,
+below) and its pane read again just before, still on either dialog, naming it, its task and the PR its ask named, its
+ledger, the account it goes to and the ask, with its pane and the rows to pick there, "Copy to ... and continue", then
+"Continue" (told; one that fails is tried on the next pass). Any other decision, a bare approve included, gets Esc alone
+on each pass that finds either dialog, whatever row the cursor is on, which exits Claude Code from its copy dialog (Esc
+on its confirmation first goes back to that dialog), and never copies, and cos revive --auto resumes it on the account
+it left once that resets (held_until on a lead's task while it has the lead and owner it had at its move, held in a
+chief's chief.json while it names that conversation; none once either changed). An ask anyone else closed decides
 nothing: its sessions are asked about once more, in an ask of their own, then no more, which stops only the asking: one
 that then runs on its new account is still moved. A lead whose PR cannot be read is asked about once it can, so its ask
 names the PR, and only while its task, read afresh just before the ask, has the lead and owner it had at its move: one
@@ -112,16 +116,16 @@ branch replaces an earlier branch's pin and its rebind only while pending's expe
 while guard holds, never a usage-cap menu, and each branch pin consumes. A move that ends with expect still set and a
 branch pinned leaves its rebind expecting a copy: it waits while that registry names the one moved or the branch pinned,
 or cannot be read, taking nothing and dropping nothing, and takes the first branch it names that is not known, which the
-task and PR then follow. A wait whose Esc went, or whose session had closed, stops an earlier copy's rebind before its
-hold, on the pass that holds it too. The rebind's conversation is the first one other than the one moved that the
-registry of the process cos resumed names, read each pass and pinned then, once it is a copy's branch; nothing follows
-while that registry still names the one moved, a change waits while the move is still pending, whose pin decides it, and
-once it names another than the one pinned, or a first one that is no copy (a /resume in that process), the rebind stops,
-with no task write and no PR take, once the human got one pop-up; until then it takes the wakes of the PR its lead has
-(PR.subscribe with take, its owner read back) at once, and becomes the task's lead_conversation once its rex-agents
-record names it too; the conversation it left gets no decline. Each pass tries what is left, dropping a rebind whose
-task changed hands, its task read again just before any PR take, and REBIND_S after the move the human gets one pop-up
-naming the task and what is stale.
+task and PR then follow; while the move is still pending, a rebind waits so whenever pending's expect is set. A wait
+whose Esc went, or whose session had closed, stops an earlier copy's rebind before its hold, on the pass that holds it
+too. The rebind's conversation is the first one other than the one moved that the registry of the process cos resumed
+names, read each pass and pinned then, once it is a copy's branch; nothing follows while that registry still names the
+one moved, a change waits while the move is still pending, whose pin decides it, and once it names another than the one
+pinned, or a first one that is no copy (a /resume in that process), the rebind stops, with no task write and no PR take,
+once the human got one pop-up; until then it takes the wakes of the PR its lead has (PR.subscribe with take, its owner
+read back) at once, and becomes the task's lead_conversation once its rex-agents record names it too; the conversation
+it left gets no decline. Each pass tries what is left, dropping a rebind whose task changed hands, its task read again
+just before any PR take, and REBIND_S after the move the human gets one pop-up naming the task and what is stale.
 
 Known limits, each a trigger and what the human sees. Another writer on the files the copy writes or replaces while it
 runs, since Claude Code takes no lock cos can hold (a destination held open, or replaced while prefix() reads it, a
@@ -137,9 +141,10 @@ saw its dialog open, so its task and PR do not follow it, since adopting a copy 
 earlier one. branch assumes Claude Code's copy keeps the cap record's uuid, as the test model's copy does: a copy that
 drops it is moved with its task and PR left on the conversation moved. So is one whose transcript, when cos reads it,
 ends on a whole line before the cap record. A reopened chief whose cos chief never records a live process for its
-conversation in chief.json has no pane cos reads: it stays pending until PENDING_S. A cap record with no uuid, or one
-that is no string: a copy of its session is never confirmed as one, so it stays pending until PENDING_S; and two moves
-of one session on cap records with no uuid share one failover: line key, so the second line is never said.
+conversation in chief.json, on the account it moved to and in the Rex session the launch's reply named, or whose launch
+reply Rex lost, has no pane cos reads: it stays pending until PENDING_S. A cap record with no uuid, or one that is no
+string: a copy of its session is never confirmed as one, so it stays pending until PENDING_S; and two moves of one
+session on cap records with no uuid share one failover: line key, so the second line is never said.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -153,22 +158,23 @@ account= and its rebind need), same (when a copied lead was first seen running u
 again each time its pane shows a dialog), conv (a lead's: claude-code:<the sessionId its registry named when its move
 was first confirmed, or a copy's branch first seen running>, null before, replaced only by a later copy's branch while
 expect is set), pr (its lead's PR as its ask named it, null before one), known (a lead's: claude-code:<each id with a
-transcript in a directory under to's projects/ before its move>, then each branch pinned since)}}, "answers": [{ledger,
-n, did}: an answer to an ask still to send, did a line per session it covered of what cos did], "notices": [{ledger,
-task, text, key}: a moved lead's failover: line still to say on its task, text ending with (key), key the move's, "move
-<a hash of the cap's uuid and its session id>"; a say on that task by failover whose text carries key shows it said],
-"crowded": {session id: the reset of the cap whose pop-up about its panes went}, "clashed": {session id: the reset of
-the cap whose pop-up about the file its copy would overwrite, the link it would follow, or its transcript gone, went},
-"drafted": {session id: the reset of the cap whose pop-up about what its prompt holds went}, "rebind": {the moved lead's
-session id before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending entry's), uuid (the
-cap's), known (its pending entry's, which the rebind reads), conv (claude-code:<the sessionId its copy continued in: a
-copy's branch the registry of that process named past the one moved, the one moved before>), since (when its move was
-confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its pop-up), expect (whether
-it takes the next branch not known that registry names: its move ended with a copy dialog shown since its last
-branch)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it copied, and a
-fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on the account it
-hit, for another session there, a fork that shares its record (acted); one whose record names no account counts again
-for every other session."""
+transcript in a directory under to's projects/ before its move>, then each branch pinned since), session (a chief's: the
+Rex session its launch's reply named, where chief_pane reads its pane, null before or for a lead)}}, "answers":
+[{ledger, n, did}: an answer to an ask still to send, did a line per session it covered of what cos did], "notices":
+[{ledger, task, text, key}: a moved lead's failover: line still to say on its task, text ending with (key), key the
+move's, "move <a hash of the cap's uuid and its session id>"; a say on that task by failover whose text carries key
+shows it said], "crowded": {session id: the reset of the cap whose pop-up about its panes went}, "clashed": {session id:
+the reset of the cap whose pop-up about the file its copy would overwrite, the link it would follow, or its transcript
+gone, went}, "drafted": {session id: the reset of the cap whose pop-up about what its prompt holds went}, "rebind": {the
+moved lead's session id before its move: {kind, name, ledger, task, lead, owner, to, pid and start (its pending
+entry's), uuid (the cap's), known (its pending entry's, which the rebind reads), conv (claude-code:<the sessionId its
+copy continued in: a copy's branch the registry of that process named past the one moved, the one moved before>), since
+(when its move was confirmed), took (the PR whose wakes conv owns, null before), told (whether the human got its
+pop-up), expect (whether it takes the next branch not known that registry names: its move ended with a copy dialog shown
+since its last branch)}}}. A cap is known by its record's uuid, wherever it shows: a copy's branch ends with the cap it
+copied, and a fresh cap on the new account can carry the same reset. One cos moved a session for counts again only on
+the account it hit, for another session there, a fork that shares its record (acted); one whose record names no account
+counts again for every other session."""
 import collections
 import fcntl
 import hashlib

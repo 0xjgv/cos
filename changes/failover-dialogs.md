@@ -7,8 +7,21 @@ not waiting for a permission prompt,
 and says it answered only once a capture of its pane reads and shows the dialog gone;
 it never moves that cursor, types a digit or presses Enter there, so no stale frame, moved cursor or reordered row reaches "Add funds";
 a digit confirms whichever row holds its number as the key lands, and with `tengu_jade_anvil_4` on "Add funds" comes first and the order can change while the dialog shows;
-it stops a capped lead, chief or asker by SIGTERM, typing nothing, only while that process is its pane's foreground, still the one found, and registered with the conversation cos found, and once it ended marks its conversation as a clean exit marks it, so `cos revive --auto` leaves it to the move;
-a chief comes back through `cos chief` run as the command of a Rex session of its own, as `cos revive --auto` reopens one, under its ledger's `chief.reopen.lock`, so failover types nothing into any pane.
+it stops a capped lead,
+chief or asker by SIGTERM,
+typing nothing,
+only while that process is its pane's foreground,
+still the one found,
+and registered with the conversation cos found,
+and once `ps` says it ended (a `ps` it cannot read waits for a later pass) marks its conversation and tells its PRs it went offline as a clean exit's hook does,
+so `cos revive --auto` leaves it to the move and a wake it holds goes on at once;
+a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane;
+a chief comes back through `cos chief` run as the command of a Rex session of its own,
+as `cos revive --auto` reopens one,
+under its ledger's `chief.reopen.lock`,
+so failover types nothing into any pane,
+and its pane is read only in that session,
+from a live process `chief.json` records on its new account.
 Each line `restart.type_command` types (`cos restart-stale`'s `/exit` and `/restart`, the doorbell's) gets its Enter only while the prompt holding it is the screen's last control: a menu drawn below it,
 its cursor on "Add funds" or a numbered option row with no cursor drawn say,
 gets no Enter,
@@ -26,7 +39,10 @@ each pass until one pop-up went,
 while that ledger's asker is down,
 cannot be read or is capped.
 cos sends no key for a copy: on the human's copy,
-each session the ask named gets one pop-up while either dialog shows and Claude Code registers its pinned process there with the conversation moved,
+each session the ask named gets one pop-up while either dialog shows,
+read again just before it,
+and Claude Code registers its pinned process there with the conversation moved,
+the copy it asks for saved as expected first,
 naming it,
 its task and the PR its ask named,
 its ledger,
@@ -72,6 +88,7 @@ matched in the ledger's events by its move's key and held while those cannot be 
 once per move,
 with nothing below it but Claude Code's footer,
 each line blank or indented,
+a numbered status line included,
 so a shell's echo below an old prompt keeps it pending.
 Claude Code 2.1.337 opens the confirmation on "Go Back" and draws its cursor row 500 ms later: a wait sends Esc there at once, armed or not, and cos sends no other key to either copy dialog.
 One whose copy dialog showed and that then closed waits while the decision on its ask cannot be read, so a wait still gets its hold.
@@ -102,9 +119,12 @@ and moved only once `asker.json` records the fresh one there and Claude Code the
 A lead that continues as a new conversation stays pending until Claude Code registers the copy's id, or 2 minutes from that copy's first run, each dialog its pane shows starting that over;
 its task follows the conversation its copy continued in, the first the pinned process registers past the one moved, read each pass and pinned then, whenever that differs from the one moved or the rex-agents record's;
 a conversation other than the one moved counts only as a copy's branch,
-the first one too: its transcript in the moved transcript's directory under the new account holds the move's cap record (a record with the cap's uuid that reads as a cap, not a line that quotes it),
+the first one too: its transcript,
+in any project directory under the new account,
+holds the move's cap record (a record with the cap's uuid that reads as a cap, not a line that quotes it),
 and never one with a transcript there before the move or one pinned before,
 so a `/resume` of another task's conversation or of an earlier copy takes nothing,
+and a lead whose new account's project directories cos cannot list gets no SIGTERM,
 and one whose transcript does not tell yet (none, empty, its last line unfinished, or a cap uuid that is no string) holds the move,
 with no write,
 and the rebind;
@@ -122,6 +142,7 @@ never a usage-cap menu,
 and a move that ends with one opened since its last branch leaves its rebind to take the next branch,
 waiting with no take and no drop while the registry cannot be read or names the one moved or the branch pinned;
 while the move is pending the rebind waits on any change, and after it another conversation, or a first one that is no copy, stops it, with no task write, no take and one pop-up;
+while a later move of that session is pending and expects a copy, the earlier rebind takes nothing while the registry cannot be read or names the branch pinned;
 a later wait whose Esc went stops it before its hold, on the pass that holds it too, and a task that changes hands drops it;
 the rebind takes the wakes of the PR its lead has,
 recorded or found from its branch,
@@ -133,9 +154,8 @@ so its wakes and `cos close` reach it.
 A take by `PR.subscribe` applies to a conversation the PR lists already, so the copy's own push no longer makes it a no-op.
 Known limits, in README's Account failover, each its trigger and what the human sees: another writer or a link on the copy's files while it runs loses turns or copies a file cos never compared;
 the usage cap's Esc rests on Claude Code's bundle, not a live run, so a dialog whose Esc another live prompt takes first stays, and a stale frame of it gives a live prompt the Esc, which cancels what Esc cancels there (an automatic continue, say);
-a draft in a capped session's prompt goes with its SIGTERM unless Claude Code keeps it;
 a copy made entirely within the `account=` write, after an earlier copy's branch was pinned, is not followed by its task or PR;
-a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one written outside the moved transcript's directory or read while it ends on a whole line before that record;
-a reopened chief whose `cos chief` records no live process for it in `chief.json` has no pane cos reads and stays pending until its day's pop-up;
+a copy that drops the cap record's uuid, which the branch test assumes Claude Code keeps, is moved with its task and PR left on the conversation moved, and so is one read while it ends on a whole line before that record;
+a reopened chief whose `cos chief` records no live process for it in `chief.json` on its new account, in the Rex session its launch named, or whose launch reply Rex lost, has no pane cos reads and stays pending until its day's pop-up;
 a copy of a session whose cap record has no uuid, or one that is no string, is never confirmed and stays pending until its day's pop-up;
 and two moves of one session on cap records with no uuid share one `failover:` line.
