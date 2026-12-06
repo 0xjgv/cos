@@ -2,7 +2,7 @@
 a ready PR held by its after field alone listed last of the ready PRs with its `after`, which takes no approve (`cos decide` and `--next`'s `a` refused before any `y`, telling the human to approve it once that PR has merged), and after nothing once that task's PR reads merged;
 an alert an earlier build asked the driver and the chief's items left out;
 a decision event with `standing` true at a ready PR's head, with `standing-waits:` and `standing-lapsed:` notes on it, deciding no head: the PR listed as a plain ready item at its rank, and the human's reject taking it out;
-an after= PR, which offers no merge, left out of the asker's questions while `cos queue` lists it;
+an after= PR, which merges only once its after's PR has, left out of the asker's questions while `cos queue` lists it;
 a task whose history `ledger show` cannot read listed as a stalled PR, ready or not, flagged or not, its ask `its history could not be read: <line>`, with one stderr line;
 and refused inside an agent with nothing written;
 a ready PR marked held while its task's `held` field is its head or 7 or more characters of it (not 6, not empty), and not after a new head;
@@ -117,7 +117,6 @@ picked,
 delivering that option,
 not the first with its id,
 and a ready PR's Merge and Hold,
-an after= PR's question naming the task it waits for and offering Hold alone,
 each ready PR's text showing the PR,
 base and whole head its answer acts on,
 and the head a merge label names,

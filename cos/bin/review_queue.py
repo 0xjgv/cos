@@ -338,9 +338,11 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 noted = f" ({'; '.join(notes)})" if notes else ""
                 shown = f" ({'; '.join(notes + [on])})" if on else noted
+                ref = human.pr_id(url)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
-                    held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "")
+                    held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
+                    repo=f"{ref[0]}/{ref[1]}" if ref else "")
             elif unverified is not None:
                 add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",
                     sha=s["sha"])
@@ -703,15 +705,13 @@ def questions(items):
     got = []
     for i in items[:4]:
         if i["kind"] == "ready":
-            # An after= PR merges only once its after's has: it offers no merge now.
-            now = [] if i.get("after") else [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
-                                               "description": "merge it at this head, then tell its lead"}]
-            after = f" It waits for {i['after']}'s PR to merge first." if i.get("after") else ""
             # What its answer acts on, whole: dialog records one only while each is the item's still.
             pr = f"{i['pr']} into {i['base']} at {i['sha']}."
-            got.append({"question": f"Merge {ref(i)} {i['title']}?{after}{unasked(i)} {pr} Type something to send it back to "
+            got.append({"question": f"Merge {ref(i)} {i['title']}?{unasked(i)} {pr} Type something to send it back to "
                                     f"its lead with your words as the reason. [cos {i['id']}]", "header": "Merge",
-                        "options": now + [{"label": "Hold", "description": "not now: it stays in cos queue"}],
+                        "options": [{"label": f"Merge {ref(i)} @{i['sha'][:7]}",
+                                     "description": "merge it at this head, then tell its lead"},
+                                    {"label": "Hold", "description": "not now: it stays in cos queue"}],
                         "multiSelect": False})
             continue
         more = (i.get("options") or [])[4:]
@@ -722,15 +722,16 @@ def questions(items):
     return got
 
 
-def dialog(qid, answer, tid=None, question=""):
+def dialog(qid, answer, tid=None, question="", offered=()):
     """The human's answer to the asker's question on qid (questions), as Claude Code recorded it, decided through
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, and anything else sends it back with the text, each refused unless
     the PR, base and whole head its question's text shows are the item's still; Hold records nothing; a held PR is
-    refused. An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing. tid, the AskUserQuestion call its
-    PreToolUse hook cleared: inside the asker, ledger decide records the answer only while that call is cleared
-    (--dialog)."""
+    refused, as is a label the question offered that is neither (an option an earlier cos offered, in a dialog cleared
+    then). An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing.
+    offered, the option labels the question showed. tid, the AskUserQuestion call its PreToolUse hook cleared: inside
+    the asker, ledger decide records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
     if not answer:
         return 0, f"cos: {qid}: not answered; nothing recorded"
@@ -750,6 +751,8 @@ def dialog(qid, answer, tid=None, question=""):
         if not saw:
             return 1, f"cos: {qid}: its question shows no PR, base and head; nothing recorded"
         merge = MERGE.fullmatch(answer)
+        if not merge and answer in (o.replace(RECOMMENDED, "") for o in offered):
+            return 1, f"cos: {qid} is no question the asker asks now (it offered {answer}); nothing recorded"
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
         return as_human(qid, verdict, reason, shown, found, tid, saw[-1])
     offered = choices(item)
@@ -1233,6 +1236,10 @@ class Page(BaseHTTPRequestHandler):
                 raise TypeError
         except (ValueError, KeyError, TypeError):
             return self.reply(400, {"ok": False, "message": "expected JSON {id, verdict, reason, sha}"})
+        # A page loaded before merge when verified was removed sends standing true for a merge later: none merges now.
+        if body.get("standing", False) is not False:
+            return self.reply(400, {"ok": False, "message": "cos merges no PR later when verified; reload the page "
+                                                            "and decide again; nothing recorded"})
         code, text = decide(qid, verdict, reason, shown=sha)
         self.reply({0: 200, 1: 409, 3: 403}.get(code, 400), {"ok": code == 0, "message": text})
 

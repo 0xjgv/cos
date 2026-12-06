@@ -207,7 +207,8 @@ class Queue(unittest.TestCase):
         self.assertEqual([i["rank"] for i in items], list(range(1, 8)))
         p, ready = items[0], items[3]
         self.assertEqual((p["ask"], p["session"], p["block"], p["age"]), ("prompt: Allow edit of x.py?", "s1", "b-p", "10m"))
-        self.assertEqual((ready["task"], ready["pr"], ready["sha"]), ("g", "https://github.com/o/r/pull/2", "2" * 40))
+        self.assertEqual((ready["task"], ready["pr"], ready["sha"], ready["repo"]),
+                         ("g", "https://github.com/o/r/pull/2", "2" * 40, "o/r"))
         text = self.cos("queue").stdout.splitlines()
         self.assertEqual(text[0], " 1. cos-x:prompt:p  10m  p  -  prompt: Allow edit of x.py?")
         self.assertEqual(text[2], " 3. cos-x:ask:#15  1h  r  https://github.com/o/r/pull/1  Squash or merge?")
@@ -837,11 +838,36 @@ class Queue(unittest.TestCase):
         self.assertIn("after r: #4 merges once r's PR has: approve it then; nothing recorded", got.stdout)
         self.assertNotIn("[y/N]", got.stdout)
         self.assertFalse([e for e in self.log() if e["kind"] == "decision"])
+        # A name no task has, - among them, holds it the same way.
+        for name in ("ghost", "-"):
+            self.append(kind="set", task="h", fields={"after": name})
+            item = next(i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h")
+            self.assertEqual((item["after"], item["ask"]),
+                             (name, f"merge #4 PR 4 (review APPROVED, checks SUCCESS) after {name}"))
+            self.assertIn(f"cos decide: cos-x:ready:h waits for {name}'s PR to merge (after=)",
+                          self.decide("cos-x:ready:h", "approve", code=1))
+            self.assertEqual((self.merges(), [e for e in self.log() if e["kind"] == "decision"]), ([], []))
+        self.append(kind="set", task="h", fields={"after": "r"})
         # Once r's PR reads merged, h is after nothing.
         self.prs["r"]["state"] = "MERGED"
         self.sync()
         h = [i for i in json.loads(self.cos("queue", "--json").stdout) if i["id"] == "cos-x:ready:h"]
         self.assertEqual([i["after"] for i in h], [None])
+
+    def test_a_prs_decisions_are_keyed_by_its_url_as_github_matches_it(self):
+        def rows():
+            return [(i["id"], i["pr"]) for i in json.loads(self.cos("queue", "--json").stdout)
+                    if i.get("task") == "r" and i["kind"] in ("ready", "stalled")]
+        self.assertEqual(rows(), [("cos-x:ready:r", "https://github.com/o/r/pull/1")])
+        # A reject of r's PR 1 at its head, its owner and repo in capitals, hides that PR at that head.
+        self.append(kind="decision", actor="human", by="human", via="terminal", task="r", item="cos-x:ready:r",
+                    item_kind="ready", verdict="reject", reason="no", sha="1" * 40, pr="https://github.com/O/R/pull/1")
+        self.assertEqual(rows(), [])
+        # PR 6, which r names next at that same head, is listed to decide.
+        self.append(kind="set", task="r", fields={"pr": "https://github.com/o/r/pull/6"})
+        self.prs["r6"] = dict(pr(6, True, 3600, 4 * 3600), sha="1" * 40)
+        self.sync()
+        self.assertEqual(rows(), [("cos-x:ready:r", "https://github.com/o/r/pull/6")])
 
     def test_an_old_standing_decision_and_its_notes_decide_no_head(self):
         # An events file may hold a decision with standing true, and standing-lapsed: or standing-waits: notes on it:
@@ -860,7 +886,7 @@ class Queue(unittest.TestCase):
         self.assertNotIn("cos-x:ready:r", self.cos("queue").stdout)
 
     def test_a_pr_after_another_is_left_out_of_the_askers_questions_but_stays_in_cos_queue(self):
-        # h, after r, offers no merge at all: a question of Hold alone, which the dialog refuses.
+        # h, after r, merges only once r's PR has: the asker does not ask it, and the dialog refuses it.
         for task, n in (("g", 2), ("r", 1)):
             self.append(kind="set", task=task, fields={"held": str(n) * 40})
         self.assertEqual([q["question"].rsplit(" [cos ", 1)[1] for q in self.live()],
@@ -1063,6 +1089,21 @@ class Queue(unittest.TestCase):
         self.assertEqual(call("POST", "/decide", good, shown)[0], 200)
         merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
+
+    def test_serve_refuses_a_request_that_asks_to_merge_later(self):
+        # A page loaded before this version sends standing: true for a merge once verified, which nothing does now.
+        call, *_, good = self.serve()
+        before = len(self.log())
+        for standing in (True, "true", 1):
+            body = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "1" * 40,
+                               "standing": standing, "pr": "https://github.com/o/r/pull/1", "base": "main"})
+            status, reply = call("POST", "/decide", good, body)
+            self.assertEqual((status, json.loads(reply)["ok"]), (400, False), standing)
+        self.assertEqual(len(self.log()), before)
+        self.assertNotIn("pr merge", self.read("gh.log"))
+        plain = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "1" * 40,
+                            "standing": False})
+        self.assertEqual(call("POST", "/decide", good, plain)[0], 200)
 
     def asker_env(self):
         """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
@@ -1594,6 +1635,22 @@ class Queue(unittest.TestCase):
         self.assertIn("cos: cos-x:ready:g is no question the asker asks now (merge #2 PR 2 (review APPROVED, checks "
                       "SUCCESS) after r); nothing recorded", said["hookSpecificOutput"]["additionalContext"])
 
+    def test_a_retired_merge_when_verified_option_picked_in_a_dialog_cleared_before_the_upgrade_records_nothing(self):
+        # An earlier cos offered r a third option, Merge when verified; picked in a dialog cleared then, it is no send-
+        # back reason: nothing is recorded and the question is asked again. A typed reason still sends it back.
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
+        old = dict(r, options=r["options"][:1] + [{"label": "Merge when verified @1111111", "description": "later"}]
+                   + r["options"][1:])
+        said = self.ask("PostToolUse", [old], "t1", {old["question"]: "Merge when verified @1111111"})
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+        self.assertIn("cos: cos-x:ready:r is no question the asker asks now", said["hookSpecificOutput"]["additionalContext"])
+        self.assertEqual(self.sends(), [])
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t2"))
+        self.ask("PostToolUse", [r], "t2", {r["question"]: "Please split the change"})
+        self.assertEqual(self.decisions(), [("cos-x:ready:r", "reject", "Please split the change")])
+
     def test_a_failed_ledger_read_keeps_what_the_asker_asked(self):
         # One `ledger board` read fails while Restate is up: the wait keeps every question asked, so once the ledger
         # reads again it hands the next decision, not the first again.
@@ -1625,13 +1682,6 @@ class Questions(unittest.TestCase):
                  "title": "Add x", "task": "r", "base": "main"}
         got = review_queue.questions([ask(1), ask(2, "deploy: run it now"),
                                       ask(3, "a: one", "b", "c: three", "d: four", "e: five", "f"), ready, ask(5)])
-        # A PR after another's offers no merge now; its text shows the PR, its base and its head, whole.
-        after, = review_queue.questions([dict(ready, after="g")])
-        self.assertEqual(after["question"], "Merge #1 Add x? It waits for g's PR to merge first. "
-                                            f"https://github.com/o/r/pull/1 into main at {'1' * 40}. Type something "
-                                            "to send it back to its lead with your words as the reason. "
-                                            "[cos cos-x:ready:r]")
-        self.assertEqual([o["label"] for o in after["options"]], ["Hold"])
         self.assertEqual(review_queue.MERGE.fullmatch("Merge #1 @1111111")[1], "1111111")
         self.assertEqual([q["question"] for q in got], [
             "Which?\nPick. [cos cos-x:ask:#1]", "Which?\nPick. [cos cos-x:ask:#2]",

@@ -779,6 +779,14 @@ def tags(given):
             and (m := TAG.search(q["question"]))] if isinstance(found, list) else []
 
 
+def labels(given, question):
+    """The option labels question offered in an AskUserQuestion input."""
+    found = given.get("questions") if isinstance(given, dict) else None
+    q = next((q for q in found if isinstance(q, dict) and q.get("question") == question), {}) \
+        if isinstance(found, list) else {}
+    return [o["label"] for o in q.get("options") or [] if isinstance(o, dict) and isinstance(o.get("label"), str)]
+
+
 def cleared(kind, conv, hook):
     """An AskUserQuestion that carries a tagged question goes to the human only from the asker asker.json records,
     with no answer the model filled in, and each of its questions exactly one of the decisions waiting now; the asker
@@ -860,7 +868,8 @@ def answered(kind, conv, hook):
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
             try:
-                code, said = review_queue.dialog(qid, answers.get(question), tid, question)
+                code, said = review_queue.dialog(qid, answers.get(question), tid, question,
+                                                 labels(hook.get("tool_input"), question))
             except Exception as exc:  # a ledger read or, past the record, a delivery failing
                 code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; asked again while it still waits"
             lines.append(said)

@@ -516,11 +516,14 @@ class Ledger(unittest.TestCase):
                                 "standing": True, "base": "main"}) + "\n")
         self.run_l("say", "x", "standing-lapsed:2: its lead committed 9999999")
         self.assertEqual([t["id"] for t in self.json("board")["tasks"]], ["x"])
-        self.assertIn("decision approve l:ready:x @ aaaaaaa", self.run_l("show", "x").stdout)
+        self.assertIn("decision approve standing l:ready:x @ aaaaaaa", self.run_l("show", "x").stdout)
         argv = ("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40, "--pr", url)
         e = self.json(*argv, "--as", "human")
         self.assertEqual((e["verdict"], e["sha"], e["pr"]), ("approve", "a" * 40, url))
         self.assertNotIn("standing", e)
+        shown = self.run_l("show", "x").stdout
+        self.assertEqual((shown.count("decision approve standing l:ready:x"), shown.count("decision approve l:ready:x")),
+                         (1, 1))
         r = self.run_l(*argv, "--json", ok=False)
         self.assertEqual(json.loads(r.stderr)["error"], "decided")
 

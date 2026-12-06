@@ -1578,9 +1578,7 @@ a task named `driver` from before `cos start` refused the name could waive as th
 any local process can write the teammate log, which is cos's record, not the lead's evidence;
 a reviewer that declines to review is still logged `answered`;
 the logged `head` is the asker's checkout, not the copy or diff the reviewer read;
-a PR retargeted to another base keeps a review of its exact head;
-the merge replay runs any merge driver the lead's repo configures, as any git command in that worktree runs its config;
-and a read-only object store refuses a clean base merge.
+and a PR retargeted to another base keeps a review of its exact head.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.

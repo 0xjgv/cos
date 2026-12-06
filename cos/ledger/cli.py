@@ -559,7 +559,7 @@ def render_event(e):
             "ask": lambda: f"ask #{e['seq']} → {e.get('to')}: {e.get('text')}"
                            + (f" (key {e['key']})" if e.get("key") else ""),
             "answer": lambda: f"answer #{e.get('item')}: {e.get('text')}",
-            "decision": lambda: f"decision {e.get('verdict')} {e.get('item')}"
+            "decision": lambda: f"decision {e.get('verdict')}{' standing' * bool(e.get('standing'))} {e.get('item')}"
                                 + (f" @ {e['sha'][:7]}" if e.get("sha") else "")
                                 + (f": {e['reason']}" if e.get("reason") else "")}.get(k)
     text = body() if body else f"{k} " + (e.get("text") or "")
