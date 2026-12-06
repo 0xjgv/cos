@@ -721,7 +721,9 @@ def rebind(ledger, t, old, r, say, settling):
     settling["expect"]: a copy dialog opened with no branch pinned since) waits while that registry names old or
     r["conv"], or cannot be read, with no take and no drop, and takes the first branch not known it names instead of
     r["conv"]. A change waits while the transcript does not tell (branch), and while the move is settling (settling, its
-    pending entry while still pending, else None), whose pin decides it. The PR its lead has (effects.lead_pr, recorded
+    pending entry while still pending, else None), whose pin decides it. Before any write, a retry for the conversation
+    pinned included, branch reads r["conv"]'s transcript again: while it does not show a copy (a second file of that id
+    there since, say), nothing is written. The PR its lead has (effects.lead_pr, recorded
     on its task or found from its branch) goes first: r["conv"] takes its wakes (PR.subscribe with take), only while the
     task, read afresh just before, has the lead and owner it had at the move, checked by reading the PR's owner back,
     and r["took"] keeps that PR, so no later pass reads it again; old gets no decline: the take makes r["conv"] the
@@ -757,6 +759,8 @@ def rebind(ledger, t, old, r, say, settling):
     new, why, url = r["conv"], [], r["took"]
     if new == old:
         return f"Claude Code still registers it as {old}, the conversation it ran before its move"
+    if not branch(r, {"sessionId": new.removeprefix("claude-code:")}):  # read again: another file of it may be there
+        return f"the transcript of {new} does not show it is a copy of {old} now, so cos writes nothing for it"
     if not url:
         url, state = effects.lead_pr(t)
         url = prstate.pr_key(url) if url else None

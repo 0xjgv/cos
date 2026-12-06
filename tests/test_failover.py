@@ -2922,6 +2922,27 @@ class Copy(World):
                          [("subscribe", self.NEW), ("get", None)])
         self.assertEqual((len(self.rebound()), self.state_file()["rebind"]), (1, {}))
 
+    def test_a_second_transcript_of_a_pinned_copy_s_id_holds_back_the_pr_take_and_the_task_write_it_retries(self):
+        def refuse(*a, **k):
+            raise failover.ingress.Error("POST http://localhost:8080: refused")
+        self.copied(refuse, rewritten=False)  # pinned while its transcript is unique; no take and no task write yet
+        self.assertEqual(self.rebound(), [])
+        other = Path(self.work) / "projects" / "-tmp-aaa" / self.now_on("lead-1").log.name  # another history of it
+        other.parent.mkdir()
+        other.write_text(json.dumps({"type": "user", "uuid": "turn-1", "sessionId": sid(501),
+                                     "message": {"role": "user", "content": "hi"}}) + "\n")
+        sent = []
+        self.call = self.restate(sent)
+        self.worker(sid(501))
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: the transcript of {self.NEW} does not show "
+                      f"it is a copy of {self.OLD} now, so cos writes nothing for it", out)
+        self.assertEqual((sent, self.rebound()), ([], []), "no PR take, no task write")
+        other.unlink()
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual((self.takes(sent), len(self.rebound())), ([self.NEW], 1))
+
     def test_a_record_that_vanishes_before_the_task_write_keeps_the_rebind(self):
         self.copied(self.restate([]), rewritten=False)
         self.worker(sid(501))

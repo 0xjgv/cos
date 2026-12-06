@@ -294,6 +294,12 @@ A take the PR does not apply, `PR.get` still naming the old conversation, keeps 
 With its record still naming the conversation it left when the move is confirmed, the pass takes the PR at once, sets nothing, says its task waits on that record, and keeps the rebind (keyed by the old id, with its task, the new conversation and `took`);
 the next pass calls nothing and sets nothing, the first pass after rex-agents rewrites the record sets `lead_conversation` and drops the rebind, and the pass after that calls and sets nothing.
 With Restate refusing, the pass says the PR's wakes may still go to the old conversation and why, sets `lead_conversation` meanwhile and keeps the rebind; the next pass, its board naming the new conversation, takes the PR, sets nothing more and drops it.
+A copy pinned while its transcript was the one file of its id,
+whose PR take Restate refused and whose rex-agents record still named the old conversation,
+takes no PR and sets no `lead_conversation` on the next pass,
+Restate up and the record rewritten,
+while a second file of its id sits in another project directory there: the pass says its transcript does not show it is a copy now;
+once that file goes, the next pass takes the PR and sets `lead_conversation`.
 A record that names the new conversation when the rebind reads it and none when `identities.remember_worker` reads it again sets nothing and keeps the rebind.
 A PR its lead opened but did not record on its task, which `effects.lead_pr` finds, is named in the ask and taken; a PR `effects.lead_pr` cannot read keeps the rebind, saying so, while the task follows.
 A copy whose registry names the conversation it was copied from on the confirming pass stays pending, with no move and no rebind, and the pass after its registry names the copy moves it and rebinds its task and PR; one whose registry keeps that id for `SAME_S` is moved then with no rebind.
