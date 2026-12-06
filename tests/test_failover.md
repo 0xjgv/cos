@@ -324,6 +324,7 @@ So does one made before the move in another directory under the next account's `
 A copy Claude Code writes in another directory under `projects/` than the moved transcript's (its cwd's, say) is still found: the lead is moved, and its task and PR follow that copy.
 A copy whose id names a file in two directories there waits, its transcript telling cos nothing: not moved, no take and no `lead_conversation` for it, though the one in its own project directory, named after the cwd its registry names, holds the cap record and the other does not;
 so does one whose registry names no cwd and whose two files are alike.
+A link to the copy's project directory, its transcript under a second path, and a directory named as that transcript in another project directory, count as no second file: it is moved, and its task and its PR's wakes follow its branch.
 A lead whose copy Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting on the copy's id;
 a `/resume` of another task's conversation before that id shows stops the rebind, saying its process runs that conversation, which is no copy of the one moved, with no take and no `lead_conversation` for it.
 A pass that dies right after the save that pins the branch of a lead the human copied in its pane,

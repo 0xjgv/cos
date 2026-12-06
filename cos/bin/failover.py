@@ -197,6 +197,7 @@ import os
 import shlex
 import shutil
 import signal
+import stat
 import sys
 import tempfile
 import time
@@ -660,18 +661,25 @@ def branch(p, reg):
     """Whether the conversation reg, the registry entry of p's process, names is a copy of the one p moved: its
     transcript holds the cap record p moved for, a record whose uuid is p["uuid"] that classify reads as a cap, which a
     copy's history carries (acted) and no other conversation's does. A line that only quotes that uuid is none. Its
-    transcript is the one file of its name in a directory under p["to"]'s projects/ (projects). None while that tells
-    nothing: no transcript of it there can be read, there is more than one (two histories of one id, of which cos cannot
-    tell the copy's), it is empty or its last line has no newline yet (Claude Code still writes it), or p["uuid"] is no
-    string."""
+    transcript is the one regular file of its name in a directory under p["to"]'s projects/ (projects), counted by
+    device and inode, so a link to it or to its directory is that file again, and a directory of that name is none.
+    None while that tells nothing: no transcript of it there can be read, there is more than one (two histories of one
+    id, of which cos cannot tell the copy's), it is empty or its last line has no newline yet (Claude Code still writes
+    it), or p["uuid"] is no string."""
     if not isinstance(p["uuid"], str) or not p["uuid"]:
         return None
-    conv, key, last = reg["sessionId"], p["uuid"].encode(), None
+    conv, key, last, found = reg["sessionId"], p["uuid"].encode(), None, {}
     try:
-        found = [d / f"{conv}.jsonl" for d in projects(p["to"]) if (d / f"{conv}.jsonl").exists()]
+        for d in projects(p["to"]):
+            try:
+                st = (d / f"{conv}.jsonl").stat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(st.st_mode):
+                found.setdefault((st.st_dev, st.st_ino), d / f"{conv}.jsonl")
         if len(found) != 1:
             return None
-        with open(found[0], "rb") as f:
+        with open(*found.values(), "rb") as f:
             for line in f:
                 last = line
                 if key not in line:

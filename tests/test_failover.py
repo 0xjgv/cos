@@ -3685,6 +3685,19 @@ class Copy(World):
         self.assertIn(f"lead-1: waits: it runs {self.NEW} on ~/.claude-work, whose transcript does not tell cos yet", out)
         self.assertEqual((self.takes(sent), list(self.state_file()["pending"])), ([], [sid(1)]))
 
+    def test_a_link_to_its_copy_s_project_directory_or_a_directory_named_as_its_transcript_is_no_second_file(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        projects, name = Path(self.work) / "projects", self.now_on("lead-1").log.name
+        (projects / "-tmp-linked").symlink_to(projects / SLUG)  # its transcript again, under a second path
+        (projects / "-tmp-aaa" / name).mkdir(parents=True)  # a directory named as its transcript
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+        self.assertEqual(self.takes(sent), [self.NEW])
+
     def test_a_branch_there_before_the_move_in_another_projects_directory_takes_neither_the_task_nor_the_pr(self):
         sent = []
         early = Path(self.work) / "projects" / "-tmp-elsewhere" / f"{sid(88)}.jsonl"
