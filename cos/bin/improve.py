@@ -75,7 +75,6 @@ under the system python3 (3.9); stdlib only.
 """
 import fcntl
 import functools
-import glob
 import json
 import math
 import os
