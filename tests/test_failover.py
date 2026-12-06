@@ -16,6 +16,7 @@ import tempfile
 import time
 import unittest
 from contextlib import contextmanager, redirect_stdout
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1197,6 +1198,46 @@ class Leads(World):
         self.assertEqual(self.handed, [("PR", pr, "session", {"conv": f"claude-code:{c.sid}", "live": False})],
                          "lead-1's PR.session(live=False), as its SessionEnd hook sends on a clean exit; lead-2 got no "
                          "signal, so none")
+
+    def test_its_prs_are_told_it_went_offline_only_once_its_entry_or_ps_shows_it_ended_and_no_live_process_has_it(self):
+        stale, resumed, by_pane, unread, reused = (self.lead(n) for n in range(1, 6))
+        prs = {c.name: f"https://github.com/o/r/pull/{c.pid}" for c in (stale, resumed, by_pane, unread, reused)}
+        self.subscribers = {prs[c.name]: [{"conv": f"claude-code:{c.sid}", "status": "active"}]
+                            for c in (stale, resumed, by_pane, unread, reused)}
+        began = "Sat Dec  5 10:00:00 2026"  # as ps prints a start
+        at = int(datetime(2026, 12, 5, 10, 0, 1, tzinfo=timezone.utc).timestamp() * 1000)  # a registry's startedAt
+
+        def entry(pid, c, **fields):  # a registry entry under the default account naming c's conversation
+            reg = dict({"pid": pid, "sessionId": c.sid, "status": "idle"}, **fields)
+            (self.config("default") / "sessions" / f"{pid}.json").write_text(json.dumps(reg))
+
+        def killed(c, pane, start="", **left):  # SIGTERM ends it with no exit of its own: its registry entry stays
+            def term():
+                c.keys.append(("signal", "SIGTERM"))
+                c.state, self.reused[c.pid] = pane, start
+                own = self.config("default") / "sessions" / f"{c.pid}.json"
+                own.write_text(json.dumps(dict(json.loads(own.read_text()), **left)))
+            c.term = term
+        killed(stale, "gone", statusUpdatedAt="soon")  # ps reads its pid gone; its entry stays, its status time odd
+        entry(998, stale, startedAt=at)  # an older process's entry, left behind: ps reads no pid 998
+        entry(999, resumed, startedAt=at)  # a resume in another pane, which runs
+        self.reused[999] = began
+        killed(by_pane, "gone", None)  # Rex closes its pane, and ps reads nothing for its pid
+        entry(997, unread, startedAt=at)  # ps reads nothing for pid 997
+        self.reused[997] = None
+        killed(reused, "frozen", "Sat Dec  5 11:00:00 2026", startedAt=at)  # its pid then runs a later process
+        code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(x[1] for x in self.handed), sorted([prs["lead-1"], prs["lead-5"]]),
+                         "offline only where its own entry or ps showed it ended and no running process has it")
+        for c in (stale, resumed, by_pane, unread, reused):
+            self.assertIn(f"{c.name}: moved from default to ~/.claude-work", out)
+            self.assertTrue(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+        self.assertIn("lead-2: its PRs are not told it went offline: Claude Code registers it for pid 999, which runs",
+                      out)
+        self.assertIn("lead-3: its PRs are not told it went offline: only its pane shows it ended", out)
+        self.assertIn("lead-4: its PRs are not told it went offline: cos cannot tell whether pid 997, which Claude "
+                      "Code registers it for, runs", out)
 
     def test_a_failed_copy_pops_up_the_line_to_resume_it_and_the_pass_goes_on(self):
         a, b = self.lead(1), self.lead(2)

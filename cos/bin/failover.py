@@ -14,20 +14,23 @@ first (draft), is still empty, and then its process is its pane's foreground, st
 idle with that conversation (stop); once its end shows within restart.EXIT_S, as /exit's did, its registry entry gone,
 its pane ready (its shell, or a lead's closed by Rex) or ps reading its pid gone or another process's start (a ps that
 cannot be read says nothing; with nothing showing it, the human gets one pop-up and nothing is marked, copied or
-resumed, its cap kept, so no pass stops it again for that cap), its conversation is marked, and its PRs are told it went
-offline, as a clean exit's SessionEnd hook does (claim.end_mark, claim.ended), so cos revive --auto leaves it to the
-move and a wake it holds goes on; then its transcript is copied there, and a lead resumes through rex-agents, a chief
-through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
-chief), read there alone (chief_pane: the process chief.json records on that account in the session Rex's reply to the
-launch named, once Claude Code there registers it with the conversation moved, pinned, so its screen is read only while
-that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening),
-its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account
-capped nothing moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so
-it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it
-gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid, start and conversation), that
-process is its pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside
-its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that
-account and Claude Code there registers its pid with the conversation asker.json records.
+resumed, its cap kept, so no pass stops it again for that cap), its conversation is marked as a clean exit's SessionEnd
+hook marks it (claim.end_mark), so cos revive --auto leaves it to the move, and its PRs are told it went offline as that
+hook tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
+and no process that runs has that conversation (live: a pid Claude Code registers it for that ps reads running, started
+no later than that entry, or whose start ps does not give), else a wake it holds waits out its acknowledgement, as after
+an unclean exit; then its transcript is copied there, and a lead resumes through rex-agents, a chief through cos chief
+run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read there
+alone (chief_pane: the process chief.json records on that account in the session Rex's reply to the launch named, once
+Claude Code there registers it with the conversation moved, pinned, so its screen is read only while that process is in
+front), under the ledger's chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left
+as it is. It stays there after the reset, since a move rebuilds its prompt cache. With every account capped nothing
+moves, and the human gets one pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not
+resumed: once its status reads idle or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM
+(stop), only while asker.json still records the asker cos found (its pid, start and conversation), that process is its
+pane's foreground and that pid is still that process, and a fresh asker opens on the next account beside its chief, on
+any harness, in a pane Rex has (swap); it is moved once asker.json records that fresh asker on that account and Claude
+Code there registers its pid with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -199,6 +202,7 @@ import sys
 import tempfile
 import time
 from contextlib import nullcontext
+from datetime import datetime, timezone
 from pathlib import Path
 
 import actions
@@ -1298,10 +1302,12 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: Claude Code's
     registry entry for its pid gone, its pane ready (exited: its shell, or a lead's closed by Rex), or ps reading its
     pid gone or another process's start (a ps that cannot be read tells nothing). None once one shows it, its
-    conversation then marked and its PRs told it went offline (claim.end_mark, claim.ended) as a clean exit's
-    SessionEnd hook does, since SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit,
-    and a wake it holds goes on; else move's result, said: True when no signal went, False when none shows it ended
-    (the human popped up: stuck, its cap still recorded, so no pass stops it again for that cap)."""
+    conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
+    one, so cos revive --auto leaves it to this move, as after /exit; and its PRs told it went offline as that hook
+    tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
+    and no process that runs has that conversation (live), else a wake it holds waits out its acknowledgement, as after
+    an unclean exit; else move's result, said: True when no signal went, False when none shows it ended (the human
+    popped up: stuck, its cap still recorded, so no pass stops it again for that cap)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1319,8 +1325,11 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         say(f"waits: no SIGTERM went: {why}")
         return True
     entry = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
-    if not restart.until(lambda: not entry.exists() or identities.lstart(pid) not in (None, start) or exited(s),
-                         restart.EXIT_S):
+
+    def ended():  # True by its own registry entry gone or by ps, "pane" by its pane alone
+        return not entry.exists() or identities.lstart(pid) not in (None, start) or exited(s) and "pane"
+    how = restart.until(ended, restart.EXIT_S)
+    if not how:
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
         say(f"failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM")
         return False
@@ -1330,10 +1339,33 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         mark.write_text("failover")
     except OSError as exc:
         say(f"its end mark was not written ({exc}): cos revive --auto may resume it should this move fail")
+    why = "only its pane shows it ended" if how == "pane" else live(s["sid"])
+    if why:  # an offline event names only the conversation, so it would take a live one's wakes too
+        say(f"its PRs are not told it went offline: {why}")
+        return None
     try:
         claim.ended(f"claude-code:{s['sid']}", time.monotonic() + HANDOFF_S)
     except (ingress.Error, OSError) as exc:
         say(f"its PRs were not told it went offline ({exc}): a wake it holds waits out its acknowledgement")
+    return None
+
+
+def live(sid):
+    """Why a process may still run the conversation sid, else None: Claude Code, under any account, registers sid for a
+    pid that ps reads running and started no later than that registry entry (its startedAt: a pid reused since runs
+    another process, as cos close tells one), or for a pid whose start ps does not give."""
+    for a in accounts():
+        for f in (home(a) / "sessions").glob("*.json"):
+            reg = restart.registry(int(f.stem), str(home(a))) if f.stem.isdigit() else None
+            began = identities.lstart(reg["pid"]) if reg and reg["sessionId"] == sid else ""
+            if began == "":  # no entry for sid, or no such process
+                continue
+            try:
+                began = datetime.strptime(began, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
+            except (TypeError, ValueError):
+                return f"cos cannot tell whether pid {reg['pid']}, which Claude Code registers it for, runs"
+            if not restart.started(reg) or began <= restart.started(reg) / 1000:
+                return f"Claude Code registers it for pid {reg['pid']}, which runs"
     return None
 
 
