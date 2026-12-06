@@ -463,7 +463,7 @@ def ready(pane, pid, config=None):
 
 def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",)), grey=False):
     """(entered, why, keyed): types text into an idle session's prompt and presses Enter only when the session is idle again
-    and its prompt reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
+    and its prompt, the screen's last control (prompt_row), reads exactly text. Any other state gets no further key: a key would answer a dialog that opened
     in between (Enter approves a permission prompt, Esc cancels the tool call and the turn). keyed: whether any key
     went to the pane. check: None when the session is idle with a prompt showing, else why not (Claude Code's
     registry by default); marker: the prompt's first character; keys: the keys before the text and the keys that
@@ -487,8 +487,9 @@ def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",
     why = check()
     line = None if why else prompt(pane, marker, grey)
     if why or line != text:
-        why = f"after typing {text}, " + (why or (f"its prompt reads {line!r}" if line is not None else "no prompt "
-                                                  "shows as the last control on its screen (a menu below it, say)"))
+        why = why or (f"its prompt reads {line!r}" if line is not None else
+                      "no prompt shows as the last control on its screen (a menu below it, say)")
+        why = f"after typing {text}, {why}"
         return False, why + (erase(pane, text, check, marker, grey) if keyed else ""), keyed
     for key in enter:
         rex_key(pane, key)
