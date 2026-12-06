@@ -2323,7 +2323,7 @@ class Copy(World):
         subscribe = sent[0][3]
         self.assertEqual((subscribe["take"], subscribe["sub"]["conv"], subscribe["sub"]["address"]),
                          (True, self.NEW, f"lp/s-{self.NEW}"))
-        self.assertEqual(self.sent, [], "no PR.decline: its clean exit took the conversation it left offline")
+        self.assertEqual(self.sent, [], "no PR.decline: the take made the copy its owner")
         self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
                           if a.startswith("owner=") and c[i - 1] != "--if"], [], "its owner stays")
         self.assertEqual(self.state_file()["rebind"], {})
@@ -2848,7 +2848,8 @@ class Copy(World):
         self.worker(new.sid)
         _, out = self.run_main("--auto")
         self.assertNotIn("moved", out)
-        self.assertIn(f"lead-1: waits: it runs {second} on ~/.claude-work, whose transcript cos cannot read yet", out)
+        self.assertIn(f"lead-1: waits: it runs {second} on ~/.claude-work, whose transcript does not tell cos yet",
+                      out)
         self.assertEqual((list(self.state_file()["pending"]), self.state_file()["rebind"][c.sid]["conv"]),
                          ([c.sid], self.NEW))
         later.rename(new.log)
@@ -2994,6 +2995,204 @@ class Copy(World):
         self.run_main("--auto")
         self.assertEqual((len(self.popups[popped:]), len(sent)), (1, 2))
         self.assertEqual([c for c in self.ledger_calls() if f"lead_conversation={other}" in c], [])
+
+
+    def takes(self, sent):
+        """Each conversation a PR take named, in turn."""
+        return [a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"]
+
+    def test_a_usage_cap_menu_arms_no_replacement_so_a_branch_its_process_runs_after_takes_nothing(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()  # NEW, pinned, its task and PR follow it
+        os.environ["STUB_FAIL"] = "account="
+        self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        new = self.now_on("lead-1")
+        late = Path(self.work) / "projects" / SLUG / f"{sid(88)}.jsonl"
+        shutil.copyfile(new.log, late)  # a branch of the conversation moved, made by no copy dialog cos saw
+        new.show("usage-cap-dialog")
+        self.run_main("--auto")
+        new.dialog, new.sid, new.log = None, sid(88), late  # /resume of that branch in its process
+        new.set("idle")
+        self.worker(sid(88))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.takes(sent), [self.NEW], "none for it")
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation=claude-code:{sid(88)}" in x], [])
+
+    def test_a_branch_that_existed_before_the_move_takes_neither_the_task_nor_the_pr(self):
+        sent = []
+        early = Path(self.work) / "projects" / SLUG / f"{sid(88)}.jsonl"
+        early.parent.mkdir(parents=True)
+        shutil.copyfile(FIX / "cap.transcript.jsonl", early)  # an earlier copy, with the cap record cos moves for
+        self.on_resume = None  # it comes back on its prompt
+        os.environ["STUB_FAIL"] = "account="
+        self.wired(self.restate(sent))
+        del os.environ["STUB_FAIL"]
+        new = self.now_on("lead-1")
+        new.sid, new.log = sid(88), early  # /resume of that earlier copy in its process
+        new.set("idle")
+        self.worker(sid(88))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(sent, [], "no take for it")
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation=claude-code:{sid(88)}" in x], [])
+
+    def test_a_resume_of_a_copy_pinned_before_once_its_copy_dialog_opens_again_takes_nothing_back(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # its copy dialog again
+        new.by_hand("Copy to", "Continue")  # the second copy
+        second = f"claude-code:{new.sid}"
+        os.environ["STUB_FAIL"] = "account="
+        self.run_main("--auto")
+        new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+        new.show("copy-dialog")  # its copy dialog once more
+        self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        new.dialog, new.sid, new.log = None, sid(501), Path(self.work) / "projects" / SLUG / f"{sid(501)}.jsonl"
+        new.set("idle")  # /resume of the first copy in its process
+        self.worker(sid(501))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.takes(sent), [self.NEW, second])
+        self.assertEqual(self.rebound(), [])
+
+    def test_an_unreadable_registry_while_a_second_copy_is_expected_takes_nothing_and_keeps_the_rebind(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        second = self.second(c)
+        self.run_main("--auto")  # moved; its rebind expects the second copy
+        self.worker(sid(501))  # rex-agents names the first copy again
+        with mock.patch.object(restart, "registry", lambda pid, config=None: None):
+            _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: cos reads no registry entry", out)
+        self.assertEqual((self.takes(sent), self.state_file()["rebind"][c.sid]["expect"]), ([self.NEW], True))
+        new = self.now_on("lead-1")
+        new.registered = None  # Claude Code registers the second copy's conversation
+        new.set("idle")
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual(self.takes(sent), [self.NEW, second])
+
+    def test_a_copy_whose_transcript_is_empty_when_read_keeps_its_move_until_it_reads(self):
+        sent = []
+        self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        new = self.now_on("lead-1")
+        written = new.log.read_bytes()
+        new.log.write_bytes(b"")  # Claude Code made the copy's transcript, and has written nothing in it yet
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: it runs {self.NEW} on ~/.claude-work, whose transcript does not tell cos yet "
+                      "whether it is a copy", out)
+        new.log.write_bytes(written)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {self.NEW}", out)
+
+    def test_a_second_copy_whose_cap_record_is_half_written_keeps_the_rebind_until_it_reads(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        second = self.second(c)
+        self.run_main("--auto")  # moved; its rebind expects the second copy
+        new = self.now_on("lead-1")
+        written = new.log.read_bytes()
+        new.log.write_bytes(written[:written.index(b"\n", written.index(CAP.encode())) - 10])  # cut in its cap record
+        new.registered = None  # Claude Code registers the second copy's conversation
+        new.set("idle")
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task waits to follow it to {self.NEW}: the transcript of {second}, the "
+                      "conversation its process runs now, does not tell cos yet whether it is a copy", out)
+        self.assertEqual((self.takes(sent), list(self.state_file()["rebind"])), ([self.NEW], [c.sid]))
+        new.log.write_bytes(written)
+        _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+
+    def test_a_copy_dialog_the_read_after_the_account_write_sees_lets_the_copy_made_there_take_the_task_and_pr(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        self.worker(sid(501))
+        self.copy()
+        new, run = self.now_on("lead-1"), effects.run
+
+        def reopened(*argv, **kwargs):  # /resume of the conversation moved in that process while account= is written
+            got = run(*argv, **kwargs)
+            if argv[:2] == ("ledger", "set") and any(a.startswith("account=") for a in argv):
+                new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+                new.show("copy-dialog")
+            return got
+        with mock.patch.object(effects, "run", reopened):
+            _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        new.by_hand("Copy to", "Continue")  # the human copies it again before the next pass
+        second = f"claude-code:{new.sid}"
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual(self.takes(sent), [second])
+
+    def test_a_copy_dialog_that_opens_while_cos_reads_a_branch_s_transcript_holds_back_its_move(self):
+        self.lag = True
+        c = self.wired(self.restate([]))
+        self.worker(sid(501))
+        self.copy()  # Claude Code registers the copy as the conversation moved, for now
+        self.run_main("--auto")
+        self.t += failover.SAME_S
+        new, run, real = self.now_on("lead-1"), effects.run, failover.branch
+
+        def registers(*argv, **kwargs):  # Claude Code registers the copy's conversation during the account write
+            if argv[:2] == ("ledger", "set") and any(a.startswith("account=") for a in argv):
+                new.registered = None
+                new.set("idle")
+            return run(*argv, **kwargs)
+
+        def reopens(p, conv):  # its process reopens the conversation moved on its copy dialog while cos reads
+            new.sid, new.log = c.sid, Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl"
+            new.show("copy-dialog")
+            return real(p, conv)
+        with mock.patch.object(effects, "run", registers), mock.patch.object(failover, "branch", reopens):
+            _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertIn(f"lead-1: waits: read once more, its pane no longer shows it running {self.NEW} on "
+                      "~/.claude-work", out)
+        self.assertEqual((list(self.state_file()["pending"]), self.state_file()["notices"]), ([c.sid], []))
+
+    def test_a_closed_session_whose_decision_cannot_be_read_stays_pending_until_its_hold_is_written(self):
+        c = self.lead(1)
+        self.run_main("--auto")
+        self.decide("approve", "wait")
+        os.environ["STUB_FAIL"] = "held_until="
+        self.run_main("--auto")  # Esc closed it, and its hold failed
+        del os.environ["STUB_FAIL"]
+        with mock.patch.object(failover.ideas, "committed", side_effect=OSError("unreadable")):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: waits: its session closed, and the human's decision on its ask #41 cannot be read", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: closed: the human chose to wait (ask #41)", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
+    def test_a_cap_record_whose_uuid_is_no_string_holds_back_its_own_session_and_no_other(self):
+        c = self.lead(1)
+        self.with_reset(c, uuid=12345)
+        self.lead(2)
+        self.run_main("--auto")
+        self.decide("approve", "copy")
+        self.run_main("--auto")
+        self.copy("lead-1")
+        self.copy("lead-2")
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-2: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: waits: it runs claude-code:{sid(501)} on ~/.claude-work, whose transcript does not "
+                      "tell cos yet whether it is a copy", out)
+        self.assertEqual(list(self.state_file()["pending"]), [c.sid])
 
 
 class Askers(World):
