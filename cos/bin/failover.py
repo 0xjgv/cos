@@ -16,29 +16,29 @@ another process's start; or, while ps cannot be read, its registry entry absent,
 its pane ready too, whatever its role: its shell, or a block Rex itself no longer finds (its not-found reply naming that
 block; any other error, or a reply that is no JSON object, tells nothing), never a listing that lags it; ps reading that
 process still there shows it runs, read once more after that evidence, just before the mark, a registry entry stat fails
-on otherwise tells nothing, ps gets only what is left of that window, and a sign read after it says nothing; with weak,
-unknown or no evidence, the human gets one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass
-stops it again for that cap), only then its conversation is marked as a clean exit's SessionEnd hook marks it
-(claim.end_mark), so cos revive --auto leaves it to the move; its PRs are told nothing, as after an unclean exit, so a
-wake it holds waits for the resumed session, whose SessionStart hook, in the same conversation, gets it again
-(claim.resumed; one an earlier delivery marked started, by resuming a session with it or by a session start that printed
-it, is not printed again and keeps that delivery's timer), or for the take of a copy's rebind, which is offered it, else
-its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes through rex-agents as
-cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare shell with no agent
-status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex cannot read, stays as
-it is, and the human gets one pop-up naming it, by Rex's own read of its block: still open, or unreadable), a chief
-through cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a
-chief), read there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch
-named, once it runs on that account and Claude Code there registers it with the conversation moved, pinned, so its
-screen is read only while that process is in front), under the ledger's chief.reopen.lock, which cos restart-stale holds
-too (restart.reopening), its old pane left as it is. It stays there after the reset, since a move rebuilds its prompt
-cache. With every account capped nothing moves, and the human gets one pop-up per earliest reset. An asker's
-conversation holds only dialogs, so it is not resumed: once its status reads idle or shell (its `cos asker --wait` keeps
-a background shell for good) it gets SIGTERM (stop), only while asker.json still records the asker cos found (its pid,
-start and conversation), that process is its pane's foreground and that pid is still that process, and a fresh asker
-opens on the next account beside its chief, on any harness, in a pane Rex has (swap); it is moved once asker.json
-records that fresh asker on that account and Claude Code there registers its pid with the conversation asker.json
-records.
+on otherwise tells nothing, ps gets only what is left of that window, its last read too, the window checked again just
+before the mark, and a sign read after it says nothing; with weak, unknown or no evidence, the human gets one pop-up and
+nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then its conversation
+is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it to the move; its
+PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose SessionStart
+hook, in the same conversation, gets it again (claim.resumed; one an earlier delivery marked started, by resuming a
+session with it or by a session start that printed it, is not printed again and keeps that delivery's timer), or for the
+take of a copy's rebind, which is offered it, else its acknowledgement timeout hands it on; then its transcript is
+copied there, and a lead resumes through rex-agents as cos revive --auto resumes one, its old pane closed only when it
+is a husk (effects.husk: a bare shell with no agent status records), as cos revive closes one (any other pane Rex still
+has once it ended, or one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of
+its block: still open, or unreadable), a chief through cos chief run as the command of a Rex session of its own
+(revive.open_chief, as cos revive --auto reopens a chief), read there alone (chief_pane: the one live process chief.json
+records in the session Rex's reply to the launch named, once it runs on that account and Claude Code there registers it
+with the conversation moved, pinned, so its screen is read only while that process is in front), under the ledger's
+chief.reopen.lock, which cos restart-stale holds too (restart.reopening), its old pane left as it is. It stays there
+after the reset, since a move rebuilds its prompt cache. With every account capped nothing moves, and the human gets one
+pop-up per earliest reset. An asker's conversation holds only dialogs, so it is not resumed: once its status reads idle
+or shell (its `cos asker --wait` keeps a background shell for good) it gets SIGTERM (stop), only while asker.json still
+records the asker cos found (its pid, start and conversation), that process is its pane's foreground and that pid is
+still that process, and a fresh asker opens on the next account beside its chief, on any harness, in a pane Rex has
+(swap); it is moved once asker.json records that fresh asker on that account and Claude Code there registers its pid
+with the conversation asker.json records.
 
 A dialog is read only as the menu a pane's screen ends with: its heading, then each of its rows (DIALOGS), with ❯ on one
 at most and nothing after but its footer; an earlier menu above it, a wrapped heading or a second ❯ reads as no dialog,
@@ -176,15 +176,15 @@ confirmed as one, so it stays pending until PENDING_S; and two moves of one sess
 one failover: line key, so the second line is never said. A session whose end no strong evidence shows within EXIT_S of
 its SIGTERM is never stopped again for that cap: the human gets one pop-up, and a lead or chief that ended later is
 resumed by cos revive --auto on the account it hit and moves on its next cap there, while an asker that ended later gets
-a fresh asker from cos revive --auto on the next account not capped. A read of a SIGTERM's end (ps, Rex) still running
-when EXIT_S is up holds the pass, and its lock, until it answers, and that answer counts for nothing. A lead's old pane
-Rex still has once its process ended is never closed: rex-agents refuses the resume while it carries the lead's label,
-so the human gets the pop-up naming it with the line to run once it is closed, a resume rex-agents read as live by that
-pane alone included, and no pass takes that pane for the one it resumed in. A program that takes over a lead's husk pane
-between cos's husk read and its close inside rex-agents' placement is closed with it, as cos revive --auto closes a husk
-(effects.resume_placed); passing no pane would fail every move whose old pane Rex left a husk. Text typed into a capped
-session's prompt between cos's last read of it (draft) and its SIGTERM is lost with the session: the resumed one's
-prompt is empty.
+a fresh asker from cos revive --auto on the next account not capped. A Rex read of a SIGTERM's end (its pane's shell,
+its block) still running when EXIT_S is up holds the pass, and its lock, until Rex answers or its call times out, and
+that answer counts for nothing; ps gets only what is left. A lead's old pane Rex still has once its process ended is
+never closed: rex-agents refuses the resume while it carries the lead's label, so the human gets the pop-up naming it
+with the line to run once it is closed, a resume rex-agents read as live by that pane alone included, and no pass takes
+that pane for the one it resumed in. A program that takes over a lead's husk pane between cos's husk read and its close
+inside rex-agents' placement is closed with it, as cos revive --auto closes a husk (effects.resume_placed); passing no
+pane would fail every move whose old pane Rex left a husk. Text typed into a capped session's prompt between cos's last
+read of it (draft) and its SIGTERM is lost with the session: the resumed one's prompt is empty.
 
 Its record, <state root>/.sessions/failover.json: {"caps": {account: resets_at}, "moved": {session id: [the uuid of the
 cap record cos acted on, its resets_at, the account it hit]}, "alerted": the earliest reset last popped up, or null,
@@ -1338,18 +1338,19 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     opens meanwhile can take it: moved records cap first, saved before the signal (the conversation it resumes still
     ends with this cap, which is not its new account's: acted), and the signal goes only once held() gives no reason
     against it (what its prompt holds, read first, since that read takes time), then only while that process is its
-    pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
-    before the signal; no signal drops cap. Its end counts only on strong evidence, read for up to restart.EXIT_S: ps
-    reading its pid gone or another process's start; or, while ps cannot be read, Claude Code's registry entry for its
-    pid absent (its stat raising FileNotFoundError: any other error tells nothing) and its pane ready too (exited: its
-    shell, or a block Rex itself no longer finds, whatever its role). ps reading that process still there shows it
-    runs, read once more after that evidence and just before the mark. ps is given no more time than is left of that
-    window, and a read that answers after it shows nothing. None once that evidence shows, its conversation only then
-    marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean one, so cos revive
-    --auto leaves it to this move, as after /exit; its PRs are told nothing, as after an unclean exit (the module
-    docstring says where a wake it holds goes); else move's result, said: True when no signal went, False when no strong
-    evidence shows it ended (nothing marked, copied or resumed, the human popped up: stuck, its cap still recorded, so
-    no pass stops it again for that cap)."""
+    pane's foreground, still that process, and check() gives no reason against it, all read after held() and just before
+    the signal; no signal drops cap. Its end counts only on strong evidence, read for up to restart.EXIT_S: ps reading
+    its pid gone or another process's start; or, while ps cannot be read, Claude Code's registry entry for its pid
+    absent (its stat raising FileNotFoundError: any other error tells nothing) and its pane ready too (exited: its
+    shell, or a block Rex itself no longer finds, whatever its role). ps reading that process still there shows it runs,
+    read once more after that evidence and just before the mark. Each ps read, that last one too, is given no more time
+    than is left of that window, which is checked again just before the mark: a read that answers once it is up shows
+    nothing, so nothing moves. None once that evidence shows, its conversation only then marked as a clean exit's
+    SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this
+    move, as after /exit; its PRs are told nothing, as after an unclean exit (the module docstring says where a wake it
+    holds goes); else move's result, said: True when no signal went, False when no strong evidence shows it ended
+    (nothing marked, copied or resumed, the human popped up: stuck, its cap still recorded, so no pass stops it again
+    for that cap)."""
     moved[s["sid"]] = cap
     save()
     pid = s["pid"]
@@ -1382,11 +1383,14 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
             return False
         return False
 
-    if not restart.until(lambda: ended() and restart.now() <= end, restart.EXIT_S):  # a late answer shows nothing
+    shown = restart.until(lambda: ended() and restart.now() <= end, restart.EXIT_S)  # a late answer shows nothing
+    # Read last, given only what is left of the window: ps that reads it again outweighs a sign read while it could not.
+    again = identities.lstart(pid, timeout=left()) if shown else None
+    if not shown or restart.now() >= end:  # no end shown, or that last read answered once the window was up
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
         say(f"failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM")
         return False
-    if identities.lstart(pid) == start:  # read last: ps that reads it again outweighs a sign read while it could not
+    if again == start:
         popup(f"{stuck}, but ps reads it running after its SIGTERM; look at its pane.")
         say("failed: ps reads it running after its SIGTERM")
         return False

@@ -147,6 +147,7 @@ and ps,
 read in that window,
 is given only the time left of it,
 with no `rex-agents` listing read;
+with ps unread once signalled, Rex closing its pane and its registry entry gone, a last ps read that would answer 45 s later is given the 30 s left and times out at the window's end: no end mark, no copy, no pane closed, no resume, one pop-up, the pass saying nothing shows it exited;
 with ps unread once signalled and its registry entry gone,
 a lead whose block Rex closed while a lagging listing still names it,
 and a chief whose block Rex closed,

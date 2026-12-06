@@ -1698,7 +1698,7 @@ then copies the transcript, and the directory of the same name beside it, into t
 the original stays as it was.
 A registry entry gone alone, or a pane alone, is weak evidence, and a registry entry whose `stat` fails otherwise (a permission, a link loop) is unknown: neither shows its end;
 `ps` reading its process still there shows it runs, whatever else shows, and cos reads `ps` once more after any other evidence, just before the mark, so `ps` reading it again vetoes the move: nothing is marked, copied or resumed, and you get one pop-up.
-`ps` gets only what is left of the 30 s, and a sign read once the 30 s are up shows nothing.
+`ps` gets only what is left of the 30 s, its last read too, the 30 s are checked again just before the mark, and a sign read once they are up shows nothing, so nothing moves.
 When no strong evidence shows its end within 30 s, cos marks, copies and resumes nothing and pops you up once; the cap stays recorded, so no pass stops it again for that cap.
 A lead or chief whose prompt holds text,
 a draft or the `continue` Claude Code may leave there once its usage-cap dialog closes,
@@ -1969,7 +1969,7 @@ Known limits, each its trigger and what you see:
 - A session whose end no strong evidence shows within 30 s of its SIGTERM: cos never signals it again for that cap, since a SIGTERM each pass to a process that outlived one is worse;
   you get the one pop-up;
   a lead or chief that ended later is resumed by `cos revive --auto` on the account it hit, and moves on its next cap there, while an asker that ended later gets a fresh asker from `cos revive --auto` on the next account that is not capped.
-- A read of a SIGTERM's end (`ps`, Rex) still running when its 30 s are up: the pass, and the lock it holds, wait for it, and its late answer counts for nothing.
+- A Rex read of a SIGTERM's end (its pane's shell, its block) still running when its 30 s are up: the pass, and the lock it holds, wait until Rex answers or its call times out, and its late answer counts for nothing; `ps` gets only what is left of the 30 s.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.

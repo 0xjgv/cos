@@ -43,6 +43,8 @@ and a registry entry `stat` fails on otherwise is unknown,
 read once more just before the mark,
 so one it reads again vetoes the move,
 `ps` gets only what is left of the 30 s,
+its last read too,
+the 30 s checked again just before the mark,
 a sign read later counts for nothing,
 and with weak,
 unknown or no evidence of its end the human gets one pop-up,
@@ -235,7 +237,7 @@ a session no strong evidence shows ended within 30 s of its SIGTERM is never sig
 the human getting one pop-up,
 and a lead or chief that ended later resumes on the account it hit and moves on its next cap there,
 while an asker that ended later gets a fresh asker on the next account not capped;
-a read of a SIGTERM's end still running when its 30 s are up holds the pass until it answers, and that answer counts for nothing;
+a Rex read of a SIGTERM's end still running when its 30 s are up holds the pass until Rex answers or its call times out, and that answer counts for nothing, while `ps` gets only what is left;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
 a lead's old pane Rex still has once its process ended that is no husk is not closed,
 and rex-agents refuses the resume while it carries the lead's label,

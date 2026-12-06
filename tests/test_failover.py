@@ -1295,6 +1295,33 @@ class Leads(World):
         self.assertEqual([timeout is not None and t + timeout <= at + restart.EXIT_S for t, timeout in reads[first:]],
                          [True], "ps, given only the time left, and no listing")
 
+    def test_a_last_ps_read_that_answers_past_the_exit_window_moves_nothing_and_is_given_only_the_time_left(self):
+        c = self.lead(1)
+        reads = []
+
+        def term():  # Rex closes its pane and its registry entry goes, while ps reads nothing for its pid
+            c.keys.append(("signal", "SIGTERM"))
+            c.leave()
+            self.reused[c.pid] = None
+        c.term = term
+        ps = identities.lstart
+
+        def stalls(pid, timeout=None):  # the read after the one that saw its end stalls 45 s, or times out sooner
+            if pid == c.pid and c.keys:
+                reads.append(timeout)
+                if len(reads) == 2:
+                    late = timeout is None or timeout >= 45
+                    self.t += 45 if late else timeout
+                    return "" if late else None
+            return ps(pid, timeout=timeout)
+        with mock.patch.object(identities, "lstart", stalls):
+            _, out = self.run_main("--auto")
+        self.assertIn(f"lead-1: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
+        self.assertFalse((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists(), "nothing copied")
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
+        self.assertEqual((len(self.popups), reads[1]), (1, restart.EXIT_S), "the last read given what was left")
+
     def test_with_ps_unread_a_block_rex_itself_finds_no_more_shows_a_lead_or_chief_ended_whatever_a_listing_says(self):
         stale, unread, chief = self.lead(1), self.lead(2), self.chief()
         for c in (stale, unread, chief):  # Rex closes its block, its registry entry goes, and ps reads nothing for it
