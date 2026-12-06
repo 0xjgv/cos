@@ -1340,6 +1340,31 @@ class Leads(World):
         self.assertNotIn("is still open", out)
         self.assertEqual(self.popups, [])
 
+    def test_the_pane_a_lead_left_is_never_taken_for_the_one_it_resumed_in(self):
+        c = self.lead(1)
+        c.on_exit = "frozen"  # Rex keeps its pane, labelled with its worker, with no shell
+        os.environ["STUB_FAIL"] = "lead-1"  # rex-agents refuses its resume beside that label
+        _, out = self.run_main("--auto")
+        del os.environ["STUB_FAIL"]
+        self.assertIn("lead-1: failed: rex-agents read the pane it left, block:101, as it running, and refuses its "
+                      "resume while that pane keeps its label; it stays pending", out)
+        (text,) = self.popups
+        self.assertIn("its resume failed", text)
+        self.assertIn("Its old pane block:101 is still open", text)
+        self.assertEqual([self.state_file()["pending"][c.sid][k] for k in ("pane", "old")], [None, "block:101"])
+        there = Claude(self, 999, 1, self.work, "lead-1", transcript=None)  # runs the conversation moved, idle, in
+        there.pane, c.state = dict(c.pane), "gone"  # that block, on the account it moved to
+        self.claudes.append(there)
+        _, out = self.run_main("--auto")
+        self.assertNotIn("moved", out)
+        self.assertEqual((self.calls("ledger"), there.keys), ([], []), "no account=, nothing typed")
+        self.assertIsNone(self.state_file()["pending"][c.sid]["pane"])
+        there.state = "gone"  # the human closes that block and resumes it, which opens its own pane
+        self.claudes.append(Claude(self, 1101, 1, self.work, "lead-1", transcript=None))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual(self.state_file()["pending"], {})
+
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
         self.reused[c.pid] = "a later start"

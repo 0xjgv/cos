@@ -142,6 +142,8 @@ each is resumed as one with no pane,
 and each gets a pop-up naming its old pane,
 the pass saying it stays open;
 a lead whose pane Rex leaves a husk, a bare shell with no agent status records, gets `rex block close` on that pane, as `cos revive` closes one, and is resumed and said moved with no pop-up;
+a lead whose pane Rex keeps with no shell, whose resume rex-agents refuses beside that pane's label and then reads as live by that pane, fails, the pass and one pop-up saying so and naming that pane, its pending entry keeping that block and no pane;
+a Claude Code that then runs the conversation moved, idle, on the account it moved to, in that block gets nothing typed, no `account=` and no move, and once the human closes it and resumes the lead in a pane of its own, the next pass moves it there;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.

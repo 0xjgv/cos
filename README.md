@@ -1903,6 +1903,8 @@ whether its copy pop-up went,
 whether a dialog opened since its resume and its copy dialog since its last branch,
 the PR its ask named,
 a chief's Rex session as its launch named it,
+the block of the pane it left,
+never read as its pane after,
 the conversations a copy's branch may not be (one with a transcript in a project directory there before the move, or pinned before),
 the answers and `failover:` lines still to send,
 and the caps you were popped up about,
@@ -1938,8 +1940,9 @@ Known limits, each its trigger and what you see:
 - A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
 - A lead's old pane that Rex still has once its process ended and that is no husk (another process in that block, or one Rex cannot read): cos does not close it,
   and rex-agents refuses to resume a lead while a pane carries its label (`already has a Rex pane`),
-  so you get the pop-up naming that pane with the line to run once you closed it;
-  if rex-agents reads that pane as the lead running, cos waits on it until the day's pop-up.
+  so you get the pop-up naming that pane with the line to run once you closed it,
+  a resume rex-agents reads as live by that pane alone included;
+  no pass takes that pane for the one the lead resumed in.
 - A dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it,
   as on main: a chief's `/exit` and reopen line and a lead's `/restart` each still end with Enter,
   which that dialog's cursor row takes (failover types none of them: it stops a session by SIGTERM, and reopens a chief in a Rex session of its own).

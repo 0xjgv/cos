@@ -210,5 +210,9 @@ and a lead or chief that ended later resumes on the account it hit and moves on 
 while an asker that ended later gets a fresh asker on the next account not capped;
 a read of a SIGTERM's end still running when its 30 s are up holds the pass until it answers, and that answer counts for nothing;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
-a lead's old pane Rex still has once its process ended that is no husk is not closed, and rex-agents refuses the resume while it carries the lead's label, so the human gets one pop-up naming it with the line to run once it is closed;
+a lead's old pane Rex still has once its process ended that is no husk is not closed,
+and rex-agents refuses the resume while it carries the lead's label,
+so the human gets one pop-up naming it with the line to run once it is closed,
+a resume read as live by that pane alone included,
+and no pass takes that pane for the one it resumed in;
 and a dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of a chief's `/exit` or reopen line or a lead's `/restart`, as on main.

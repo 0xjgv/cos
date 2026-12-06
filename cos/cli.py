@@ -1180,7 +1180,8 @@ HELP = (
             "lost with the session; a lead's old pane Rex still has once it ended that is no husk -> not closed, "
             "rex-agents "
             "refusing the resume while that pane carries the lead's label, so one pop-up naming it with the line to "
-            "run once it is closed")),
+            "run once it is closed, a resume read as live by that pane alone included, and no pass takes that pane "
+            "for the one it resumed in")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",
          ("promises [--auto]",), (
             "`cos promises` prints each held promise (a request filed with `ledger request --when`, or given one with "
