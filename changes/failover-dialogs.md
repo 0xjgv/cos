@@ -35,6 +35,8 @@ else its acknowledgement timeout hands it on;
 a registry entry gone alone or a pane alone is weak evidence,
 and a registry entry `stat` fails on otherwise is unknown,
 `ps` reading its process still there shows it runs,
+read once more just before the mark,
+so one it reads again vetoes the move,
 `ps` and the `rex-agents` listing get only what is left of the 30 s,
 a sign read later counts for nothing,
 and with weak,

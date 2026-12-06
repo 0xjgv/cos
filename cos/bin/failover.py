@@ -14,7 +14,8 @@ first (draft), is still empty, and then its process is its pane's foreground, st
 idle with that conversation (stop); once strong evidence shows its end within restart.EXIT_S (ps reading its pid gone
 or another process's start; or, while ps cannot be read, its registry entry absent, its stat raising FileNotFoundError,
 and its pane ready too: its shell, or a lead's closed by Rex, which Rex no longer finds; ps reading that process still
-there shows it runs, a registry entry stat fails on otherwise tells nothing, ps and the rex-agents listing get only
+there shows it runs, read once more after that evidence, just before the mark, a registry entry stat fails on otherwise
+tells nothing, ps and the rex-agents listing get only
 what is left of that window, and a sign read after it says nothing; with weak, unknown or no evidence, the human gets
 one pop-up and nothing is marked, copied or resumed, its cap kept, so no pass stops it again for that cap), only then
 its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end_mark), so cos revive --auto leaves it
@@ -1327,9 +1328,10 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     before the signal; no signal drops cap. Its end counts only on strong evidence, read for up to restart.EXIT_S: ps
     reading its pid gone or another process's start; or, while ps cannot be read, Claude Code's registry entry for its
     pid absent (its stat raising FileNotFoundError: any other error tells nothing) and its pane ready too (exited: its
-    shell, or a lead's closed by Rex). ps reading that process still there shows it runs. ps and the rex-agents
-    listing are each given no more time than is left of that window, and a read that answers after it shows nothing.
-    None once that evidence shows, its conversation only then marked as a clean exit's SessionEnd hook marks it
+    shell, or a lead's closed by Rex). ps reading that process still there shows it runs, read once more after that
+    evidence and just before the mark. ps and the rex-agents listing are each given no more time than is left of that
+    window, and a read that answers after it shows nothing. None once that evidence shows, its conversation only then
+    marked as a clean exit's SessionEnd hook marks it
     (claim.end_mark), since SIGTERM's is no clean one, so cos revive --auto leaves it to this move, as after /exit; its
     PRs are told nothing, as after an unclean exit (the module docstring says where a wake it holds goes); else move's
     result, said: True when no signal went, False when no strong evidence shows it ended (nothing marked, copied or
@@ -1369,6 +1371,10 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     if not restart.until(lambda: ended() and restart.now() <= end, restart.EXIT_S):  # a late answer shows nothing
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
         say(f"failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM")
+        return False
+    if identities.lstart(pid) == start:  # read last: ps that reads it again outweighs a sign read while it could not
+        popup(f"{stuck}, but ps reads it running after its SIGTERM; look at its pane.")
+        say("failed: ps reads it running after its SIGTERM")
         return False
     mark = claim.end_mark(f"claude-code:{s['sid']}")
     try:

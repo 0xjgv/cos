@@ -1234,6 +1234,30 @@ class Leads(World):
             self.assertFalse((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists(), "nothing copied")
         self.assertEqual((self.calls("rex-agents"), len(self.popups)), ([], 2), "nothing resumed, a pop-up each")
 
+    def test_ps_reading_its_process_again_once_its_end_showed_while_ps_could_not_be_read_vetoes_the_move(self):
+        c = self.lead(1)
+
+        def term():  # its registry entry goes and its pane shows its shell while ps reads nothing for its pid
+            c.keys.append(("signal", "SIGTERM"))
+            (self.config("default") / "sessions" / f"{c.pid}.json").unlink()
+            c.state, self.reused[c.pid] = "shell", None
+        c.term = term
+        husk = effects.husk
+
+        def recovers(pane):  # ps reads the process cos found again, its start unchanged, while Rex reads its pane
+            self.reused[c.pid] = c.start
+            return husk(pane)
+        with mock.patch.object(effects, "husk", recovers):
+            _, out = self.run_main("--auto")
+        self.assertIn("lead-1: failed: ps reads it running after its SIGTERM", out)
+        self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), "no end mark")
+        self.assertFalse((Path(self.work) / "projects" / SLUG / f"{c.sid}.jsonl").exists(), "nothing copied")
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
+        (text,) = self.popups
+        self.assertIn("lead-1", text)
+        self.assertEqual((c.sid in self.state_file()["moved"], self.state_file()["pending"]), (True, {}),
+                         "its cap kept, nothing pending")
+
     def test_an_end_whose_read_answers_after_the_exit_window_shows_nothing_and_each_read_asks_only_the_time_left(self):
         c = self.lead(1)
         signalled, reads = [], []

@@ -1680,7 +1680,8 @@ so `cos revive --auto` leaves it to the move;
 it tells its PRs nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose `SessionStart` hook gets it again in the same conversation (session hooks, above), or for the take of a copy's branch below, which is offered it, else its acknowledgement timeout hands it on;
 then copies the transcript, and the directory of the same name beside it, into the next account that is not capped, under the same project directory;
 the original stays as it was.
-A registry entry gone alone, or a pane alone, is weak evidence, and a registry entry whose `stat` fails otherwise (a permission, a link loop) is unknown: neither shows its end; `ps` reading its process still there shows it runs, whatever else shows.
+A registry entry gone alone, or a pane alone, is weak evidence, and a registry entry whose `stat` fails otherwise (a permission, a link loop) is unknown: neither shows its end;
+`ps` reading its process still there shows it runs, whatever else shows, and it reads it once more after any other evidence, just before the mark, so a `ps` that reads it again vetoes the move: nothing is marked, copied or resumed, and you get one pop-up.
 `ps` and the `rex-agents` listing get only what is left of the 30 s, and a sign read once the 30 s are up shows nothing.
 When no strong evidence shows its end within 30 s, cos marks, copies and resumes nothing and pops you up once; the cap stays recorded, so no pass stops it again for that cap.
 A lead or chief whose prompt holds text,
