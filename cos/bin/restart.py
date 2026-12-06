@@ -60,7 +60,7 @@ CAP, RETRY_S = 3, 600  # tries per session and installed version, this far apart
 SHELL_S = 3600  # a worker whose status stays shell this long is reported: it never reaches idle by itself
 FORGET_S = 86400  # a session's record outlives passes that miss it this long: one failed read must not re-alert
 STEP_S, ANSWER_S, RESTART_S = 0.5, 10, 30
-EXIT_S = 30  # how long a session has to exit after /exit, and its pane to close or show its shell
+EXIT_S = 30  # how long a session has to exit after /exit or failover's SIGTERM, and its pane to close or show its shell
 START_S = 30  # how long a chief's resume line has to bring it back
 PROMPT = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"  # ❯, Claude Code's prompt
 # A menu's row, past its indent: its cursor row, or an option row numbered as Claude Code numbers them ("3. Add funds

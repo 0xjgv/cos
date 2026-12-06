@@ -22,7 +22,7 @@ its `read` is the one reader of a record, for its `judge` (a record's verdict an
 `cos evidence` runs `judge` as `verify.py --judge`),
 `cos merge-verified` runs `standing.py` (which imports `review_queue.py`, `board.py`, `effects.py`, `human.py`, `ingress.py`, `prstate.py` and `verify.py`; `cos evidence` runs its `--covers`, the one rule for a later head keeping an earlier one's approval or review),
 `cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
-`cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py` and `identities.py`),
+`cos failover` runs `failover.py` (which imports `actions.py` for the accounts, `restart.py`, `revive.py`, `deliver.py`, `effects.py`, `identities.py` and `claim.py` for the end mark of a session it stops),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos side` runs `side.py` (which imports `review_queue.py` and `leadpane.py`; `cos chief` and `cos side --open` import it to open the pane),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),

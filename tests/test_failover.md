@@ -1,7 +1,7 @@
 `tests/test_failover.py`: `cos failover` (`cos/bin/failover.py`) with HOME a temp dir holding the default account (`~/.claude`, `~/.claude.json`),
 `~/.claude-work` (with `.claude.json`) and `~/.claude-old` (without, so no account),
 Claude Code's registry entries and transcripts written there,
-a model of each session's Rex pane (its prompt, `/exit`, and what Rex shows after: a lead's pane closed, a chief's shell),
+a model of each session's Rex pane (its prompt, each key, text and signal that reached it, and what Rex shows once it exits: a lead's pane closed, a chief's shell),
 the ledger boards,
 the resume guard,
 the human's pop-up and the clock patched,
@@ -32,7 +32,11 @@ They are the copy dialog on `Exit Claude Code` (`copy-dialog.probe-2.1.337.txt`)
 It draws the copy dialog and its confirmation from the probe's screens, as Claude Code 2.1.337 opens them: the copy dialog on `Exit Claude Code`, the confirmation on `Go Back` with no `❯` for its first 0.5 s (longer when the test says so).
 While either shows, the process's registry entry is the probe's, `registry-dialog.probe-2.1.337.json` (status `waiting`, waiting for `dialog open`), with its pid and the conversation it resumed.
 When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
-A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so; a chief comes back so in its own pane once its reopen line runs.
+A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so.
+`os.kill` takes only SIGTERM, and only to a modelled Claude Code that runs, which takes it as an exit whatever its screen shows: its registry entry goes and its pane closes (a lead's) or shows its shell (a chief's), unless the test has it outlive the signal; any other signal or pid fails the test.
+`leadpane.rex` takes only `rex new` and records its arguments, and the Rex session it opens runs the chief's reopen line.
+There `cos chief` brings the chief back as a new Claude Code in a new pane on the account the line names, with the copied transcript, and records that process and pane in `chief.json`.
+When the test says so, the chief comes back on a dialog, `cos chief` records nothing and brings nothing back, or Rex refuses to open the session.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation, each copy's its own, whose transcript is a copy of the old one;
 Enter on `Exit Claude Code` ends it;
 a row cos must never pick (`Change login`, `Add funds`) is only recorded.
@@ -48,33 +52,33 @@ a normal reply, a metadata record and no record are none.
 The transcript scan: each real transcript reads as its error past the metadata records after it; a later normal reply clears the cap; no transcript, a missing file or an unreadable line is none.
 Dialogs: each capture reads as its dialog.
 So do the probe's copy dialogs above their `Enter to confirm · Esc to exit` footer, and its confirmation with no cursor row while unarmed, as the 2026-12-05 one.
-Leads: a capped idle lead gets `/exit`, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
+Leads: a capped idle lead gets SIGTERM and no key, its transcript is copied to the next account under the same project directory, and it is resumed with `rex-agents resume --name <lead> --task <text> --env CLAUDE_CONFIG_DIR=<dir>` in its ledger, the text naming the cap and the account;
 then `ledger set <task> --if lead=<its lead> --if owner=<its owner> account=<dir>` and a `failover:` line on its task, with the cap and the move in `failover.json` (the cap's uuid, its reset and the account it hit), and no rebind, since its task names that conversation already;
 a move to the default account passes `--env CLAUDE_CONFIG_DIR=` and runs `rex-agents` with no `CLAUDE_CONFIG_DIR` in its environment, though the caller has one, and records `account=default`;
 the copy leaves the original byte-identical, takes the directory of the same name beside it, and keeps the original's private mode;
 a file of that name beside the transcript, not a directory, is never copied, and the lead moves;
 a transcript archived as the lead exits, with an earlier copy of its first bytes there, gets no resume: the pass fails, saying it is not a regular file, the earlier copy stays as it was, and the human gets one pop-up saying so;
-a copy over a file there that holds what the original lacks, one in the directory beside its transcript, gets no `/exit` and no resume, leaves that file as it was, and pops up the human once per cap naming both files, the pass saying it waits;
+a copy over a file there that holds what the original lacks, one in the directory beside its transcript, gets no signal and no resume, leaves that file as it was, and pops up the human once per cap naming both files, the pass saying it waits;
 once that file is set aside it moves, overwriting the earlier copy of its transcript there, which held the original's first bytes;
 a file written there while it exits, after that check, is not overwritten either: the pass fails, naming both, with no resume and one pop-up;
 a turn another writer appends there while cos copies the transcript, to a file in that directory that held the original's first bytes, is kept: the copy stops, the pass fails naming that file as changed since cos compared it, with no resume and one pop-up;
-a directory beside the transcript that is a link to another one gets no `/exit` and no resume, leaves the file there it would have overwritten as it was, and pops up the human naming the link, the pass saying it waits;
-a busy lead gets no key and no record, and moves at a later pass once idle;
+a directory beside the transcript that is a link to another one gets no signal and no resume, leaves the file there it would have overwritten as it was, and pops up the human naming the link, the pass saying it waits;
+a busy lead gets no signal and no record, and moves at a later pass once idle;
 a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
-a human's text in its prompt keeps it where it is;
+text in its prompt (`continue`, as Claude Code may leave it after its usage-cap dialog, or a draft) holds back neither its SIGTERM nor its move, and nothing is typed;
 the real 429 and 529 move nothing and record no cap;
-a lead the resume guard refuses (a merged PR) gets no key, and the pass prints why;
+a lead the resume guard refuses (a merged PR) gets no signal, and the pass prints why;
 a lead whose pane shows the usage-cap dialog gets Esc alone, no digit and no Enter, which closes it with no row picked, and the pass says it answered it;
 it then waits out restart-stale's 120 s from that answer, and the pass after moves it;
 with the cursor on 2 or 3 it gets Esc alone just the same, so nothing picks `Add funds`;
 so does one whose cursor the human moves to 3 after a screen read and before the next process check;
-one whose dialog still shows 30 s after its Esc (a frame Claude Code does not redraw) gets no further key, no `/exit` and no resume, and the pass says so;
+one whose dialog still shows 30 s after its Esc (a frame Claude Code does not redraw) gets no further key, no signal and no resume, and the pass says so;
 one whose pane Rex cannot capture after its Esc is not said to have answered it: the pass says its pane cannot be read, and it gets no further key and no resume;
 with its process registered as waiting for a permission prompt behind that frame, or with another conversation (a `/resume` as cos reads its pane), it gets no key, and the pass names that registration;
-a lead whose process registers another conversation once cos read its pane gets no `/exit`, no resume and no move recorded, the pass naming that conversation;
-with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets no key, so nothing picks `Change login`, and no answer is reported;
-with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets no key, so nothing picks `Add funds`;
+a lead whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no resume and no move recorded, the pass saying no SIGTERM went and naming that conversation;
+with an earlier usage menu drawn above a copy dialog whose cursor is on `Change login`, it gets SIGTERM, which picks no row, and no key, so nothing picks `Change login`, and no answer is reported;
+with an earlier menu, its cursor on 1, above a usage-cap dialog whose heading wrapped and whose cursor is on 3, it gets SIGTERM and no key, so nothing picks `Add funds`;
 a copy dialog at the screen's end reads as its name, and as none with a second `❯` row, a line after its rows, a row missing or its heading cut short;
 a lead left on the capped account whose transcript ends with the cap record another moved for, a fork that shares it, moves once idle;
 so does one beside a receipt in `failover.json` that names no account (`[uuid, reset]`, as cos wrote it before it kept the account), which holds back its own session alone;
@@ -83,38 +87,36 @@ with every account capped, one pop-up names the earliest reset, its account and 
 a moved session's copied cap is known by its record's uuid, so a fresh cap on its new account with the same reset still marks that account capped and pops up the every-account line;
 a copied branch that hits a fresh cap of its own, under another uuid, before its move is confirmed is moved, and the pass after marks its new account capped too;
 once a cap's reset passes it is dropped and that account takes a capped session again, while the session that was capped there stays;
-a lead that does not exit after `/exit` pops up the human once, nothing resumes, and the next pass types nothing;
-a pid alive after `/exit` under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no key;
+a lead that outlives its SIGTERM for 30 s pops up the human once, the pass saying so, nothing resumes, and the next pass sends it nothing;
+a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a transcript copy that fails (no space left) pops up the error and the line to resume it, and the pass moves the next lead;
 when the resume fails, the pop-up's by-hand line, run, makes the same `rex-agents` call the failed resume made: argv, ledger, no `CLAUDE_CONFIG_DIR`, and its task's owner as `CLAUDE_CODE_SESSION_ID`;
 a lead whose process exited but whose pane Rex left open with no shell gets that pane closed (`rex block close`) before its one resume;
-`--dry-run` prints the move and types, runs and writes nothing;
+`--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.
 Chiefs: each `chief.json` records `session` null, as `cos chief` does under Rex, which sets `REX_BLOCK` but not `REX_SESSION`, so the pane is reached by its block alone.
-A capped chief from `chief.json` goes through `restart.reopen_chief`,
-as `cos restart-stale` restarts one: it gets `/exit`,
-then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT=<text> LEDGER_DIR=<ledger> cos chief --resume <id>` and Enter,
-with its transcript copied,
-no `rex-agents` and no pop-up;
+A capped chief from `chief.json` gets SIGTERM and no key, its transcript is copied, and it comes back in a Rex session of its own through `revive.open_chief`, as `cos revive --auto` reopens one.
+That session is `rex new <ledger's name> --interactive --keep-open -c <cwd> --json -- env COS_CHIEF_REVIVE=1 zsh -c <line>`, its line `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT=<text> LEDGER_DIR=<ledger> cos chief --resume <id>`, the text naming the cap;
+nothing is typed in its old pane or its new one, its new Claude Code runs on the next account, and there is no `rex-agents` and no pop-up;
+a chief that comes back on its usage-cap dialog, its cursor on `Add funds`, gets no key there and is not moved, the pass saying its pane shows that dialog;
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief on its usage-cap dialog gets Esc alone, and moves once idle 120 s after it;
-a chief whose footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
+a chief whose new Claude Code's footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
 a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
-a chief whose process registers another conversation after cos's idle check gets no `/exit` from `restart.reopen_chief`, which checks it before each key, nothing typed and no move recorded;
-one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no key in either, and its transcript there stays as it was;
-once the human closes the second pane on the pop-up naming both, a transcript there that holds a turn the original lacks still gets no key and stays as it was, and the pass says so and pops up the human naming both files;
+a chief whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no Rex session and no move recorded, the pass saying no SIGTERM went and naming that conversation;
+one conversation in two chief panes whose second, joined on `~/.claude-work`, is not capped there gets no signal or key in either and no Rex session, and its transcript there stays as it was;
+once the human closes the second pane on the pop-up naming both, a transcript there that holds a turn the original lacks still gets no signal and no Rex session and stays as it was, and the pass says so and pops up the human naming both files;
 a chief found through its ledger and through a link to it runs in one pane and moves;
-one conversation in two chief panes (a second process joined to it in `chief.json`) gets no key in either, the pass says it waits on its two panes, and the human one pop-up naming both, not repeated on the next pass;
-a chief whose human has text in its prompt gets no key;
-a chief on Remote Control moves, and nothing pops up: its link comes back by itself;
-a chief whose reopen line brings no Claude Code back on its conversation pops up the human once with `cos chief --resume <id>` and the line to run;
-a chief whose transcript copy fails after `/exit` gets nothing typed in its shell, and the human one pop-up with the error and the line to reopen it;
-a chief whose shell runs a Claude Code by the time its transcript is copied gets no reopen line, its pane read again after the copy: the pass fails, saying its pane shows no shell, and the human gets one pop-up with the line to reopen it;
-a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets no key and no record of a move, and moves on the next pass;
+one conversation in two chief panes (a second process joined to it in `chief.json`) gets no signal or key in either and no Rex session, the pass says it waits on its two panes, and the human one pop-up naming both, not repeated on the next pass;
+a chief on Remote Control moves in one Rex session over two passes, and nothing pops up: its link comes back by itself;
+a chief whose `cos chief` records nothing and brings nothing back fails the pass, pops up the human once with the line to run by hand, `cos chief --resume <id>` in it, and stays pending;
+a chief Rex opens no session for fails the pass, pops up the human once with Rex's error and the exact line, `CLAUDE_CONFIG_DIR=<dir>` and `cos chief --resume <id>` in it, and stays pending;
+a chief whose transcript copy fails after its SIGTERM opens no Rex session, its pane left on its shell, and pops up the human once with the error and the line to reopen it;
+its conversation is marked as a clean exit marks it (`revive.end_mark` holds `failover`), so `cos revive --auto` does not reopen it on the capped account;
+a chief another pass is reopening (its ledger's `chief.reopen.lock` held) gets no signal, no end mark, no pop-up and no record of a move, and the next pass opens its Rex session;
 a chief moving to the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
-a chief whose `chief.json` records no cwd gets `cd <home>`, not a quoted `~`;
-a chief whose pane shows no shell after `/exit` gets nothing typed, and the human a pop-up with that exact line.
+a chief whose `chief.json` records no cwd gets its Rex session opened in home and `cd <home>`, not a quoted `~`.
 Copy: each session comes back on its new account to the account-copy dialog, its registry entry already there.
 The pane model draws each probe screen byte for byte: the copy dialog on `Exit Claude Code` and on its Copy row, the confirmation just opened and then armed on `Go Back`, and after `Go Back` the copy dialog on `Exit Claude Code` again, which Claude Code's capture after it is too.
 The pane model takes keys as Claude Code did: a digit on the copy dialog's Copy row puts the cursor back on `Exit Claude Code`,
@@ -140,6 +142,10 @@ On the human's copy of a lead whose task has a PR, the pass pops the human up on
 with its confirmation opened by hand, the next pass says it waits for the human to copy it in its pane;
 once the human picks `Continue` it is moved, with no key and no second pop-up.
 A pop-up to copy that fails is tried again on the next pass, as the failing pass says, and the pass after pops up nothing more.
+The pop-up to copy waits for the copy dialog of the conversation asked about: with a usage-cap menu over that dialog, the pass says its pane shows its usage-cap dialog, pops up no one, and leaves `told` false;
+with another conversation's copy dialog after a `/resume` in that process, the pass says Claude Code registers its process as that conversation, not the one moved, so cos pops up no one yet;
+once the conversation asked about is back on its copy dialog, the human gets one pop-up to copy it.
+The pop-up names the PR the ask named, though its task names another by the human's decision.
 On a `wait` with its cursor on the Copy row,
 the pass sends Esc alone,
 which ends Claude Code,
@@ -158,13 +164,12 @@ One whose process Claude Code on `~/.claude-work` does not register yet gets no 
 A pass that dies just after the resume launches leaves the lead pending, so the next pass asks the human about it.
 A resume whose reply is lost leaves the lead pending, and the pass that first finds its pane asks the human about it.
 A copy that runs under the id it was copied from and hits a cap of its own on `~/.claude-work` before its move resolves is not moved on to a third account, `~/.claude-zed`: its move there stays the pending one, and `~/.claude-work` reads capped.
-A chief whose reopen line brings nothing back within its 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
-A chief whose new Claude Code draws nothing for 5 s below the composer the old one left and the shell's echo of its reopen line is not moved: once its copy dialog shows, the pass asks the human about it and it stays pending.
-So is one whose echo is indented as Claude Code's footer is, its registry already waiting for its dialog open.
+A chief whose `cos chief` brings nothing back within 30 s fails the pass but stays pending, and once it comes back on the copy dialog a later pass asks the human about it.
 An ask the driver answers, with no decision of the human's, sends no key and no hold: the pass says so and files #42; once that is closed so too, the pass asks no more and it stays pending.
 One the human copies by hand in its pane after that is still moved, and leaves `pending`.
 A closed ask's refile names only the sessions of that ask: with another lead on the copy dialog in the same pass, the refile, #42, names `lead-1` alone and the other lead gets an ask of its own, #43.
 With two leads named in ask #41, one the human copies in its pane is moved and the answer it owes the ask is kept, unsent while the other waits on it, and `--dry-run` says the other waits on ask #41 and predicts no answer to it.
+A cap record whose uuid is a number holds back its own session alone: of two leads asked about together, both copied, the other is moved, and it stays pending, the pass saying it runs its copy, whose transcript does not tell cos yet whether it is a copy.
 A lead whose PR cannot be read gets no ask: the pass says so; once its PR reads, the next pass files the ask, naming the PR.
 One whose task the chief gives, with another PR, to another lead while that PR is looked up gets no ask, its task read again just before the ask: the pass says it is dropped, its task having changed hands, and it leaves `pending` with no key.
 A lead whose unarmed confirmation has its heading wrap below a composer an earlier screen left is not moved, its top border starting its line: the pass says its pane shows neither its prompt nor a dialog cos knows, asks nothing, and it stays pending.
@@ -173,6 +178,7 @@ A wait on the confirmation, which a human opened by hand, sends Esc on the probe
 A wait whose confirmation the human moved to `Continue`, while the frame cos reads still shows it on `Go Back` until cos's first key, sends Esc and Esc alone, so nothing picks `Continue`: no branch, no copied transcript, and it is held.
 A hold the ledger refuses keeps it pending and says the next pass tries again, which writes it.
 So does one refused a day after its resume, with no pop-up about the day: what cos owes on the human's decision outlasts the day.
+A session whose Esc closed it but whose hold the ledger refused stays pending on a pass that cannot read the ledger's events, the pass saying its session closed and the human's decision on its ask cannot be read; the pass after says it closed on the human's wait, and it leaves `pending`.
 An `account=` the ledger refuses says no move and keeps it pending, and the next pass moves it.
 A move whose last read, after `account=` is written, twice finds a prompt open in its pane writes `account=` on each of its three passes and its task's `failover:` line once, after the read that finds it running.
 A move whose `failover:` line the ledger refuses is said moved and leaves `pending`, the pass saying the line failed and keeping it in `failover.json`;
@@ -234,6 +240,9 @@ A copy the human made in its pane, first seen running while its board cannot be 
 once its process resumes another task's conversation, which rex-agents records, the next pass moves it and the rebind stops, saying its process runs that conversation now, not the copy, with no PR take and no `lead_conversation` for it.
 A lead whose process resumes another task's conversation while its ask is open, its board unread on that pass, takes nothing: the next pass moves it with no take, no rebind and no `lead_conversation` for that conversation, its transcript holding no cap record of the move.
 So does one whose resumed conversation quotes the cap record's uuid in a user turn: a line that only quotes it is no copy.
+A branch of the conversation moved that no copy dialog cos saw made takes nothing: after the human's copy, its `account=` refused, a usage-cap menu in its pane arms no replacement.
+A `/resume` of that branch is then moved with no PR take and no `lead_conversation` for it, the PR taken for the human's copy alone.
+Nor does a branch made before the move, holding the cap record the move was for: a lead back on its prompt, its `account=` refused, whose process resumes that branch is moved with no PR take at all and no `lead_conversation` for it.
 A lead whose copy Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting on the copy's id;
 a `/resume` of another task's conversation before that id shows stops the rebind, saying its process runs that conversation, which is no copy of the one moved, with no take and no `lead_conversation` for it.
 A pass that dies right after the save that pins the branch of a lead the human copied in its pane,
@@ -258,12 +267,21 @@ the pass that moves it takes no PR for that conversation and sets no `lead_conve
 One whose Esc went, after a pass that found the reopened dialog died before reading the first copy's rebind, holds it, and that rebind stops: no `lead_conversation` is set to the first copy, which rex-agents names by then, after the hold.
 So does one whose pass dies right after its Esc closed the session: the next pass stops that rebind before it writes the hold, so the hold is the last ledger write and no `lead_conversation` follows it.
 A second copy the human makes in its pane once its process shows the copy dialog again takes the task and the PR's wakes to its own branch, whose transcript holds the cap record the move was for, in place of the first copy's pin and rebind, and `lead_conversation` is set to that branch alone.
-One whose transcript Claude Code writes only after the next read is not moved on that pass: the pass says it runs that conversation, whose transcript cos cannot read yet, and the first copy's rebind stays;
+One whose transcript Claude Code writes only after the next read is not moved on that pass: the pass says it runs that conversation, whose transcript does not tell cos yet, and the first copy's rebind stays;
 once the transcript is there, the pass after moves it, and the task and the PR's wakes follow the second copy.
+A copy whose transcript is empty when read is not moved either, the pass saying it runs the copy, whose transcript does not tell cos yet whether it is a copy; once it is written, the pass after moves it, and the task and the PR's wakes follow it.
 After that second copy, its `account=` refused and its rebind waiting on rex-agents, a `/resume` of the first copy in that process takes back neither the task nor the PR: the pass moves it, and the rebind stops, saying its process runs the first copy now, not the second.
+So does a `/resume` of the first copy once the conversation moved shows its copy dialog yet again, the second copy's `account=` still refused: the pass moves it, the PR taken only for the first copy and then the second, and `lead_conversation` is never set to the first.
 A second copy, made once the task and the PR's wakes followed the first and its `account=` was refused, that Claude Code registers as the conversation it copied past `SAME_S` is moved with its rebind waiting while Claude Code still registers the conversation moved;
 once it registers the second copy, the task and the PR's wakes follow that copy and the rebind is done.
+With that rebind waiting for the second copy, a pass that reads no registry entry for its process, while its rex-agents record names the first copy again, takes nothing and keeps the rebind waiting for the second copy, saying its task waits as cos reads no registry entry;
+once Claude Code registers the second copy, the task and the PR's wakes follow it.
+A second copy registered so, its transcript cut inside its cap record once Claude Code registers it, keeps that rebind with no further take, the pass saying the transcript of the conversation its process runs now does not tell cos yet whether it is a copy;
+once the record is whole, the task and the PR's wakes follow the second copy.
 One that Claude Code registers only while `account=` is written is pinned by the read after that write, and the task and the PR's wakes follow it on that pass.
+A lead whose process reopens the conversation moved on its copy dialog while `account=` is written takes nothing on that pass, and a copy the human makes on that dialog before the next pass is moved, the task and the PR's wakes following it, the PR taken for that copy alone.
+A copy registered as the conversation it copied past `SAME_S` is not moved when Claude Code registers the copy while `account=` is written and its process reopens the conversation moved on its copy dialog while cos reads the copy's transcript to pin it.
+The pass says that, read once more, its pane no longer shows it running the copy, and it stays pending with no `failover:` line queued.
 A rebind still waiting a day after the move pops up the human once, naming the task, its ledger and the stale record, saying cos keeps trying, and is kept;
 at exactly a day it still waits with no pop-up, the pass after the pop-up pops up nothing, and once the record names the new conversation the pass sets `lead_conversation` and drops it.
 A rebind whose task is done is dropped with nothing set.
