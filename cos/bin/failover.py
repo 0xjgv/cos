@@ -1315,10 +1315,12 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
         save()
         say(f"waits: no SIGTERM went: {why}")
         return True
-    entry = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
+    own = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
 
-    def ended():  # True by its own registry entry gone or by ps, "pane" by its pane alone
-        return not entry.exists() or identities.lstart(pid) not in (None, start) or exited(s) and "pane"
+    def ended():  # what shows it ended: its own registry entry gone or ps ("own"), else its pane alone ("pane")
+        if not own.exists() or identities.lstart(pid) not in (None, start):
+            return "own"
+        return "pane" if exited(s) else None
     how = restart.until(ended, restart.EXIT_S)
     if not how:
         popup(f"{stuck}, but nothing shows it exited {restart.EXIT_S} s after its SIGTERM; look at its pane.")
@@ -1348,11 +1350,11 @@ def live(sid):
     for a in accounts():
         for f in (home(a) / "sessions").glob("*.json"):
             reg = restart.registry(int(f.stem), str(home(a))) if f.stem.isdigit() else None
-            began = identities.lstart(reg["pid"]) if reg and reg["sessionId"] == sid else ""
-            if began == "":  # no entry for sid, or no such process
+            ps = identities.lstart(reg["pid"]) if reg and reg["sessionId"] == sid else ""
+            if ps == "":  # no entry for sid, or no such process
                 continue
             try:
-                began = datetime.strptime(began, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
+                began = datetime.strptime(ps, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
             except (TypeError, ValueError):
                 return f"cos cannot tell whether pid {reg['pid']}, which Claude Code registers it for, runs"
             if not restart.started(reg) or began <= restart.started(reg) / 1000:
