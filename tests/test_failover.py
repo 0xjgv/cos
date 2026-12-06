@@ -1394,6 +1394,38 @@ class Leads(World):
         self.assertNotIn("is still open", out)
         self.assertEqual(self.popups, [])
 
+    def test_the_old_pane_a_lead_s_pop_up_names_is_the_one_rex_itself_reads_still_open_or_cannot_read(self):
+        taken, closed, unread = self.lead(1), self.lead(2), self.lead(3)
+        taken.on_exit, closed.on_exit, unread.on_exit = "shell", "gone", "frozen"  # a husk; closed by Rex; kept open
+        husk, listed, rex = effects.husk, effects.live_workers, self.rex
+
+        def occupied(pane):  # a program takes taken's shell right after a read that saw it a husk
+            got = husk(pane)
+            if got and pane["block"] == taken.pane["block"]:
+                taken.state = "frozen"
+            return got
+
+        def lagging(env=None, timeout=None):  # a listing that still names closed's block once Rex closed it
+            got = listed(env=env, timeout=timeout)
+            return got if closed.pane in got else got + [closed.pane]
+
+        def failing(*args, **kwargs):  # Rex fails to read unread's block
+            if args[:3] == ("session", "inspect", unread.pane["block"]):
+                raise leadpane.Error("rex session inspect: connection refused")
+            return rex(*args, **kwargs)
+        with mock.patch.object(effects, "husk", occupied), mock.patch.object(effects, "live_workers", lagging), \
+                mock.patch.object(leadpane, "rex", failing):
+            _, out = self.run_main("--auto")
+        self.assertEqual(self.calls("rex"), [], "no rex block close")
+        self.assertIn("lead-1: its old pane block:101 is still open, and cos closes no pane but a husk", out)
+        self.assertIn("lead-3: Rex cannot read whether its old pane block:103 is still open (rex session inspect: "
+                      "connection refused), and cos closes no pane but a husk", out)
+        self.assertNotIn("lead-2: its old pane", out)
+        first, second = self.popups
+        self.assertIn("Its old pane block:101 is still open", first)
+        self.assertIn("Rex cannot read whether its old pane block:103 is still open", second)
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1", "lead-2", "lead-3"])
+
     def test_the_pane_a_lead_left_is_never_taken_for_the_one_it_resumed_in(self):
         c = self.lead(1)
         c.on_exit = "frozen"  # Rex keeps its pane, labelled with its worker, with no shell

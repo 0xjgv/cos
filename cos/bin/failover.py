@@ -24,7 +24,8 @@ SessionStart hook, in the same conversation, gets it again (claim.resumed), or f
 offered it, else its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes
 through rex-agents as cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare
 shell with no agent status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex
-cannot read, stays as it is, and the human gets one pop-up naming it), a chief through
+cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block: still open, or
+unreadable), a chief through
 cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read
 there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch named, once it
 runs on that account and Claude Code there registers it with the conversation moved, pinned, so its screen is read only
@@ -1405,9 +1406,10 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     lists, as known, each conversation with a transcript under to's projects/ before the move (inventory); one whose
     list cannot be read waits. A lead resumes as cos revive --auto resumes one (revive.reopen), which closes its old
     pane only when it is a husk (effects.husk true), as cos revive does; any other pane Rex still has once it ended, or
-    one Rex cannot read, stays as it is, and the human gets one pop-up naming it. Its pane after is never the one it
-    left (lead_pane), so a resume rex-agents read as live by that pane alone failed. It is recorded pending just before
-    its resume launches, so a pass that dies after the launch leaves it to the next, then again with what its pane shows
+    one Rex cannot read, stays as it is, and the human gets one pop-up naming it, by Rex's own read of its block just
+    after (still open, or Rex cannot read it), never by an earlier one. Its pane after is never the one it left
+    (lead_pane), so a resume rex-agents read as live by that pane alone failed. It is recorded pending just before its
+    resume launches, so a pass that dies after the launch leaves it to the next, then again with what its pane shows
     within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
@@ -1484,10 +1486,13 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         say(f"failed: {failed}")
         return False
     # Rex closes a lead's pane with its process. cos closes only a husk it leaves; any other pane is the human's.
-    ended = restart.until(lambda: exited(s), restart.EXIT_S)
+    restart.until(lambda: exited(s), restart.EXIT_S)
     husk = s["pane"] if effects.husk(s["pane"]) else None
-    left = "" if ended or husk else \
-        f" Its old pane {s['pane']['block']} is still open, and cos closes no pane but a husk: look at it."
+    try:  # what the human is told of a pane that is no husk: Rex's own read of its block, right after
+        why = None if husk or leadpane.view(p["old"]) is None else f"its old pane {p['old']} is still open"
+    except leadpane.Error as exc:
+        why = f"Rex cannot read whether its old pane {p['old']} is still open ({exc})"
+    left = f" {why[0].upper()}{why[1:]}, and cos closes no pane but a husk: look at it." if why else ""
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
@@ -1504,7 +1509,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         return False
     if left:
         popup(f"{stuck}; its resume: {notes[-1] if notes else 'done'}.{left}")
-        say(f"its old pane {s['pane']['block']} is still open, and cos closes no pane but a husk")
+        say(f"{why}, and cos closes no pane but a husk")
     if p["pane"]:
         restart.until(lambda: shows(s["sid"], p, "dialog", "running"), restart.START_S)
     return landed(s["sid"], p, pending, save)

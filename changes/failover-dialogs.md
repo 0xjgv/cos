@@ -43,7 +43,14 @@ a sign read later counts for nothing,
 and with weak,
 unknown or no evidence of its end the human gets one pop-up,
 nothing moves and its cap stays recorded;
-cos closes a moved lead's old pane only when it is a husk, a bare shell with no agent status records, as `cos revive` does: a lead resumes as `cos revive --auto` resumes one, and any other pane Rex still has once its process ended, or one Rex cannot read, stays as it is, with one pop-up naming it;
+cos closes a moved lead's old pane only when it is a husk,
+a bare shell with no agent status records,
+as `cos revive` does: a lead resumes as `cos revive --auto` resumes one,
+and any other pane Rex still has once its process ended,
+or one Rex cannot read,
+stays as it is,
+with one pop-up naming it as Rex's own read of that block finds it,
+still open or unreadable;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,

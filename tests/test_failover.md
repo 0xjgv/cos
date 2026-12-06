@@ -169,6 +169,10 @@ each is resumed as one with no pane,
 and each gets a pop-up naming its old pane,
 the pass saying it stays open;
 a lead whose pane Rex leaves a husk, a bare shell with no agent status records, gets `rex block close` on that pane, as `cos revive` closes one, and is resumed and said moved with no pop-up;
+the old pane a lead's pass line and pop-up name is the one Rex's own read of its block finds: a husk a program takes right after a read saw it one is said still open and not closed,
+one Rex fails to read is said unreadable with Rex's error,
+and one Rex closed is named nowhere though a lagging listing still names it,
+each lead resumed;
 a lead whose pane Rex keeps with no shell, whose resume rex-agents refuses beside that pane's label and then reads as live by that pane, fails, the pass and one pop-up saying so and naming that pane, its pending entry keeping that block and no pane;
 a Claude Code that then runs the conversation moved, idle, on the account it moved to, in that block gets nothing typed, no `account=` and no move, and once the human closes it and resumes the lead in a pane of its own, the next pass moves it there;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
