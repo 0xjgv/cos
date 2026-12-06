@@ -182,18 +182,24 @@ sys.stdin.readline()
             (state / f"cos-{name}" / f).write_text(text)
             self.assertEqual(chief(name)[1], state.resolve() / f"cos-{name}", name)
 
-    def test_harness_is_refused_with_nothing_launched_or_recorded(self):
-        for args in (["--harness", "codex"], ["--harness=agy"], ["--harness", "claude"], ["--harness"]):
+    def test_harness_before_double_dash_is_refused_with_nothing_launched_or_recorded(self):
+        for args in (["--harness", "codex"], ["--harness=agy"], ["--harness", "claude"], ["--harness"],
+                     ["--fresh", "--harness", "codex"], ["--fresh", "--harness=agy"]):
             result = self.cli("chief", *args, "--report")
             self.assertEqual((result.returncode, result.stdout), (2, ""), args)
             self.assertEqual(result.stderr, "cos chief: a chief runs on Claude Code only: --harness is refused\n")
-            self.assertFalse((self.root / "ledger" / "chief.json").exists())
+            self.assertFalse((self.root / "ledger").exists(), args)
+            self.assertEqual(self.splits(), [], args)
+        args = self.launched(self.cli("chief", "--report", "--", "--harness=codex"))
+        self.assertEqual(args[args.index("--"):], ["--", "--harness=codex"])
 
     def test_no_side_before_double_dash_is_refused_and_after_it_goes_to_claude(self):
-        result = self.cli("chief", "--report", "--no-side")
-        self.assertEqual((result.returncode, result.stdout), (2, ""))
-        self.assertEqual(result.stderr, "cos chief: the chief opens no side pane: --no-side is refused\n")
-        self.assertFalse((self.root / "ledger" / "chief.json").exists())
+        for args in (["--report", "--no-side"], ["--fresh", "--no-side", "--report"]):
+            result = self.cli("chief", *args)
+            self.assertEqual((result.returncode, result.stdout), (2, ""), args)
+            self.assertEqual(result.stderr, "cos chief: the chief opens no side pane: --no-side is refused\n")
+            self.assertFalse((self.root / "ledger").exists(), args)
+            self.assertEqual(self.splits(), [], args)
         args = self.launched(self.cli("chief", "--report", "--", "--no-side"))
         self.assertEqual(args[args.index("--"):], ["--", "--no-side"])
 
@@ -318,8 +324,10 @@ sys.stdin.readline()
         """Reason's `who` lists each conversation in live_convs online."""
         self.script("reason", f"""#!{sys.executable}
 import json, os
-me = os.environ.get("CLAUDE_CODE_SESSION_ID")
-print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": "me/" + me + "@mini", "since": 1}}]
+# A Claude Code session's address is me/<id>@mini, a Codex or agy one's codex/<id>@mini or agy/<id>@mini.
+who, me = next(((w, os.environ[k]) for k, w in (("CLAUDE_CODE_SESSION_ID", "me"), ("CODEX_THREAD_ID", "codex"),
+                ("ANTIGRAVITY_CONVERSATION_ID", "agy")) if os.environ.get(k)), (None, None))
+print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": who + "/" + me + "@mini", "since": 1}}]
                   if me in {list(live_convs)!r} else []}}))
 """)
         self.env["REASON_NETWORK"] = str(self.bin / "reason")
@@ -515,21 +523,37 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                 self.assertNotIn("old-chief", args)
                 self.assertEqual(self.recorded()["conv"], conv)
 
-    def test_a_codex_or_agy_chiefs_record_is_never_resumed(self):
+    def test_a_codex_or_agy_chiefs_record_is_never_resumed_nor_named_for_claude(self):
         # As an earlier cos recorded them: their conversation is not claude's, though a transcript of that id exists.
+        self.stub_reason(live_convs=["t-1"])
         for harness in ("codex", "agy"):
             with self.subTest(harness):
                 self.record(live=True, conv="t-1", harness=harness, config=None)
                 result = self.cli("chief", "--report")
                 self.assertEqual(result.returncode, 1)
                 self.assertIn("ledger already has a live chief: ", result.stderr)
-                self.record(live=False, conv="t-1", harness=harness, config=None)
+                self.assertIn(f"Reason: {harness}/t-1@mini", result.stderr)
+                self.assertNotIn("--resume", result.stderr)
+                for live in (True, False):
+                    self.record(live=live, conv="t-1", harness=harness, config=None)
+                    found = (self.root / "ledger" / "chief.json").read_text()
+                    result = self.cli("chief", "--report", "--resume", "t-1")
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), live)
+                    self.assertEqual(result.stderr, f"cos chief: t-1 is the {harness} chief's conversation, which claude "
+                                                    "cannot resume: --resume is refused\n", live)
+                    self.assertEqual((self.root / "ledger" / "chief.json").read_text(), found, live)
                 result = self.cli("chief", "--report")
                 args = self.launched(result)
                 self.assertNotIn("t-1", args)
+                self.assertNotIn("--resume", result.stderr)
                 self.assertIn("Starting a new chief", result.stderr)
                 rec = self.recorded()
-                self.assertEqual((rec["previous"], "harness" in rec), ("t-1", False))
+                self.assertEqual((rec["previous"], "harness" in rec), (None, False))
+                # A claude chief that took over the ledger resumes as before.
+                (self.root / "config" / "projects" / "p").mkdir(parents=True, exist_ok=True)
+                (self.root / "config" / "projects" / "p" / f"{rec['conv']}.jsonl").write_text("{}\n")
+                args = self.launched(self.cli("chief", "--report", "--resume", rec["conv"]))
+                self.assertEqual(args[args.index("--resume"):][:2], ["--resume", rec["conv"]])
 
     def test_a_record_from_before_cos_kept_its_flags_is_resumed(self):
         self.record(live=False)

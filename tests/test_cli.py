@@ -151,7 +151,8 @@ class DispatchTests(unittest.TestCase):
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
         self.assertIn("prompt <cos|lead|lead-codemode>", cos(["help", "prompt"]).stdout)
-        for args in ([], ["bogus"], ["distill"], ["improve"], ["cost"], ["retro"]):
+        for args in ([], ["bogus"], ["distill"], ["improve"], ["cost"], ["retro"], ["side"], ["side", "--open"],
+                     ["doorbell"]):
             got = cos(args)
             self.assertEqual(got.returncode, 2)
             self.assertIn("usage: cos <command>", got.stderr)

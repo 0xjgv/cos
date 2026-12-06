@@ -36,7 +36,13 @@ starts a new conversation;
 `--fresh` starts a new conversation and reaches neither claude nor the record;
 `--resume`, `-r`, `--resume=`, `--session-id` or `--continue` keep the conversation they name;
 a chief whose record has no `args` (a cos before 0.15.0) is resumed;
-a record naming `harness: codex` or `agy`, as an earlier cos wrote it, refuses a new chief while it is live, and once it has exited is never resumed, though a transcript of its conversation exists: a new chief starts, recording no harness and that conversation as previous;
+a record naming `harness: codex` or `agy`,
+as an earlier cos wrote it,
+refuses a new chief while it is live,
+and once it has exited is never resumed,
+though a transcript of its conversation exists: a new chief starts,
+recording no harness and no previous,
+and a `--resume` of its conversation then resumes;
 an exited chief with no conversation recorded names `claude --resume` to list it;
 a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
 a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
@@ -68,7 +74,8 @@ no asker opens while the ledger's `asker.json` names a live process (the test's 
 a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
 outside Rex, or with `--help` first, none opens;
 a Rex that cannot open it costs a warning naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts.
-`--harness` first, with any value or none, and `--no-side` before `--` each exit 2 with one line, launching and recording nothing, while a `--no-side` after `--` reaches claude.
+`--harness`, with any value or none, and `--no-side`, anywhere before `--` (after `--fresh` too), each exit 2 with one line, making no ledger and opening no pane, while either after `--` reaches claude.
+A `chief.json` a Codex or agy chief wrote gets no claude reopen line, live or exited; while it runs, its Reason address is looked up as that harness's; `--resume` of its conversation exits 2 with one line and the record as it was, live or exited.
 With no `LEDGER_DIR` and `COS_STATE` set, in a repo whose `cos-<repo dir>` a Codex or agy chief recorded first, the chief takes `cos-<repo dir>.claude`, saying so, and leaves that record as it was;
 a ledger holding only a cos 0.9 `chief.json` or `chief.lock`, or tasks and no record, is the chief's own.
 A chief whose memory folder cannot be made (the state root a file) warns and starts with no `autoMemoryDirectory`.

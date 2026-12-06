@@ -969,6 +969,9 @@ def me(argv):
                       "run it from a Claude Code session's shell")
     if kind != "claude-code":
         harness = "codex" if kind == "codex" else "agy"
+        if os.environ.get("COS_ROLE") == "chief":
+            return refuse(f"cos cannot restart this {harness} chief: a chief runs on Claude Code only, and no cos "
+                          "command reopens this one; keep running")
         record = os.environ.get("REX_AGENTS_RECORD")  # rex-agents' <state>/<owner>/<worker>.json
         how = ("exit (your pane closes with you), and have your chief or the human run "
                f"`rex-agents resume --name {Path(record).stem if record else '<this worker>'}`"

@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import REASON_ENV, SESSION_ENV, lstart
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -69,6 +69,11 @@ def recorded(ledger):
     return rec if ok else None
 
 
+def harness(rec):
+    """The command of the harness rec's chief ran on: claude, or codex or agy in a record an earlier cos wrote."""
+    return rec.get("harness") or "claude"
+
+
 def alive(rec):
     """The record's processes that still run, or None when ps cannot be read."""
     now = [(p, lstart(p["pid"], timeout=10)) for p in rec["procs"]]
@@ -80,7 +85,7 @@ def alive(rec):
 def current(rec, procs):
     """(the live chief's conversation, whether Claude Code's own record of its pid named it): that record follows
     /clear; without it, the recorded conversation, which may be a --resume search term."""
-    for p in procs if rec.get("harness", "claude") == "claude" else ():
+    for p in procs if harness(rec) == "claude" else ():
         config = Path(p.get("config") or rec.get("config") or Path.home() / ".claude")
         try:
             mine = json.loads((config / "sessions" / f"{p['pid']}.json").read_text())
@@ -91,12 +96,16 @@ def current(rec, procs):
     return rec.get("conv"), False
 
 
-def reason_address(conv):
+def reason_address(conv, cli):
+    """Reason's live address of conv, a conversation of the harness whose command is cli, or None."""
     if not (conv and re.fullmatch(r"[^\s:]+", conv)):
         return None
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    address = effects.conversation_address(f"claude-code:{conv}", timeout=5)
+    kind = next((k for k, h in HARNESSES.items() if h["cli"] == cli), None)
+    if not kind:
+        return None
+    address = effects.conversation_address(f"{kind}:{conv}", timeout=5)
     return None if address is effects.READ_FAILED else address
 
 
@@ -130,7 +139,7 @@ def home(name):
     is no repo's."""
     ledger = (state_root() / name).resolve()
     rec = recorded(ledger)
-    first = (rec.get("harness") or "claude") if rec else "claude"
+    first = harness(rec) if rec else "claude"
     if first == "claude":
         return ledger
     print(f"cos chief: {ledger.name} is the {first} chief's ledger; this claude chief keeps its own, "
@@ -190,7 +199,7 @@ def resumed(ledger, args):
     rec = recorded(ledger)
     opts = args[:args.index("--")] if "--" in args else args
     named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session")
-    if not rec or (rec.get("harness") or "claude") != "claude" or not rec.get("conv") \
+    if not rec or harness(rec) != "claude" or not rec.get("conv") \
             or any(a.split("=", 1)[0] in named or a.startswith("-r") for a in opts) or alive(rec) != []:
         return args, None
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
@@ -225,8 +234,11 @@ def check(ledger, conv):
               file=sys.stderr)
         return "unrecorded"
     if not procs:
+        if harness(rec) != "claude":
+            print(f"cos chief: {ledger.name}'s last chief, a {harness(rec)} one, has exited; claude cannot reopen it. "
+                  "Starting a new chief.", file=sys.stderr)
         # Resuming the recorded chief starts no new one.
-        if not conv or conv != rec.get("conv"):
+        elif not conv or conv != rec.get("conv"):
             print(f"cos chief: {ledger.name}'s last chief has exited; "
                   f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
                   file=sys.stderr)
@@ -241,9 +253,9 @@ def check(ledger, conv):
     where = f"launched in Rex session {first.get('session') or '(none)'}, pane {first.get('pane') or '(none)'}"
     pids = ", ".join(str(p["pid"]) for p in procs)
     return (f"cos chief: {ledger.name} already has a live chief: pid {pids}, conversation {live or '(unknown)'}\n"
-            f"  Reason: {reason_address(live) or '(not listed)'}\n  {where}\n"
+            f"  Reason: {reason_address(live, harness(rec)) or '(not listed)'}\n  {where}\n"
             + (f"  reopen it elsewhere once it exits: {reopen(live)}\n"
-               f"  (plain claude: {plain[0]} {shlex.quote(live)})" if live else ""))
+               f"  (plain claude: {plain[0]} {shlex.quote(live)})" if live and harness(rec) == "claude" else ""))
 
 
 def open_asker(ledger, block, config):
@@ -266,10 +278,11 @@ def repo():
 
 
 def launch(args):
-    if args[:1] == ["--harness"] or args[:1] and args[0].startswith("--harness="):
+    opts = args[:args.index("--")] if "--" in args else args
+    if any(a == "--harness" or a.startswith("--harness=") for a in opts):
         print("cos chief: a chief runs on Claude Code only: --harness is refused", file=sys.stderr)
         return 2
-    if "--no-side" in (args[:args.index("--")] if "--" in args else args):
+    if "--no-side" in opts:
         print("cos chief: the chief opens no side pane: --no-side is refused", file=sys.stderr)
         return 2
     args = list(args)
@@ -314,6 +327,11 @@ def launch(args):
                 if account:
                     env["CLAUDE_CONFIG_DIR"] = account
             conv, args = conversation(args)
+            rec = recorded(ledger)
+            if rec and harness(rec) != "claude" and conv and conv == rec.get("conv"):
+                print(f"cos chief: {conv} is the {harness(rec)} chief's conversation, which claude cannot resume: "
+                      "--resume is refused", file=sys.stderr)
+                return 2
             verdict = check(ledger, conv)
             if verdict == "join" and os.environ.get("COS_CHIEF_REVIVE") == "1":
                 # cos revive --auto saw the chief dead; one that came back since is left alone.
@@ -340,7 +358,8 @@ def launch(args):
                 # With ps unreadable ("unrecorded") the record stays as it was.
                 write(ledger, {
                     "procs": [me], "conv": conv,
-                    "previous": old.get("conv") if old and old.get("conv") != conv else None,
+                    "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
+                    else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args})

@@ -131,6 +131,16 @@ class Ask(Me):
                 self.assertIn(want, err)
                 self.assertFalse(self.path().parent.exists())
 
+    def test_a_codex_or_agy_chief_is_refused_and_not_told_to_exit(self):
+        for harness, var in (("codex", "CODEX_THREAD_ID"), ("agy", "ANTIGRAVITY_CONVERSATION_ID")):
+            with self.subTest(harness):
+                self.env = {var: "t-1", "COS_ROLE": "chief"}
+                code, _, err = self.ask(NOTE)
+                self.assertEqual((code, err), (2, f"cos restart-me: cos cannot restart this {harness} chief: a chief "
+                                                  "runs on Claude Code only, and no cos command reopens this one; "
+                                                  "keep running\n"))
+                self.assertFalse(self.path().parent.exists())
+
     def test_the_restart_pass_off_in_machine_json_is_refused_whatever_the_callers_environment_says(self):
         machine = Path(os.environ["COS_STATE"]) / "machine.json"
         machine.parent.mkdir(parents=True)
