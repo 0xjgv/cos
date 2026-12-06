@@ -1292,7 +1292,9 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     pane's foreground, still that process, and check() gives no reason against it, all read after held() and just
     before the signal; no signal drops cap. Its end is read as /exit's was, for up to restart.EXIT_S: Claude Code's
     registry entry for its pid gone, its pane ready (exited: its shell, or a lead's closed by Rex), or ps reading its
-    pid gone or another process's start (a ps that cannot be read tells nothing). None once one shows it, its
+    pid gone or another process's start (a ps that cannot be read tells nothing); ps reading that process still there
+    outweighs the rest, so a registry entry gone or a pane missing from a listing then shows nothing. None once one
+    shows it, its
     conversation then marked as a clean exit's SessionEnd hook marks it (claim.end_mark), since SIGTERM's is no clean
     one, so cos revive --auto leaves it to this move, as after /exit; and its PRs told it went offline as that hook
     tells them (claim.ended), so a wake it holds goes on, only once its own registry entry gone or ps showed it ended
@@ -1318,7 +1320,10 @@ def stop(s, start, check, cap, moved, save, say, stuck, held=lambda: None):
     own = home(s["account"]) / "sessions" / f"{pid}.json"  # gone, not unreadable: a rewrite can read as nothing
 
     def ended():  # what shows it ended: its own registry entry gone or ps ("own"), else its pane alone ("pane")
-        if not own.exists() or identities.lstart(pid) not in (None, start):
+        ps = identities.lstart(pid)
+        if ps == start:  # it runs, whatever else shows
+            return None
+        if ps is not None or not own.exists():
             return "own"
         return "pane" if exited(s) else None
     how = restart.until(ended, restart.EXIT_S)
@@ -1364,11 +1369,17 @@ def live(sid):
 
 def exited(s):
     """Whether the session's pane is ready for its next step once it ended: a shell, or for a lead closed by Rex,
-    which closes a rex-agents worker's pane with its process."""
+    which closes a rex-agents worker's pane with its process: rex-agents lists it no more and Rex itself finds no such
+    block, since one listing can miss a pane Rex still has."""
     if effects.husk(s["pane"]):
         return True
     live = effects.live_workers() if s["kind"] == "lead" else None
-    return live is not None and all(w["block"] != s["pane"]["block"] for w in live)
+    if live is None or any(w["block"] == s["pane"]["block"] for w in live):
+        return False
+    try:
+        return leadpane.view(s["pane"]["block"]) is None
+    except leadpane.Error:
+        return False
 
 
 def move(s, at, uuid, to, moved, pending, save, dry, drafted):
@@ -1376,9 +1387,10 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     (draft), its process ended by SIGTERM (stop); one whose prompt holds text, or cannot be read, waits, and the human
     gets one pop-up per cap naming its pane (notice; drafted keeps its reset once it went). A lead's pending entry
     lists, as known, each conversation with a transcript under to's projects/ before the move (inventory); one whose
-    list cannot be read waits. It is recorded pending just before its resume launches, so a pass that dies after the
-    launch leaves it to the next, then again with what its pane shows within restart.START_S. False when it failed after
-    the signal went."""
+    list cannot be read waits. A lead's pane Rex has not closed is closed by its resume, but not while its process runs
+    there (ps reads it, or, ps unread, Rex reads it in front): then nothing is closed or resumed, and the human gets a
+    pop-up. It is recorded pending just before its resume launches, so a pass that dies after the launch leaves it to
+    the next, then again with what its pane shows within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
     src, dst = short(s["account"]), short(to)
     text = TEXT.format(src=src, at=when(at), to=dst)
@@ -1453,8 +1465,15 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         popup(f"{stuck}, but {failed}. By hand: {by_hand}")
         say(f"failed: {failed}")
         return False
-    # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two.
+    # A pane Rex has not closed, a shell or not, goes to reopen to close, so the lead never has two, but never while
+    # its process runs there: ps reads it, or, ps unread, Rex reads it in its pane's front.
     closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
+    ps = None if closed else identities.lstart(s["pid"])
+    if not closed and (ps == start or ps is None and restart.foreground(s["pane"]) == s["pid"]):
+        popup(f"{stuck}, but its process (pid {s['pid']}) still runs in its pane {s['pane']['block']}, so cos closes "
+              f"nothing and resumes nothing; look at that pane. By hand, once it is closed: {by_hand}")
+        say(f"failed: its process (pid {s['pid']}) still runs in its pane, so cos closes nothing and resumes nothing")
+        return False
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)

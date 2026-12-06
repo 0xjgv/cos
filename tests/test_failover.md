@@ -34,7 +34,7 @@ While either shows, the process's registry entry is the probe's, `registry-dialo
 When the test says so, every Rex read of a pane fails (a lead's pane Rex closed with its process reads so too), `rex-agents` lists a resumed lead's pane only from a later pass, and its reply to a resume is lost to a timeout though the lead launched.
 A successful `rex-agents resume` brings the lead back in a new pane on the account it names, with the same conversation, the copied transcript and its registry entry there, on a dialog when the test says so.
 `os.kill` takes only SIGTERM, and only to a modelled Claude Code that runs, which takes it as an exit whatever its screen shows: its registry entry goes and its pane closes (a lead's) or shows its shell (a chief's), unless the test has it outlive the signal; any other signal or pid fails the test.
-`leadpane.rex` takes only `rex new`, which records its arguments and opens `session:new`, a Rex session that runs the chief's reopen line, and `rex session inspect <block>`, which names the Rex session of the pane that block is.
+`leadpane.rex` takes only `rex new`, which records its arguments and opens `session:new`, a Rex session that runs the chief's reopen line, and `rex session inspect <block>`, which names the Rex session of the pane that block is and finds none for a pane Rex closed.
 There `cos chief` brings the chief back as a new Claude Code in a new pane of that session on the account the line names, with the copied transcript, and records that process and pane in `chief.json`.
 When the test says so, the chief comes back on a dialog, `cos chief` records nothing and brings nothing back, or Rex refuses to open the session.
 Enter on `Copy to <account> and continue` opens the confirmation, and Enter on `Continue` runs the session there as a new conversation, each copy's its own, whose transcript is a copy of the old one;
@@ -114,6 +114,16 @@ the pass saying nothing shows it exited,
 its cap kept in `failover.json` and no stop record there,
 `--dry-run` then predicts no move for it,
 and the next pass sends it nothing;
+ps reading a lead's process after its SIGTERM outweighs every other sign: one whose next turn starts with a draft in its prompt while one listing misses its pane,
+one whose registry entry goes,
+and one ps reads nothing for whose pane one listing misses while Rex still has it,
+each outliving the signal,
+get no end mark,
+no pane closed,
+no resume and no PR offline event,
+a pop-up each,
+the pass saying nothing shows it exited;
+a lead whose end only its registry entry showed, ps unread, keeps its pane while its process runs there, Rex reading it in front, or ps reading it again by the close: nothing is closed or resumed, and the human gets a pop-up naming that pane, the pass saying so;
 a pid alive after its SIGTERM under another start time (reused) reads as exited, and a lead whose start ps cannot read gets no signal;
 a lead its SIGTERM ended has each PR it subscribes to as active told it went offline (`PR.session` with `live` false), as its SessionEnd hook does on a clean exit, also when its resume then fails, and a busy lead beside it, never signalled, tells no PR anything;
 its PRs are told so only once its own registry entry gone or ps showed it ended and no process that runs has its conversation: of five leads that all move,

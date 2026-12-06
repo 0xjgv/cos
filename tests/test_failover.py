@@ -433,9 +433,9 @@ class World(unittest.TestCase):
         """leadpane.rex, which revive.open_chief and leadpane.view call here: `rex new` opens a Rex session,
         session:new, whose command is a chief's reopen line, where cos chief brings the chief back (back), unless
         records is false; Rex refuses it with refuses, when set. `rex session inspect <block>` names the Rex session of
-        the pane that block is, and finds no block no pane here is."""
+        the pane that block is, and finds no block no pane here is, nor one of a pane Rex closed."""
         if args[:2] == ("session", "inspect"):
-            c = next((c for c in self.claudes if c.pane["block"] == args[2]), None)
+            c = next((c for c in self.claudes if c.pane["block"] == args[2] and c.state != "gone"), None)
             if c is None:
                 raise leadpane.Error(f'block target "{args[2]}" not found')
             return {"session_id": c.pane["session"]}
@@ -1186,6 +1186,64 @@ class Leads(World):
         self.assertNotIn("lead-4: would move", out)
         self.run_main("--auto")
         self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 1), "no second signal, no pop-up")
+
+    def test_ps_reading_its_process_after_its_sigterm_outweighs_a_registry_entry_gone_or_a_pane_missing_once(self):
+        omitted, unregistered, unread = (self.lead(n) for n in range(1, 4))
+        self.subscribers = {f"https://github.com/o/r/pull/{c.pid}": [{"conv": f"claude-code:{c.sid}",
+                                                                     "status": "active"}]
+                            for c in (omitted, unregistered, unread)}
+
+        def outlives(c, then):  # it outlives its SIGTERM, which then does what then does
+            def term():
+                c.keys.append(("signal", "SIGTERM"))
+                then()
+            c.term = term
+
+        def turn():  # its next turn starts with a draft in its prompt, and one listing misses its pane
+            omitted.composer, omitted.listed = "half a thought", False
+            omitted.set("busy")
+        outlives(omitted, turn)
+        outlives(unregistered, (self.config("default") / "sessions" / f"{unregistered.pid}.json").unlink)
+        outlives(unread, lambda: setattr(unread, "start", None) or setattr(unread, "listed", False))  # ps reads nothing
+        listed = effects.live_workers
+
+        def listing(env=None, timeout=None):  # a pane one listing missed is in the next, as Rex never closed it
+            got = listed(env=env, timeout=timeout)
+            omitted.listed = unread.listed = True
+            return got
+        with mock.patch.object(effects, "live_workers", listing):
+            _, out = self.run_main("--auto")
+        for c in (omitted, unregistered, unread):
+            self.assertIn(f"{c.name}: failed: nothing shows it exited {restart.EXIT_S} s after its SIGTERM", out)
+            self.assertFalse(failover.claim.end_mark(f"claude-code:{c.sid}").exists(), c.name)
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents"), self.handed), ([], [], []),
+                         "no pane closed, nothing resumed, no PR told it went offline")
+        self.assertEqual((len(self.popups), omitted.composer), (3, "half a thought"))
+
+    def test_a_lead_whose_end_its_registry_alone_showed_keeps_its_pane_while_rex_or_ps_reads_its_process_there(self):
+        in_front, behind = self.lead(1), self.lead(2)
+
+        def unregistered(c, state):  # SIGTERM takes its registry entry, not its process, and ps reads nothing for it
+            def term():
+                c.keys.append(("signal", "SIGTERM"))
+                (self.config("default") / "sessions" / f"{c.pid}.json").unlink()
+                c.state, c.start, self.reused[c.pid] = state, None, None
+            c.term = term
+        unregistered(in_front, "claude")  # Rex reads it in its pane's front
+        unregistered(behind, "frozen")  # Rex reads no Claude Code in front, and ps reads it again once it is copied
+        real = failover.copy
+
+        def copy(transcript, to):
+            if behind.sid in str(transcript):
+                self.reused[behind.pid] = "s"
+            return real(transcript, to)
+        with mock.patch.object(failover, "copy", copy):
+            _, out = self.run_main("--auto")
+        for c in (in_front, behind):
+            self.assertIn(f"{c.name}: failed: its process (pid {c.pid}) still runs in its pane, so cos closes nothing "
+                          "and resumes nothing", out)
+        self.assertEqual((self.calls("rex"), self.calls("rex-agents")), ([], []), "no pane closed, nothing resumed")
+        self.assertEqual([c.pane["block"] in text for c, text in zip((in_front, behind), self.popups)], [True, True])
 
     def test_a_lead_ended_by_its_sigterm_hands_its_pr_s_wakes_on_as_a_clean_exit_does_though_its_resume_fails(self):
         c, other, pr = self.lead(1), "claude-code:5e551011-0000-4000-8000-0000000000ff", "https://github.com/o/r/pull/7"
