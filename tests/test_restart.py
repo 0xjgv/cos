@@ -60,6 +60,7 @@ class Claude:
         self.state = "claude"  # or shell, after /exit: the pane's shell, where a line typed runs
         self.on_exit = "shell"  # what /exit leaves in the pane: its shell, or gone (no shell shows)
         self.shell, self.typed = "", []  # the shell's line, and each line Enter ran there
+        self.below = []  # what it draws below its status lines: a menu that opened there, say
 
     def registry(self):
         reg = {"pid": self.pid, "sessionId": self.sid, "name": "lead-a", "startedAt": self.started,
@@ -80,7 +81,7 @@ class Claude:
             return "\n".join(["⏺ working"] + body) + "\n"
         first, *more = (self.composer or self.ghost).split("\n")
         status = STATUS_LINES[:2] + [STATUS_LINES[2] if self.mode == "insert" else "  ⏵⏵ bypass permissions on"]
-        return "\n".join([*self.history, RULE, "❯\xa0" + first, *("  " + m for m in more), *status]) + "\n"
+        return "\n".join([*self.history, RULE, "❯\xa0" + first, *("  " + m for m in more), *status, *self.below]) + "\n"
 
     def vt(self):
         """The VT capture: colored rules, and the suggestion drawn dim, as Claude Code 2.1.332 draws them."""
@@ -370,6 +371,17 @@ class Typing(Base):
         self.assertIn("waiting", why)
         self.assertEqual(self.c.keys, [("send", "/restart")])
         self.assertEqual(self.c.dialog, "permission")  # still open, unanswered
+
+    def test_a_menu_opening_below_the_prompt_holding_the_command_gets_no_enter(self):
+        def menu(c):  # the usage menu opens below its composer, its cursor on Add funds, its registry still idle
+            c.below = ["", "  What do you want to do?", "    1. Stop and wait for limit to reset",
+                       "    2. Wait here, then continue automatically at 2:34pm",
+                       "  ❯ 3. Add funds to continue with usage credits"]
+        self.c.after_type = menu
+        ok, why, keyed = restart.type_command(self.pane, self.c.pid, "/exit", check=lambda: None)
+        self.assertEqual((ok, keyed, self.c.keys), (False, True, [("send", "/exit")]))
+        self.assertIn("after typing /exit, no prompt shows as the last control on its screen (a menu below it, say)",
+                      why)
 
     def test_a_turn_starting_between_the_checks_gets_no_enter(self):
         self.c.after_type = lambda c: setattr(c, "status", "busy")

@@ -323,16 +323,15 @@ def fit(want, text):
 
 
 def composer(pane):
-    """Whether the pane's screen ends with Claude Code's composer: its prompt between two rules, and below them its
-    footer alone, each line blank or indented, as Claude Code pads each line it draws there (its mode, "? for
-    shortcuts", its status line, its usage notice), and none a ❯ row. What a shell or another program prints starts at
-    the line's start, a line the shell echoes included, and a menu has its heading there, a ❯ row, or, as Claude Code
-    2.1.337 draws its copy dialog and its confirmation (indented, the confirmation with no ❯ for its first 500 ms), a
-    top border there, so a composer an earlier screen left above either reads as no composer."""
+    """Whether the pane's screen ends with Claude Code's composer: its prompt between two rules, with no ❯ row below
+    them (restart.prompt_row), and below them its footer alone, each line blank or indented, as Claude Code pads each
+    line it draws there (its mode, "? for shortcuts", its status line, its usage notice). What a shell or another
+    program prints starts at the line's start, a line the shell echoes included, and a menu has its heading there, a ❯
+    row, or, as Claude Code 2.1.337 draws its copy dialog and its confirmation (indented, the confirmation with no ❯ for
+    its first 500 ms), a top border there, so a composer an earlier screen left above either reads as no composer."""
     lines = restart.screen(pane).rstrip("\n").splitlines()
     at = restart.prompt_row(lines)
-    return at is not None and all(not x.strip() or x[:1].isspace() and not x.lstrip().startswith(restart.PROMPT)
-                                  for x in lines[at + 2:])
+    return at is not None and all(not x.strip() or x[:1].isspace() for x in lines[at + 2:])
 
 
 def same(pane, pid, start):

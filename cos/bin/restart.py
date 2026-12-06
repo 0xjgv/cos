@@ -425,9 +425,12 @@ def rule(line):
 
 def prompt_row(lines, marker=PROMPT):
     """The index of the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
-    when no prompt shows there (a dialog is open, or the text wraps)."""
+    when no prompt shows there (a dialog is open, or the text wraps), or one shows but is not the screen's last control:
+    a ❯ row below it, past its indent, is a menu's cursor row, where Enter would pick that row."""
     rules = [i for i, line in enumerate(lines) if rule(line)]
     if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(marker):
+        return None
+    if any(line.lstrip().startswith(PROMPT) for line in lines[rules[-1] + 1:]):
         return None
     return rules[-2] + 1
 
@@ -484,7 +487,8 @@ def type_command(pane, pid, text, check=None, marker=PROMPT, keys=((), ("enter",
     why = check()
     line = None if why else prompt(pane, marker, grey)
     if why or line != text:
-        why = f"after typing {text}, " + (why or f"its prompt reads {line!r}")
+        why = f"after typing {text}, " + (why or (f"its prompt reads {line!r}" if line is not None else "no prompt "
+                                                  "shows as the last control on its screen (a menu below it, say)"))
         return False, why + (erase(pane, text, check, marker, grey) if keyed else ""), keyed
     for key in enter:
         rex_key(pane, key)
