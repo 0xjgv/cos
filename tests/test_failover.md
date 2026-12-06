@@ -141,6 +141,7 @@ nothing reaches that process,
 each is resumed as one with no pane,
 and each gets a pop-up naming its old pane,
 the pass saying it stays open;
+a lead whose pane Rex leaves a husk, a bare shell with no agent status records, gets `rex block close` on that pane, as `cos revive` closes one, and is resumed and said moved with no pop-up;
 `--dry-run` prints the move and signals, types, runs and writes nothing;
 `--dry-run` reads `failover.json`: a session it records as moved for this cap prints no move, an account it records as capped turns the move into the every-account pop-up line, and the file stays as it was with no lock beside it;
 bad usage is refused.

@@ -1874,7 +1874,10 @@ so none beside it is adopted until `ps` reads it;
 its flags (`--model`, `--settings`, ...)
 are those `chief.json` records, less the ones that name its conversation and `--` with what follows it; a chief launched before cos recorded them gets none.
 `ledger say` takes only a task, so a chief's move is a line in the `cos serve` log, not on its ledger.
-A lead resumes as `cos revive --auto` resumes one with no pane, so cos closes no pane: one Rex still has once its process ended (a husk, or another process in that block) stays as it is, and you get one pop-up naming it.
+A lead resumes as `cos revive --auto` resumes one,
+and cos closes its old pane only when it is a husk (a bare shell with no agent status records, as Rex leaves one after a restart),
+as `cos revive` does: any other pane Rex still has once its process ended (another process in that block, or one Rex cannot read) stays as it is,
+and you get one pop-up naming it.
 A session whose end nothing shows within 30 s of its SIGTERM, a transcript copy that fails, a Rex session Rex does not open, a chief not back within 30 s and a resume that fails each pop you up, with the exact command when one is left to run.
 A lead runs without Remote Control (Stale sessions), and a chief's comes back by itself once it is resumed.
 A session stays on its new account after the old one resets: a move rebuilds its prompt cache, so it moves again only when its new account caps.
@@ -1933,7 +1936,9 @@ Known limits, each its trigger and what you see:
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
 - The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that changes between cos's last read and its Esc: the Esc lands on what is there then, which exits Claude Code or cancels; cos never sends Enter.
-- A lead's old pane that Rex still has once its process ended: cos closes no pane, and rex-agents refuses to resume a lead while a pane carries its label (`already has a Rex pane`), so you get the pop-up naming that pane with the line to run once you closed it;
+- A lead's old pane that Rex still has once its process ended and that is no husk (another process in that block, or one Rex cannot read): cos does not close it,
+  and rex-agents refuses to resume a lead while a pane carries its label (`already has a Rex pane`),
+  so you get the pop-up naming that pane with the line to run once you closed it;
   if rex-agents reads that pane as the lead running, cos waits on it until the day's pop-up.
 - A dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it,
   as on main: a chief's `/exit` and reopen line and a lead's `/restart` each still end with Enter,

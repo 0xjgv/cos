@@ -40,7 +40,7 @@ a sign read later counts for nothing,
 and with weak,
 unknown or no evidence of its end the human gets one pop-up,
 nothing moves and its cap stays recorded;
-cos closes no pane: a lead resumes as `cos revive --auto` resumes one with no pane, and a pane Rex still has once its process ended stays as it is, with one pop-up naming it;
+cos closes a moved lead's old pane only when it is a husk, a bare shell with no agent status records, as `cos revive` does: a lead resumes as `cos revive --auto` resumes one, and any other pane Rex still has once its process ended, or one Rex cannot read, stays as it is, with one pop-up naming it;
 a lead or chief whose prompt holds text, a draft or the `continue` Claude Code may leave there, or whose prompt cos cannot read, gets no signal, and the human one pop-up per cap naming its pane, which neither that pop-up nor the pass's output quotes;
 a chief comes back through `cos chief` run as the command of a Rex session of its own,
 as `cos revive --auto` reopens one,
@@ -210,5 +210,5 @@ and a lead or chief that ended later resumes on the account it hit and moves on 
 while an asker that ended later gets a fresh asker on the next account not capped;
 a read of a SIGTERM's end still running when its 30 s are up holds the pass until it answers, and that answer counts for nothing;
 text typed into a capped session's prompt between cos's last read of it and its SIGTERM is lost with the session;
-a lead's old pane Rex still has once its process ended is not closed, and rex-agents refuses the resume while it carries the lead's label, so the human gets one pop-up naming it with the line to run once it is closed;
+a lead's old pane Rex still has once its process ended that is no husk is not closed, and rex-agents refuses the resume while it carries the lead's label, so the human gets one pop-up naming it with the line to run once it is closed;
 and a dialog that opens in a chief's or lead's pane after `cos restart-stale` or `restart-me` last read it takes the Enter of a chief's `/exit` or reopen line or a lead's `/restart`, as on main.

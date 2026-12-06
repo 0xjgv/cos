@@ -21,8 +21,9 @@ its conversation is marked as a clean exit's SessionEnd hook marks it (claim.end
 to the move; its PRs are told nothing, as after an unclean exit, so a wake it holds waits for the resumed session, whose
 SessionStart hook, in the same conversation, gets it again (claim.resumed), or for the take of a copy's rebind, which is
 offered it, else its acknowledgement timeout hands it on; then its transcript is copied there, and a lead resumes
-through rex-agents as cos revive --auto resumes one with no pane, so cos closes no pane (one Rex still has once it ended
-stays as it is, and the human gets one pop-up naming it), a chief through
+through rex-agents as cos revive --auto resumes one, its old pane closed only when it is a husk (effects.husk: a bare
+shell with no agent status records), as cos revive closes one (any other pane Rex still has once it ended, or one Rex
+cannot read, stays as it is, and the human gets one pop-up naming it), a chief through
 cos chief run as the command of a Rex session of its own (revive.open_chief, as cos revive --auto reopens a chief), read
 there alone (chief_pane: the one live process chief.json records in the session Rex's reply to the launch named, once it
 runs on that account and Claude Code there registers it with the conversation moved, pinned, so its screen is read only
@@ -1392,8 +1393,9 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     (draft), its process ended by SIGTERM (stop); one whose prompt holds text, or cannot be read, waits, and the human
     gets one pop-up per cap naming its pane (notice; drafted keeps its reset once it went). A lead's pending entry
     lists, as known, each conversation with a transcript under to's projects/ before the move (inventory); one whose
-    list cannot be read waits. A lead resumes as cos revive --auto resumes one with no pane (revive.reopen given none),
-    so cos closes no pane: one Rex still has once it ended stays as it is, and the human gets one pop-up naming it. It
+    list cannot be read waits. A lead resumes as cos revive --auto resumes one (revive.reopen), which closes its old
+    pane only when it is a husk (effects.husk true), as cos revive does; any other pane Rex still has once it ended, or
+    one Rex cannot read, stays as it is, and the human gets one pop-up naming it. It
     is recorded pending just before its resume launches, so a pass that dies after the launch leaves it to the next,
     then again with what its pane shows within restart.START_S. False when it failed after the signal went."""
     say = lambda msg: print(f"{s['name']}: {msg}")
@@ -1470,13 +1472,15 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         popup(f"{stuck}, but {failed}. By hand: {by_hand}")
         say(f"failed: {failed}")
         return False
-    # Rex closes a lead's pane with its process. cos closes none: one Rex still has stays as it is, for the human.
-    closed = restart.until(lambda: exited(s), restart.EXIT_S) and not effects.husk(s["pane"])
-    left = "" if closed else f" Its old pane {s['pane']['block']} is still open, and cos closes no pane: look at it."
+    # Rex closes a lead's pane with its process. cos closes only a husk it leaves; any other pane is the human's.
+    ended = restart.until(lambda: exited(s), restart.EXIT_S)
+    husk = s["pane"] if effects.husk(s["pane"]) else None
+    left = "" if ended or husk else \
+        f" Its old pane {s['pane']['block']} is still open, and cos closes no pane but a husk: look at it."
     notes = []
     p.update(ledger=ledger, task=t["id"], lead=t.get("lead"), owner=owner)
     landed(s["sid"], p, pending, save)
-    if not revive.reopen(ledger, t, None, text, notes.append, config):  # as cos revive resumes a lead with no pane
+    if not revive.reopen(ledger, t, husk, text, notes.append, config):
         # It may have launched all the same (a reply lost to a timeout): it stays pending, so a later pass that finds
         # its pane takes it on, and one still pending PENDING_S after is let go with a pop-up.
         popup(f"{stuck}, but its resume failed: {notes[-1] if notes else 'no reason given'}.{left} By hand: {by_hand}")
@@ -1484,7 +1488,7 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
         return False
     if left:
         popup(f"{stuck}; its resume: {notes[-1] if notes else 'done'}.{left}")
-        say(f"its old pane {s['pane']['block']} is still open, and cos closes no pane")
+        say(f"its old pane {s['pane']['block']} is still open, and cos closes no pane but a husk")
     mine = effects.lead_panes(t, effects.live_workers() or [])[1]
     p["pane"] = mine[0] if len(mine) == 1 else None
     if p["pane"]:

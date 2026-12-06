@@ -1054,8 +1054,9 @@ HELP = (
             "take, which is offered it, else its ack timeout hands it on, copies the transcript to the next account "
             "that is not capped, and "
             "resumes the same conversation there: a lead with `rex-agents resume --env CLAUDE_CONFIG_DIR=...`, as "
-            "`cos revive --auto` resumes one with no pane, cos closing no pane (one Rex still has once its process "
-            "ended stays as it is, with one pop-up naming it), a chief with `cos chief --resume` run as the command "
+            "`cos revive --auto` resumes one, cos closing its old pane only when it is a husk (a bare shell with no "
+            "agent status records), as `cos revive` does (any other pane Rex still has once its process ended stays "
+            "as it is, with one pop-up naming it), a chief with `cos chief --resume` run as the command "
             "of a new Rex session (as `cos revive --auto` reopens one), its pane read only in that session, from the "
             "one live process chief.json "
             "records there, once it runs on that account and Claude Code there registers it with its conversation, "
@@ -1176,7 +1177,8 @@ HELP = (
             "resumes on the account it hit and moves on its next cap there, an asker that ended later reopening on the "
             "next account not capped; a read of its end still running when its 30 s are up -> the pass waits for it, "
             "its answer counting for nothing; text typed into its prompt between cos's last read and its SIGTERM -> "
-            "lost with the session; a lead's old pane Rex still has once it ended -> no pane closed, rex-agents "
+            "lost with the session; a lead's old pane Rex still has once it ended that is no husk -> not closed, "
+            "rex-agents "
             "refusing the resume while that pane carries the lead's label, so one pop-up naming it with the line to "
             "run once it is closed")),
         ("promises", "[--auto]", "fire each held promise and wait_for whose trigger holds, once, to its chief", "w",

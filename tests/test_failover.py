@@ -1329,6 +1329,17 @@ class Leads(World):
         for c in (frozen, taken):
             self.assertIn(f"{c.name}: its old pane {c.pane['block']} is still open, and cos closes no pane", out)
 
+    def test_a_lead_whose_pane_is_a_husk_once_it_ended_has_it_closed_and_resumes_as_cos_revive_does(self):
+        c = self.lead(1)
+        c.on_exit = "shell"  # Rex leaves its pane a husk: a bare shell with no agent status records
+        _, out = self.run_main("--auto")
+        close = ["rex", "--autostart=false", "block", "close", "-s", c.pane["session"], c.pane["block"]]
+        self.assertEqual([x["argv"] for x in self.calls("rex")], [close])
+        self.assertEqual([x["argv"][3] for x in self.calls("rex-agents")], ["lead-1"])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertNotIn("is still open", out)
+        self.assertEqual(self.popups, [])
+
     def test_a_pid_reused_after_exit_reads_as_exited(self):
         c = self.lead(1, pid=os.getpid())  # a pid that is alive throughout
         self.reused[c.pid] = "a later start"
