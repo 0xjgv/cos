@@ -1920,6 +1920,7 @@ Known limits, each its trigger and what you see:
 - An ask whose `ledger ask` committed but whose reply was lost, retried once its task names another PR: the ledger hands back the first ask, which names the first PR, and the pop-up on your copy names the later one.
 - A cap record with no uuid, or one that is no string: a copy of its session is never confirmed as one, so it stays pending until the day's pop-up; two moves of one session on cap records with no uuid share one `failover:` line key, so the second move's line is never said.
 - Text typed into a capped session's prompt in the instant between cos's last read of it and its SIGTERM: it is lost with the session, and the resumed session's prompt is empty.
+- The same conversation resumed in another pane between cos's SIGTERM and its own resume: cos still marks the conversation ended and resumes it on the next account, so two sessions run it until you close one.
 - A dialog that opens in a chief's pane after `cos restart-stale` or `restart-me` last read it, as on main: their `/exit` and reopen line each still end with Enter, which that dialog's cursor row takes (failover types neither: it stops a chief by SIGTERM and reopens it in a Rex session of its own).
 
 **Lead activity.** `cos board` and `cos queue` read each live lead's pane state from Rex (`rex block call ... program_status`: the record the agent reports with OSC 7501), once per pane.
