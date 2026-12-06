@@ -796,6 +796,14 @@ class Leads(World):
         _, out = self.run_main("--auto")
         self.assertEqual(([c.keys for c in (a, b)], len(self.calls("rex-agents"))), ([[("signal", "SIGTERM")]] * 2, 2))
 
+    def test_a_lead_whose_footer_holds_a_numbered_status_line_has_an_empty_prompt_and_moves(self):
+        c = self.lead(1)
+        real = c.screen
+        c.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n", "  1. Review queue · idle\n")
+        _, out = self.run_main("--auto")
+        self.assertEqual(c.keys, [("signal", "SIGTERM")])
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+
     def test_a_prompt_cos_cannot_read_holds_back_its_stop_and_so_does_a_draft_typed_while_its_move_is_saved(self):
         c = self.lead(1)
         with mock.patch.object(restart, "vt", lambda p: ""):  # Rex captures nothing; its process reads as before
@@ -1276,6 +1284,21 @@ class Chiefs(World):
                                                 "automatically at 2:34pm · Esc to cancel", "  Haiku 5.5 (low) cos "
                                                 "[feat/x] 5306168  personal\n  -- INSERT -- ⏵⏵ bypass permissions on")
             self.assertIn(f"{RULE}\n  Haiku 5.5", new.screen())
+            return new
+        self.back = footer
+        _, out = self.run_main("--auto")
+        self.assertIn("cos-x chief: moved from default to ~/.claude-work", out)
+
+    def test_a_chief_whose_footer_holds_a_numbered_status_line_moves(self):
+        self.chief()
+        back = self.back
+
+        def footer(account):  # a status line that starts with a number, as a count of queued reviews might
+            new = back(account)
+            real = new.screen
+            new.screen = lambda: real().replace("  ⚠ Usage limit reached · limit resets 2:34pm\n",
+                                                "  1. Review queue · idle\n")
+            self.assertIn(f"{RULE}\n  1. Review queue · idle", new.screen())
             return new
         self.back = footer
         _, out = self.run_main("--auto")

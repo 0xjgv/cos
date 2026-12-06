@@ -337,13 +337,14 @@ def fit(want, text):
 
 def composer(pane):
     """Whether the pane's screen ends with Claude Code's composer: its prompt between two rules, with no ❯ row below
-    them (restart.prompt_row), and below them its footer alone, each line blank or indented, as Claude Code pads each
-    line it draws there (its mode, "? for shortcuts", its status line, its usage notice). What a shell or another
-    program prints starts at the line's start, a line the shell echoes included, and a menu has its heading there, a ❯
-    row, or, as Claude Code 2.1.337 draws its copy dialog and its confirmation (indented, the confirmation with no ❯ for
-    its first 500 ms), a top border there, so a composer an earlier screen left above either reads as no composer."""
+    them (restart.prompt_row with CURSOR_ROW: a footer line can start with a number, and a menu cos knows reads as its
+    dialog first, landing), and below them its footer alone, each line blank or indented, as Claude Code pads each line
+    it draws there (its mode, "? for shortcuts", its status line, its usage notice). What a shell or another program
+    prints starts at the line's start, a line the shell echoes included, and a menu has its heading there, a ❯ row, or,
+    as Claude Code 2.1.337 draws its copy dialog and its confirmation (indented, the confirmation with no ❯ for its
+    first 500 ms), a top border there, so a composer an earlier screen left above either reads as no composer."""
     lines = restart.screen(pane).rstrip("\n").splitlines()
-    at = restart.prompt_row(lines)
+    at = restart.prompt_row(lines, menu=restart.CURSOR_ROW)
     return at is not None and all(not x.strip() or x[:1].isspace() for x in lines[at + 2:])
 
 
@@ -1240,10 +1241,11 @@ def safe(s):
 
 
 def draft(s):
-    """Why the SIGTERM of s would lose what its prompt holds, else None: its composer, read undimmed (restart.prompt,
-    so Claude Code's dim suggestion reads as empty), holds text, a draft or the "continue" Claude Code may leave there
-    once its usage-cap dialog closes, which cos cannot tell from one; or cos cannot read it."""
-    typed = restart.prompt(s["pane"])
+    """Why the SIGTERM of s would lose what its prompt holds, else None: its composer, read undimmed (restart.prompt, so
+    Claude Code's dim suggestion reads as empty, and with CURSOR_ROW, as composer reads it), holds text, a draft or the
+    "continue" Claude Code may leave there once its usage-cap dialog closes, which cos cannot tell from one; or cos
+    cannot read it."""
+    typed = restart.prompt(s["pane"], menu=restart.CURSOR_ROW)
     if typed is None:
         return "cos cannot read its prompt, which may hold a draft its SIGTERM would lose"
     return f"its prompt holds text, {typed[:60]!r}, which its SIGTERM would lose" if typed else None

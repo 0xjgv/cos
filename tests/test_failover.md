@@ -69,6 +69,7 @@ a lead idle under restart-stale's 120 s waits, and moves once idle that long;
 a lead whose registry says idle but not since when waits;
 a draft in its prompt, or `continue`, as Claude Code may leave it once its usage-cap dialog closes, holds back its SIGTERM, nothing is typed, and the human gets one pop-up per cap naming its pane;
 once its prompt is empty it moves;
+a lead whose footer holds a numbered status line (`1. Review queue · idle`), no menu, reads as an empty prompt and moves;
 a prompt Rex cannot capture holds back its SIGTERM the same way, and so does a draft typed while cos saves its move, the pass saying no SIGTERM went;
 the real 429 and 529 move nothing and record no cap;
 a lead the resume guard refuses (a merged PR) gets no signal, and the pass prints why;
@@ -112,6 +113,7 @@ a chief that comes back on its usage-cap dialog, its cursor on `Add funds`, gets
 a chief's reopen line passes its recorded flags (`--model`, an inline `--settings`, `--permission-mode`) and drops `--session-id`, `--resume` and `--continue`, which name its conversation;
 a chief on its usage-cap dialog gets Esc alone, and moves once idle 120 s after it;
 a chief whose new Claude Code's footer is restart's, its status line and then its mode, each indented as Claude Code draws them, moves;
+a chief whose new Claude Code's footer holds a numbered status line (`1. Review queue · idle`), no menu, moves;
 a chief with a draft in its prompt gets no signal and no Rex session, and the human one pop-up naming its pane, and once its prompt is empty it moves;
 a chief whose pane has another program in front gets no key on its usage-cap dialog, and the pass says its pane's foreground is not its Claude Code;
 a chief whose process registers another conversation while cos saves its move in `failover.json` gets no signal, no Rex session and no move recorded, the pass saying no SIGTERM went and naming that conversation;

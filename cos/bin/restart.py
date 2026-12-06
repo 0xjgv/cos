@@ -64,8 +64,10 @@ EXIT_S = 30  # how long a session has to exit after /exit or failover's SIGTERM,
 START_S = 30  # how long a chief's resume line has to bring it back
 PROMPT = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"  # ❯, Claude Code's prompt
 # A menu's row, past its indent: its cursor row, or an option row numbered as Claude Code numbers them ("3. Add funds
-# ..."), its cursor drawn or not.
+# ..."), its cursor drawn or not, which a typed command's Enter must never meet; and a cursor row alone, for what only
+# reads the screen (cos failover's composer and draft), since a footer line can start with a number ("1. Review queue").
 MENU_ROW = re.compile(rf"\s*(?:{PROMPT}|\d+\.\s)")
+CURSOR_ROW = re.compile(rf"\s*{PROMPT}")
 UNKNOWN = "Unknown command: /restart"  # Claude Code without /restart: a binary outside its native install root, say
 # Launched with a flag /restart cannot carry over (--append-system-prompt-file, a tool allowlist, restricted settings).
 PINNED = "Can't switch to the new version from inside this session"
@@ -349,11 +351,11 @@ def undim(text, grey=False):
     return "".join(out)
 
 
-def prompt(pane, marker=PROMPT, grey=False):
-    """What is typed on the session's prompt, or None when no prompt shows. grey: the prompt row's grey runs go too
-    (agy's placeholder; its rules are grey as well, so they are found first)."""
+def prompt(pane, marker=PROMPT, grey=False, menu=MENU_ROW):
+    """What is typed on the session's prompt, or None when no prompt shows (prompt_row, with menu). grey: the prompt
+    row's grey runs go too (agy's placeholder; its rules are grey as well, so they are found first)."""
     rows = vt(pane).rstrip("\n").split("\n")
-    at = prompt_row([undim(r) for r in rows], marker)
+    at = prompt_row([undim(r) for r in rows], marker, menu)
     return None if at is None else undim(rows[at], grey)[len(marker):].replace("\xa0", " ").strip()
 
 
@@ -426,15 +428,15 @@ def rule(line):
     return len(line) > 10 and line[0] == "─" and line[-1] == "─"
 
 
-def prompt_row(lines, marker=PROMPT):
+def prompt_row(lines, marker=PROMPT, menu=MENU_ROW):
     """The index of the prompt (Claude Code's ❯, agy's >), the one line between the screen's last two rules, or None
     when no prompt shows there (a dialog is open, or the text wraps), or one shows but is not the screen's last control:
-    a menu row below it (MENU_ROW: a ❯ row, or a numbered option row whose cursor is drawn or not), where Enter would
-    pick a row."""
+    a menu row below it (menu, MENU_ROW by default: a ❯ row, or a numbered option row whose cursor is drawn or not),
+    where Enter would pick a row."""
     rules = [i for i, line in enumerate(lines) if rule(line)]
     if len(rules) < 2 or rules[-1] - rules[-2] != 2 or not lines[rules[-2] + 1].startswith(marker):
         return None
-    if any(MENU_ROW.match(line) for line in lines[rules[-1] + 1:]):
+    if any(menu.match(line) for line in lines[rules[-1] + 1:]):
         return None
     return rules[-2] + 1
 
