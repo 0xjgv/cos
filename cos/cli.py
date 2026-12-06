@@ -25,7 +25,7 @@ from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
 from . import memory as chief_memory
-from .chief import launch as launch_chief, repo, side_open
+from .chief import launch as launch_chief, repo
 from .directory import main as directory
 from .ledger.cli import main as ledger_main
 
@@ -33,7 +33,7 @@ PKG = Path(__file__).resolve().parent
 SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "verify": "verify.py",
            "evidence": "cos-evidence", "revive": "revive.py",
            "restart-stale": "restart.py", "watchdog": "watchdog.py", "failover": "failover.py", "doorbell": "doorbell.py",
-           "side": "side.py", "asker": "asker.py",
+           "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
            "promises": "promises.py"}
@@ -299,9 +299,8 @@ HELP = (
             "on Codex, gpt-6.2-astra at xhigh effort (README's Harnesses)",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
-            "in Rex it opens `cos side` beside the chief, a third of its tab (`--no-side` skips it), and `cos asker` "
-            "below the side pane, half its rows (with no side pane, on the chief's right), unless the ledger's asker "
-            "runs; a pane Rex cannot open costs a warning, never the chief",
+            "in Rex it opens `cos asker` on the chief's right, a third of its tab, unless the ledger's asker runs; a "
+            "pane Rex cannot open costs a warning, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account or harness: a Claude chief gets it as its "
@@ -693,21 +692,9 @@ HELP = (
             "and records your answers; in any other session it denies a cos question (README's The asker)",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
             "raises it appends the traceback there and exits 0")),
-        ("side", "<ledger> | --open [<ledger>]", "the chief's side pane: what needs you, and the open requests", "w",
-         ("side <ledger>", "side --open [<ledger>]"), (
-            "opened by `cos chief` in Rex, a third of the chief's tab; run it yourself in any terminal; README's The "
-            "side pane has its layout",
-            "its keys decide the selected item (j/k or the arrows move it) as `cos queue --next`'s do, through the "
-            "same code, while the ledger's asker runs too (README's The asker)",
-            "it reads each ledger's events.jsonl once a second, Rex and Restate at most once a minute; no gh call",
-            "it refuses inside an agent, as `cos decide` does",
-            "`--open`, from any terminal or agent, puts it back beside the ledger's live chief in Rex, unfocused: a "
-            "live one is reused, a husk replaced; the ledger is a name under the state root, a directory, else "
-            "$LEDGER_DIR, else this repo's; with no live chief or no Rex pane to open beside it refuses, saying how "
-            "to fix it")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
          ("asker [--wait]",), (
-            "opened by `cos chief` in Rex beside the chief, below its side pane, and reopened there by "
+            "opened by `cos chief` in Rex on the chief's right, a third of its tab, and reopened there by "
             "`cos revive --auto` while the chief runs; run it yourself with LEDGER_DIR set: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
@@ -2212,8 +2199,6 @@ HANDLERS = {"chief": launch_chief, "memory": memory, "directory": directory, "pr
 def main(argv=None):
     args = sys.argv[1:] if argv is None else argv
     command, rest = (args[0], args[1:]) if args else ("", [])
-    if command == "side" and rest[:1] == ["--open"]:
-        return side_open(rest[1:])
     if command in SCRIPTS:
         run(SCRIPTS[command], rest, f"cos {command}")
     if command == "board":

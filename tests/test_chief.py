@@ -2,7 +2,6 @@ import http.server
 import json
 import os
 import shlex
-import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +12,7 @@ import unittest
 from unittest import mock
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
-from test_side import FAKE_REX  # noqa: E402  (the stateful fake Rex `cos side --open` meets)
+from test_asker import FAKE_REX  # noqa: E402  (the stateful fake Rex the asker's pane meets)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +38,7 @@ class ChiefTests(unittest.TestCase):
             self.env.pop(key, None)
         (self.root / "home").mkdir()
         self.stub_reason()
-        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:side.
+        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:asker.
         self.script("rex", f"""#!{sys.executable}
 import json, sys
 open({str(self.root / "rex.log")!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
@@ -47,7 +46,7 @@ if "inspect" in sys.argv:
     print(json.dumps({{"session_id": "session:chief-tests", "windows": [{{"window_id": "window:1", "layers": [
         {{"blocks": [{{"block_id": "block:first", "label": "chief"}}]}}]}}]}}))
 elif "split" in sys.argv:
-    print(json.dumps({{"block_ids": ["block:side"]}}))
+    print(json.dumps({{"block_ids": ["block:asker"]}}))
 """)
         self.script("claude", f"""#!{sys.executable}
 import os
@@ -193,9 +192,9 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         pid = self.recorded()["procs"][0]["pid"]
         self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
         self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
-        # The side and asker panes opened beside the chief are never the doorbell's: it rings the chief's own pane.
-        self.assertEqual([s[s.index("-b") + 1] for s in self.splits()], ["block:first"] * 2)
-        self.assertNotIn("block:side", log.read_text())
+        # The asker's pane opened beside the chief is never the doorbell's: it rings the chief's own pane.
+        self.assertEqual([s[s.index("-b") + 1] for s in self.splits()], ["block:first"])
+        self.assertNotIn("block:asker", log.read_text())
         self.assertIn("editor=\n", log.read_text())
         self.wait_for(lambda: not found())
         log.unlink()
@@ -212,44 +211,33 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
 
-    def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
+    def test_a_chief_in_rex_opens_its_asker_on_its_right(self):
         ledger = str((self.root / "ledger").resolve())
         env = dict(self.env, REX_BLOCK="block:chief")
         # The chief's state root, under its HOME: the asker reads the cos verify records there, whatever its pane's.
         state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
-        self.side_tab()
-        args = self.launched(self.cli("chief", "--report", env=env))
-        side, asker = self.rex_calls("split")
-        side_block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
-                       if v["label"] == "cos-side:ledger"]
-        # The chief keeps two thirds of its tab; the right third holds the side pane and, below it, the asker.
-        self.assertEqual(side[side.index("-b") + 1:side.index("--label")],
-                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.rex_tab()
+        self.launched(self.cli("chief", "--report", env=env))
+        asker, = self.rex_calls("split")
+        # The chief keeps two thirds of its tab; the right third holds the asker.
         self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
-                         [side_block, "--split=below", "--ratio", "50"])
-        self.assertEqual(side[-3:], ["cos", "side", ledger])
+                         ["block:chief", "--split=right", "--ratio", "33"])
         self.assertEqual(self.recorded()["pane"], "block:chief")
-        self.assertNotIn("--no-side", args)
         # The asker runs in the chief's directory, which Claude Code already trusts.
         self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
                          [str(self.root.resolve()), "cos-asker:ledger"])
         # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
         self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
                                                      state, f"LEDGER_DIR={ledger}", "cos", "asker"])
-        # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
-        self.side_tab()
-        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
-        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side", env=bare))
-        asker, = self.rex_calls("split")
-        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
-                         ["block:chief", "--split=right", "--ratio", "33"])
         # With none, the default account: one the pane's shell sets is unset.
+        self.rex_tab()
+        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
+        self.launched(self.cli("chief", "--report", env=bare))
+        asker, = self.rex_calls("split")
         self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", state,
                                                      f"LEDGER_DIR={ledger}", "cos", "asker"])
-        # cos chief's own --no-side goes; the one after `--` is claude's, and stays.
-        self.assertEqual((args.count("--no-side"), args[args.index("--"):]), (1, ["--", "--no-side"]))
         # Outside Rex, or --help first: no pane.
-        self.side_tab()
+        self.rex_tab()
         self.launched(self.cli("chief", "--report", env=dict(env, REX_BLOCK="")))
         self.cli("chief", "--help", "--report", env=env)
         self.assertEqual(self.rex_calls("split"), [])
@@ -259,7 +247,7 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         (self.root / "ledger" / "asker.json").write_text(json.dumps(
             {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c", "pane": "block:x"}))
         self.launched(self.cli("chief", "--report"))
-        self.assertEqual([s[-1] for s in self.splits()], [str((self.root / "ledger").resolve())])
+        self.assertEqual(self.splits(), [])
 
     def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
         # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
@@ -276,100 +264,23 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                 self.assertEqual(asker[asker.index("--"):],
                                  ["--", "env", *env, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
 
-    def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
+    def test_an_asker_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
         result = self.cli("chief", "--report")
         self.launched(result)
-        self.assertIn("cos chief: warning: no side pane: ", result.stderr)
         self.assertIn("cos chief: warning: no asker pane: ", result.stderr)
         ledger = shlex.quote(str((self.root / "ledger").resolve()))
         self.assertIn(f"`LEDGER_DIR={ledger} cos asker` starts it", result.stderr)
 
-    def side_tab(self, blocks=None):
-        """tests/test_side.py's fake Rex: one tab holding the chief's pane, block:chief, and blocks
-        ({block: {"label": ..., "fg": its foreground program}}); each call is logged in its state."""
+    def rex_tab(self):
+        """tests/test_asker.py's fake Rex: one tab holding the chief's pane, block:chief; each call is logged in its
+        state."""
         self.rex_state = self.root / "rex.json"
-        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"},
-                                                         **(blocks or {})}, "log": []}))
+        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"}}, "log": []}))
         self.script("rex", FAKE_REX.format(python=sys.executable, state=str(self.rex_state)))
 
     def rex_calls(self, *verb):
         return [a for a in json.loads(self.rex_state.read_text())["log"] if a[:len(verb)] == list(verb)]
-
-    def test_side_open_splits_beside_the_live_chief_of_a_named_given_or_default_ledger(self):
-        ledger = os.path.realpath(self.root / "ledger")
-        self.record(pane="block:chief")
-        repo = self.root / "my repo"
-        subprocess.run(["git", "init", "-q", repo], check=True)
-        bare = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
-        cases = (("by name", ["ledger"], dict(bare, COS_STATE=str(self.root)), self.root, ledger),
-                 ("by directory", [str(self.root / "ledger")], dict(self.env, LEDGER_DIR="/nonexistent"), self.root,
-                  ledger),
-                 ("by relative directory", ["./ledger"], bare, self.root, ledger),
-                 ("LEDGER_DIR", [], self.env, self.root, ledger),
-                 ("the repo's", [], dict(bare, COS_STATE=str(self.root / "state")), repo,
-                  os.path.realpath(self.root / "state/cos-myrepo")))
-        shutil.copytree(self.root / "ledger", self.root / "state/cos-myrepo")
-        for case, args, env, cwd, want in cases:
-            self.side_tab()
-            result = subprocess.run([*CLI, "side", "--open", *args], env=env, cwd=cwd, capture_output=True, text=True,
-                                    timeout=8)
-            self.assertEqual(result.returncode, 0, (case, result.stderr))
-            split, = self.rex_calls("split")
-            self.assertEqual(split[split.index("-b") + 1], "block:chief", case)
-            self.assertIn("--focus=false", split, case)
-            self.assertEqual(split[-3:], ["cos", "side", want], case)
-            block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
-            self.assertEqual(result.stdout, f"cos side: opened {block} beside {Path(want).name}'s chief (block:chief)\n",
-                             case)
-
-    def test_side_open_reuses_a_live_side_pane_and_replaces_a_husk(self):
-        self.record(pane="block:chief")
-        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "python3.9"}})
-        result = self.cli("side", "--open")
-        self.assertEqual((result.returncode, result.stdout),
-                         (0, "cos side: reused block:old beside ledger's chief (block:chief)\n"), result.stderr)
-        self.assertEqual((self.rex_calls("split"), self.rex_calls("block", "close")), ([], []))
-        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "zsh"}})
-        result = self.cli("side", "--open")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.rex_calls("block", "close"), [["block", "close", "-s", "session:s", "block:old"]])
-        split, = self.rex_calls("split")
-        self.assertEqual(split[-3:], ["cos", "side", os.path.realpath(self.root / "ledger")])
-        block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
-        self.assertEqual(result.stdout, f"cos side: replaced {block} beside ledger's chief (block:chief)\n")
-
-    def test_side_open_refuses_without_a_live_chief_in_a_rex_pane_and_says_how_to_get_one(self):
-        self.side_tab()
-        ledger = shlex.quote(os.path.realpath(self.root / "ledger"))
-        resume = f"LEDGER_DIR={ledger} cos chief --resume old-chief"
-        for args, rc in ((["a", "b"], 2), (["--x"], 2)):
-            result = self.cli("side", "--open", *args)
-            self.assertEqual((result.returncode, result.stdout), (rc, ""))
-            self.assertIn("usage: cos side --open [<ledger>]", result.stderr)
-
-        def refused(*wants, args=()):
-            result = self.cli("side", "--open", *args)
-            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
-            self.assertTrue(result.stderr.startswith("cos side: "), result.stderr)
-            for want in wants:
-                self.assertIn(want, result.stderr)
-        refused("no ledger", "`cos chief`", args=[str(self.root / "nowhere")])
-        (self.root / "ledger").mkdir()
-        refused("records no chief", "`cos chief`")
-        self.record(live=False, pane="block:chief", previous="older")
-        refused("has exited", resume, f"LEDGER_DIR={ledger} cos chief --resume older")
-        # A chief started outside Rex: no pane to split beside.
-        self.record(pane=None)
-        refused("outside Rex", f"`cos side {ledger}`", resume)
-        # Rex does not know the chief's pane.
-        self.record(pane="block:gone")
-        refused("Rex has no pane block:gone", "block:gone may be gone", f"`cos side {ledger}`", resume)
-        self.assertEqual(self.rex_calls("split"), [])
-        self.record(pane="block:chief")
-        self.script("ps", "#!/bin/sh\nexit 2\n")
-        refused("cannot read whether")
-        self.assertEqual(self.rex_calls("split"), [])
 
     def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
         self.stub_agy()
@@ -675,10 +586,11 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
-        self.record(live=False)
+        self.record(live=False, previous="older")
         result = self.cli("chief", "--report", "--fresh")
         self.launched(result)
         self.assertIn("cos chief --resume old-chief", result.stderr)
+        self.assertIn("cos chief --resume older", result.stderr)
 
     def test_unreadable_liveness_warns_and_starts(self):
         self.record()

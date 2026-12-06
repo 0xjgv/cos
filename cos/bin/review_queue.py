@@ -324,7 +324,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             if not s:
                 continue
             # A decision at this head takes it out.
-            if verdicts(t["id"], s["sha"], url, env, events) & {"approve", "reject"}:
+            if verdicts(s["sha"], url, events) & {"approve", "reject"}:
                 continue
             updated = prstate.epoch(s.get("updated_at") or "")
             # A ready PR reaches the human only once cos verify reproduced its check at that head.
@@ -495,11 +495,10 @@ def history(task, env):
     return None if shown is None else shown["history"]
 
 
-def verdicts(task, sha, pr, env, events=None):
-    """The human's verdicts on task's PR pr at head sha, from the task's ledger history (events, when read already, else
-    read here, a failed read giving none, as cos side's merge order alone takes it): its decisions keyed by that PR
-    (human.pr_id) or by none; a decision event with standing true decides no head."""
-    return {e.get("verdict") for e in (history(task, env) if events is None else events) or []
+def verdicts(sha, pr, events):
+    """The human's verdicts on a task's PR pr at head sha, from the task's ledger history (events): its decisions keyed
+    by that PR (human.pr_id) or by none; a decision event with standing true decides no head."""
+    return {e.get("verdict") for e in events
             if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")
             and (not e.get("pr") or human.pr_id(e["pr"]) == human.pr_id(pr))}
 
@@ -511,8 +510,8 @@ def after_hint(item):
 
 def queue(only=None, reads=None, read=None):
     """(the ranked items, the problems met reading them, the Rex workers, the Restate objects or None). read, the
-    (workers, objects) an earlier call returned, is used instead of reading Rex and Restate again (cos side between
-    its minute reads)."""
+    (workers, objects) an earlier call returned, is used instead of reading Rex and Restate again (cos promises, with
+    the objects it read)."""
     found = [d for d in effects.ledgers()[1] if only in (None, Path(d).name)]
     problems, items, reads = [], [], {} if reads is None else reads
     live = read[0] if read else effects.live_workers() if found else []
@@ -560,7 +559,7 @@ def agent():
 
 
 def decide(qid, verdict, reason, shown=None):
-    """cos decide, --next, --serve and cos side: refused inside an agent, else as_human."""
+    """cos decide, --next and --serve: refused inside an agent, else as_human."""
     why = agent()
     if why:
         return 3, f"cos decide: only the human decides, and {why}; nothing recorded. Run it from your own shell."

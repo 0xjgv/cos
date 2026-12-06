@@ -21,7 +21,7 @@ import effects  # noqa: E402
 import leadpane  # noqa: E402
 import restart  # noqa: E402
 import revive  # noqa: E402
-from test_side import FAKE_REX, stub  # noqa: E402  (the stateful fake Rex: a split adds its labelled pane)
+from test_asker import FAKE_REX, stub  # noqa: E402  (the stateful fake Rex: a split adds its labelled pane)
 
 LIVE_WORKERS, TRACKED = effects.live_workers, revive.tracked  # the real ones, which World patches
 
@@ -723,7 +723,7 @@ class Chief(ChiefWorld):
 
 class Asker(World):
     """The asker pass: while a ledger's chief runs in a Rex pane, its asker, when down, is opened beside it, through
-    Rex itself (tests/test_side.py's stateful fake, which logs each call)."""
+    Rex itself (tests/test_asker.py's stateful fake, which logs each call)."""
 
     def setUp(self):
         super().setUp()
@@ -733,7 +733,7 @@ class Asker(World):
         bin_dir, self.rex_state = self.tmp / "bin", self.tmp / "rex.json"
         bin_dir.mkdir()
         stub(bin_dir, "rex", FAKE_REX.format(python=sys.executable, state=str(self.rex_state)))
-        self.tab({"block:side": {"label": "cos-side:cos-x", "fg": "python3.9"}})
+        self.tab({})
         for p in (mock.patch.dict(os.environ, {"PATH": f"{bin_dir}:{os.environ['PATH']}"}),
                   mock.patch.object(restart, "alive", lambda pid, start: self.chief_live)):
             p.start()
@@ -763,12 +763,12 @@ class Asker(World):
             self.tick(minutes)
         self.assertEqual((self.rex("split"), self.popups), ([], []))
 
-    def test_a_live_chiefs_asker_that_is_down_opens_below_its_side_pane_on_the_next_pass_and_once(self):
+    def test_a_live_chiefs_asker_that_is_down_opens_on_its_right_on_the_next_pass_and_once(self):
         self.tick()
         self.assertEqual(self.rex("split"), [], "first seen down: a pane cos chief just opened records its asker")
         out = self.tick(1)
         split, = self.rex("split")
-        self.assertEqual(split, ["split", "-s", "session:s", "-b", "block:side", "--split=below", "--ratio", "50",
+        self.assertEqual(split, ["split", "-s", "session:s", "-b", "block:chief", "--split=right", "--ratio", "33",
                                  "--cwd", "/repo", "--label", "cos-asker:cos-x", "--focus=false", "--json", "--",
                                  "env", "CLAUDE_CONFIG_DIR=/cfg", f"COS_STATE={self.tmp}", f"LEDGER_DIR={self.ledger}",
                                  "cos", "asker"])
@@ -790,9 +790,8 @@ class Asker(World):
         self.tick(1)
         self.assertEqual(len(self.rex("split")), 1)
 
-    def test_a_chief_on_any_harness_with_no_side_pane_gets_its_asker_on_its_right(self):
+    def test_a_chief_on_any_harness_with_no_config_gets_its_asker_on_the_default_account(self):
         self.chief({"harness": "codex", "config": None})
-        self.tab({})
         self.tick()
         self.tick(1)
         split, = self.rex("split")
@@ -833,7 +832,7 @@ class Asker(World):
         out = self.tick(1)
         split, = self.rex("split")
         self.assertEqual(split[split.index("-b"):split.index("--cwd")],
-                         ["-b", "block:side", "--split=below", "--ratio", "50"])
+                         ["-b", "block:chief", "--split=right", "--ratio", "33"])
         self.assertIn("beside its chief (block:chief)", out)
         self.chief({"pane": "block:gone",
                     "procs": [{"pid": 4242, "start": "Mon Nov 30 10:00:00 2026", "pane": "block:gone"}, second]})

@@ -175,7 +175,7 @@ rc=0; out=$(LEDGER_DIR=$a revive) || rc=$?
 [[ $rc == 1 ]] || fail "an unreadable pane must exit 1, got $rc"
 grep -q '^cos-a/live: failed: its pane cannot be read$' <<<"$out" || fail "unreadable: $out"
 # So is a shell pane whose status record Rex's schema does not allow (no updated_at), which leadpane.runs, the check
-# cos side and deliver share, would read as running: revive closes a husk, so it reads its pane strictly.
+# the asker's pane and deliver share, would read as running: revive closes a husk, so it reads its pane strictly.
 echo '{"foreground": {"name": "-zsh"}}' >"$tmp/b-live.process"
 echo '{"records": [{"state": "working"}]}' >"$tmp/b-live.status"
 out=$(LEDGER_DIR=$a revive) && fail "a malformed status record must exit 1"

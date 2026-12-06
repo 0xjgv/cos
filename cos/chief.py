@@ -393,64 +393,13 @@ def doorbell(ledger, env):
         os._exit(1)
 
 
-def open_side(ledger, block):
-    """`cos side` beside the chief's Rex pane block, a third of its tab (README's Side pane): side.open_pane's (its
-    block, how). Raises leadpane.Error when Rex cannot do it."""
-    sys.path.insert(0, str(PKG / "bin"))
-    import side
-    return side.open_pane(str(ledger), block)
-
-
 def open_asker(ledger, block, config):
-    """`cos asker` beside the chief's Rex pane block (below its side pane) on the Claude Code config asker.json
-    records, else config, the chief's (None: the default account), unless the ledger's asker runs (README's The
-    asker): asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
+    """`cos asker` beside the chief's Rex pane block on the Claude Code config asker.json records, else config, the
+    chief's (None: the default account), unless the ledger's asker runs (README's The asker): asker.open_pane's (its
+    block, how). Raises leadpane.Error when Rex cannot do it."""
     sys.path.insert(0, str(PKG / "bin"))
     import asker
     return asker.open_pane(str(ledger), block, os.getcwd(), asker.account(ledger, config))
-
-
-def side_open(args):
-    """cos side --open [<ledger>]: the side pane beside the ledger's live chief, from any terminal. The ledger: a
-    directory (an argument with a /), a name under the state root, else this repo's (repo_ledger)."""
-    if len(args) > 1 or args[:1] and args[0].startswith("-"):
-        print("usage: cos side --open [<ledger>]", file=sys.stderr)
-        return 2
-    if not args:
-        ledger = repo_ledger("claude")[2]
-    elif "/" in args[0] or args[0] in (".", ".."):
-        ledger = Path(args[0]).resolve()
-    else:
-        ledger = (state_root() / args[0]).resolve()
-
-    def refuse(why):
-        print(f"cos side: {why}", file=sys.stderr)
-        return 1
-    if not ledger.is_dir():
-        return refuse(f"no ledger at {ledger}: name one under {state_root()} or give its directory, or start a chief "
-                      "with `cos chief` in its repo")
-    rec = recorded(ledger)
-    if rec is None:
-        return refuse(f"{ledger.name} records no chief: start one with `cos chief` in its repo")
-    procs = alive(rec)
-    if procs is None:
-        return refuse(f"cannot read whether {ledger.name}'s chief runs (ps failed): run it again once `ps` works")
-    if not procs:
-        return refuse(f"{ledger.name}'s last chief has exited; reopen it in a Rex pane, which opens its side pane too "
-                      f"({reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))})")
-    pane = where_runs(rec, procs).get("pane")
-    instead = (f"run `cos side {shlex.quote(str(ledger))}` in a terminal of yours, or reopen the chief in a Rex pane "
-               f"once it exits ({reopens(ledger, rec, [current(rec, procs)[0]])})")
-    if not pane:
-        return refuse(f"{ledger.name}'s chief runs outside Rex, so it has no pane to open beside; {instead}")
-    sys.path.insert(0, str(PKG / "bin"))
-    import leadpane  # side.py's own: the module whose Error open_pane raises
-    try:
-        block, how = open_side(ledger, pane)
-    except leadpane.Error as exc:
-        return refuse(f"{exc}; {ledger.name}'s chief pane {pane} may be gone: {instead}")
-    print(f"cos side: {how} {block} beside {ledger.name}'s chief ({pane})")
-    return 0
 
 
 def codex_command(args, conv, prompt, env, dirs):
@@ -509,11 +458,10 @@ def launch(args):
             print("cos chief: --harness takes claude, codex or agy", file=sys.stderr)
             return 2
     args = list(args)
-    # cos chief's own flags, never passed to the harness.
-    own = {a for a in (args[:args.index("--")] if "--" in args else args) if a in ("--no-side", "--fresh")}
+    # cos chief's own flag, never passed to the harness.
+    own = {a for a in (args[:args.index("--")] if "--" in args else args) if a == "--fresh"}
     for a in own:
         args.remove(a)
-    with_side = "--no-side" not in own
     root, name, ledger = repo_ledger(harness)
     target, before = ledger / "chief.json", None
     try:
@@ -585,15 +533,10 @@ def launch(args):
                     # Its own flags, which cos failover passes again when it moves the chief to another account.
                     "args": args,
                     **({"harness": harness} if harness != "claude" else {})})
-            if with_side and os.environ.get("REX_BLOCK"):
-                try:
-                    open_side(ledger, os.environ["REX_BLOCK"])
-                except Exception as exc:  # the pane is a convenience: nothing about it may stop a chief
-                    print(f"cos chief: warning: no side pane: {exc}", file=sys.stderr)
             if os.environ.get("REX_BLOCK"):
                 try:
                     open_asker(ledger, os.environ["REX_BLOCK"], env.get("CLAUDE_CONFIG_DIR"))
-                except Exception as exc:  # nothing about it may stop a chief either: `cos asker` starts it by hand
+                except Exception as exc:  # nothing about the pane may stop a chief: `cos asker` starts it by hand
                     print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
                           "cos asker` starts it", file=sys.stderr)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.

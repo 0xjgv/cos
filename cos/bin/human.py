@@ -1,5 +1,5 @@
 """Whether the human runs this process: the check every cos decision passes (ledger decide, and through it cos decide,
-cos queue --next and --serve, cos side), and the pids above it, where ledger decide --dialog looks for the asker; and
+cos queue --next and --serve), and the pids above it, where ledger decide --dialog looks for the asker; and
 the one form of PR URL those checks and the merge take (pr_ref), and the key a PR's decisions are kept by (pr_id).
 
 Runs under the system python3 (3.9); stdlib only.

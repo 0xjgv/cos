@@ -108,7 +108,6 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
 | `cos decide <id> approve\|reject\|note` | Records your decision on a queue item, then acts on it |
-| `cos side <ledger>` | The chief's side pane ([below](#the-side-pane)) |
 | `cos asker` | The session that puts your decisions to you, on your phone too ([below](#the-asker)) |
 | `cos watches [--json\|--serve]` | Every PR cos watches, its owner and its wakes |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
@@ -256,8 +255,7 @@ and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`r
 ### The asker
 
 Your decisions come to you in Claude Code's own question dialog (`AskUserQuestion`), on your phone too, and the chief never waits on them.
-In Rex, `cos chief` opens `cos asker` beside the chief, below the side pane in the tab's right third and half its rows (with no side pane, on the chief's right, a third of the tab), labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness;
-outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
+In Rex, `cos chief` opens `cos asker` on the chief's right, a third of the tab, labelled `cos-asker:<ledger>` and unfocused, for a chief on any harness; outside Rex, run `LEDGER_DIR=<ledger> cos asker` in a terminal of your own.
 The asker is a Claude Code session of its own, on Haiku with Remote Control on and named `<ledger> decisions`, so each dialog it opens shows in its pane and in the Claude app on your phone, and you answer it in either.
 Each of its model calls carries only what its loop uses: its own prompt in place of Claude Code's (`--system-prompt`), and the tools Bash and AskUserQuestion (`--tools`).
 It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so none of their plugins (`--setting-sources ""`), no auto-memory, and not the built-in easel plugin's chart tool.
@@ -312,7 +310,6 @@ a ready PR at its next head,
 a decision that left the queue and came back (a PR the chief held, then released),
 or in a new asker.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue or is no longer one the asker asks (one the chief held since, say).
-The side pane decides these too, whether or not the asker runs ([The side pane](#the-side-pane)).
 
 A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`: `ledger set` and `ledger decide` refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say), and nothing offers, judges or merges a PR by any other.
 A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
@@ -340,7 +337,7 @@ Known gap: `cos audit` reads only Claude Code transcripts, so a Codex or agy ses
 
 ### Only the human decides
 
-Only you record a decision: `ledger decide`, and with it `cos decide`, `cos queue --next`, `cos queue --serve`'s writes and `cos side`, refuse with nothing written unless the human runs them.
+Only you record a decision: `ledger decide`, and with it `cos decide`, `cos queue --next` and `cos queue --serve`'s writes refuse with nothing written unless the human runs them.
 They check, in this order (`cos/bin/human.py`), that no agent marker is set non-empty (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE`);
 that they have a controlling terminal, which an agent's tool shell lacks (measured for Claude Code and `codex exec`), as does a process detached from yours (a LaunchAgent, `at`, `setsid`);
 and that no process above them, up to pid 1, is an agent CLI by name (`claude`, `codex` or `agy`; the Claude desktop app is `Claude` and passes), so unsetting or emptying a marker, or giving the command a pty (`script`), changes nothing.
@@ -356,7 +353,7 @@ and only from under a process `<ledger>/asker.json` records, where the asker's h
 Each decision event says which way it came, `via: terminal` or `via: dialog`.
 The check refuses a decision from an agent's own tool shell, not deliberate forgery: a pty the agent double-forks to launchd; a fake `ps` first on its `PATH`; a forged hook payload (running `cos claim-hook` itself); or a direct write to `events.jsonl`, `<ledger>/asks/` or `asker.json`.
 Nor does it close three shorter paths: a decide command an agent starts in a new Rex or tmux pane (`rex run`) is one command, and nothing tells it from yours;
-keys sent to the side pane (`rex` send-key), or a request to a running `cos queue --serve` with its token read from the screen, act through your own process;
+a request to a running `cos queue --serve` with its token read from the screen acts through your own process;
 and an agent CLI that runs under another name (`node`) passes the name check, so only the terminal check stops it.
 The asker's own model runs its tool shells under the asker too,
 but never while a `PostToolUse` records (inferred from Claude Code running one tool and its hooks at a time, not measured),
@@ -426,60 +423,6 @@ Different harnesses is a product rule, the one `cos chief` applies on its own; `
 Each chief owns the tasks its ledger holds, so tasks that predate the second chief stay the first's; a chief that exits leaves its leads' items waiting in its ledger, and the other chief never sees them.
 `cos queue`, its cap and `cos board --all` read every ledger, so the human queue and its cap stay one per machine.
 A branch is one lead's: `cos start` refuses a branch that an open task in any ledger of the repo holds.
-
-### The side pane
-
-In Rex, `cos chief` opens `cos side <ledger>` beside the chief: a split on its right, a third of its tab, labelled `cos-side:<ledger>`, that never takes focus.
-It is a view of the ledger, owned by cos, not by the chief, so it survives a chief's restart or compaction, spends no model turn, and works the same for every harness.
-A resume or a second launch reuses a live pane with that label in the chief's tab, and replaces one that shows only a shell (a husk, as after a Rex restart); `cos chief --no-side` opens none, and outside Rex nothing opens.
-A Rex failure costs a warning, never the chief.
-`cos side --open [<ledger>]` does the same from any terminal, an agent's included, beside the ledger's live chief (a name under the state root, a directory, else `LEDGER_DIR`, else the repo's), and prints the pane and whether it opened, reused or replaced it;
-with no live chief, or one outside Rex or in a pane Rex no longer has, it refuses and names the `cos chief --resume` line, or `cos side <ledger>` to run in a terminal of your own.
-The pane's command runs with the agent variables unset (`LEDGER_AS`, `CLAUDECODE`, `CODEX_THREAD_ID`, `ANTIGRAVITY_CONVERSATION_ID`, `COS_ROLE` and the rest), since only the human decides;
-`cos restart-stale` and the doorbell never type into it, as it is no rex-agents worker and not the chief's pane.
-The pane decides whether or not the ledger's asker runs ([The asker](#the-asker)), so a dialog you dismissed or an asker you interrupted never leaves you without a way to decide; a dialog on an item you decide here goes stale and records nothing when answered.
-**To-do** comes first and is always open, giving way only to the selected item on a short pane: a line counting each owner's open requests, then the ledger's request list, from the renderer `cos board` uses for it (`board.requests_lines`), or `no open requests`.
-It takes a third of the rows at most, cut with a `… N more` row, and on a pane too short for both it gives up its rows to the selected item, so the selected row still shows.
-An ask's numbered options and the next row are never cut while a key can choose one (below 60 columns, nor its question, and a long option wraps under its own text): the question's text, then the list, then the to-do give way;
-a pane too short for the options even so drops them and the next row, shows `options hidden: enlarge the pane` above the keys, which then leave out Enter and `1`-`9`, and those and `a` record nothing and say so until the options fit.
-**Merge order** comes next: the ledger's open PRs in the order to merge them, one row each with its position, PR number, short title and status.
-PRs that can merge now (ready by their PR object's last read, as `cos queue` reads it, with no `after=` hold, not held and not waiting) come first, then the rest, each after the open tasks it waits on (`after=`, a blocked task's `wait_for`, through tasks with no PR too), ties by PR number;
-a merged or closed PR drops out, and a PR the human rejected at its head (a reject in its task's ledger history, read on each ledger event) shows `sent back`.
-The status is `held`, `conflict`, `failing`, `changes requested`, `threads open`, `comments open`, `checks running`, `sent back` (the human rejected this head), `waiting on <task>`, `after <task>`, `ready`, `in review`, or `not read` before Restate has read the PR.
-It comes from the ledger's board and the Restate read the pane makes already, so it updates on the same ledger events and costs no `gh` call.
-The section is read-only: no key acts on its rows.
-On a terminal each PR number is an OSC 8 hyperlink to the PR, which Rex keeps as a link (`rex capture --format=html` shows it as `<a href>`).
-It takes five rows at most, cut with a `… N more` row, and only the rows the to-do, the next row, the list and the selected item's options or first rows leave; below 60 columns each row is the PR number and status only.
-**Waiting on you** comes next, read-only: every ledger's decisions, cos watch's included (each ask and each ready PR not held), one row each with its age, ledger, kind's icon and short title, oldest first.
-A row is marked `!`, and bold red on a terminal, once its decision has waited 15 minutes, and the header counts those.
-It is a second view of what each ledger's asker asks, so a decision no asker asks still shows; it comes from the queue the pane reads already, so its ages move on each ledger event and at least once a minute.
-It takes six rows at most, cut with a `… N more` row, and only the rows the merge order leaves.
-The next row names the selected item's recommended action and the key that does it: `Next: Enter → approve "<option>" (#<n>)` for an ask, `Next: a then y → merge #<PR>` for a ready PR, where to answer a prompt, and `Nothing needs you` when nothing waits.
-**Needs you** lists this ledger's `cos queue` items one row each: an icon for its kind (`?` an ask, `⇡` a ready PR, `!` a prompt, `…` a stalled PR), a short title (the ask's first clause), its age and task, and `▶` on the selected one.
-The list takes a quarter of the rows, three at least, but on a short pane never so many that the selected row goes unseen, and a long task is cut to leave the title 10 columns.
-Below the list the selected item shows in full: its title, id, task, PR, status and diff, its whole text, and its options, the first marked `★` and `(recommended)`, Enter's.
-`j` and `k`, or the arrow keys, move the selection; another escape key (Shift+Up, F5) does nothing and says so.
-The other keys act on the selected item exactly as `--next`'s do (`1`-`9`, Enter, `a`, `r`, `n`, `/`, `s`, `q` closes the pane), through the same code, so a ready PR's merge asks `y` first.
-A key that comes within 1.5 s of a refresh bringing a new item to the selection is not applied to it, since it was meant for the one before;
-a PR's next head or a lead's next prompt stays selected, and after a decision or a skip the item at its place is selected;
-a skip lasts while the queue lists the item, so a lead's next prompt or a PR's next head shows again.
-A ready PR its chief sent back shows `⏸ held` in place of its task until its lead pushes again, and an approve of it is refused: the chief runs `ledger set <lead> held=<its head sha>` (7 or more characters of it), and a new head clears it.
-One line counts the items on every other ledger, `cos watch` PRs included.
-The last row names,
-in words,
-only the keys the selected item takes: `Enter ★ · 1-N pick · r reject · n note · s skip` for an ask (`1 pick` with one option, `a approve` in place of both with none),
-`a merge · r send back · s skip` for a ready PR (no `a` while it is held),
-`answer in its pane · s skip` for a prompt,
-`n note · r reject · s skip` for a stalled PR and `q quit` with nothing selected,
-with `j/k move` when more than one item shows and `? keys` always;
-on a pane too narrow for them in two rows, the first row and `? keys`.
-A key with no use there says so and points at `?`.
-`?` shows every key and what it does in place of the selected item, the to-do and the list giving way to it, until the next key, which only closes it.
-Its ledgers are its own and those beside it.
-The pane reads each ledger's `events.jsonl` once a second (`stat` only: 0.03% of a core over six ledgers, measured) and the ledgers' boards and inboxes again when one changes (about a second over six ledgers);
-Rex (`rex-agents status` and each lead's pane) and restate-server's admin SQL API (the single query `cos board` makes) at most once a minute.
-Below 60 columns it shows the to-do's count line, the next row, the counts and the selected item's title and options.
-No line is cut inside a word: a long line wraps, or ends at a word with `…`.
 
 ### Ownership directory
 

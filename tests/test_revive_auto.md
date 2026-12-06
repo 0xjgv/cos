@@ -79,13 +79,13 @@ the first pass that reads them all resumes the three leads at once, each told th
 A chief Rex resumed in that wait (its id runs) is not reopened, nor once it dies after that without lead mail.
 Seen dead before the boot, live then dead, or never seen, a chief stays down without lead mail, and comes back for it with the usual text.
 A chief that died with the machine stays down while its ledger has no task active, in review or blocked, or cannot be read, then comes back once one is blocked.
-The asker pass runs against `tests/test_side.py`'s stateful fake Rex, with `chief.json` and `asker.json` on disk and `restart.alive` and the asker's `ps` read patched; every other test sees the asker running.
+The asker pass runs against `tests/test_asker.py`'s stateful fake Rex, with `chief.json` and `asker.json` on disk and `restart.alive` and the asker's `ps` read patched; every other test sees the asker running.
 A chief whose recorded process runs in a Rex pane Rex has,
 with its asker down,
-gets one asker pane on the second pass that sees it so: `rex split -b <the side pane> --split=below --ratio 50 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<its state root> LEDGER_DIR=<ledger> cos asker`,
+gets one asker pane on the second pass that sees it so: `rex split -b <the chief's pane> --split=right --ratio 33 --cwd <the chief's cwd> --label cos-asker:<ledger> ... -- env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<its state root> LEDGER_DIR=<ledger> cos asker`,
 its try in `asker-revives.json`;
 while that pane runs and the asker has not recorded itself, the next pass reuses it and opens no second one;
-a Codex chief, with no config and no side pane, gets it on the chief's right, a third of the tab, with `env -u CLAUDE_CONFIG_DIR`.
+a Codex chief, with no config, gets it with `env -u CLAUDE_CONFIG_DIR`.
 An `asker.json` that records a `config` wins over `chief.json`'s: a Codex chief's asker that ran on `/cfg-work` reopens there, and one that ran on the default account (`config: null`) reopens with `env -u CLAUDE_CONFIG_DIR` though `chief.json` records `/cfg`.
 With two live chief processes, the first outside Rex or in a pane Rex no longer has, the asker opens beside the second's pane.
 Nothing opens, and no pop-up, for a running asker (with no Rex call at all), a dead chief, a chief outside Rex, a chief pane Rex no longer has, or a `ps` that cannot read the asker.

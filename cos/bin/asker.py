@@ -31,14 +31,13 @@ import claim
 import leadpane
 import profiles
 import review_queue
-import side
 from identities import REASON_ENV, SESSION_ENV, lstart
 
 USAGE = "usage: cos asker [--wait]"
 PREFIX = "cos-asker:"
-RATIO = "50"  # of the side pane's column: its dialog and the side pane each keep half the rows
+RATIO = "33"  # of the chief's pane: the asker takes a third of it, on its right
 TICK_S = 2
-READ_S = 60  # as the side pane reads Restate: a PR turned ready waits at most this long for its question
+READ_S = 60  # a PR turned ready waits at most this long for its question
 PROMPT = Path(__file__).resolve().parent.parent / "agents" / "asker.md"
 # cos claim-hook on AskUserQuestion clears and records the human's answers (a merge's gh calls take minutes, and a
 # hook killed between a merge and its record loses the record), and on Bash refuses a merge, as in every cos session.
@@ -99,18 +98,13 @@ def command(ledger, config):
 
 
 def open_pane(ledger, block, cwd, config):
-    """(the asker's block, opened | reused | replaced) beside block, the chief's pane: below the ledger's side pane
-    in block's tab, half its column, else on block's right as the side pane opens; running command() in cwd, where
-    Claude Code already trusts the folder (leadpane.beside); (None, "running") while the recorded asker runs. Raises
-    leadpane.Error when Rex cannot do it."""
+    """(the asker's block, opened | reused | replaced) on the right of block, the chief's pane, a third of it, running
+    command() in cwd, where Claude Code already trusts the folder (leadpane.beside); (None, "running") while the
+    recorded asker runs. Raises leadpane.Error when Rex cannot do it."""
     if live(ledger):
         return None, "running"
-    found = leadpane.view(block)
-    window = leadpane.window_of(found, block) if found else None
-    under = leadpane.labelled(window, side.label(ledger)) if window else []
-    anchor, placement = (under[0], ("--split=below", "--ratio", RATIO)) if under else \
-        (block, ("--split=right", "--ratio", side.RATIO))
-    return leadpane.beside(anchor, label(ledger), command(ledger, config), *placement, "--cwd", cwd)
+    return leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
+                           "--cwd", cwd)
 
 
 def launch(ledger):

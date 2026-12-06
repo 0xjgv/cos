@@ -22,7 +22,7 @@ a Codex chief's `developer_instructions` and an agy chief's agent file name that
 One chief per ledger, with Reason's `who` stubbed and the chief's process real (a held stub claude, or the test's own pid with its start time or another): a new chief gets a `--session-id` and is recorded in `<ledger>/chief.json`, with its own flags as `args`;
 a second chief is refused while the first runs, naming its pid, conversation, Reason address, Rex session and pane and resume lines with the ledger, and `--fresh` starts anew once it exits;
 the refusal names the conversation from Claude Code's session record of the pid, as after `/clear`;
-a program in an exited chief's old pane does not block;
+a program in an exited chief's old pane does not block, and the start names the `cos chief --resume` lines of its conversation and the previous one;
 `ps` failing warns and starts, leaving the record and without naming the override;
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
@@ -55,35 +55,20 @@ while every option cos gives claude (`--session-id`, `--settings`, `--append-sys
 the prompt stays last and `args` records the caller's own;
 and the human's override starts a second chief that joins the live one's record.
 In Rex (a stub `rex` that logs each call),
-`cos chief` opens the side pane on its own pane's right,
-a third of the tab (`rex split -b <REX_BLOCK> --split=right --ratio 33 ... -- ... cos side <ledger>`),
-and the asker below the side pane,
-half its column (`-b <the side pane> --split=below --ratio 50`,
-on `tests/test_side.py`'s stateful fake Rex,
+`cos chief` opens the asker on its own pane's right,
+a third of the tab (`rex split -b <REX_BLOCK> --split=right --ratio 33`,
+on `tests/test_asker.py`'s stateful fake Rex,
 `--cwd` the chief's directory,
 labelled `cos-asker:<ledger>`,
 running `env CLAUDE_CONFIG_DIR=<the chief's> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`,
 with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
-not theirs;
-`--no-side` before `--` skips the side pane alone and is not passed on, while one after `--` is, last, and the asker then opens on the chief's right, a third of the tab;
+not the asker's;
 no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
 a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
 outside Rex, or with `--help` first, none opens;
-a Rex that cannot open them costs a warning each, the asker's naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;
-an agy chief's doorbell rings the chief's pane, never the side or asker pane.
-`cos side --open` runs against `tests/test_side.py`'s stateful fake Rex and a live chief record (the test's own pid with its start time) whose pane is `block:chief`.
-It finds the ledger by name under `COS_STATE` with no `LEDGER_DIR`, by an absolute directory over another `LEDGER_DIR`, by `./ledger`, by `LEDGER_DIR`, and with neither by the repo's `cos-<repo dir>`;
-each time it splits `block:chief` unfocused with `cos side <resolved ledger>` and prints `cos side: opened <block> beside <ledger>'s chief (block:chief)`.
-A live pane with the ledger's label is reused with no split, and a husk is closed and replaced.
-Two arguments or a flag exit 2 with its usage.
-It exits 1 with nothing on stdout and no split,
-its `cos side:` line naming the fix,
-for a ledger that does not exist and one with no `chief.json` (`cos chief`),
-an exited chief (`cos chief --resume` of its conversation and the previous one),
-a chief with no pane recorded (outside Rex: `cos side <ledger>` and the resume line),
-a pane Rex does not have (Rex's error, the pane may be gone, the same fixes),
-and `ps` failing.
+a Rex that cannot open it costs a warning naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts;
+an agy chief's doorbell rings the chief's pane, never the asker pane.
 `cos chief --harness agy` runs agy (a stub) with `--add-dir <ledger>/agy --agent cos-chief --model gemini-4-neon-xhigh --dangerously-skip-permissions` before the caller's arguments,
 and no `CLAUDECODE`,
 `CLAUDE_CODE_SESSION_ID`,

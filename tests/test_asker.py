@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -9,6 +10,53 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI = [sys.executable, "-m", "cos.cli"]
+sys.path.insert(0, str(ROOT / "cos/bin"))
+import asker  # noqa: E402
+import leadpane  # noqa: E402
+
+# A fake Rex: one session, one tab, its panes in state.json; each call is logged there.
+FAKE_REX = """#!{python}
+import json, sys
+path = {state!r}
+st = json.load(open(path))
+args = [a for a in sys.argv[1:] if a != "--autostart=false"]
+if args[:1] == ["--timeout"]:
+    args = args[2:]
+st["log"].append(args)
+blocks = st["blocks"]
+def opt(name):
+    return args[args.index(name) + 1] if name in args else None
+def missing(target):
+    print('Error: block target "%s" not found' % target, file=sys.stderr)
+    sys.exit(1)
+out = None
+if args[:2] == ["session", "inspect"]:
+    if args[2] not in blocks and args[2] != "session:s":
+        json.dump(st, open(path, "w"))
+        missing(args[2])
+    out = {{"session_id": "session:s", "windows": [{{"window_id": "window:w", "layers": [{{"blocks": [
+        {{"block_id": b, "label": v["label"]}} for b, v in blocks.items()]}}]}}]}}
+elif args[:2] == ["block", "call"]:
+    b = blocks.get(opt("-b")) or missing(opt("-b"))
+    out = {{"foreground": {{"name": b["fg"]}}}} if args[-1] == "process" else {{"records": []}}
+elif args[:2] == ["block", "close"]:
+    blocks.pop(args[-1], None) if args[-1] in blocks else missing(args[-1])
+elif args[:1] == ["split"]:
+    new = "block:pane%d" % len(st["log"])
+    blocks[new] = {{"label": opt("--label"), "fg": "python3.9"}}
+    out = {{"block_ids": [new]}}
+json.dump(st, open(path, "w"))
+if out is not None:
+    print(json.dumps(out))
+"""
+
+
+def stub(folder, name, body):
+    path = Path(folder) / name
+    path.write_text(body)
+    path.chmod(0o755)
+
+
 # What the launching shell may carry from another session: the asker gets none of it.
 INHERITED = {"CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "outer", "REASON_NETWORK_AGENT": "claude-code",
              "REASON_NETWORK_SESSION": "outer", "COS_PROFILE": "p", "COS_TERMS": "0123456789abcdef"}
@@ -229,6 +277,61 @@ if os.environ.get("STUB_HOLD"):
             self.assertIn(want, got.stderr)
         self.assertFalse(self.report.exists())
         self.assertFalse((self.ledger / "asker.json").exists())
+
+
+class Open(unittest.TestCase):
+    """The asker's pane: opened on the chief's right once, reused while it runs, replaced when it is a husk."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.state = self.tmp / "rex.json"
+        self.rex({"block:chief": {"label": "chief", "fg": "claude"}})
+        stub(self.tmp, "rex", FAKE_REX.format(python=sys.executable, state=str(self.state)))
+        path = os.environ["PATH"]
+        os.environ["PATH"] = f"{self.tmp}:{path}"
+        self.addCleanup(os.environ.__setitem__, "PATH", path)
+        self.ledger = str(self.tmp / "state/cos-x")
+        Path(self.ledger).mkdir(parents=True)
+
+    def rex(self, blocks):
+        self.state.write_text(json.dumps({"blocks": blocks, "log": []}))
+
+    def calls(self, verb):
+        return [a for a in json.loads(self.state.read_text())["log"] if a[:len(verb)] == verb]
+
+    def test_it_opens_a_third_of_the_chiefs_pane_on_its_right_unfocused_and_reuses_it(self):
+        block, how = asker.open_pane(self.ledger, "block:chief", "/repo", None)
+        self.assertEqual(how, "opened")
+        split, = self.calls(["split"])
+        self.assertEqual(split[:split.index("--")],
+                         ["split", "-s", "session:s", "-b", "block:chief", "--split=right", "--ratio", "33",
+                          "--cwd", "/repo", "--label", "cos-asker:cos-x", "--focus=false", "--json"])
+        self.assertEqual(split[split.index("--") + 1:], asker.command(self.ledger, None))
+        # A resume, a second launch: the live pane stays, and no second one opens.
+        self.assertEqual(asker.open_pane(self.ledger, "block:chief", "/repo", None), (block, "reused"))
+        self.assertEqual(len(self.calls(["split"])), 1)
+        self.assertEqual(self.calls(["block", "close"]), [])
+
+    def test_a_husk_with_its_label_is_closed_and_replaced(self):
+        self.rex({"block:chief": {"label": "chief", "fg": "claude"},
+                  "block:husk": {"label": "cos-asker:cos-x", "fg": "zsh"},
+                  "block:other": {"label": "cos-asker:cos-y", "fg": "python3.9"}})
+        block, how = asker.open_pane(self.ledger, "block:chief", "/repo", None)
+        self.assertEqual(how, "replaced")
+        self.assertEqual(self.calls(["block", "close"]), [["block", "close", "-s", "session:s", "block:husk"]])
+        self.assertEqual(len(self.calls(["split"])), 1)
+        self.assertNotIn("block:husk", json.loads(self.state.read_text())["blocks"])
+        self.assertIn("block:other", json.loads(self.state.read_text())["blocks"])
+
+    def test_a_chief_pane_rex_does_not_know_is_an_error(self):
+        with self.assertRaises(leadpane.Error):
+            asker.open_pane(self.ledger, "block:gone", "/repo", None)
+        self.assertEqual(self.calls(["split"]), [])
+
+    def test_restart_stale_never_selects_it(self):
+        # restart-stale types only into rex-agents workers, which rex-agents finds by this label prefix.
+        self.assertFalse(asker.label(self.ledger).startswith(leadpane.WORKER))
 
 
 if __name__ == "__main__":
