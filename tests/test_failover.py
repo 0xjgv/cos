@@ -1182,6 +1182,8 @@ class Leads(World):
         state = self.state_file()
         self.assertEqual((unseen.sid in state["moved"], "stopping" in state, state["pending"]), (True, False, {}),
                          "its cap kept, and no stop record")
+        _, out = self.run_main("--dry-run")
+        self.assertNotIn("lead-4: would move", out)
         self.run_main("--auto")
         self.assertEqual((unseen.keys, len(self.popups)), ([("signal", "SIGTERM")], 1), "no second signal, no pop-up")
 
@@ -3722,7 +3724,7 @@ class Askers(World):
         self.assertFalse((Path(self.work) / "projects").exists(), "no transcript copied")
         self.assertEqual(self.state_file()["pending"], {})
 
-    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_its_registry_entry_is_gone(self):
+    def test_one_ended_by_its_sigterm_while_ps_cannot_be_read_gets_its_fresh_asker_once_its_registry_is_gone(self):
         self.asker.set("shell")
         self.reused[300] = None  # ps reads nothing for its pid once it ended
         _, out = self.run_main("--auto")
