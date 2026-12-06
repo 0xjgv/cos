@@ -1494,8 +1494,8 @@ class Leads(World):
         os.environ["STUB_FAIL"] = "lead-1"  # rex-agents refuses its resume beside that label
         _, out = self.run_main("--auto")
         del os.environ["STUB_FAIL"]
-        self.assertIn("lead-1: failed: rex-agents refused it, and cos finds no pane but the one it left, block:101, "
-                      "where Claude Code on ~/.claude-work runs it; it stays pending", out)
+        self.assertIn("lead-1: failed: rex-agents refused it, and cos could not verify the pane it resumed in on "
+                      "~/.claude-work; it stays pending", out)
         (text,) = self.popups
         self.assertIn("its resume failed", text)
         self.assertIn("Its old pane block:101 is still open", text)
@@ -1552,7 +1552,8 @@ class Leads(World):
             code, out = self.run_main()
         self.assertEqual(code, 1)
         (text,) = self.popups
-        self.assertIn("its resume failed: rex-agents refused it, and cos finds no pane but the one it left", text)
+        self.assertIn("its resume failed: rex-agents refused it, and cos could not verify the pane it resumed in", text)
+        self.assertNotIn("block:101", text, "the block it left is named as no pane the lead runs in")
         self.assertNotIn("moved", out)
         self.assertEqual(list(self.state_file()["pending"]), [c.sid])
         _, out = self.run_main("--auto")

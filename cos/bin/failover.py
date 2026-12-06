@@ -1556,8 +1556,8 @@ def move(s, at, uuid, to, moved, pending, save, dry, drafted):
     resumed = revive.reopen(ledger, t, husk, text, notes.append, config)
     live = resumed and notes[-1:] != ["resumed"]  # refused while a pane rex-agents lists runs it: maybe its old one
     if live and not lead_pane(s["sid"], t, p):
-        resumed, notes[-1:] = False, [f"rex-agents refused it, and cos finds no pane but the one it left, {p['old']}, "
-                                      f"where Claude Code on {dst} runs it"]
+        resumed, notes[-1:] = False, [f"rex-agents refused it, and cos could not verify the pane it resumed in on "
+                                      f"{dst}"]
     try:  # what the human is told of the pane it left: Rex's own read of its block once the resume ran
         why = None if inspect(p["old"]) is None else f"its old pane {p['old']} is still open"
     except leadpane.Error as exc:

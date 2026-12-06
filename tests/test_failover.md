@@ -184,12 +184,20 @@ each lead resumed;
 a lead whose pane Rex keeps with no shell,
 whose resume rex-agents refuses beside that pane's label and reads as live by that pane,
 fails,
-the pass and one pop-up saying cos finds no pane but that one where it runs,
+the pass and one pop-up saying cos could not verify the pane it resumed in,
 the pop-up naming that pane still open,
 its pending entry keeping that block and no pane;
 a Claude Code that then runs the conversation moved, idle, on the account it moved to, in that block gets nothing typed, no `account=` and no move, and once the human closes it and resumes the lead in a pane of its own, the next pass moves it there;
 a lead Rex leaves with no shell, whose old pane Rex closes during its resume's placement, is moved with no pop-up and no line about that pane, while a husk whose placement fails before closing it pops up the failure naming that pane still open, with no `rex block close`;
-a resume whose reply is lost, which `rex-agents` then reads as live in its new pane, fails when the next listing fails that pass, since cos finds no new pane: exit 1, one pop-up saying its resume failed, no moved line, the lead pending, and the next pass moves it;
+a resume whose reply is lost,
+which `rex-agents` then reads as live in its new pane,
+fails when the next listing fails that pass,
+since cos finds no new pane: exit 1,
+one pop-up saying its resume failed as cos could not verify the pane it resumed in,
+naming no block,
+no moved line,
+the lead pending,
+and the next pass moves it;
 a resume `rex-agents` refuses while its listing still names the pane the lead left, which Rex closed, beside a running worker with the lead's label and owner, fails: exit 1, one pop-up with the line to resume it by hand, no pane in its pending entry, and nothing sent to that worker;
 two leads whose resumed panes `rex-agents` lists only late,
 each beside an unrelated worker with its label and owner idle on the next account in a conversation there before the move,
