@@ -3081,6 +3081,49 @@ class Copy(World):
         self.assertEqual([a for c in self.ledger_calls() for i, a in enumerate(c)
                           if a.startswith("lead_conversation=") and c[i - 1] != "--if"], [f"lead_conversation={second}"])
 
+    def test_a_second_copy_whose_last_enter_is_lost_keeps_the_first_copy_s_branch_so_a_later_conversation_takes_nothing(
+            self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # ask #42
+        self.decide("approve", "copy", n=42)
+        real = new.key
+
+        def lost(name):  # Continue's Enter never reaches Claude Code: its confirmation stays open
+            if name == "enter" and new.dialog == "copy-confirm":
+                new.keys.append(("key", name))
+                return
+            real(name)
+        new.key = lost
+        self.run_main("--auto")
+        new.key = real
+        self.assertEqual((new.dialog, new.picked.count("Continue")), ("copy-confirm", 1))
+        self.assertEqual(self.state_file()["pending"][c.sid]["conv"], self.NEW)
+        other = f"claude-code:{sid(77)}"
+        new.dialog, new.registered = None, sid(77)  # /resume of another task's conversation, which rex-agents records
+        new.set("idle")
+        self.worker(sid(77))
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertEqual([x for x in self.ledger_calls() if f"lead_conversation={other}" in x], [])
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW], "none for it")
+
+    def test_a_second_copy_the_human_makes_in_its_pane_takes_the_task_and_pr_to_its_own_branch(self):
+        sent = []
+        c = self.wired(self.restate(sent))
+        new = self.reopened(c)
+        self.run_main("--auto")  # ask #42
+        new.by_hand("Copy to", "Continue")  # the human copies it again in its pane
+        second = f"claude-code:{new.sid}"
+        self.worker(new.sid)
+        _, out = self.run_main("--auto")
+        self.assertIn("lead-1: moved from default to ~/.claude-work", out)
+        self.assertIn(f"lead-1: its task and {self.PR}'s wakes follow it to {second}", out)
+        self.assertEqual([a for x in self.ledger_calls() for i, a in enumerate(x)
+                          if a.startswith("lead_conversation=") and x[i - 1] != "--if"], [f"lead_conversation={second}"])
+        self.assertEqual([a[3]["sub"]["conv"] for a in sent if a[2] == "subscribe"], [self.NEW, second])
+
     def test_a_wait_whose_esc_went_stops_the_first_copy_s_rebind_so_nothing_moves_its_task_after_the_hold(self):
         c = self.wired(self.restate([]))
         self.reopened(c)

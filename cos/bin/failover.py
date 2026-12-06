@@ -594,16 +594,16 @@ def reach(ledger, n, caps):
 
 def finish(sid, p, reg, t, rebinds, notices, save):
     """p, the session sid, its move confirmed: it runs on p["to"] as its registry reg says. A lead whose task t still
-    has the lead and owner it had at its move gets the conversation reg names pinned (pin), with its rebind, unless a
-    pass pinned one already, the first time since a copy of the human's last ran its keys. Both are saved (save), with
-    an ask's end step saw this pass, before any ledger write, so no failed write below holds them back, and no retry of
-    that write, nor a pass after one that died in it, rebinds it to a conversation its process ran since; then
-    account=<to>, written only while the task has them. One whose task changed hands is moved with its task as it was.
-    Its pane and registry are read again last (landing), since the ledger work can outlast what they showed: moved only
-    while it still runs there, and only then does a lead's task get its failover: line, queued in notices, which settle
-    saves with the move done and tend says once. (what cos did, whether a write failed) as step gives it: what cos did
-    once moved, else None, having said why it waits: the account write failed, or it no longer runs there (its process
-    reopened a dialog, say), and the next pass tries again."""
+    has the lead and owner it had at its move gets the conversation reg names pinned (pin), with its rebind, unless one
+    is pinned already and reg's is no later copy's branch. Both are saved (save), with an ask's end step saw this pass,
+    before any ledger write, so no failed write below holds them back, and no retry of that write, nor a pass after one
+    that died in it, rebinds it to a conversation its process ran since; then account=<to>, written only while the task
+    has them. One whose task changed hands is moved with its task as it was. Its pane and registry are read again last
+    (landing), since the ledger work can outlast what they showed: moved only while it still runs there, and only then
+    does a lead's task get its failover: line, queued in notices, which settle saves with the move done and tend says
+    once. (what cos did, whether a write failed) as step gives it: what cos did once moved, else None, having said why
+    it waits: the account write failed, or it no longer runs there (its process reopened a dialog, say), and the next
+    pass tries again."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     src, dst = short(p["src"]), short(p["to"])
     gone = p["kind"] == "lead" and changed(sid, p, t)
@@ -631,17 +631,32 @@ def finish(sid, p, reg, t, rebinds, notices, save):
 
 def pin(sid, p, reg, t, rebinds):
     """Pins p, the lead sid moved, to the conversation reg, its pinned process's registry running on p["to"], names,
-    once, so no later pass rebinds its task to a conversation that process ran since: with a rebind to it (follow) when
-    that is another than sid or its task's rex-agents record names another. A branch, another than sid, is pinned on the
-    pass that first sees it run, its board read or not (t None): its rebind writes nothing while that board cannot be
-    read; sid only once its task t reads. Whether it pinned."""
-    conv = f"claude-code:{reg['sessionId']}"
-    if p["conv"] or conv == f"claude-code:{sid}" and t is None:
+    so no later pass rebinds its task to a conversation that process ran since (a /resume): with a rebind to it (follow)
+    when that is another than sid or its task's rex-agents record names another. Pinned once, and again only by a later
+    copy's branch (branch), cos's or one the human made in its pane, which replaces the pin and its rebind. A branch,
+    another than sid, is pinned on the pass that first sees it run, its board read or not (t None): its rebind writes
+    nothing while that board cannot be read; sid only once its task t reads. Whether it pinned."""
+    conv, moved = f"claude-code:{reg['sessionId']}", f"claude-code:{sid}"
+    if p["conv"]:  # only a later copy's branch replaces it
+        if conv in (p["conv"], moved) or not branch(p, reg["sessionId"]):
+            return False
+    elif conv == moved and t is None:
         return False
     p["conv"] = conv
-    if conv != f"claude-code:{sid}" or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
+    if conv != moved or identities.task_worker(p["ledger"], t)[0] not in (None, conv):
         rebinds[sid] = dict({k: p[k] for k in KEPT}, conv=conv, since=now(), took=None, told=False)
     return True
+
+
+def branch(p, conv):
+    """Whether the conversation conv is a copy of the one p moved: its transcript under p["to"] names the cap record p
+    moved for (p["uuid"]), which a copy's history carries (acted) and no other conversation's does."""
+    path = next(home(p["to"]).glob(f"projects/*/{conv}.jsonl"), None)
+    try:
+        with open(path, "rb") as f:
+            return bool(p["uuid"]) and any(p["uuid"].encode() in line for line in f)
+    except (OSError, TypeError):
+        return False
 
 
 def rebind(ledger, t, old, r, say):
@@ -801,11 +816,11 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
     closed, under (its ledger, that ask's number); closed so again, it is asked no more, and the rest of its step goes
     on. The human's decision, read while its pane shows a dialog or no Claude Code, is spent, saved (save) before any
     key: on a dialog it drives one key sequence (press), this pass alone, and one that stops short leaves the session to
-    a new ask, the conversation an earlier copy pinned and its rebind kept. A copy whose keys all went drops an earlier
-    copy's pin, saved then, so finish pins the conversation it runs in; a wait whose Esc went, or whose session had
-    closed, stops an earlier copy's rebind, saved before its hold, so nothing moves its task after it. One whose pane
-    runs another Claude Code than the one cos pinned there is left alone once the human got one pop-up about it, never
-    asked about. boards: each ledger's board, as this pass read it."""
+    a new ask, the conversation an earlier copy pinned and its rebind kept, which only a later copy's branch, seen
+    running, replaces (pin); a wait whose Esc went, or whose session had closed, stops an earlier copy's rebind, saved
+    before its hold, so nothing moves its task after it. One whose pane runs another Claude Code than the one cos pinned
+    there is left alone once the human got one pop-up about it, never asked about. boards: each ledger's board, as this
+    pass read it."""
     say = lambda msg: print(f"{p['name']}: {msg}")
     t, read = None, True
     if p["kind"] == "lead":
@@ -860,9 +875,6 @@ def step(sid, p, boards, asks, answers, notices, rebinds, save):
             if why:  # it copied nothing and closed nothing: an earlier copy's pin and rebind stand
                 say(f"waits: {why}; ask #{p['spent']['n']}'s decision is spent, so cos asks the human again")
                 return None, False
-            if choice == "copy":  # its Continue went: finish pins the conversation this copy runs in, in place of
-                p["conv"] = None  # an earlier copy's, saved now, so a pass that dies from here on keeps no stale pin
-                save()
             got = restart.until(lambda: shows(sid, p, "running", "gone"), restart.START_S) or landing(sid, p)
             menu = got[1] if got and got[0] == "dialog" else None
         if choice == "wait" and rebinds.pop(sid, None):  # its Esc went, or it had closed: nothing an earlier copy
