@@ -22,7 +22,7 @@ its `read` is the one reader of a record, for its `judge` (a record's verdict an
 `cos evidence` runs `judge` as `verify.py --judge`),
 `cos evidence` runs `covers.py` (which imports `effects.py`),
 the one rule for a later head keeping an earlier one's review,
-`cos watchdog` runs `watchdog.py` (which imports `restart.py`, `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
+`cos watchdog` runs `watchdog.py` (which imports `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
@@ -87,9 +87,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 - One poller: `cos durable serve`'s `Poller` (`cos/durable/poller.py`, the state from `cos/bin/prstate.py`) reads the PRs and branches sessions subscribed to (`cos claim-hook`, `cos watch`); a lead is a session, subscribed by its push.
   `PR.observe` wakes a PR's subscribers one at a time through each one's own `Owner` (`Owner.offer`, answered by `PR.report`): `PR` alone picks who is next, the `Owner` alone reaches its session.
   Nothing supervises a lead but `cos watchdog --auto`,
-  which `cos serve` runs each minute to nudge a no-PR lead gone quiet,
-  then tell its chief,
-  then pop up the human (README's Lead watchdog),
+  which `cos serve` runs each minute to subscribe a PR task's lead whose push went unseen and to file and ring the chief with a PR wake no live session takes (README's PR tasks),
   and `PR.report`,
   which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.

@@ -116,7 +116,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
 | `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
-| `cos watchdog [--auto]` | Nudges a quiet lead with no PR, then tells its chief, then you |
+| `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
 | `cos verify [<task>]` | Runs a lead's check on its HEAD merged onto the default branch's tip, in a clean worktree, audits its units by that tip's runner and records the verdict |
@@ -485,7 +485,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   An ask from a lead (`LEDGER_AS` and `LEDGER_DIR` set) records its wait in its own ledger while it runs, wherever the teammate answers: `$LEDGER_DIR/teammate-waits/<name>/<id>.json`, holding the lead (`LEDGER_AS`) and when it started, and nothing in the teammate's own state.
   An ask with either unset records nothing.
   The ask holds that file's lock for its whole life, so one that dies, `SIGKILL` included, leaves no live wait; the next ask on that teammate from that ledger removes such a file, and a staging file (`<id>.tmp`) no one holds that is over a minute old.
-  For an hour from its start, the wait keeps `cos watchdog` and `cos doctor --alert` off the lead, and `cos board` shows it (see Lead watchdog).
+  For an hour from its start, the wait keeps `cos watchdog` from filing the lead's orphaned PR wake (see PR tasks) and `cos doctor --alert` off the lead, and `cos board` shows it.
   State is kept per name, so `ask` refuses (one line, nothing run) when this machine's log for the name belongs to another profile that still exists; when that profile is gone, the teammate moved, and the log follows it.
 - Run at once: up to 4 runs of one teammate (`RUNS` in `cos/teammate.py`) run at once on a machine, and another waits for one of them to end.
   Each run takes one of `RUNS` slots and its dir, `runs/<i>/` in the teammate's state folder, readable by its owner alone, and fills it with a copy of the regular files in `memory/` (no link, nothing under a `.git` in any case) that its harness reads and alone writes.
@@ -679,8 +679,9 @@ While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, wher
 
 A lead is a session like any other: its push (`cos claim-hook`) subscribes its conversation to its branch, and its PR wakes it as Who gets a WAKE says.
 Two things supervise a lead.
-`cos watchdog --auto` (see Lead watchdog), on unless `cos machine --write --auto-watchdog off`, nudges a quiet one with no PR, then tells its chief, then pops you up.
+`cos watchdog --auto` (see PR tasks), on unless `cos machine --write --auto-watchdog off`, keeps a lead with a PR on its PR's wakes and brings its chief a wake no session takes.
 Auto-close closes it once its PR ends.
+Nothing nudges a quiet lead with no PR: the chief reads `cos board`, which marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
 Past that, cos does not chase a quiet lead, release its wait or hold its PR from you until `cos evidence` passes.
 The chief runs `cos evidence` by hand, `cos revive` for a dead lead (see Revive on demand), and `cos close` for what Auto-close leaves.
 `cos close` stops what is left of the lead with TERM, then KILL, and never stops its own caller.
@@ -1143,36 +1144,10 @@ The stale pass leaves a session with a request alone.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.
 
-**Lead watchdog.** `cos watchdog --auto` chases a lead with no PR that has gone quiet: first one nudge to the lead, then a Reason message to its chief, then a pop-up to you.
+**PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
-It watches a lead whose task is `active` with no `pr` and no `wait_for`, with no open inbox item on its task, from it or to it, and no `cos teammate ask` in flight that started under an hour ago, whose conversation is known and did not exit cleanly, and that runs in one live pane on this machine.
-Such an item means the lead waits on someone: an ask it filed, its question its chief passed on to you, or an answer not yet delivered.
-So does a teammate ask (see Teammates): the lead sits in it with no write for as long as the teammate's queue and answer take, and `cos watchdog` alone prints `waiting on <teammate> since <HH:MM>Z (queue <n>)` for it.
-An ask an hour old silences nothing, so a lead still waiting then is chased as any other.
-A Claude Code lead is read from Claude Code's registry for the pid in its pane's foreground, as Stale sessions reads it, with its transcript and its subagents' transcripts (`<config>/projects/<dir>/<sessionId>/subagents/*.jsonl`); a Codex or agy lead from its Rex pane's status records.
-Four kinds of quiet open an incident: `idle` for 4 minutes, counted from the registry's last status change or the last transcript write (a Rex pane idle or done), nudges the lead;
-`waiting` for 150 seconds (a permission prompt; a Rex pane blocked) goes to its chief, the prompt in the message;
-`quiet` for `COS_HUNG_MIN` minutes (30), a lead reading `busy` or `shell` with no status change, transcript or subagent write (a Rex pane working with no status update, the board's hung), goes to its chief with that evidence;
-and `error` for 150 seconds, a Rex pane in error, goes to its chief with the pane's message.
-A message counts as delivered only when the session has a live Reason address and `reason-network send` exits 0 without `queued:` in its output: a send to an offline session exits 0 too but is only queued, so the next rung gets it in the same pass.
-When Reason cannot be read or `reason-network send` fails, whether it arrived is unknown: the next minute tries the same rung again, and the next rung hears nothing yet.
-Fifteen minutes after a delivery with no progress, the next rung gets it: the lead's chief, then you as a pop-up (`reason-network send --notify` to `machine.json`'s notify person, else this machine's).
-The chief is each conversation `cos queue` sends a chief its answers at: a Claude Code chief's from its registry, a Codex or agy chief's from `chief.json`, and it is unreachable only when each of them is.
-After the pop-up nothing more goes until the incident clears; a pop-up that fails is sent again each minute.
-Progress, the condition gone, clears the incident.
-A lead gets one nudge per conversation: when it goes idle again after its nudge, its chief hears first.
-A new conversation for the task starts over, and a pane or registry that cannot be read, or that runs another session than the task names (after a `/clear`, or a fresh `claude` in that pane), decides nothing and keeps the incident as it was.
-A lead whose check raises an error is skipped with one line naming its task, its record as it was, and the rest of its ledger still runs.
-`cos watchdog` alone prints each watched lead's state, for how long, and what `--auto` would do, then the subscribe or item each PR task would get; it writes and sends nothing.
-`<state root>/.sessions/watchdog.json` holds each task's conversation, whether its lead was nudged, its open incident, and the last orphan item (see PR tasks) whose ring went out;
-a send is recorded right after it goes, so a death between the two repeats that send once, and a task that ended, or whose ledger is gone, drops its record.
-The thresholds come from one measured Claude Code 2.1.333 session: its registry read `busy` while a background subagent ran and `shell` while a background shell ran, never `idle`, so idle is real idle;
-its status time and transcript stayed frozen for minutes in every state, so neither alone means stuck;
-and Claude Code moved a foreground Bash call to the background at 180 s, freezing the transcript no longer (measured in a subagent, inferred for the main thread), so only a background shell or subagent should freeze it for 30 minutes.
-Known gaps: that was one session on one model with a small context, so a long compaction on a large context is unmeasured, and a lead whose Claude Code runs from outside its native install root (`.../claude/versions/`) is not read.
-
-**PR tasks.** Each `cos watchdog` pass, after its leads, reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`;
-a task whose read fails gets one line and the pass goes on to the next.
+`cos watchdog` alone prints the subscribe or item each PR task would get; it writes and sends nothing.
+Each pass reads each open PR task's `PR` object through the ingress (`PR.get` on `COS_RESTATE_INGRESS`), so it runs on every machine, not only the orchestrator whose admin API binds `127.0.0.1`; a task whose read fails gets one line and the pass goes on to the next.
 It covers each open task whose PR its `PR` object has not read merged or closed; one never read counts, so a PR that merged unseen is subscribed, then told of its end and reaped.
 When that object lists no entry for the task's lead conversation, in any status, it subscribes the lead (`PR.subscribe`, `via: ledger`, after any session there), as `cos watch` would: its Reason address, worktree, this machine's person, its pane and its real cwd.
 `PR.subscribe` takes a `via: ledger` subscribe only for a conversation it lists no entry for, so one sent from an older read never overwrites what a later push or `cos watch` wrote, its pane and cwd included.
@@ -1184,6 +1159,9 @@ For it the pass files one inbox item to the driver, keyed `orphan:` and 16 hex d
 The text names the PR, its flags or that it is ready to merge, the wake key, the task, the lead's resume line and `cos watch <PR> --take`.
 A ring Reason fails goes again next pass, until Reason delivers it or finds none of the chief's conversations live, and the task's record keeps the item rung; an item answered first ends it too, read from `ledger show` since `ledger inbox` lists open items only.
 A new wake key is told again.
+A ring counts as delivered only when a chief conversation has a live Reason address and `reason-network send` exits 0 without `queued:` in its output (a send to an offline session is only queued);
+the chief is each conversation `cos queue` sends a chief its answers at, a Claude Code chief's from its registry and a Codex or agy chief's from `chief.json`, and it is unreachable only when each of them is.
+`<state root>/.sessions/watchdog.json` holds, per task, the last orphan item whose ring went out (an entry an older cos wrote may hold other keys, which nothing reads); a task that ended, or whose ledger is gone, drops its record.
 
 **Promise triggers.** A promise the chief makes, such as "start X after Y merges", "release when the PRs are in", "rerun when load drops" or "check back at 15:00", is a request with a `when`, so cos keeps it with its trigger and the chief does not keep it in its context.
 `ledger request --promise --when "<terms>" -- "<text>"` files one, and `ledger set <req> when="<terms>"` gives one to a request already filed, yours included (see Requests).

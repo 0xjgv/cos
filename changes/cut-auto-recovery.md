@@ -17,3 +17,9 @@ A `machine.json` that still holds `auto_revive` or `auto_chief_revive` reads as 
 `cos serve` removes the `.sweeps/revive` stamp at start, so `cos doctor` does not report it as a late loop.
 `<state root>/.sessions/revives.json`, `chief-revives.json`, `asker-revives.json`, their `.lock` files and `revive-all-leads-since` are no longer read or written, and nothing deletes them.
 Before updating a machine, switch the revive off there with `cos machine --write --auto-revive off` and wait until no `revive.py --auto` process runs: a reopen an old pass started could otherwise reach a new `cos chief` that no longer refuses to join a chief that came back meanwhile.
+The watchdog's quiet-lead ladder is gone: `cos watchdog --auto` no longer nudges a lead with no PR that went quiet, tells its chief, or pops you up.
+It keeps its PR pass unchanged: it subscribes a PR task's lead whose push went unseen, and files and rings the chief with a PR wake no live session takes.
+`cos watchdog` alone prints only what that pass would do, and `auto_watchdog` and `COS_AUTO_WATCHDOG` switch it as before.
+A quiet lead with no PR now stays quiet until the chief or you look: `cos board` marks a pane with no Rex status update for `COS_HUNG_MIN` minutes hung.
+`<state root>/.sessions/watchdog.json` loads as before: the ladder's keys in an entry (`gen`, `nudged`, `incident`) are no longer read or written, and go when the task ends.
+No upgrade order is needed for the watchdog: an old pass mid-nudge sends at most one more message.

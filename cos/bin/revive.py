@@ -14,7 +14,6 @@ import effects
 import leadpane
 import profiles
 from claim import state_root
-from deliver import popup  # noqa: F401  watchdog.py calls revive.popup
 from identities import OWNER, other_model
 
 USAGE = "usage: cos revive [--all] [--dry-run]"

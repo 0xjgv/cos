@@ -192,7 +192,7 @@ HELP = (
             "a minute after start, once its other parts are up, and every 15 minutes, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` "
             "each minute after that first wait unless switched off, a switch read anew each minute (see "
-            "`cos machine`; README's Stale sessions, Lead watchdog and Promise triggers)",
+            "`cos machine`; README's Stale sessions, PR tasks and Promise triggers)",
             "`--host-only`, on every other machine: the host, the doctor, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
@@ -845,22 +845,15 @@ HELP = (
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
             "the window is narrowed, not closed")),
-        ("watchdog", "[--auto]", "nudge a quiet lead with no PR, then tell its chief, then you", "w",
-         ("watchdog [--auto]",), (
-            "`cos watchdog` prints each lead it watches, in every ledger here: what its session or pane reads, for how "
-            "long, and what `--auto` would do, then each PR task's subscribe or item for its chief that `--auto` "
-            "would send; it writes and sends nothing (README's Lead watchdog)",
-            "it watches a lead whose task is active with no pr and no wait_for, with no open inbox item on its task, "
-            "from it or to it, that runs in one live pane here",
-            "idle 4 minutes nudges the lead once; waiting on a prompt or a Rex pane in error 150 s, or busy or shell "
-            "with no status change, transcript or subagent write for COS_HUNG_MIN minutes (30), tells its chief",
-            "15 minutes with no progress after a delivery goes to the next rung: its chief, then a pop-up to you; a "
-            "send queued for an offline session is not a delivery, and a Reason failure tries the same rung next "
-            "minute",
+        ("watchdog", "[--auto]", "keep each PR task's lead on its wakes, and bring the chief a wake no session takes",
+         "w", ("watchdog [--auto]",), (
+            "`cos watchdog` prints, for each open task with a PR in every ledger here, the subscribe or the item for "
+            "its chief that `--auto` would send; it writes and sends nothing (README's PR tasks)",
             "a task with a PR its Restate PR object does not list the lead of (an unseen push) subscribes its lead; "
             "a PR read open whose wake no live session takes (missed, or a flagged or ready head with its lead's "
             "pane gone and no other active owner) files one orphan:<hash> item per wake key for the chief and rings "
             "it until Reason delivers it or finds no live chief (README's PR tasks)",
+            "it nudges no lead and tells no one of a quiet lead",
             "`--auto`, which `cos serve` runs each minute on every machine unless "
             "`cos machine --write --auto-watchdog off` or COS_AUTO_WATCHDOG=0 in its environment, keeps its "
             "record in <state root>/.sessions/watchdog.json")),
@@ -913,8 +906,7 @@ ENV = """the environment cos reads
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
   COS_LOAD_MAX            `cos start` refuses a new lead while the 1-minute load is at or over this much a core (3)
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
-  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30),
-                          and with no write before `cos watchdog` tells a busy lead's chief
+  COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
   COS_STALLED_MIN         minutes with no GitHub activity before `cos queue` lists an open PR stalled (120)"""
 
 

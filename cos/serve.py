@@ -117,8 +117,8 @@ def main(args):
     keep("host", teammate.host)
     keep("doctor", doctor)
     # On unless switched off: `cos machine --write --auto-restart off` (restart-stale types into agent panes),
-    # `--auto-watchdog off` (it messages leads, chiefs and the human) or `--auto-promises off` (it rings chiefs with
-    # their promises that fired).
+    # `--auto-watchdog off` (it subscribes leads to their PRs and rings chiefs with orphaned PR wakes) or
+    # `--auto-promises off` (it rings chiefs with their promises that fired).
     keep("restart", lambda: supervise("auto_restart", "restart-stale", "--auto"))
     keep("watchdog", lambda: supervise("auto_watchdog", "watchdog", "--auto"))
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
