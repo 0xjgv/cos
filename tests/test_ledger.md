@@ -36,8 +36,7 @@ refusing without naming the flag another call, an empty one or none, an item the
 an old decision event with `standing: true` (as older ledgers hold) beside a `standing-lapsed:` note loading in `board` and shown as `decision approve`, and holding no head: a plain approve at its head records, and a second one there is `decided`;
 `--pr` on an ask refused with `bad_pr` and nothing written;
 a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there), another PR's decisions its own, and its owner and repo in capitals naming the same PR (`decided`);
-a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --pr` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set),
-and `ledger update` pointing at cos.
+a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --pr` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set).
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
 empty text and a hand-made `req-<n>` ID are refused;

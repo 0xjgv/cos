@@ -1044,13 +1044,6 @@ class Ledger(unittest.TestCase):
                         {"seq": 2, "at": "t", "kind": "set", "task": "a", "fields": {"wait_for": "qa", "when": "b"}}])
         self.assertEqual(s.armed, {("a", "wait_for"): 2})
 
-    def test_update_points_at_cos(self):
-        self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
-        for argv in (("update",), ("update", "v0.6.0")):
-            r = self.run_l(*argv, ok=False)
-            self.assertEqual((r.returncode, r.stdout, r.stderr),
-                             (2, "", "ledger update: ledger ships with cos; reinstall cos\n"), argv)
-
 
 if __name__ == "__main__":
     unittest.main()

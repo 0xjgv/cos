@@ -551,7 +551,7 @@ A per-repo record of work for a driver agent (chief of staff) and its leads: tas
 It records facts and never acts: no launching, waking, or verifying agents.
 It ships with cos: the same install puts `ledger` on PATH beside `cos`, and `cos ledger <verb>` runs the same code.
 cos, its prompts and its leads call it as `ledger <verb>`.
-`ledger version` prints the cos version; `ledger update` only says to reinstall cos.
+`ledger version` prints the cos version.
 
 - Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock.
   `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist.

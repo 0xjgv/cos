@@ -578,7 +578,6 @@ def parser():
         A("text", nargs="?", help="only notes whose text, task id or title contains this"),
         A("--tag", action="append", help=f"note tag to read, repeatable (default: {', '.join(model.RECALL_TAGS)})"))
     add("version", cmd_version, "print the version")
-    sub.add_parser("update", help="retired: ledger ships with cos; reinstall cos").add_argument("version", nargs="?")
     return p
 
 
@@ -587,9 +586,6 @@ def main(argv=None):
     if argv[:2] == ["_hook", "session-start"]:
         return hook_session_start()
     args = parser().parse_args(argv)
-    if args.command == "update":
-        print("ledger update: ledger ships with cos; reinstall cos", file=sys.stderr)
-        return 2
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
         need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")
