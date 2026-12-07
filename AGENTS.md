@@ -178,8 +178,7 @@ Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed
 
 ### torn-tail: a reader of an append-only log survives a torn tail, and the next append never joins it
 
-A writer can die mid-record, so a log's last bytes may be half a record.
-In the ledger's `events.jsonl` a record counts once its newline lands: the reader sets the bytes after the last newline aside, and the next append cuts them off under the lock held across the read.
+A writer can die mid-record, and in the ledger's `events.jsonl` a record counts once its newline lands, so the reader sets the bytes after the last newline aside and the next append cuts them off under the lock held across the read.
 The teammate log keeps a complete object that lacks its newline, and its writer starts the next record on a new line.
 A line before the tail that does not parse follows the format's rule too: the ledger raises `Corrupt`, the teammate log counts a nonblank one as skipped.
 
