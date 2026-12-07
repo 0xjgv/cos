@@ -103,3 +103,4 @@ an unknown task is `unknown_task`.
 A `<ledger>/<task>` term in a ledger reached through a symlink (`cos-app.codex` to another disk's `cos-app`) names the `cos-app` beside the symlink: filing refuses a task only the target holds (`Unknown task: build in cos-app.`),
 and fire leaves that term to `cos promises`,
 filing a `cos-app/qa` promise though the target's own `qa` is todo.
+Channel posts record their author and time, read in bounded order with filtering, reject long or multiline text, and appear within the session-start limit.

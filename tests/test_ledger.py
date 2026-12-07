@@ -268,6 +268,40 @@ class Ledger(unittest.TestCase):
         r = subprocess.run(hook, input=payload, env=self.env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
+    def test_channel_posts_and_reads(self):
+        self.assertEqual(self.run_l("channel").stdout.strip(), "No channel posts.")
+        self.run_l("post", "chief learning", who="driver")
+        self.run_l("post", "lead learning", who="ana")
+        for i in range(10):
+            self.run_l("post", f"note {i}", who="ana")
+        posts = self.json("channel")
+        self.assertEqual([p["text"] for p in posts], [f"note {i}" for i in range(10)])
+        self.assertEqual([p["text"] for p in self.json("channel", "--last", "2")], ["note 8", "note 9"])
+        self.assertEqual([p["actor"] for p in self.json("channel", "LEARNING")], ["driver", "ana"])
+        self.assertTrue(all(p["at"].endswith("Z") for p in posts))
+        lines = self.run_l("channel", "learning").stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("driver: chief learning", lines[0])
+        self.assertIn("ana: lead learning", lines[1])
+        for text in ("x" * 301, "a\nb", "a\rb", "a\u2028b"):
+            r = self.run_l("post", text, ok=False)
+            self.assertIn("300", r.stderr)
+        self.assertEqual(len(self.log()), 12)
+
+    def test_hook_channel_is_bounded_and_absent_when_empty(self):
+        self.run_l("new", "x", "X")
+        hook = [*LEDGER, "_hook", "session-start"]
+        def context():
+            r = subprocess.run(hook, input="{}", env=dict(self.env, LEDGER_AS="ana"), capture_output=True, text=True)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        before = context()
+        self.assertNotIn("Channel", before)
+        for i in range(6):
+            self.run_l("post", f"{i}" + "x" * 299, who="ana")
+        channel = context().split("\nChannel (recent posts):\n", 1)[1]
+        self.assertLessEqual(len(channel), 1200)
+        self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
+
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")
         self.run_l("set", "login", "pr=https://github.com/o/r/pull/7")

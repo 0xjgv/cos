@@ -572,6 +572,8 @@ ledger request --promise --when "login" -- "Docs"   # held until login ends, the
 ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
+ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
+ledger channel [--last N] [text] [--json]           # recent posts, optionally filtered
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any

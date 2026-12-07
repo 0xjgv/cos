@@ -211,6 +211,28 @@ def cmd_say(store, a):
     return e, f"#{e['seq']} on {a.task}"
 
 
+def cmd_post(store, a):
+    need(bool(a.text.strip()) and len(a.text) <= 300 and a.text.splitlines() == [a.text],
+         "bad_post", "A post must be one nonempty line of at most 300 characters.")
+    e = write(store, a.actor, lambda s: {"kind": "post", "text": a.text})
+    return e, f"#{e['seq']} posted"
+
+
+def channel_posts(events, last, text=""):
+    posts = [e for e in events if e.get("kind") == "post" and text.lower() in e.get("text", "").lower()]
+    return posts[-last:] if last else []
+
+
+def render_post(e):
+    return f"{e['at'][:10]} {e.get('actor') or '-'}: {e['text']}"
+
+
+def cmd_channel(store, a):
+    need(a.last > 0, "bad_count", "--last must be positive.")
+    posts = channel_posts(load(store)[1], a.last, a.text or "")
+    return posts, "\n".join(map(render_post, posts)) or "No channel posts."
+
+
 def keyed(s, key, task, to):
     """The open item keyed key, on task to to, if one is; key_conflict when one is on another task or to another."""
     open_ = [i for i in s.items.values() if key and i["key"] == key and i["status"] == "open"]
@@ -511,11 +533,16 @@ def hook_session_start():
         store = open_store(payload.get("cwd"))
         if not store.log.exists():
             return 0
-        s = load(store)[0]
+        s, events, _ = load(store)
         mine = [f"{t['id']} ({t['state']})" for t in s.tasks.values()
                 if t["lead"] == name and t["state"] not in model.ENDED]
         text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
                 f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
+        posts = channel_posts(events, 5)
+        if posts:
+            lines = [render_post(e) for e in posts]
+            channel = "\n".join(line if len(line) <= 230 else line[:229] + "…" for line in lines)
+            text += "\nChannel (recent posts):\n" + channel
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     except Exception:  # noqa: S110 - a missing ledger context never fails a session's start, and this file has no log
         pass
@@ -550,6 +577,10 @@ def parser():
           help="refuse with condition_failed unless it holds now (repeat to AND; empty value: unset); "
                "put it before the pairs"))
     add("say", cmd_say, "post a message on a task", A("task"), A("text"))
+    add("post", cmd_post, "post a learning to this ledger's channel", A("text"))
+    add("channel", cmd_channel, "read recent channel posts",
+        A("text", nargs="?", help="only posts containing this text"),
+        A("--last", type=int, default=10, help="number of posts (default: 10)"))
     add("ask", cmd_ask, "open an inbox item on a task (or - for none)", A("task"), A("text"),
         A("--to", default="driver"), A("--option", action="append", default=[], help='"id: description"'),
         A("--key", help="idempotency key: if an open item has it, return that item instead of a new one"))
