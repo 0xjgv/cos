@@ -6,24 +6,26 @@ A path given or listed shares with another when they are equal or one is a direc
 printed is the longer. Matching is on the text, so a directory covers what lies under it and a new file that exists
 nowhere yet still matches. The work it reads, on git and the ledger only (no fetch, no GitHub):
   each open task on the board whose `repo` is a folder of the same repository (one git common directory; a `repo`
-  missing, not a folder or not one git reads is no task of it):
+  missing, not a folder or not one git reads is no task of it, and one git cannot read is left out with a warning on
+  stderr, `cannot read repo <dir> of task <task>: <why>`):
     declared     the `files:` line of the brief its `brief` field names, read now through spec.py; none when that
                  file is missing or unreadable;
     committed    the files its `branch` (the local branch, else origin's) changed since its merge-base with the default
-                 branch; none when the two share no history;
-    uncommitted  the files its `worktree`, when that is one of the repo's worktrees (`git worktree list`), holds
-                 changed by content (a file only touched is not), staged or untracked, less, while a merge is in
-                 progress there, each file that merge brings in that the worktree holds as the merge's head has it
-                 (the same content, or none in either), so a worktree merging the default branch reports none of that
-                 branch's files and still reports its own edit to one of them;
-  each worktree of the repo whose directory exists, on a branch that is not the default branch and that no task of the
-  same repository on the board names, open or ended, as `other`, read for committed and uncommitted files the same
-  way. A branch with no worktree is never read.
+                 branch; every file its tip holds when the two share no history;
+    uncommitted  the files its `worktree` holds changed by content (a file only touched is not), staged or untracked,
+                 when that is one of the repo's worktrees (`git worktree list`) that git does not mark prunable and,
+                 when the task records a branch, on that branch; less, while a merge is in progress there, each file
+                 that merge brings in whose index entry is the merge head's (blob and mode; a conflict never is) and
+                 whose worktree file is the index's, so a worktree merging the default branch reports none of that
+                 branch's files and still reports its own change to one, staged or not;
+  each worktree of the repo whose directory exists and that git does not mark prunable, on a branch that is not the
+  default branch and that no task of the same repository on the board names, open or ended, as `other`, read for
+  committed and uncommitted files the same way. A branch with no worktree is never read.
 The default branch is the first of origin/HEAD, origin/main, origin/master, main and master that resolves. A git read
 of the repo or a task's work that fails or times out is an error (GitError), never "no files"; a worktree no task names
 that git cannot read is left out with a warning on stderr, `cannot read worktree <path> (<branch>): <why>`; a missing
-ref, worktree directory or merge is none. Every read drops the caller's git context (GIT_DIR and the other variables
-that pick a repository).
+ref, worktree directory or merge is none. Every read drops the caller's git context: GIT_DIR and the other variables
+that pick a repository, and each that `git rev-parse --local-env-vars` names (config passed on, a shallow file, ...).
 
 It prints one line per task or other that shares a path, tasks first, each kind by name:
   <task>: <path> (<source>[, <source>]), <path> (...)
@@ -42,6 +44,7 @@ record the decisions this run changes.
 Runs under the system python3 (3.9); stdlib only.
 """
 import argparse
+import functools
 import os
 import re
 import subprocess
@@ -58,7 +61,8 @@ SOURCES = ("declared", "committed", "uncommitted")
 ENDED = ("done", "dropped")
 DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
             "refs/heads/master")
-# A caller's git context (a hook's GIT_DIR, say) would point every lookup at its repository instead of the one named.
+# A caller's git context (a hook's GIT_DIR, say) would point every lookup at its repository instead of the one named;
+# context() adds what `git rev-parse --local-env-vars` names.
 CONTEXT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
            "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
@@ -72,24 +76,36 @@ class GitError(Exception):
     """A git lookup that failed or timed out, so what open work touches is unknown."""
 
 
+@functools.lru_cache(maxsize=None)
+def context():
+    """CONTEXT and each variable `git rev-parse --local-env-vars` names (config a caller passes on, a shallow or graft
+    file, ...); CONTEXT alone when that git fails."""
+    try:
+        done = subprocess.run(("git", "rev-parse", "--local-env-vars"), cwd="/", stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=effects.GIT_S,
+                              env={k: v for k, v in os.environ.items() if k not in CONTEXT})
+    except (OSError, subprocess.SubprocessError):
+        return frozenset(CONTEXT)
+    return frozenset(CONTEXT).union(done.stdout.split() if done.returncode == 0 else ())
+
+
 def forget_context():
     """Drop the caller's git context from this process's environment, so flag.resolve, effects and every git here
     read the repository each is given."""
-    for name in CONTEXT:
+    for name in context():
         os.environ.pop(name, None)
 
 
-def git(where, *args, missing=False, stdin=None):
-    """git's output in where, given stdin as its input, decoded so a path of any bytes survives; None when missing
-    and git exits 1 (no such ref, no merge base); GitError for any other failure or a timeout. It writes nothing: no
-    optional lock (so status refreshes the index without writing it), no fetch, no prompt."""
-    env = {k: v for k, v in os.environ.items() if k not in CONTEXT}
+def git(where, *args, missing=False):
+    """git's output in where, decoded so a path of any bytes survives; None when missing and git exits 1 (no such ref,
+    no merge base); GitError for any other failure or a timeout. It writes nothing: no optional lock (so status
+    refreshes the index without writing it), no fetch, no prompt."""
+    env = {k: v for k, v in os.environ.items() if k not in context()}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
     command = ("git", "-C", where, "-c", "diff.relative=false", *args)
     what = f"git {' '.join(args)} in {where}"
-    feed = {"stdin": subprocess.DEVNULL} if stdin is None else {"input": stdin.encode(errors="surrogateescape")}
     try:
-        done = subprocess.run(command, capture_output=True, env=env, timeout=effects.GIT_S, **feed)
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=effects.GIT_S)
     except subprocess.TimeoutExpired:
         raise GitError(f"{what} timed out after {effects.GIT_S} s") from None
     except OSError as e:
@@ -128,13 +144,17 @@ def declared(brief):
         return []
 
 
+def entries(out):
+    """The paths in git's NUL-separated output."""
+    return set(filter(None, out.split("\0")))
+
+
 def since(where, base, ref):
-    """The files ref changed since its merge base with base; none when the two share no history."""
+    """The files ref changed since its merge base with base; every file ref holds when the two share no history."""
     fork = git(where, "merge-base", base, ref, missing=True)
     if not fork:
-        return set()
-    return set(filter(None, git(where, "diff", "--name-only", "--no-renames", "-z", fork.rstrip("\n"), ref,
-                                "--").split("\0")))
+        return entries(git(where, "ls-tree", "-r", "--name-only", "-z", ref))
+    return entries(git(where, "diff", "--name-only", "--no-renames", "-z", fork.rstrip("\n"), ref, "--"))
 
 
 def committed(repo, base, branch):
@@ -144,42 +164,31 @@ def committed(repo, base, branch):
     return since(repo, base, ref) if ref else set()
 
 
-def as_merged(worktree, paths):
-    """Those of paths the worktree holds as MERGE_HEAD has them: a file of the same content, or none in either."""
-    files = sorted(p for p in paths if os.path.isfile(os.path.join(worktree, p)))
-    gone = sorted(p for p in paths if not os.path.lexists(os.path.join(worktree, p)))
-    if not files and not gone:
-        return set()
-    theirs = {}
-    for entry in filter(None, git(worktree, "ls-tree", "-z", "MERGE_HEAD", "--", *files, *gone).split("\0")):
-        about, path = entry.split("\t", 1)
-        theirs[path] = about.split()[2]
-    held = git(worktree, "hash-object", "--stdin-paths", stdin="".join(f"{p}\n" for p in files)).split() if files else []
-    return {p for p, oid in zip(files, held) if theirs.get(p) == oid} | {p for p in gone if p not in theirs}
-
-
 def uncommitted(worktree):
     """The files worktree holds changed, staged or untracked, by content, so one only touched is not, less, while a
-    merge is in progress there, those the merge brings in that the worktree holds as the merge's head does."""
-    status = git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
-    # A record is `XY <path>`, and with no renames there is no second path.
-    found = {record[3:] for record in status.split("\0") if record}
+    merge is in progress there, each file the merge brings in whose index entry is the merge head's (blob and mode,
+    conflicts never) and whose worktree file is the index's, so a change of the lead's to one, staged or not, stays."""
+    # A record is `XY <path>`, Y the worktree against the index (`?` untracked); with no renames, no second path.
+    status = [r for r in git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
+              .split("\0") if r]
+    found = {r[3:] for r in status}
     if resolves(worktree, "MERGE_HEAD"):
-        found -= as_merged(worktree, found & since(worktree, "HEAD", "MERGE_HEAD"))
+        changed = {r[3:] for r in status if r[1] != " "} | entries(
+            git(worktree, "diff", "--cached", "--name-only", "-z", "--no-renames", "MERGE_HEAD", "--"))
+        found -= since(worktree, "HEAD", "MERGE_HEAD") - changed
     return found
 
 
 def worktrees(repo):
-    """{path: its branch, or None when detached} of each worktree of repo whose directory exists, the main checkout
+    """{path: its branch, or None when detached} of each worktree of repo whose directory exists and that git does
+    not mark prunable (its link to the repository broken, so git in it reads the folder above), the main checkout
     among them."""
-    found, where = {}, None
-    for field in git(repo, "worktree", "list", "--porcelain", "-z").split("\0"):
-        if field.startswith("worktree "):
-            where = field[len("worktree "):]
-            if os.path.isdir(where):
-                found[where] = None
-        elif field.startswith("branch refs/heads/") and where in found:
-            found[where] = field[len("branch refs/heads/"):]
+    found = {}
+    # A record is its fields, each ending in NUL, then one NUL more.
+    for record in git(repo, "worktree", "list", "--porcelain", "-z").split("\0\0"):
+        about = dict(field.partition(" ")[::2] for field in record.split("\0") if field)
+        if about.get("worktree") and "prunable" not in about and os.path.isdir(about["worktree"]):
+            found[about["worktree"]] = about.get("branch", "").removeprefix("refs/heads/") or None
     return found
 
 
@@ -195,21 +204,23 @@ def shared(paths, found):
 
 
 def overlaps(board, repo, paths, skip=None, skip_branch=None):
-    """(the Hits of repo's open work on paths, a warning line per worktree left out): each open task of board (a
-    ledger's `board --all --json`) in repo's repository but skip, then each worktree on a branch, but skip_branch, no
-    task of board in that repository names. GitError, naming the task, when a read of a task's work fails; a worktree
-    no task names that git cannot read is left out with a warning."""
+    """(the Hits of repo's open work on paths, a warning line per task or worktree left out): each open task of board
+    (a ledger's `board --all --json`) in repo's repository but skip, then each worktree on a branch, but skip_branch,
+    no task of board in that repository names. GitError, naming the task, when a read of a task's work fails; an open
+    task whose repo is a folder git cannot read, and a worktree no task names that git cannot read, are left out with
+    a warning."""
     repo = git(repo, "rev-parse", "--show-toplevel").rstrip("\n")
-    mine, (base, base_name), trees, seen = common(repo), default_branch(repo), worktrees(repo), {}
-    registered = {os.path.realpath(where): where for where in trees}
+    mine, (base, base_name), trees = common(repo), default_branch(repo), worktrees(repo)
+    registered, seen, unreadable = {os.path.realpath(where): where for where in trees}, {}, {}
 
     def ours(where):
-        """Whether where is a directory in repo's repository; one missing or git cannot read is not."""
+        """Whether where is a directory in repo's repository; one missing, another's or git cannot read (its GitError
+        kept in unreadable) is not."""
         if where not in seen:
             try:
                 seen[where] = bool(where) and os.path.isdir(where) and common(where) == mine
-            except GitError:
-                seen[where] = False
+            except GitError as e:
+                seen[where], unreadable[where] = False, e
         return seen[where]
 
     def read(brief, branch, worktree):
@@ -218,12 +229,20 @@ def overlaps(board, repo, paths, skip=None, skip_branch=None):
 
     fields, hits, unread = [t.get("fields") or {} for t in board["tasks"]], [], []
     for t, f in zip(board["tasks"], fields):
-        if t.get("state") not in ENDED and t.get("id") != skip and ours(f.get("repo")):
-            worktree = registered.get(os.path.realpath(f["worktree"])) if f.get("worktree") else None
-            try:
-                hits.append(Hit("task", t["id"], None, read(f.get("brief"), f.get("branch"), worktree)))
-            except GitError as e:
-                raise GitError(f"task {t['id']}: {e}") from None
+        if t.get("state") in ENDED or t.get("id") == skip:
+            continue
+        if not ours(f.get("repo")):
+            if f.get("repo") in unreadable:
+                unread.append(f"cannot read repo {f['repo']} of task {t['id']}: {unreadable[f['repo']]}")
+            continue
+        # Its worktree only as registered on the branch it records, so no other branch's checkout counts as its.
+        worktree = registered.get(os.path.realpath(f["worktree"])) if f.get("worktree") else None
+        if worktree and f.get("branch") and trees[worktree] != f["branch"]:
+            worktree = None
+        try:
+            hits.append(Hit("task", t["id"], None, read(f.get("brief"), f.get("branch"), worktree)))
+        except GitError as e:
+            raise GitError(f"task {t['id']}: {e}") from None
     for where, branch in trees.items():
         if branch and branch not in (base_name, skip_branch) \
                 and not any(f.get("branch") == branch and ours(f.get("repo")) for f in fields):
@@ -245,20 +264,33 @@ def refuse(*lines):
 
 
 def listed(beside):
-    """The task names a beside= value holds, split on commas and blanks; any other word is dropped."""
-    return [n for n in re.split(r"[\s,]+", beside or "") if NAME.fullmatch(n)]
+    """The task names a beside= value holds, split on commas and newlines; an entry that, stripped, is no task name is
+    dropped whole."""
+    return [n for n in (entry.strip() for entry in re.split(r"[,\n]", beside or "")) if NAME.fullmatch(n)]
+
+
+def circle(board, lead, after):
+    """[lead, after, ..., lead] when the after= fields of board's open tasks, followed from after, come back to lead;
+    [] when they end, reach a task that is not open or repeat one first."""
+    waits = {t.get("id"): (t.get("fields") or {}).get("after") for t in board["tasks"] if t.get("state") not in ENDED}
+    chain, n = [lead], after
+    while n and n in waits and n not in chain:
+        chain.append(n)
+        n = waits[n]
+    return chain + [lead] if n == lead else []
 
 
 def start(argv):
     """cos start's check: start(<lead> <repo> <branch> <brief> [--after <task>] [--beside <task>]...), LEDGER_DIR the
-    ledger. A flag naming a done or dropped task is dropped. The newest choice wins: --after X sets after= to X and
-    takes X out of beside=; --beside X adds X to beside= and clears an after= of X. A task is decided when it is the
-    lead's after= or among its beside= (the task's fields, changed by the flags, a stored beside= read for its task
-    names alone), or its own after= or beside= names the lead. Refuses (exit 1, on stderr) a task named by both flags,
-    a name that is no open task it overlaps, --after a task whose own after= names the lead (each PR would wait on the
-    other), and an overlapping task no decision names; else prints, on stdout, each field this run changes, one per
-    line: after=[<task>] and beside=[<task>[,<task>]]. Every outcome that reads the work prints each hit line, and
-    each worktree it left out, on stderr; the lead's own branch is never an other."""
+    ledger. The newest choice wins: --after X sets the lead's after= to X and takes X out of its beside=; --beside X
+    adds X to beside= and clears an after= of X. A task is decided when it is the lead's after= or among its beside=
+    (the lead's fields, changed by the flags, a stored beside= read for its task names alone); another task's fields
+    decide nothing. Refuses (exit 1, on stderr) a task named by both flags, a name that is no open task it overlaps
+    (an ended task's included), an after= that, followed through the board's open tasks, comes back to the lead (none
+    of those PRs could merge first), and an overlapping task no decision names; else prints, on stdout, each field
+    this run changes, one per line: after=[<task>] and beside=[<task>[,<task>]]. Every outcome that reads the work
+    prints each hit line, and each task or worktree it left out, on stderr; the lead's own branch is never an
+    other."""
     p = argparse.ArgumentParser(prog="cos-start", add_help=False)
     for name in ("lead", "repo", "branch", "brief"):
         p.add_argument(name)
@@ -280,45 +312,34 @@ def start(argv):
         print(f"cos-start: {why}", file=sys.stderr)
     lines = [line(h) for h in hits]
     tasks = [h.name for h in hits if h.kind == "task"]
-    by_id = {t.get("id"): t.get("fields") or {} for t in board["tasks"]}
-    ended = {t.get("id") for t in board["tasks"] if t.get("state") in ENDED}
-    stray = [n for n in [a.after, *a.beside] if n is not None and n not in ended and n not in tasks]
+    stray = [n for n in [a.after, *a.beside] if n is not None and n not in tasks]
     if stray:
         return refuse(f"cos-start: {', '.join(stray)} shares no file with {a.lead}'s brief: --after and --beside name "
                       f"only the open tasks it overlaps ({', '.join(tasks) or 'none'})", *lines)
-    if a.after in tasks and by_id[a.after].get("after") == a.lead:
-        return refuse(f"cos-start: --after {a.after} and {a.after}'s own after={a.lead} would have the two PRs wait on "
-                      f"each other: drop --after {a.after}, since {a.after}'s after= answers it, or clear that first "
-                      f"(ledger set {a.after} after=)", *lines)
-    own = by_id.get(a.lead, {})
+    own = {t.get("id"): t.get("fields") or {} for t in board["tasks"]}.get(a.lead, {})
     was_after, was_beside = own.get("after") or "", listed(own.get("beside"))
     after, beside = was_after, list(was_beside)
-    if a.after and a.after not in ended:
+    if a.after:
         after, beside = a.after, [n for n in beside if n != a.after]
     for n in a.beside:
-        if n in ended:
-            continue
         if n not in beside:
             beside.append(n)
         if after == n:
             after = ""
-
-    def decision(n):
-        theirs = by_id[n]
-        if n == after:
-            return f"after {n}"
-        if n in beside or a.lead in listed(theirs.get("beside")):
-            return f"beside {n}"
-        return f"before {n}" if theirs.get("after") == a.lead else None
-
-    undecided = [n for n in tasks if decision(n) is None]
+    chain = circle(board, a.lead, after)
+    if chain:
+        return refuse(f"cos-start: after= would run in a circle, {' after '.join(chain)}, so none of those PRs could "
+                      f"merge first: answer {after} with --beside instead, or clear an after= on that circle "
+                      f"(ledger set <task> after=)", *lines)
+    undecided = [n for n in tasks if n != after and n not in beside]
     if undecided:
         return refuse(f"cos-start: {a.lead} shares files with open tasks {', '.join(undecided)}, which no --after or "
                       f"--beside names:", *lines,
                       f"cos-start: answer each: --after <task> merges {a.lead} after that task's PR (one task), "
                       f"--beside <task> runs it beside that task; then rerun")
     if hits:
-        answers = f" and goes {', '.join(map(decision, tasks))}" if tasks else ""
+        goes = [f"after {n}" if n == after else f"beside {n}" for n in tasks]
+        answers = f" and goes {', '.join(goes)}" if goes else ""
         others = "; an other: line needs no answer" if len(tasks) < len(hits) else ""
         print(f"cos-start: {a.lead} shares files with open work{answers}{others}:", *lines, sep="\n", file=sys.stderr)
     if after != was_after:

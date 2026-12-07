@@ -334,12 +334,14 @@ HELP = (
             "one task, so order after the one that merges last); `--beside <task>`, repeatable, runs it beside the task "
             "(beside=<task>[,<task>] on the new task, which `ledger show` prints); a rerun keeps both fields and the "
             "newest answer wins, so `--after` takes its task out of beside= and `--beside` clears an after= of its "
-            "task, and only a field that changes is written; a task whose own after= or beside= names the lead is "
-            "answered; a name that is no task name, a task that shares no path, one task under both, or `--after` a "
-            "task whose own after= names the lead (each PR would wait on the other), is refused, and a done or "
-            "dropped task's is dropped; `--recover` checks nothing and takes neither",
+            "task, and only a field that changes is written; only the lead's answers count, so answer a task whose "
+            "own after= names the lead with `--beside`; a name that is no task name or no open task that shares a "
+            "path (a done or dropped one's included), one task under both, or an after= that leads back to the lead "
+            "through the open tasks' after= fields (none of those PRs could merge first), is refused; `--recover` "
+            "checks nothing and takes neither",
             "an `other:` line, a worktree on a branch no task of the repo names, is printed and needs no answer; one "
-            "git cannot read is left out with a warning, never a refusal",
+            "git cannot read, and an open task whose repo is a folder git cannot read, are left out with a warning, "
+            "never a refusal",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
@@ -417,7 +419,8 @@ HELP = (
          "r", ("overlap [--repo <dir>] --brief <file>", "overlap [--repo <dir>] <path>..."), (
             "the lookup `cos start` refuses on, from any session, before you write or start a brief: the brief's "
             "`files:` line, or repo-relative paths read as that line's words, against each open task of the repo "
-            "(its brief's `files:`, its branch's commits since the default branch, its worktree's uncommitted files "
+            "(its brief's `files:`, its branch's commits since the default branch or every file of its tip when the "
+            "two share no history, and the uncommitted files of its worktree when that is registered on its branch, "
             "less those a merge in progress there brings in unchanged) and each worktree on a branch no task of the "
             "repo names (`other:`); a task whose repo is no folder of this repository is not read",
             "a line per task or other that shares a path, `<task>: <path> (<sources>), ...`; a directory covers what "
@@ -428,7 +431,8 @@ HELP = (
             "written",
             "exits 0 with no line, 1 with one (task or `other:`), 2 for a usage error, a bad path, a brief with no "
             "`files:` line, no ledger or several, a board it cannot read or a failed git read of the repo or a task's "
-            "work; a worktree no task names that git cannot read prints a warning on stderr and is left out",
+            "work; an open task whose repo is a folder git cannot read, and a worktree no task names that git cannot "
+            "read, print a warning on stderr and are left out",
             "it finds two tasks that edit one file, not two that change one behaviour from different files")),
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (

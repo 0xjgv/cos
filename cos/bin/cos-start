@@ -183,7 +183,7 @@ if [[ $workers != "[]" ]]; then
   if [[ -n $task_owner ]] && jq -e --arg owner_id "$(printf '%s' "$task_owner" | shasum -a 256 | cut -c 1-16)" 'index($owner_id)' <<<"$workers" >/dev/null; then
     echo "cos-start: $lead already has a live worker"
     (( ! ${#decide[@]} )) ||
-      echo "cos-start: $lead already runs, so $(q "${decide[@]}") went unrecorded: record them with ledger set $lead after=<task> or beside=<task>,... (beside= holds every task)" >&2
+      echo "cos-start: $lead already runs, so $(q "${decide[@]}") went unrecorded: record the whole assignment with ledger set $lead after=<task> (or after= to clear it) beside=<every task it runs beside, comma-joined>" >&2
     (( dry )) || remember_launch "$task_owner" || exit 1
     exit 0
   fi

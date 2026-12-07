@@ -14,8 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
-# The fixture's git, and cos overlap, run in the folder they name, whatever git the caller's environment sets.
+# The fixture's git, and cos overlap, run in the folder they name, whatever git the caller's environment sets, and
+# read no global or system config.
 GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+GIT_ENV.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
 BRIEF = "## Goal\nShip it.\n\n## Done criteria\n- It works. proof: a test.\n\n## Open choices\n(none)\n\n## Scope\nThis repo.\n"
 
 
@@ -45,12 +47,13 @@ class OverlapTests(unittest.TestCase):
                           f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
         ledger.chmod(0o755)
         cls.env = {k: v for k, v in GIT_ENV.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "XDG_STATE_HOME")}
-        cls.env.update(PATH=f"{t / 'bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
-                       GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+        cls.env.update(PATH=f"{t / 'bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"))
 
         repo = cls.repo = t / "my repo"
         repo.mkdir()
         git(repo, "init", "-q", "-b", "main")
+        # As in a repo whose worktrees live in it: main's commits never take them in.
+        (repo / ".git" / "info" / "exclude").write_text(".worktrees/\n")
         commit(repo, {"README.md": "r\n", "src/a.py": "a\n", "docs/guide.md": "g\n", "M.md": "m\n", "C.md": "c\n",
                       "E.md": "e\n", "X.md": "x\n", "D.md": "d\n", "S.md": "s\n"}, "init")
         # origin/HEAD names the default branch, which local main runs ahead of once main moves below.
@@ -61,9 +64,9 @@ class OverlapTests(unittest.TestCase):
         cls.ledger = cls.make_ledger("cos-r", repo)
         cls.wt = {}
 
-        def worktree(name, branch, files=None):
+        def worktree(name, branch, files=None, orphan=False):
             where = cls.wt[name] = repo / ".worktrees" / name
-            git(repo, "worktree", "add", "-q", "-b", branch, str(where))
+            git(repo, "worktree", "add", "-q", *(["--orphan"] if orphan else []), "-b", branch, str(where))
             if files:
                 commit(where, files, name)
             return where
@@ -112,7 +115,14 @@ class OverlapTests(unittest.TestCase):
         (worktree("landed", "landed") / "README.md").write_text("r-landed\n")
         git(repo, "worktree", "remove", str(worktree("stale", "stale", {"README.md": "r-stale\n"})))
         shutil.rmtree(worktree("pruned", "pruned", {"README.md": "r-pruned\n"}))
-        del cls.wt["stale"], cls.wt["pruned"]
+        # One whose folder stays but whose link to the repo is gone, which git marks prunable: git in that folder reads
+        # the main checkout.
+        (worktree("unlinked", "unlinked", {"unlinked.md": "u\n"}) / ".git").unlink()
+        del cls.wt["stale"], cls.wt["pruned"], cls.wt["unlinked"]
+        # A branch with no history in common with main, checked out: every file of its tip is its own.
+        worktree("orphan", "orphan", {"orphan.md": "o\n"}, orphan=True)
+        # A checkout of its own branch that a task's worktree field names though the task records another branch.
+        (worktree("borrowed", "borrowed") / "borrowed.md").write_text("b\n")
         # What shares README.md but is no open task of this repo: another repo's (which names branch wip there, and
         # leaves this repo's wip worktree other), ended tasks, one that shares nothing, and one whose worktree field
         # names a checkout of the other repo, edited there.
@@ -128,13 +138,20 @@ class OverlapTests(unittest.TestCase):
         task("astray", branch="feat/astray", worktree=other)
         # A task whose worktree field names a folder of the main checkout, which is no worktree of the repo.
         task("plain", worktree=repo / "src")
+        task("misled", branch="feat/misled", worktree=cls.wt["borrowed"])
         # main moves on, then the merging lead merges it: M.md comes in clean, D.md goes, C.md conflicts with the
-        # lead's own, and the lead edits E.md once the merge stops.
+        # lead's own, and once the merge stops the lead edits E.md, stages an exec bit on mode.md, and stages its own
+        # staged.md before putting main's bytes back on disk.
         git(repo, "rm", "-q", "D.md")
-        commit(repo, {"M.md": "m-main\n", "C.md": "c-main\n", "E.md": "e-main\n"}, "main moves")
+        commit(repo, {"M.md": "m-main\n", "C.md": "c-main\n", "E.md": "e-main\n", "mode.md": "b\n",
+                      "staged.md": "s-main\n"}, "main moves")
         cls.merge = subprocess.run([*GIT, "-C", str(merging), "merge", "main"], capture_output=True, text=True,
                                    env=GIT_ENV)
         (merging / "E.md").write_text("e-lead\n")
+        (merging / "mode.md").chmod(0o755)
+        (merging / "staged.md").write_text("s-lead\n")
+        git(merging, "add", "mode.md", "staged.md")
+        (merging / "staged.md").write_text("s-main\n")
         # The main checkout holds an edit no task's worktree does.
         (repo / "S.md").write_text("s2\n")
 
@@ -187,6 +204,30 @@ class OverlapTests(unittest.TestCase):
         self.assertLines(self.overlap("M.md", "D.md", "C.md"), 1, ["merging: C.md (committed, uncommitted)"])
         self.assertLines(self.overlap("E.md"), 1, ["merging: E.md (uncommitted)"])
 
+    def test_a_merging_worktree_reports_an_incoming_file_whose_staged_mode_or_content_is_its_own(self):
+        # Both files hold main's bytes on disk; the index holds the lead's exec bit on one and the lead's content in
+        # the other.
+        where = self.wt["merging"]
+        self.assertEqual(git(where, "show", "MERGE_HEAD:staged.md"), (where / "staged.md").read_text())
+        self.assertLines(self.overlap("mode.md", "staged.md"), 1,
+                         ["merging: mode.md (uncommitted), staged.md (uncommitted)"])
+
+    def test_a_merge_bringing_in_names_git_quotes_or_reads_as_pathspec_magic_still_reads(self):
+        repo = self.tmp / "quoting repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, {"README.md": "q\n"}, "init")
+        ledger = self.make_ledger("cos-quoting", repo)
+        lead = repo / ".worktrees" / "lead"
+        git(repo, "worktree", "add", "-q", "-b", "lead", str(lead))
+        commit(lead, {"lead.md": "l\n"}, "lead")
+        commit(repo, {'"quoted.md': "q\n", ":(bad)x.md": "b\n"}, "main moves")
+        git(lead, "merge", "-q", "--no-ff", "--no-commit", "main")
+        self.ledger_run("new", "--lead", "lead", "--", "lead", "Task lead", ledger=ledger)
+        self.ledger_run("set", "lead", f"repo={repo}", "branch=lead", f"worktree={lead}", ledger=ledger)
+        for paths in ("unrelated.md",), ('"quoted.md', ":(bad)x.md"):
+            self.assertLines(self.overlap("--repo", str(repo), *paths), 0, [])
+
     def test_a_file_only_touched_is_no_uncommitted_file_and_its_index_stays(self):
         where = self.wt["comm"]
         index = Path(git(where, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
@@ -200,6 +241,20 @@ class OverlapTests(unittest.TestCase):
     def test_a_task_worktree_that_is_no_worktree_of_the_repo_gives_nothing(self):
         self.assertIn(" M S.md", git(self.repo, "status", "--porcelain").splitlines())
         self.assertLines(self.overlap("S.md"), 0, [])
+
+    def test_a_task_reads_only_a_worktree_on_its_branch_and_none_git_marks_prunable(self):
+        # misled records branch feat/misled and names borrowed's checkout: that checkout is other, not misled's.
+        self.assertLines(self.overlap("borrowed.md"), 1,
+                         [f"other: borrowed at {self.wt['borrowed']}: borrowed.md (uncommitted)"])
+        # unlinked's folder is there, but git marks it prunable, and git in it reads the main checkout's S.md.
+        unlinked = self.repo / ".worktrees" / "unlinked"
+        self.assertIn("prunable", git(self.repo, "worktree", "list", "--porcelain"))
+        self.assertEqual(git(unlinked, "rev-parse", "--show-toplevel").strip(), str(self.repo))
+        self.assertLines(self.overlap("unlinked.md", "S.md"), 0, [])
+
+    def test_a_branch_with_no_history_in_common_with_main_gives_every_file_of_its_tip(self):
+        self.assertEqual(git(self.repo, "merge-base", "main", "orphan", check=False), "")
+        self.assertLines(self.overlap("orphan.md"), 1, [f"other: orphan at {self.wt['orphan']}: orphan.md (committed)"])
 
     def test_a_worktree_on_a_branch_no_task_names_is_other_and_exits_1(self):
         self.assertLines(self.overlap("wip-only.txt"), 1, [f"other: wip at {self.wt['wip']}: wip-only.txt (committed)"])
@@ -219,6 +274,12 @@ class OverlapTests(unittest.TestCase):
         context = dict(self.env, GIT_DIR=str(self.other / ".git"), GIT_WORK_TREE=str(self.other),
                        GIT_INDEX_FILE=str(self.other / ".git" / "index"), GIT_CEILING_DIRECTORIES=str(self.tmp))
         self.assertLines(self.overlap("--repo", str(self.repo), "README.md", cwd=self.tmp, env=context), 1, want)
+        # So does config the caller passes on (git -c in a hook's environment), here one that hides untracked files.
+        (self.tmp / "everything").write_text("*\n")
+        hidden = dict(self.env, GIT_CONFIG_PARAMETERS=f"'core.excludesfile'='{self.tmp / 'everything'}'")
+        self.assertEqual(subprocess.run([*GIT, "-C", str(self.wt["dirty"]), "status", "--porcelain"], env=hidden,
+                                        capture_output=True, text=True).stdout, " M README.md\n")
+        self.assertLines(self.overlap("notes", env=hidden), 1, ["dirty: notes/new.txt (uncommitted)"])
 
     def test_a_brief_gives_its_files_and_leaves_out_its_own_task(self):
         brief = self.tmp / "brief decl.md"

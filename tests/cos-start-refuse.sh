@@ -235,8 +235,8 @@ holds a active "$repo" feat-a >"$tmp/board.cos-chief"
 rm "$tmp/board.cos-chief"
 
 # An open task of the repo on this ledger that shares a path with the brief's files: line refuses the start before any
-# change, under --dry-run too, with a line per task naming the shared paths and their sources, until --after or
-# --beside names it or its own after= or beside= names the lead. Another repo's task, an ended one and one that shares
+# change, under --dry-run too, with a line per task naming the shared paths and their sources, until the lead's
+# --after or --beside, or its stored after= or beside=, names it. Another repo's task, an ended one and one that shares
 # nothing print nothing; a worktree on a branch no task names prints as other and needs no answer
 # (tests/test_overlap.py has each source and rule).
 brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: README.md src/' >"$tmp/brief o.md"
@@ -307,9 +307,13 @@ $hit_lines" ]] || fail "$label: stderr $(cat "$tmp/err")"
 }
 answered "after one, beside the other" "after=ob beside=oc" "after ob, beside oc" --after ob --beside oc
 answered "beside both" "beside=ob,oc" "beside ob, beside oc" --beside ob --beside oc
-# A flag naming an ended task (a held rerun whose task has since merged) is dropped.
-answered "a done task after" "beside=ob,oc" "beside ob, beside oc" --after oe --beside ob --beside oc
-answered "a done task beside" "after=ob beside=oc" "after ob, beside oc" --beside oe --after ob --beside oc
+# A flag naming an ended task is a stray name too.
+refuses "overlap, a done task after" \
+  "cos-start: oe shares no file with o's brief: --after and --beside name only the open tasks it overlaps (ob, oc)
+$hit_lines" "${o_args[@]}" --after oe --beside ob --beside oc --dry-run
+refuses "overlap, a done task beside" \
+  "cos-start: oe shares no file with o's brief: --after and --beside name only the open tasks it overlaps (ob, oc)
+$hit_lines" "${o_args[@]}" --beside oe --after ob --beside oc --dry-run
 # A rerun keeps the answers the task records and writes only what changes; the newest answer wins.
 overlapping '{"o": {"after": "ob"}}'
 answered "rerun, after recorded" "beside=oc" "after ob, beside oc" --beside oc
@@ -320,13 +324,30 @@ overlapping '{"o": {"beside": "oc"}}'
 answered "rerun, beside added" "beside=oc,ob" "beside ob, beside oc" --beside ob
 overlapping '{"o": {"after": "ob", "beside": "oc"}}'
 answered "rerun, beside clears after" "after= beside=oc,ob" "beside ob, beside oc" --beside ob
-# A task whose own after= or beside= names the lead is answered.
+# Another task's own after= or beside= naming the lead answers nothing for the lead; --beside does.
 overlapping '{"ob": {"after": "o"}, "oc": {"beside": "x,o"}}'
-answered "their answers" "" "before ob, beside oc"
-# --after a task whose own after= names the lead would have the two PRs wait on each other.
-refuses "overlap, after a task after the lead" \
-  "cos-start: --after ob and ob's own after=o would have the two PRs wait on each other: drop --after ob, since ob's after= answers it, or clear that first (ledger set ob after=)
-$hit_lines" "${o_args[@]}" --after ob --beside oc --dry-run
+refuses "overlap, their answers" "$(undecided "ob, oc")" "${o_args[@]}" --dry-run
+answered "beside a task after the lead" "beside=ob,oc" "beside ob, beside oc" --beside ob --beside oc
+# An after= chain from the lead's that comes back to the lead would have none of those PRs merge first: directly, or
+# through a task that does not overlap.
+# circle <chain>: the refusal naming it.
+circle() { printf '%s\n' "cos-start: after= would run in a circle, $1, so none of those PRs could merge first: answer ob with --beside instead, or clear an after= on that circle (ledger set <task> after=)" "$hit_lines"; }
+refuses "overlap, after a task after the lead" "$(circle "o after ob after o")" "${o_args[@]}" --after ob --beside oc --dry-run
+overlapping '{"ob": {"after": "of"}, "of": {"after": "o"}}'
+refuses "overlap, after a chain back to the lead" "$(circle "o after ob after of after o")" \
+  "${o_args[@]}" --after ob --beside oc --dry-run
+overlapping '{"o": {"after": "ob"}, "ob": {"after": "of"}, "of": {"after": "o"}}'
+refuses "overlap, a stored after on a chain back to the lead" "$(circle "o after ob after of after o")" \
+  "${o_args[@]}" --beside oc --dry-run
+# A loop the board holds that the lead's chain does not come back from, and a chain through an ended task, wait on
+# nothing of the lead's.
+overlapping '{"ob": {"after": "of"}, "of": {"after": "ob"}}'
+answered "after a task on a loop without the lead" "after=ob beside=oc" "after ob, beside oc" --after ob --beside oc
+overlapping '{"ob": {"after": "oe"}, "oe": {"after": "o"}}'
+answered "after a chain through a done task" "after=ob beside=oc" "after ob, beside oc" --after ob --beside oc
+# A stored beside= is read entry by entry, split on commas and newlines: prose decides nothing.
+overlapping '{"o": {"beside": "waiting for ob"}}'
+refuses "overlap, a stored beside of prose" "$(undecided "ob, oc")" "${o_args[@]}" --dry-run
 # A beside= stored with a newline in it gives only its task names, so the fields step records one field a line.
 overlapping '{"o": {"beside": "ob\nafter=evil"}}'
 answered "rerun, beside stored with a newline" "beside=ob,oc" "beside ob, beside oc" --beside oc
@@ -345,7 +366,7 @@ got=$("$root/bin/cos-start" "${o_args[@]}" --dry-run 2>&1) || fail "live worker:
 "$root/bin/cos-start" "${o_args[@]}" --after ob --beside oc --dry-run >"$tmp/out" 2>"$tmp/err" ||
   fail "live worker, answers: $(cat "$tmp/err")"
 [[ $(cat "$tmp/out") == "cos-start: o already has a live worker" ]] || fail "live worker, answers: stdout $(cat "$tmp/out")"
-[[ $(cat "$tmp/err") == "cos-start: o already runs, so --after ob --beside oc went unrecorded: record them with ledger set o after=<task> or beside=<task>,... (beside= holds every task)" ]] ||
+[[ $(cat "$tmp/err") == "cos-start: o already runs, so --after ob --beside oc went unrecorded: record the whole assignment with ledger set o after=<task> (or after= to clear it) beside=<every task it runs beside, comma-joined>" ]] ||
   fail "live worker, answers: stderr $(cat "$tmp/err")"
 : >"$tmp/workers"
 rm -f "$tmp/log"
@@ -376,22 +397,27 @@ echo '{"tasks": []}' >"$tmp/board.cos-chief"
 [[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read worktree $repo/.worktrees/feat-ou (feat-ou): git status "* ]] ||
   fail "other unread: stderr $(cat "$tmp/err")"
 cp "$tmp/feat-ou.git" "$repo/.worktrees/feat-ou/.git"
-# What is no task of the repo never refuses: an open task whose repo= is a folder outside git, a done task of that
-# folder whose branch is a worktree's here, and a worktree on a branch with no history in common with main.
+# What is no task of the repo never refuses: an open task whose repo= is a folder outside git (with a warning naming
+# it), one whose repo= is missing or names no folder, a done task of that folder whose branch is a worktree's here, and
+# a worktree on a branch with no history in common with main, holding a file.
 mkdir "$tmp/plain dir"
 # u_starts <label>: a dry run of u passes and prints nothing on stderr.
 u_starts() {
   "$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "$1: $(cat "$tmp/err")"
   [[ ! -s $tmp/err ]] || fail "$1: stderr $(cat "$tmp/err")"
 }
-jq -n --arg d "$tmp/plain dir" --arg t "$tmp" '{tasks: [{id: "og", state: "active", fields: {repo: $d, brief: "\($t)/brief ob.md"}}]}' \
-  >"$tmp/board.cos-chief"
-u_starts "an open task of a folder outside git"
+jq -n --arg d "$tmp/plain dir" --arg t "$tmp" '{tasks: [{id: "og", state: "active", fields: {repo: $d, brief: "\($t)/brief ob.md"}},
+  {id: "oi", state: "active", fields: {repo: "\($t)/nowhere", brief: "\($t)/brief ob.md"}},
+  {id: "oj", state: "active", fields: {brief: "\($t)/brief ob.md"}}]}' >"$tmp/board.cos-chief"
+"$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "an open task of a folder outside git: $(cat "$tmp/err")"
+[[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read repo $tmp/plain dir of task og: git "* ]] ||
+  fail "an open task of a folder outside git: stderr $(cat "$tmp/err")"
 jq -n --arg d "$tmp/plain dir" '{tasks: [{id: "oh", state: "done", fields: {repo: $d, branch: "wip-o"}}]}' >"$tmp/board.cos-chief"
 u_starts "a done task of a folder outside git on a worktree's branch"
-git -C "$repo" worktree add -q --detach "$repo/.worktrees/orphan"
-git -C "$repo/.worktrees/orphan" checkout -q --orphan orphan
-git -C "$repo/.worktrees/orphan" -c user.name=t -c user.email=t@t commit -q --allow-empty -m orphan
+git -C "$repo" worktree add -q --orphan -b orphan "$repo/.worktrees/orphan"
+echo o >"$repo/.worktrees/orphan/orphan.md"
+git -C "$repo/.worktrees/orphan" add orphan.md
+git -C "$repo/.worktrees/orphan" -c user.name=t -c user.email=t@t commit -q -m orphan
 echo '{"tasks": []}' >"$tmp/board.cos-chief"
 u_starts "an orphan branch's worktree"
 rm "$tmp/board.cos-chief"
