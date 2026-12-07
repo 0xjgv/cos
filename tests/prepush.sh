@@ -121,6 +121,12 @@ for opt in --no-verify --no-veri; do
   push push "$opt" origin feat
   refused "$opt" "git: cos holds a lead's push to its pre-push hook, which $opt would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
 done
+# A later --verify undoes it, as git reads them, and so does --no-no-verify.
+for opts in "--no-verify --verify" "--no-veri --no-no-v"; do
+  read -ra o <<<"$opts"
+  push push "${o[@]}" origin feat
+  refused "$opts" "$(unready refs/heads/feat "$one")"
+done
 # No config of the caller's turns cos's hook off or replaces it: not its own -c (a -c include.path= among them),
 # --config-env, GIT_CONFIG_COUNT nor the repo's config, and not a hooks dir of its own.
 printf '[hook "cos"]\n\tenabled = false\n' >"$tmp/inc.cfg"
@@ -254,6 +260,25 @@ git -C "$tmp/scratch" commit -q --allow-empty -m scratch
 in=$tmp/scratch push push "$tmp/scratch-remote.git" main
 [[ $status -eq 0 && -n $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify refs/heads/main) ]] ||
   fail "a lead's push from another repository: exited $status: $out"
+scratch_pushed() {  # scratch_pushed <label> <branch>: the last push passed and the scratch remote has branch
+  [[ $status -eq 0 && -n $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify "refs/heads/$2") ]] ||
+    fail "$1: exited $status: $out"
+}
+# --no-verify, which skips cos's hook, and a git before 2.54, which runs none in its config, are refused only on a push
+# cos holds: one from another repository passes, while one from there into the task's worktree with -C does not.
+in=$tmp/scratch push push --no-verify "$tmp/scratch-remote.git" main:refs/heads/no-verify
+scratch_pushed "--no-verify on a push from another repository" no-verify
+in=$tmp/scratch push -C "$wt" push --no-verify origin feat
+refused "--no-verify, from another repository with -C the task's worktree" "git: cos holds a lead's push to its pre-push hook, which --no-verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
+mkdir "$tmp/oldgit"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.53.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" \
+  >"$tmp/oldgit/git"
+chmod +x "$tmp/oldgit/git"
+old_path=$root/shims:$tmp/oldgit:${lead_path#*:}
+lead_path=$old_path push push origin feat
+refused "git 2.53" "git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $tmp/oldgit/git is 2.53.0."
+in=$tmp/scratch lead_path=$old_path push push "$tmp/scratch-remote.git" main:refs/heads/old-git
+scratch_pushed "git 2.53 on a push from another repository" old-git
 notyet=$(commit notyet)
 push push origin feat
 refused "the lead's unready head after those" "$(unready refs/heads/feat "$notyet")"
@@ -284,6 +309,9 @@ push push origin feat
 pushed "a task with neither field" feat "$six"
 push push origin :r1
 pushed "a delete by a task with neither field" r1 ""
+no_verify=$(commit no-verify)
+push push --no-verify origin feat
+pushed "--no-verify by a task with neither field" feat "$no_verify"
 
 L new 123 "an all-digit task"
 L set 123 "check=make test" "worktree=$wt"
@@ -291,8 +319,7 @@ seven=$(commit seven)
 as=123 push push origin feat
 refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" verify)"
 as=nobody push push origin feat
-refused "a lead whose LEDGER_AS names no task" \
-  "cos: task nobody is not in the ledger (ledger board --all --json), so cos holds this push; there is no bypass"
+pushed "a lead whose LEDGER_AS names no task, in a ledger with tasks (a test's own)" feat "$seven"
 # A chief's push (COS_ROLE=chief) reads no ledger, and pushes and deletes as git would.
 : >"$tmp/ledger.log"
 as=chief role=chief push push origin feat
@@ -306,7 +333,7 @@ mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
 commit held-by-missing >/dev/null
 push push origin feat
 refused "a ledger with no events.jsonl" \
-  "cos: task h-lead is not in the ledger (ledger board --all --json), so cos holds this push; there is no bypass"
+  "cos: cannot read task h-lead from the ledger (ledger board --all --json: it has no tasks), so cos holds this push; there is no bypass"
 [[ $(remote feat) == "$seven" ]] || fail "a ledger with no events.jsonl let the push through"
 mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
 

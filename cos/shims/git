@@ -32,9 +32,10 @@ esac
 # pre-push hooks after it. Its -c goes right before `push`, after all of the caller's options, so it outranks any -c of
 # theirs (a -c include.path= among them) and any config file that would turn it off or replace it.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
-  # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning: git takes any
-  # unambiguous prefix of a long one (--no-verify from --no-veri). An option's operand (-o <value>, as the last of a
-  # short cluster too) and each argument after -- are no options.
+  # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning, and the last of
+  # --no-verify and --verify (--no-no-verify too): git takes any unambiguous prefix of a long one (--no-verify from
+  # --no-veri). An option's operand (-o <value>, as the last of a short cluster too) and each argument after -- are no
+  # options.
   i=0 skip= stop= dry= no_verify=
   for a in "$@"; do
     i=$((i + 1))
@@ -46,6 +47,7 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
       --dr*) dry=1 ;;
       --no-dr*) dry= ;;
       --no-veri*) no_verify=$a ;;
+      --veri*|--no-no-*) no_verify= ;;
       --pu*|--rep*|--rece*|--e*) skip=1 ;;  # --push-option, --repo, --receive-pack, --exec
       --*) ;;
       -*)
@@ -55,17 +57,37 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
   done
   # A dry run publishes nothing: git runs it with the repo's own hooks, as it runs anyone's.
   [ -z "$dry" ] || exec "$bin" "$@"
-  if [ -n "$no_verify" ]; then
-    echo "git: cos holds a lead's push to its pre-push hook, which $no_verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
+  hook=${0%/*}/../bin/prepush.py
+  # git runs a hook defined in its config from 2.54 on (its release notes); an older git would push without cos's.
+  v=$("$bin" version 2>/dev/null) v=${v#git version }
+  major=${v%%.*} minor=${v#*.} minor=${minor%%[!0-9]*} why=
+  case $major/$minor in *[!0-9/]*|/*|*/) major=0 ;; esac
+  [ "$major" -gt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -ge 54 ]; } ||
+    why="git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $bin is ${v:-a git that does not say its version}."
+  [ -n "$why" ] || [ -z "$no_verify" ] ||
+    why="git: cos holds a lead's push to its pre-push hook, which $no_verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
+  # Only a push cos holds is refused: prepush.py reads its task, and its repository with the caller's options before
+  # push.
+  exempt() {
+    i=0
+    for a in "$@"; do
+      shift
+      i=$((i + 1))
+      [ "$i" -ge "$n" ] || set -- "$@" "$a"
+    done
+    "$hook" --exempt "$@"
+  }
+  if [ -n "$why" ] && ! exempt "$@"; then
+    echo "$why" >&2
     exit 1
   fi
   # git runs the command with the shell: the path goes in single quotes.
-  hook=$(printf %s "${0%/*}/../bin/prepush.py" | sed "s/'/'\\\\''/g")
+  q=$(printf %s "$hook" | sed "s/'/'\\\\''/g")
   i=0
   for a in "$@"; do
     shift
     i=$((i + 1))
-    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos.command='$hook'" -c hook.cos.event=pre-push -c hook.cos.enabled=true
+    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos.command='$q'" -c hook.cos.event=pre-push -c hook.cos.enabled=true
     set -- "$@" "$a"
   done
 fi
