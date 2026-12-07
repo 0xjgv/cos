@@ -31,7 +31,7 @@ git's pre-push hooks turned off by config (`hook.pre-push.enabled=false`);
 a git before 2.31;
 and a task whose every applicable receipt sits at the zero SHA, which neither `cos verify` nor the brief check writes, and which is then not held at all.
 `cos queue` refuses an unchecked head anyway.
-A push with `push.recurseSubmodules=only` in config and no `--recurse-submodules` on the command line is held as a push of the repository's commits; `--recurse-submodules=only` pushes it.
+A push with `push.recurseSubmodules=only` in git's effective config passes as a submodule-only push, so one whose command line overrides it passes unheld too.
 An all-digit task ID gets no `cos verify` record or `cos evidence`, which read it with `ledger show`, so its pushes stay held.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.

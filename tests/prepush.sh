@@ -148,6 +148,12 @@ for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-su
   push push "${o[@]}" origin feat
   refused "git push $opts" "$(unready refs/heads/feat "$one")"
 done
+# So does push.recurseSubmodules=only in config: the hook reads git's effective setting (a command-line flag that
+# overrides it is not seen, and such a push passes).
+git -C "$wt" config push.recurseSubmodules only
+push push origin feat
+[[ $status -eq 0 && -z $(remote feat) ]] || fail "push.recurseSubmodules=only of an unready head: exited $status: $out"
+git -C "$wt" config --unset push.recurseSubmodules
 # The task's worktree gone, or never named, cos cannot identify a push from its repo as the lead's, so it passes (cos
 # queue stalls the PR).
 L set h-lead "worktree=$tmp/gone"

@@ -120,6 +120,14 @@ def refuse(lines):
     return 1
 
 
+def submodules_only():
+    """Whether git's effective push.recurseSubmodules is `only`, which publishes no commit of this repository. A
+    command-line --recurse-submodules that overrides it is not seen here, so such a push passes unheld."""
+    done = subprocess.run(["git", "config", "--get", "push.recurseSubmodules"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return done.stdout.strip() == "only"
+
+
 def main():
     lead = os.environ.get("LEDGER_AS", "")
     if sys.argv[1:2] == ["--exempt"]:
@@ -130,7 +138,7 @@ def main():
     if not data:
         return 0
     fields = task(lead)
-    found = [] if exempt(fields, []) else refused(fields, data)
+    found = [] if exempt(fields, []) or submodules_only() else refused(fields, data)
     return refuse(found) if found else 0
 
 

@@ -1582,6 +1582,7 @@ A dry run (`--dry-run`, or `-n` alone or in a short cluster such as `-nv`, unles
 and a push with `--recurse-submodules=only` (its value in the next argument too, unless a later `--recurse-submodules` or `--no-recurse-submodules` undoes it) publishes no commit of this repository,
 so the shim leaves either to the repo's own hooks,
 as git would run them.
+`prepush.py` passes a push whose effective `push.recurseSubmodules` config is `only` too, so one whose command line overrides that setting passes unheld.
 Git runs `prepush.py` with each ref the push sends, as git resolved it: each branch of a matching push (`git push origin :`, `push.default=matching`) too, and a tag as the commit it points at, read with no replace ref, as git sends it.
 It holds only a push it identifies as the lead's: `prepush.py` reads `$LEDGER_AS`'s task within 30 s from `ledger board --all --json`,
 which names an all-digit task too,
@@ -1621,8 +1622,7 @@ a git before 2.31, with which `prepush.py` cannot read a common git directory as
 a task whose every applicable receipt sits at the zero SHA (a passing `cos verify` record and, with a brief, a clean brief check), which neither `cos verify` nor the brief check writes, so it is not held at all;
 and a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts.
 `cos queue` refuses an unchecked head anyway, holding a ready PR to the same check.
-Two pushes are held that should not be: one with `push.recurseSubmodules=only` set in config and no `--recurse-submodules` on the command line, read as a push of this repository's commits though it publishes none (pass `--recurse-submodules=only` to push the submodules alone);
-and any push of an all-digit task, which no check can make ready: it gets no `cos verify` record or `cos evidence`, since they read it with `ledger show`, where digits name an inbox item (`cos start` reads its task so too).
+One push is held that should not be: any push of an all-digit task, which no check can make ready: it gets no `cos verify` record or `cos evidence`, since they read it with `ledger show`, where digits name an inbox item (`cos start` reads its task so too).
 
 Leads keep ownership of their PRs when follow-up requests arrive.
 Their brief names the starting revision, review scope and verified test runner.
