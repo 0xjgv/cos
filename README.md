@@ -1608,6 +1608,8 @@ A source git cannot resolve (`src refspec ... does not match any`) fails in git 
 Input from git that `prepush.py` cannot read as its records is refused, naming the plain form, `git push origin HEAD:refs/heads/<branch>`.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on for `gh pr create` (`gh pr new`) alone, read after any `-R`/`--repo <repo>`, so that push is held too;
 every other gh command, an extension among them, runs with `cos/shims` off its `PATH`, as before the hold.
+Each shim works in a subshell and runs the commands it prints, so it sets no variable but `PATH` (and `COS_GH_BIN` for `cos-gh`), and `cos-gh` sets none but `GH_TOKEN` and `COS_GH`.
+A caller's exported variable reaches git, its hooks, gh and gh's extensions as the caller set it, whatever its name.
 Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias, a gh alias of `gh pr create` and `git send-pack` push unchecked, and so does a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts;
 `gh pr create` with `--head`, or on a branch already on the remote, pushes nothing and opens the PR at a tip that only a held push, or one of those, put there;
 git's pre-push event turned off by config (`hook.pre-push.enabled=false`, which git 2.56.1 honours and 2.54.0 does not) lets a push through unchecked;

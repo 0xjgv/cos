@@ -17,6 +17,8 @@ A dry run publishes nothing, and `--recurse-submodules=only` no commit of the re
 Git runs the repo's own configured pre-push hooks before cos's, and the file-backed one last, for a push cos refuses too.
 On a push cos holds, the shim refuses `--no-verify` and a git before 2.54; there is no bypass.
 The gh shim keeps `cos/shims` on gh's PATH for `gh pr create` (`gh pr new`) alone, so its own push is held too, and every other gh command runs as before.
+The git and gh shims set no variable but `PATH` (and `COS_GH_BIN` for `cos-gh`), and `cos-gh` none but `GH_TOKEN` and `COS_GH`, so a caller's exported variable reaches git, its hooks, gh and gh's extensions as the caller set it;
+before, one named like a shim's own (`n`, `bin`, `cmd`, `url`) reached them with the shim's value.
 `cos queue`'s gate stays, for a push the hold misses: git by absolute path, a git alias, or a gh alias of `gh pr create`;
 `gh pr create` with `--head`, or on a branch already on the remote, which pushes nothing and opens the PR at a tip that only a held push, or one the hold missed, put there;
 git's pre-push hooks turned off by config (`hook.pre-push.enabled=false`);

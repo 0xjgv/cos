@@ -67,6 +67,18 @@ printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || {
 chmod +x "$tmp/fake-gh/gh"
 [[ $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z) == tok=owner-tok ]] ||
   fail "lead gh: a fake gh ahead of the shim: $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z)"
+# A caller's exported variable reaches gh's extension through cos-gh as the caller set it: each name the gh shim and
+# cos-gh assign (read from their source) carries a value of the caller's.
+names=$(sed '/^ *#/d' "$root/shims/gh" "$root/shims/gh-plan.sh" "$root/shims/next-path.sh" "$root/bin/cos-gh" |
+  grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' | sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
+[[ $names == *token* ]] || fail "lead gh: no variable read from the gh shim and cos-gh: $names"
+vars=()
+for v in $names; do vars+=("$v=the caller's $v"); done
+out=$(cd "$wt" && env "${vars[@]}" PATH="$lead_path" gh -R o/z env 2>&1)
+grep -qx GH_TOKEN=owner-tok <<<"$out" || fail "lead gh -R o/z env: not run as the owner: $out"
+for kv in "${vars[@]}"; do
+  grep -qxF -- "$kv" <<<"$out" || fail "lead gh: the extension got $(grep "^${kv%%=*}=" <<<"$out" || echo "no ${kv%%=*}"), not $kv"
+done
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 

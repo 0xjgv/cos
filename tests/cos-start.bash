@@ -196,6 +196,7 @@ SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
 [ $# -eq 0 ] && { echo "gh help"; exit; }
+case " $* " in *" env ") exec env ;; esac  # the environment it got, before it sets a variable
 for a; do :; done
 [ "$a" = tok ] && { echo "tok=${GH_TOKEN:-}"; exit; }
 if [ "$1 $2" = "auth token" ]; then
