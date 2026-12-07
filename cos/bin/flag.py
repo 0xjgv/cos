@@ -40,12 +40,15 @@ def chief_cwd(ledger):
 
 
 def repo_ledgers(directory):
-    """Each ledger whose chief.json cwd shares directory's main checkout; None when directory is no folder git reads.
-    `cos handoff` reads a repo's ledger with it."""
+    """Each ledger whose chief.json cwd shares directory's main checkout, events.jsonl or not: `cos chief` registers its
+    chief before the ledger's first write. None when directory is no folder git reads. `cos handoff` reads a repo's
+    ledger with it."""
     main = effects.main_checkout(directory) if os.path.isdir(directory) else None
     if not main:
         return None
-    return [d for d in effects.ledgers()[1] if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
+    root = effects.state_root()
+    dirs = sorted(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json"))
+    return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
 
 
 def several(target, found):

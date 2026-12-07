@@ -57,17 +57,28 @@ wheel_version=${wheel#cos-}
 wheel_version=${wheel_version%-py3-none-any.whl}
 
 bin_dir=$(uv tool dir --bin)
-# Link each skill the installed package ships (cos/skills/<name>/SKILL.md) where Claude Code sessions and leads
-# read skills. A link into a cos install (this one or an older one) or a dangling one is renewed; the
-# user's own directory or link is left alone. A failure warns: the install and its service refresh go on.
+# Each Claude Code config cos launches from, once: this shell's, ~/.claude, the leads' and each account
+# (~/.claude-<name> holding .claude.json, as cos/bin/actions.py accounts() lists them).
+claude_configs() {
+    for config in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$HOME/.claude" ${COS_LEAD_CONFIG:+"$COS_LEAD_CONFIG"}; do
+        printf '%s\n' "${config%/}"
+    done
+    for config in "$HOME"/.claude-*; do
+        case ${config#"$HOME/.claude-"} in ''|[!A-Za-z0-9]*|*[!A-Za-z0-9_-]*) continue ;; esac
+        if [ -f "$config/.claude.json" ]; then printf '%s\n' "$config"; fi
+    done
+}
+# Link each skill the installed package ships (cos/skills/<name>/SKILL.md) into each of those configs.
+# A link into a cos install (this one or an older one) or a dangling one is renewed; the user's own
+# directory or link is left alone. A failure warns: the install and its service refresh go on.
 link_skill() {
     skills=$("$(uv tool dir)/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills"))') ||
         { echo "cos install: cannot find the installed cos package: its skills are not linked" >&2; return 0; }
-    for skill in "$skills"/*/; do
-        [ -f "${skill}SKILL.md" ] || continue
-        skill=${skill%/}
-        name=${skill##*/}
-        for config in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" ${COS_LEAD_CONFIG:+"$COS_LEAD_CONFIG"}; do
+    claude_configs | awk '!seen[$0]++' | while IFS= read -r config; do
+        for skill in "$skills"/*/; do
+            [ -f "${skill}SKILL.md" ] || continue
+            skill=${skill%/}
+            name=${skill##*/}
             link=$config/skills/$name
             if [ -L "$link" ] && [ -e "$link" ]; then
                 case $(readlink "$link") in */site-packages/cos/skills/"$name") ;; *) continue ;; esac

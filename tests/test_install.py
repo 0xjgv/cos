@@ -42,6 +42,11 @@ class InstallTests(unittest.TestCase):
         commit = subprocess.run(["git", "-C", str(ROOT), "describe", "--always", "--dirty", "--exclude", "*"],
                                 capture_output=True, text=True, check=True).stdout.strip()
         cls.cos_shows = f"{cls.cos_version} ({commit})"
+        # The install links skills into ~/.claude and each ~/.claude-<account>, so HOME is a temp dir; uv keeps
+        # the machine's cache and Pythons.
+        cls.uv_dirs = {name: subprocess.run(["uv", *argv], capture_output=True, text=True, check=True).stdout.strip()
+                       for name, argv in (("UV_CACHE_DIR", ["cache", "dir"]),
+                                          ("UV_PYTHON_INSTALL_DIR", ["python", "dir"]))}
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -51,7 +56,12 @@ class InstallTests(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items() if k not in skip}
         self.env.update(COS_DOWNLOAD_BASE=str(self.dist), COS_HOME=str(self.tmp / "home"), COS_BIN_DIR=str(self.bin),
                         UV_TOOL_DIR=str(self.tmp / "tools"), UV_TOOL_BIN_DIR=str(self.bin),
-                        CLAUDE_CONFIG_DIR=str(self.tmp / "claude"))
+                        CLAUDE_CONFIG_DIR=str(self.tmp / "claude"), HOME=str(self.tmp / "user"), **self.uv_dirs)
+        # The refresh reads the machine's own launchd jobs, which run another cos, under HOME.
+        (self.tmp / "user/Library").mkdir(parents=True)
+        agents = Path.home() / "Library/LaunchAgents"
+        if agents.is_dir():
+            (self.tmp / "user/Library/LaunchAgents").symlink_to(agents)
         self.env.pop("COS_LEAD_CONFIG", None)
         for flag, want in (([], "tools"), (["--bin"], "bin")):
             got = self.uv("dir", *flag).stdout.strip()
@@ -158,6 +168,30 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(os.readlink(leads / "skills/teammates"), ours)
         self.assertIn(f"cos install: could not link the teammates skill at {blocked}/skills/teammates", r.stderr)
         self.assertEqual(self.version("ledger"), self.cos_version)
+
+    def test_links_into_every_claude_config_cos_launches_from_once(self):
+        home = self.tmp / "user"
+        # An account is a ~/.claude-<name> holding .claude.json; a copy (.bak) or a folder with none is not.
+        for name, account in (("work", True), ("Ops_2", True), ("work.bak", True), ("plain", False)):
+            (home / f".claude-{name}").mkdir()
+            if account:
+                (home / f".claude-{name}/.claude.json").write_text("{}")
+        leads = self.tmp / "leads"
+        self.env["COS_LEAD_CONFIG"] = str(leads)
+        self.install()
+        pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        for config in (self.tmp / "claude", home / ".claude", leads, home / ".claude-work", home / ".claude-Ops_2"):
+            self.assertEqual(os.readlink(config / "skills/handoff"), str(pkg / "skills/handoff"), config)
+        for name in ("work.bak", "plain"):
+            self.assertFalse(os.path.lexists(home / f".claude-{name}/skills"), name)
+        # One config named twice, a trailing slash included, is linked once: one warning for an unwritable one.
+        blocked = self.tmp / "blocked"
+        blocked.write_text("")
+        self.env.update(CLAUDE_CONFIG_DIR=f"{blocked}/", COS_LEAD_CONFIG=str(blocked))
+        (self.bin / "ledger").unlink()
+        r = subprocess.run(["sh", str(self.dist / "install.sh")], env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stderr.count(f"could not link the handoff skill at {blocked}/skills/handoff"), 1, r.stderr)
 
     def test_an_up_to_date_run_links_a_second_skill_of_the_package(self):
         self.private_repo()  # a release URL, so the second run finds cos up to date and installs nothing

@@ -710,14 +710,20 @@ HELP = (
             "from a session outside any lead (a thread), once your human asked for the hand-off: the command cannot "
             "tell whether they did, so the handoff skill carries that rule",
             "the ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), "
-            "as `cos flag` resolves a directory, whatever LEDGER_DIR says",
+            "as `cos flag` resolves a directory, whatever LEDGER_DIR says, one whose chief `cos chief` registered "
+            "before its first write included",
             "`--where <name>` prints where to write first, `<ledger>/briefs/<name>.md` and "
-            "`<ledger>/briefs/evidence/<name>/`, then spec.py's template of a brief, and writes nothing",
-            "refused before any write: --repo that is no git repo, a repo several ledgers share, a brief or evidence "
-            "path that is missing, holds a newline or, made real, lies outside `<ledger>/briefs/`, no evidence "
-            "(default: `<ledger>/briefs/evidence/<brief stem>/` when it exists), and a brief out of spec.py's shape, "
-            "with spec.py's lines and template",
-            "runs `cos overlap`'s lookup on the brief's `files:` line and prints each hit as `overlap: <line>`; a hit "
+            "`<ledger>/briefs/evidence/<name>/`, then spec.py's template of a brief, and writes nothing; it refuses a "
+            "name whose brief exists, so no thread writes over another's, and an evidence folder that, made real, lies "
+            "outside `<ledger>/briefs/` (a link to a scratchpad)",
+            "refused before any write: --repo that is no git repo or whose main checkout git cannot read, a repo "
+            "several ledgers share, a brief or evidence path that is missing, holds a newline or no UTF-8 or, made "
+            "real, lies outside `<ledger>/briefs/`, a brief in a subfolder of it or not named `*.md` (its stem keys "
+            "the request), evidence with no folder, where the chief and you write answers (default: "
+            "`<ledger>/briefs/evidence/<brief stem>/` when it exists), and a brief out of spec.py's shape, with "
+            "spec.py's lines and template",
+            "runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this "
+            "brief included, and prints each hit as `overlap: <line>`; a hit "
             "never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request",
             "files `ledger request --as handoff --key handoff:<brief stem>` naming the brief, its evidence, you (as "
             "`cos flag` names a sender) and the overlap lines; a second run finds that request and rings no one",

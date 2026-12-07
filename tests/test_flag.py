@@ -161,6 +161,13 @@ class FlagTests(unittest.TestCase):
         self.assertEqual(len(self.items(self.cos_x)), len(targets))
         self.assertEqual(self.items(self.me), [])
 
+    def test_a_repo_whose_chief_is_registered_before_its_ledgers_first_write_gets_the_item(self):
+        # `cos chief` writes chief.json; events.jsonl comes with the ledger's first write.
+        (self.cos_x / "events.jsonl").unlink()
+        got = self.flag(str(self.x), "x breaks")
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual([i["status"] for i in self.items(self.cos_x)], ["open"])
+
     def test_a_directory_on_disk_comes_before_a_ledger_it_shares_a_name_with(self):
         named_x = self.ledger("x", self.src)
         self.assertIn("filed #1 in cos-x;", self.flag("x", "x breaks", cwd=self.tmp).stdout)

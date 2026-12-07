@@ -4,19 +4,23 @@ wrote to its repo's chief, as one request on the repo's ledger, and rings that c
 cos handoff --where <name> [--repo <dir>] prints where to write that brief and its evidence first.
 
 The ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), as `cos flag`
-resolves a directory, whatever LEDGER_DIR says. --where prints `brief: <ledger>/briefs/<name>.md`,
-`evidence: <ledger>/briefs/evidence/<name>/` and spec.py's template, and writes nothing; <name> is a plain file name.
+resolves a directory, whatever LEDGER_DIR says, events.jsonl or not (cos chief registers before the first write).
+--where prints `brief: <ledger>/briefs/<name>.md`, `evidence: <ledger>/briefs/evidence/<name>/` and spec.py's template,
+and writes nothing; <name> is a plain file name. It refuses (exit 2) a name whose brief exists, so no thread writes
+over another's, and an evidence folder that, made real, lies outside <ledger>/briefs/ (a link to a scratchpad).
 
 Refused before any write (exit 2): --repo that is no git repo, or whose main checkout git cannot read; a repo several
 ledgers share; a brief or evidence path that is missing, holds a newline or no UTF-8 or, made real, lies outside
-<ledger>/briefs/; a brief not directly in <ledger>/briefs/, since its stem keys the request; no evidence (default:
+<ledger>/briefs/; a brief not directly in <ledger>/briefs/ or not named *.md, since its stem keys the request; no
+evidence folder, where the chief and the thread write answers, among the --evidence paths (default:
 <ledger>/briefs/evidence/<brief stem>/ when it exists); a brief out of spec.py's shape, with spec.py's own lines and
 template. A repo with no ledger here exits 3 with one line on stdout, so the thread builds the change itself.
-Then it runs cos overlap's lookup (overlap.overlaps()) on the brief's `files:` line, leaving out the open task whose
-brief is this one, and prints each line as `overlap: <line>`. A hit never refuses: the chief answers it at cos start.
+Then it runs cos overlap's lookup (overlap.overlaps()) on the brief's `files:` line, every open task included, and
+prints each line as `overlap: <line>`. A hit never refuses: the chief answers it at cos start.
 A lookup that fails, or leaves work out, warns on stderr and goes into the request as `overlap: lookup failed: <why>`.
 
-The request (ledger request --as handoff), each path made real, absolute and shell-quoted, the sender named as cos flag names one:
+The request (ledger request --as handoff, its text on stdin), each path made real, absolute and shell-quoted, a git
+path in bytes that are no UTF-8 as a backslash escape, the sender named as cos flag names one:
   HANDOFF <stem> from <who> (<conversation>) in <repo> @ <branch> <sha7>: start a lead from the brief <path>
   evidence: <path> ...
   overlap: <line>, one per hit, else overlap: none
@@ -34,6 +38,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from pathlib import Path
 
@@ -46,6 +51,7 @@ USAGE = """usage: cos handoff <brief> [--repo <dir>] [--evidence <path>]...
        cos handoff --where <name> [--repo <dir>]"""
 # The characters a ledger key may hold (cos/ledger/cli.py KEY), and the longest stem kept whole in one.
 KEY_CHARS, STEM_MAX = re.compile(r"[A-Za-z0-9._:/@#+=-]+"), 112
+LEDGER_S = 30  # how long `ledger request` may take, its wait for the ledger's lock included
 
 
 def refuse(*lines):
@@ -60,17 +66,14 @@ def request_key(stem):
     return "handoff:" + hashlib.sha256(stem.encode(errors="surrogateescape")).hexdigest()[:16]
 
 
-def overlap_lines(ledger, repo, brief, text):
+def overlap_lines(ledger, repo, text):
     """(each hit line, each reason the lookup failed or left work out) of the brief's files against the ledger's open
-    work, the open task whose brief this is left out, as `cos overlap --brief` reads it."""
+    work, as `cos overlap <path>...` reads it: a thread is no task, so no task is left out."""
     board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
     if board is None:
         return [], [f"the board of {ledger} cannot be read"]
-    mine = overlap.first_brief(brief)
-    skip = next((t["id"] for t in board["tasks"] if t.get("state") not in overlap.ENDED
-                 and (t.get("fields") or {}).get("brief") and overlap.first_brief(t["fields"]["brief"]) == mine), None)
     try:
-        hits, unread = overlap.overlaps(board, repo, spec.files(text)[0], skip)
+        hits, unread = overlap.overlaps(board, repo, spec.files(text)[0])
     except overlap.GitError as e:
         return [], [str(e)]
     return [overlap.line(h) for h in hits], unread
@@ -115,29 +118,37 @@ def main(argv):
         return refuse(flag.several(repo, found))
     ledger = found[0]
     name, briefs = Path(ledger).name, f"{ledger}/briefs"
+    home = os.path.realpath(briefs) + os.sep
     if a.where is not None:
-        print(f"brief: {briefs}/{a.where}.md", f"evidence: {briefs}/evidence/{a.where}/", spec.TEMPLATE, sep="\n")
+        taken, folder = f"{briefs}/{a.where}.md", f"{briefs}/evidence/{a.where}"
+        if os.path.lexists(taken):
+            return refuse(f"{taken} exists: pick another name, or send it with `cos handoff {shlex.quote(taken)}`")
+        if os.path.lexists(folder) and not os.path.realpath(folder).startswith(home):
+            return refuse(f"{os.path.realpath(folder)} lies outside {briefs}/: make {folder}/ a folder, not a link")
+        print(f"brief: {taken}", f"evidence: {folder}/", spec.TEMPLATE, sep="\n")
         return 0
 
     brief = os.path.realpath(a.brief)
     stem = Path(brief).stem
     default = f"{briefs}/evidence/{stem}"
-    evidence = a.evidence or ([default] if os.path.isdir(default) else [])
-    home = os.path.realpath(briefs) + os.sep
-    bad = [] if os.path.isfile(a.brief) else [f"no brief file at {a.brief}"]
+    evidence = [os.path.realpath(e) for e in a.evidence or ([default] if os.path.isdir(default) else [])]
+    bad = [] if os.path.isfile(brief) else [f"no brief file at {a.brief}"]
     bad += [f"no such evidence: {e}" for e in a.evidence if not os.path.exists(e)]
-    bad += [f"{os.path.realpath(path)} lies outside {briefs}/" for path in [a.brief, *evidence]
-            if os.path.exists(path) and not os.path.realpath(path).startswith(home)]
-    # The key and the default evidence come from the stem, so two briefs in two subfolders would share them.
-    if os.path.isfile(a.brief) and os.path.dirname(brief) != os.path.realpath(briefs):
+    bad += [f"{path} lies outside {briefs}/" for path in [brief, *evidence]
+            if os.path.exists(path) and not path.startswith(home)]
+    # The key and the default evidence come from the stem, so two briefs in two subfolders, or api.md and api.txt,
+    # would share them.
+    if os.path.isfile(brief) and os.path.dirname(brief) + os.sep != home:
         bad.append(f"{brief} is not directly in {briefs}/")
-    if not evidence:
-        bad.append(f"no evidence: save the run that shows the gap in {default}/, or name each path under {briefs}/ "
-                   f"with --evidence")
-    if any("\n" in os.path.realpath(path) for path in [a.brief, *evidence]):
+    if Path(brief).suffix != ".md":
+        bad.append(f"{brief} is not a .md file")
+    if not any(os.path.isdir(e) for e in evidence):
+        bad.append(f"no evidence folder: save the run that shows the gap, and later answers, in {default}/, or name a "
+                   f"folder under {briefs}/ with --evidence")
+    if any("\n" in path for path in [brief, *evidence]):
         bad.append("a path may not hold a newline")
     try:
-        "".join(os.path.realpath(path) for path in [a.brief, *evidence]).encode()
+        "".join([brief, *evidence]).encode()
     except UnicodeEncodeError:
         bad.append("a path must be UTF-8")
     if bad:
@@ -147,10 +158,12 @@ def main(argv):
             text = f.read()
     except OSError as e:
         return refuse(f"cannot read {a.brief}: {e.strerror}")
-    if spec.main(["spec.py", a.brief]):
+    problems = spec.problems(text)
+    if problems:
+        print(*[f"{a.brief}: {problem}" for problem in problems], spec.TEMPLATE, sep="\n", file=sys.stderr)
         return 2
 
-    lines, failed = overlap_lines(ledger, repo, brief, text)
+    lines, failed = overlap_lines(ledger, repo, text)
     for why in failed:
         print(f"cos handoff: overlap lookup failed: {why}", file=sys.stderr)
     # A path git printed in bytes that are no UTF-8 prints as those bytes.
@@ -160,15 +173,22 @@ def main(argv):
     _, head = flag.sender()
     noted = [f"overlap: {line}" for line in lines] + [f"overlap: lookup failed: {why}" for why in failed]
     request = "\n".join([f"HANDOFF {stem} {head}: start a lead from the brief {shlex.quote(brief)}",
-                         f"evidence: {' '.join(shlex.quote(os.path.realpath(e)) for e in evidence)}",
+                         f"evidence: {' '.join(shlex.quote(e) for e in evidence)}",
                          *(noted or ["overlap: none"])])
     key = request_key(stem)
-    ok, out, err = effects.run("ledger", "request", "--as", "handoff", "--json", "--key", key, "--", request,
-                               env=dict(os.environ, LEDGER_DIR=ledger))
-    if not ok:
-        print(f"cos handoff: ledger request in {name} failed: {err.strip()}", file=sys.stderr)
+    try:
+        # On stdin: the overlap lines can pass the argv limit (Linux's 128 KiB per argument). A path git printed in
+        # bytes that are no UTF-8 goes in as a \udcXX escape.
+        done = subprocess.run(["ledger", "request", "--as", "handoff", "--json", "--key", key, "--", "-"],
+                              input=request, capture_output=True, encoding="utf-8", errors="backslashreplace",
+                              env=dict(os.environ, LEDGER_DIR=ledger), timeout=LEDGER_S)
+        refused = done.stderr if done.returncode else None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        refused = str(e)
+    if refused is not None:
+        print(f"cos handoff: ledger request in {name} failed: {refused.strip()}", file=sys.stderr)
         return 1
-    req = json.loads(out)
+    req = json.loads(done.stdout)
     if req.get("existing"):
         status = ended(ledger, req["task"])
         print(f"{req['task']} already filed in {name} (key {key}) and {status}; not filed or rung again: a brief for "

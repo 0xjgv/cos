@@ -95,8 +95,8 @@ class HandoffTests(unittest.TestCase):
 
     def handoff(self, *args, cwd=None, env=None):
         code = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos import cli; sys.exit(cli.main({['handoff', *args]!r}))"
-        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=cwd or self.thread,
-                              env=env or self.env)
+        return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, errors="surrogateescape",
+                              cwd=cwd or self.thread, env=env or self.env)
 
     def ledger_run(self, *args, ledger=None):
         return subprocess.run(["ledger", *args], check=True, capture_output=True, text=True,
@@ -133,13 +133,23 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(self.sends(), [f"me/cos-x-2@m HANDOFF req-1 in cos-x: start a lead from the brief {shlex.quote(str(brief))}. "
                                         f"Read it with `ledger show req-1`."])
 
+    def test_a_chief_registered_before_its_ledgers_first_write_takes_the_handoff(self):
+        # `cos chief` writes chief.json; events.jsonl comes with the ledger's first write.
+        (self.cos_x / "events.jsonl").unlink()
+        self.assertEqual(self.handoff("--where", "probe").returncode, 0)
+        got = self.handoff(str(self.brief()))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertEqual(got.stdout, "filed req-1 in cos-x; no live chief reached, so it waits on cos-x's board for "
+                                     "its chief's next start\n")
+        self.assertEqual([r["fields"]["key"] for r in self.requests()], ["handoff:probe"])
+
     def test_a_second_run_finds_the_request_and_rings_no_one(self):
         self.chief(self.cos_x)
         brief = self.brief()
         self.assertEqual(self.handoff(str(brief)).returncode, 0)
         # Another evidence path, from the repo's main checkout: the brief's name keys the request.
-        (self.briefs / "more.log").write_text("more\n")
-        again = self.handoff(str(brief), "--evidence", str(self.briefs / "more.log"), cwd=self.x)
+        (self.briefs / "more").mkdir()
+        again = self.handoff(str(brief), "--evidence", str(self.briefs / "more"), cwd=self.x)
         self.assertEqual((again.returncode, again.stderr), (0, ""))
         self.assertEqual(again.stdout, "req-1 already open in cos-x (key handoff:probe); not rung again\n")
         self.assertEqual((len(self.requests()), len(self.sends())), (1, 1))
@@ -218,19 +228,29 @@ class HandoffTests(unittest.TestCase):
         scratch.mkdir()
         (self.briefs / "linked").symlink_to(scratch)
         bare = self.brief("bare", evidence=False)
+        (self.briefs / "more.log").write_text("more\n")
         nested = self.briefs / "tell" / "probe.md"
         nested.parent.mkdir()
         nested.write_text(BRIEF)
+        # Its stem keys the request, so api.txt would take the key of api.md.
+        text = self.briefs / "api.txt"
+        text.write_text(BRIEF)
+        (self.briefs / "evidence" / "api").mkdir()
+        no_folder = (f"no evidence folder: save the run that shows the gap, and later answers, in "
+                     f"{briefs}/evidence/bare/, or name a folder under {briefs}/ with --evidence")
         before = self.events()
         for args, why in (
                 ((str(loose),), f"{loose} lies outside {briefs}/"),
                 # Its stem keys the request, so a brief in a subfolder could take another's.
-                ((str(nested), "--evidence", str(brief)), f"{nested} is not directly in {briefs}/"),
+                ((str(nested), "--evidence", str(self.briefs / "evidence" / "probe")),
+                 f"{nested} is not directly in {briefs}/"),
+                ((str(text),), f"{text} is not a .md file"),
                 ((str(brief), "--evidence", str(scratch)), f"{scratch} lies outside {briefs}/"),
                 # A link under briefs/ to a scratchpad is the scratchpad, which is cleared.
                 ((str(brief), "--evidence", str(self.briefs / "linked")), f"{scratch} lies outside {briefs}/"),
-                ((str(bare),), f"no evidence: save the run that shows the gap in {briefs}/evidence/bare/, or name "
-                               f"each path under {briefs}/ with --evidence"),
+                ((str(bare),), no_folder),
+                # The chief and the thread write answers into a folder, so a file alone is not enough.
+                ((str(bare), "--evidence", str(self.briefs / "more.log")), no_folder),
                 ((str(self.briefs / "gone.md"),), f"no brief file at {self.briefs / 'gone.md'}"),
                 ((str(brief), "--evidence", str(self.briefs / "gone.log")), f"no such evidence: {self.briefs / 'gone.log'}")):
             with self.subTest(args=args):
@@ -255,12 +275,30 @@ class HandoffTests(unittest.TestCase):
                 self.assertIn("cos handoff", got.stderr)
         self.assertEqual(self.events(), {"cos-x": "", "cos-me": ""})
 
+    def test_where_refuses_a_taken_name_and_an_evidence_folder_outside_briefs(self):
+        brief, scratch = self.brief(), self.tmp / "scratchpad"
+        scratch.mkdir()
+        (self.briefs / "evidence" / "linked").symlink_to(scratch)
+        # Another thread's brief keeps its name; a link to a scratchpad would lose the evidence when it is cleared.
+        for name, why in (("probe", f"{brief} exists: pick another name, or send it with "
+                                    f"`cos handoff {shlex.quote(str(brief))}`"),
+                          ("linked", f"{scratch} lies outside {self.briefs}/: make {self.briefs}/evidence/linked/ a "
+                                     f"folder, not a link")):
+            with self.subTest(name=name):
+                got = self.handoff("--where", name)
+                self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: {why}\n"))
+        self.assertEqual(brief.read_text(), BRIEF)
+        # A name whose evidence is saved and whose brief is not yet written still prints.
+        (self.briefs / "evidence" / "early").mkdir()
+        got = self.handoff("--where", "early")
+        self.assertEqual((got.returncode, got.stdout.splitlines()[0]), (0, f"brief: {self.briefs}/early.md"))
+
     def test_an_open_task_sharing_a_path_prints_its_line_and_lands_in_the_request(self):
         brief = self.brief()
         other = self.tmp / "brief other.md"
         other.write_text(BRIEF.replace("files: src/a.py docs/", "files: src/a.py"))
         for task, fields in (("other", [f"brief={other}"]),
-                             # The open task started from this very brief is left out.
+                             # A thread is no task, so the open task started from this very brief counts too.
                              ("same", [f"brief={brief}"]),
                              ("ended", [f"brief={other}", "state=active", "state=done"])):
             self.ledger_run("new", "--lead", task, "--", task, f"Task {task}")
@@ -270,9 +308,44 @@ class HandoffTests(unittest.TestCase):
         got = self.handoff(str(brief))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
         [req] = self.requests()
-        self.assertEqual(got.stdout, f"overlap: other: src/a.py (declared)\nfiled {req['id']} in cos-x; no live chief "
-                                     f"reached, so it waits on cos-x's board for its chief's next start\n")
-        self.assertTrue(req["fields"]["text"].endswith("\noverlap: other: src/a.py (declared)"), req["fields"]["text"])
+        hits = "overlap: other: src/a.py (declared)\noverlap: same: docs (declared), src/a.py (declared)"
+        self.assertEqual(got.stdout, f"{hits}\nfiled {req['id']} in cos-x; no live chief reached, so it waits on "
+                                     f"cos-x's board for its chief's next start\n")
+        self.assertTrue(req["fields"]["text"].endswith(f"\n{hits}"), req["fields"]["text"])
+
+    def test_a_request_past_the_argv_limit_is_filed(self):
+        # 120 paths of 10,000 characters: one overlap line of 1.2 MB, past macOS's 1 MiB for all of argv and Linux's
+        # 128 KiB for one argument.
+        paths = " ".join(f"src/{i:03d}/{'x' * 10_000}" for i in range(120))
+        brief = self.brief(text=BRIEF.replace("files: src/a.py docs/", f"files: {paths}"))
+        other = self.tmp / "other.md"
+        other.write_text(brief.read_text())
+        self.ledger_run("new", "--lead", "other", "--", "other", "Task other")
+        self.ledger_run("set", "other", f"repo={self.x}", "branch=feat/other", f"brief={other}", "state=active")
+        got = self.handoff(str(brief))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        [req] = self.requests()
+        self.assertGreater(len(req["fields"]["text"]), 1 << 20)
+        self.assertTrue(req["fields"]["text"].endswith(" (declared)"), req["fields"]["text"][-100:])
+
+    def test_an_overlap_path_in_bytes_no_utf8_reads_prints_as_those_bytes_and_lands_escaped(self):
+        # A commit of branch feat/bytes adds docs/<0xff>.md, which no APFS folder can hold, so through a temp index.
+        env = dict(os.environ, GIT_INDEX_FILE=str(self.tmp / "index"))
+
+        def run(*args, data=None):
+            return subprocess.run([*GIT, "-C", str(self.x), *args], input=data, env=env, check=True,
+                                  capture_output=True).stdout.strip()
+        blob = run("hash-object", "-w", "--stdin", data=b"x\n")
+        run("update-index", "--add", "--cacheinfo", b"100644," + blob + b",docs/\xff.md")
+        run("update-ref", "refs/heads/feat/bytes", run("commit-tree", run("write-tree"), "-p", "main", "-m", "bytes"))
+        self.ledger_run("new", "--lead", "bytes", "--", "bytes", "Task bytes")
+        self.ledger_run("set", "bytes", f"repo={self.x}", "branch=feat/bytes", "state=active")
+        got = self.handoff(str(self.brief()))
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertTrue(got.stdout.startswith("overlap: bytes: docs/\udcff.md (committed)\nfiled req-"), got.stdout)
+        [req] = self.requests()
+        self.assertTrue(req["fields"]["text"].endswith("\noverlap: bytes: docs/\\udcff.md (committed)"),
+                        req["fields"]["text"])
 
     def test_an_overlap_lookup_that_fails_goes_into_the_request_and_refuses_nothing(self):
         lost = self.tmp / "x-lost"
