@@ -460,6 +460,33 @@ class Deliver(unittest.TestCase):
         self.assertEqual([(c["argv"], c["ledger"], c["as"]) for c in calls], [(["a"], str(self.state / "L2"), None)])
         self.assertIn(f"c-1 {CONV}: delivered: closed a: done", err)
 
+    def test_an_end_notice_goes_as_an_fyi_only_to_the_lead_of_its_prs_open_task_and_its_close_follows(self):
+        lead = {"id": "a", "lead": "lead-a", "state": "review",
+                "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
+        notice = f"cos: o/r#7 {PR} merged; nothing more comes for it."
+        plain, fyi = ["send", f"lp/s-{NATIVE}", notice], ["send", "--fyi", f"lp/s-{NATIVE}", notice]
+        self.ledgers(L1=[])
+        cases = (("the lead of its open task", [lead], {"fyi": PR}, fyi),
+                 ("that lead, sent no fyi as an earlier orchestrator sends it", [lead], {}, plain),
+                 ("a watcher", [dict(lead, fields=dict(lead["fields"], lead_conversation=OWNER))], {"fyi": PR}, plain),
+                 ("the lead of a done task", [dict(lead, state="done")], {"fyi": PR}, plain),
+                 ("the lead of another PR", [dict(lead, fields=dict(lead["fields"], pr=PR.replace("/7", "/8")))],
+                  {"fyi": PR}, plain),
+                 ("a lead whose ledger cannot be read", None, {"fyi": PR}, plain))
+        for i, (case, tasks, more, want) in enumerate(cases):
+            boards = {} if tasks is None else {"L1": {"tasks": tasks}}
+            self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": boards})
+            reply, calls, _ = self.deliver(id=f"d-{i}", packet=notice, resume=False, **more)
+            self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [want]), case)
+            self.assertEqual(reply["why"], f"sent to lp/s-{NATIVE}" + (" as an FYI" if want == fyi else ""), case)
+        # The FYI is a delivered notice, so the close that follows it runs cos close as after any other.
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE], "boards": {"L1": {"tasks": [lead]}}})
+        reply, calls, _ = self.deliver(id="d-9", packet=notice, resume=False, fyi=PR)
+        self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]), ("delivered", [fyi]))
+        reply, calls, _ = self.close(id="c-9", notice=reply["result"], pane=PANE)
+        self.assertEqual((reply, [(c["cmd"], c["argv"]) for c in calls]),
+                         ({"id": "c-9", "result": "delivered", "why": "closed a: done"}, [("cos-close", ["a"])]))
+
     def test_a_task_its_lead_set_done_with_its_worktree_still_there_goes_to_the_driver(self):
         lead = {"id": "a", "lead": "lead-a", "state": "done",
                 "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}

@@ -2,7 +2,8 @@
 to this machine's cos-actions Reason session.
 
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
-          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>}
+          "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>,
+          "fyi": <an ended PR's pr_key, on its end notice only>}
 Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
          value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
 
@@ -14,6 +15,8 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | none, not in Rex, or a bare shell   | a live session           | elsewhere | failed                        |
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
+A live session that leads an open task on the PR fyi names (as a close request finds it) is sent the packet with
+`reason-network send --fyi`, which starts no turn; any other, or one whose ledgers cannot all be read, a plain send.
 A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
@@ -339,8 +342,11 @@ def act(r):
     if at == "live":
         if not address:
             return "failed", off_reason(r)
-        ok, _, err = effects.run(effects.REASON, "send", address, r["packet"], timeout=60)
-        return ("delivered", f"sent to {address}") if ok else \
+        found = r.get("fyi") and lead_task(r["fyi"], conv)
+        fyi = ["--fyi"] if found and found is not effects.READ_FAILED \
+            and found[1]["state"] not in ("done", "dropped") else []
+        ok, _, err = effects.run(effects.REASON, "send", *fyi, address, r["packet"], timeout=60)
+        return ("delivered", f"sent to {address}" + (" as an FYI" if fyi else "")) if ok else \
             ("failed", f"reason-network send to {address} failed: {' '.join(err.split())[-200:]}")
     if not r["resume"]:
         return "failed", f"{conv} is gone here and the request does not resume it", {"gone": True}
