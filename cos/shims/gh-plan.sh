@@ -26,8 +26,9 @@ for a in "$@"; do
   esac
 done
 [ -n "$repo" ] || repo=${GH_REPO:-}
-# git remote get-url, a builtin whose output this reads from a pipe, runs no hook, alias or pager, so no variable of
-# this subshell reaches anything that reads it.
-if [ -n "$repo" ]; then url=https://github.com/$repo
-else url=$(git remote get-url origin 2>/dev/null) || run; fi
-printf 'COS_GH_BIN=%s exec %s %s "$@"\n' "$(q "$bin")" "$(q "${0%/*}/../bin/cos-gh")" "$(q "$url")"
+# With no repo named, the URL is origin's: the shim's own shell, whose one change is PATH, runs git remote get-url, so
+# it sees no variable this subshell set. Its answer goes before the caller's arguments, cos-gh's first; with none, gh
+# runs as the caller ran it.
+if [ -n "$repo" ]; then printf 'set -- %s "$@"\n' "$(q "https://github.com/$repo")"
+else printf 'set -- "$(git remote get-url origin 2>/dev/null)" "$@"\n[ -n "$1" ] || { shift; exec %s "$@"; }\n' "$(q "$bin")"; fi
+printf 'COS_GH_BIN=%s exec %s "$@"\n' "$(q "$bin")" "$(q "${0%/*}/../bin/cos-gh")"

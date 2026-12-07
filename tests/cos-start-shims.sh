@@ -67,18 +67,33 @@ printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || {
 chmod +x "$tmp/fake-gh/gh"
 [[ $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z) == tok=owner-tok ]] ||
   fail "lead gh: a fake gh ahead of the shim: $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z)"
-# A caller's exported variable reaches gh's extension through cos-gh as the caller set it: each name the gh shim and
-# cos-gh assign (read from their source) carries a value of the caller's.
+# A caller's exported variable reaches gh's extension through cos-gh, and the shim's origin lookup, as the caller set it:
+# each name the gh shim and cos-gh assign (read from their source) carries a value of the caller's, its line in
+# caller.env, which the fake gh's env prints when its environment holds it, with the owner's token.
 names=$(sed '/^ *#/d' "$root/shims/gh" "$root/shims/gh-plan.sh" "$root/shims/next-path.sh" "$root/bin/cos-gh" |
   grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' | sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
 [[ $names == *token* ]] || fail "lead gh: no variable read from the gh shim and cos-gh: $names"
 vars=()
 for v in $names; do vars+=("$v=the caller's $v"); done
+printf '%s\n' GH_TOKEN=owner-tok "${vars[@]}" >"$tmp/caller.env"
 out=$(cd "$wt" && env "${vars[@]}" PATH="$lead_path" gh -R o/z env 2>&1)
-grep -qx GH_TOKEN=owner-tok <<<"$out" || fail "lead gh -R o/z env: not run as the owner: $out"
+grep -qx GH_TOKEN=owner-tok <<<"$out" || fail "lead gh -R o/z env: not run as the owner"
 for kv in "${vars[@]}"; do
-  grep -qxF -- "$kv" <<<"$out" || fail "lead gh: the extension got $(grep "^${kv%%=*}=" <<<"$out" || echo "no ${kv%%=*}"), not $kv"
+  grep -qxF -- "$kv" <<<"$out" || fail "lead gh: the extension did not get the caller's ${kv%%=*}"
 done
+# The git after the shim's directory on PATH, a dispatcher, answers git remote get-url only while each of those names
+# holds the caller's value: the lookup the shim runs sees them so, and gh runs as origin's owner, as git, run directly,
+# names origin.
+mkdir "$tmp/dispatch"
+printf '#!/bin/sh\nenv | grep -xFf "$STUB/dispatch.env" | sort | cmp -s - "$STUB/dispatch.env" || exit 1\nexec "%s" "$@"\n' \
+  "$(command -v git)" >"$tmp/dispatch/git"
+chmod +x "$tmp/dispatch/git"
+printf '%s\n' "${vars[@]}" | sort >"$tmp/dispatch.env"
+dispatch_path=${lead_path%%:*}:$tmp/dispatch:${lead_path#*:}
+[[ $(cd "$wt" && env "${vars[@]}" PATH="$tmp/dispatch:$PATH" git remote get-url origin) == git@github.com:o/r.git ]] ||
+  fail "lead gh: the dispatcher, run directly, did not name origin"
+[[ $(lead_tok env "${vars[@]}" PATH="$dispatch_path" gh) == tok=owner-tok ]] ||
+  fail "lead gh: the origin lookup saw a value of the shim's: $(lead_tok env "${vars[@]}" PATH="$dispatch_path" gh)"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 

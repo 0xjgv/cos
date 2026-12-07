@@ -2,6 +2,6 @@
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
 # map api paths to owners if a lead needs them.
 # gh-plan.sh works in a subshell and prints the commands this shell runs, so this shell sets no variable but PATH (and
-# COS_GH_BIN for cos-gh): a caller's exported variable reaches gh and its extensions as the caller set it, whatever its
-# name.
+# COS_GH_BIN for cos-gh): a caller's exported variable reaches gh, its extensions and the origin lookup this shell runs
+# as the caller set it, whatever its name.
 eval "$( (. "${0%/*}/gh-plan.sh") || echo "exit $?")"
