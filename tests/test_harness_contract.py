@@ -125,9 +125,10 @@ class Contract(unittest.TestCase):
         self.assertIn(preface, terms)
         self.assertLess(terms.index(preface), terms.index("# Chief of staff"))
 
-    def test_the_chief_runs_at_the_highest_effort_and_low_verbosity_set_per_session(self):
+    def test_the_chief_runs_on_fable_at_high_effort_and_low_verbosity_set_per_session(self):
         argv, _, _ = self.launch()
-        self.assertEqual(self.value(argv, "--effort"), ["xhigh"])
+        self.assertEqual(self.value(argv, "--model"), ["fable"])
+        self.assertEqual(self.value(argv, "--effort"), ["high"])
         self.assertEqual(json.loads(self.value(argv, "--settings")[-1])["outputStyle"], "Concise")
         self.assertEqual(sorted(p.name for p in self.home.iterdir()), [], "a launch writes nothing under HOME")
 
@@ -140,6 +141,7 @@ class Contract(unittest.TestCase):
         want = {e: ["cos claim-hook --harness claude-code || true"] for e in CHIEF_EVENTS}
         # The chief's terms reload: /restart and /compact keep the terms it launched with.
         want["SessionStart"].append("cos terms --hook || true")
+        want["SessionStart"].append("ledger _hook session-start --channel-only || true")
         self.assertEqual(self.hooks(argv), want)
 
     def test_the_chief_drops_the_identity_it_inherited(self):

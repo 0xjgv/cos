@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import http.client
@@ -14,6 +15,7 @@ from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 
 import reaper
 from cos.bin import prstate
@@ -420,6 +422,108 @@ class Queue(unittest.TestCase):
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
         self.assertEqual(ready()["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped)")
 
+    def media(self):
+        """Each ready item's media, as cos queue --json prints it."""
+        r = self.cos("queue", "--json", timeout=60)  # a read that blocks fails here, not hangs the suite
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return {i["id"]: i.get("media") for i in json.loads(r.stdout) if i["kind"] == "ready"}
+
+    def test_a_ready_prs_captures_at_its_head_are_its_media(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        (wt / ".cos/captures").mkdir(parents=True)
+        for name in ("row.png", "old.png", "short.png", "run.mp4"):
+            (wt / ".cos/captures" / name).write_bytes(name.encode())
+        (wt / "ev.json").write_text(json.dumps({"captures": [
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": head},
+            {"path": ".cos/captures/old.png", "kind": "still", "sha": "9" * 40},
+            {"path": ".cos/captures/short.png", "kind": "still", "sha": head[:6]},
+            {"path": str(wt / ".cos/captures/run.mp4"), "kind": "clip", "sha": head[:7]}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "ev.json"})
+        caps = wt.resolve() / ".cos/captures"
+        got = self.media()
+        self.assertEqual(got["cos-x:ready:r"], [{"kind": "still", "path": str(caps / "row.png")},
+                                                 {"kind": "clip", "path": str(caps / "run.mp4")}])
+        self.assertEqual(got["cos-x:ready:g"], [])  # a task with no worktree
+        # A new head: the captures of the old one are not its.
+        self.prs["r"]["sha"] = "7" * 40
+        self.sync()
+        self.assertEqual(self.media()["cos-x:ready:r"], [])
+
+    def test_a_capture_outside_its_worktrees_captures_or_past_its_kinds_limit_is_no_media(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        (wt / "secret.png").write_bytes(b"secret")
+        (caps / "out.png").symlink_to(wt / "secret.png")
+        for name in [f"s{n}.png" for n in range(5)] + ["a.mp4", "b.webm", "notes.txt"]:
+            (caps / name).write_bytes(b"x")
+        with open(caps / "big.png", "wb") as f:
+            f.truncate(32 * 2**20 + 1)
+        listed = [("secret.png", "still"), (".cos/captures/../../secret.png", "still"), (".cos/captures/out.png", "still"),
+                  (".cos/captures/notes.txt", "still"), (".cos/captures/big.png", "still"),
+                  (".cos/captures/a.mp4", "still"), (".cos/captures/s0.png", "clip"), (".cos/captures/s0.png", "movie"),
+                  (".cos/captures/a.mp4", "clip")] + [(f".cos/captures/s{n}.png", "still") for n in range(5)] + \
+            [(".cos/captures/b.webm", "clip")]
+        evidence = wt / ".cos/evidence.json"
+        evidence.write_text(json.dumps({"captures": [{"path": p, "kind": k, "sha": head} for p, k in listed]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        shown = [("clip", "a.mp4")] + [("still", f"s{n}.png") for n in range(4)]
+        self.assertEqual(self.media()["cos-x:ready:r"],
+                         [{"kind": k, "path": str(caps.resolve() / name)} for k, name in shown])
+        # A captures folder that is a symlink out of its worktree.
+        other = self.tmp / "other"
+        (other / ".cos").mkdir(parents=True)
+        (other / ".cos/captures").symlink_to(caps)
+        (other / ".cos/evidence.json").write_text(evidence.read_text())
+        self.append(kind="set", task="r", fields={"worktree": str(other)})
+        self.assertEqual(self.media()["cos-x:ready:r"], [])
+        # An evidence file that is no JSON, or whose captures are no list.
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        for bad in ("{", json.dumps({"captures": 5})):
+            evidence.write_text(bad)
+            self.assertEqual(self.media()["cos-x:ready:r"], [], bad)
+        # An entry of the wrong types or missing a field is left out, and its siblings kept.
+        evidence.write_text(json.dumps({"captures": [
+            {}, {"path": 5, "kind": "still", "sha": head}, ".cos/captures/s0.png",
+            {"path": ".cos/captures/s1.png", "kind": "still"}, {"path": ".cos/captures/s2.png", "kind": "still", "sha": head}]}))
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "s2.png")}])
+
+    def test_an_evidence_path_that_is_no_regular_file_of_at_most_1_mb_gives_no_media_and_never_blocks(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        (caps / "row.png").write_bytes(b"x")
+        listed = json.dumps({"captures": [{"path": ".cos/captures/row.png", "kind": "still", "sha": head}]})
+        (wt / "ev.json").write_text(listed)
+        os.mkfifo(wt / "fifo.json")  # no writer: a blocking open of it waits forever
+        (wt / "link.json").symlink_to(wt / "ev.json")
+        (wt / "big.json").write_text(listed + " " * 2**20)
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "ev.json"})
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "link.json"})  # as cos evidence reads it
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
+        for name in ("fifo.json", "big.json"):
+            self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": name})
+            self.assertEqual(self.media()["cos-x:ready:r"], [], name)
+
+    def test_a_capture_whose_path_is_no_utf_8_is_no_media(self):
+        # The page puts each path in a URL, and encodeURIComponent throws on the lone surrogate such a name reads as.
+        wt, head, name = self.tmp / "wt", "1" * 40, os.fsdecode(b"\xff.png")
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        try:
+            (caps / name).write_bytes(b"x")
+        except OSError as exc:
+            if exc.errno not in (errno.EILSEQ, errno.EINVAL):
+                raise
+            self.skipTest(f"this volume refuses a name that is no UTF-8 (APFS does): {exc}")
+        (caps / "row.png").write_bytes(b"x")
+        (wt / ".cos/evidence.json").write_text(json.dumps({"captures": [
+            {"path": f".cos/captures/{name}", "kind": "still", "sha": head},
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": head}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
+
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
         self.watch(watched(4), watched(2), watched(7))
@@ -443,6 +547,7 @@ class Queue(unittest.TestCase):
                          ("watch", None, "claude-code:w", "https://github.com/o/r/pull/7", "7" * 40,
                           "merge #7 PR 7 (review APPROVED, checks SUCCESS)",
                           {"status": "ok", "detail": "checks SUCCESS · review APPROVED"}))
+        self.assertEqual([i.get("media") for i in ready], [[]] * 6)  # every ready item's, a cos watch PR's included
         self.assertIn(" watch:ready:o/r#7  4h  -  https://github.com/o/r/pull/7  merge #7 PR 7", self.cos("queue").stdout)
         self.assertEqual({path for path, _, _ in self.restate.seen}, {"/query"})
 
@@ -595,17 +700,26 @@ class Queue(unittest.TestCase):
         self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
         merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
-        self.assertEqual(self.decision()["sha"], "1" * 40)
-        self.assertIn("told r: sent to its session", out)
-        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
-                                        "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash)"])
-        ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
+        self.assertEqual((self.decision()["verdict"], self.decision()["sha"]), ("approve", "1" * 40))
+        # The lead learns of the merge from the poller's end notice: no send, and no item for a later run to send.
+        self.assertNotIn("told", out)
+        self.assertEqual(self.sends(), [])
+        self.assertFalse([e for e in self.log() if str(e.get("key") or "").startswith("decision:")])
+        ids =[i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
         self.assertNotIn("cos-x:ready:r", ids)
         self.assertNotIn("cos-x:alert:#16", ids)
         r = subprocess.run(["ledger", "decide", "r", "reject", "--id", "cos-x:ready:r", "--kind", "ready",
                             "--reason", "x", "--sha", "1" * 40, "--as", "human"], capture_output=True, text=True,
                            env=dict(self.env, LEDGER_DIR=str(self.ledger)))
         self.assertIn("was decided at this head already", r.stderr)
+
+    def test_approve_a_ready_pr_with_a_reason_merges_it_and_tells_its_lead(self):
+        out = self.decide("cos-x:ready:r", "approve", "--reason", "nice tests")
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
+        self.assertIn("told r: sent to its session", out)
+        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
+                                        "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
+                                        "reason: nice tests"])
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")
@@ -1145,6 +1259,45 @@ class Queue(unittest.TestCase):
                             "standing": False})
         self.assertEqual(call("POST", "/decide", good, plain)[0], 200)
 
+    def test_serve_sends_only_a_capture_its_last_items_reply_listed(self):
+        wt = self.tmp / "wt"
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        png = bytes(range(256))
+        (caps / "row.png").write_bytes(png)
+        (caps / "other.png").write_bytes(b"other")
+        (wt / "secret.png").write_bytes(b"secret")
+        (wt / ".cos/evidence.json").write_text(json.dumps({"captures": [
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": "1" * 40}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        call, host, port, token, _ = self.serve()
+        listed = str(caps.resolve() / "row.png")
+
+        def get(p, t=token):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            c.request("GET", "/media?" + urlencode({"t": t, "p": p}), headers={"Host": host})
+            r = c.getresponse()
+            return r.status, r.getheader("Content-Type"), r.getheader("Content-Security-Policy"), r.read()
+
+        self.assertEqual(get(listed)[0], 404)  # nothing is listed before the page reads /items
+        status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
+        self.assertEqual(next(i for i in json.loads(items)["items"] if i["id"] == "cos-x:ready:r")["media"],
+                         [{"kind": "still", "path": listed}])
+        self.assertEqual(get(listed, t="")[0], 403)
+        self.assertEqual(get(listed, t=token + "x")[0], 403)
+        status, ctype, csp, body = get(listed)
+        self.assertEqual((status, ctype, body), (200, "image/png", png))
+        self.assertIn("img-src 'self'; media-src 'self'", csp)
+        for p in (str(caps.resolve() / "other.png"), str(caps.resolve() / "../../secret.png"), listed + "/", ""):
+            self.assertEqual(get(p)[0], 404, p)
+        # A listed path that no longer resolves to itself, or is no regular file (a FIFO it must not wait on).
+        (caps / "row.png").unlink()
+        (caps / "row.png").symlink_to(wt / "secret.png")
+        self.assertEqual(get(listed)[0], 404)
+        (caps / "row.png").unlink()
+        os.mkfifo(caps / "row.png")
+        self.assertEqual(get(listed)[0], 404)
+
     def asker_env(self):
         """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
         that claude; its asker.json, unless the test wrote one, records that process (as `cos asker` records it)."""
@@ -1486,9 +1639,39 @@ class Queue(unittest.TestCase):
             said = self.ask("PreToolUse", [q], f"t{n}", env=env)["hookSpecificOutput"]
             self.assertEqual(said["permissionDecision"], "deny", ps)
             self.assertIn("not the ledger's recorded asker", said["permissionDecisionReason"])
+            self.assertIn("told the chief (inbox #", said["permissionDecisionReason"], ps)
             self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), rec)
             self.assertIsNone(self.ask("PostToolUse", [q], f"t{n}", {q["question"]: "use 9090"}, env=env))
         self.assertEqual(self.decisions(), [])
+
+    def test_a_refused_askers_conversation_tells_the_chief_once(self):
+        # A copy of the asker that Claude Code moved to the background is not the process asker.json records, so
+        # every question it asks is refused and the human gets none: the chief gets one inbox item for its
+        # conversation, rung when new.
+        def told():
+            got = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True,
+                                 env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+            return [i for i in json.loads(got.stdout) if (i["key"] or "").startswith("asker-unowned:")]
+        self.chief()
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t0"))
+        self.assertEqual((told(), self.sends()), ([], []))
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194306, "start": ""}],
+                                                            "conv": "asker-bg"}))
+        for tid in ("t1", "t2"):
+            said = self.ask("PreToolUse", [q], tid)["hookSpecificOutput"]
+            item, = told()
+            self.assertEqual(said["permissionDecision"], "deny")
+            self.assertEqual(said["permissionDecisionReason"], "this session is not the ledger's recorded asker "
+                             f"(<ledger>/asker.json); nothing recorded; told the chief (inbox #{item['n']})")
+        self.assertEqual((item["key"], item["from"], item["to"]), ("asker-unowned:claude-code:asker-s", "asker",
+                                                                  "driver"))
+        for words in ("conversation asker-s,", "not the process <ledger>/asker.json records", "pid 4194306",
+                      "conversation asker-bg", "cos asker"):
+            self.assertIn(words, item["text"])
+        ring, = self.sends()
+        self.assertIn(f"(inbox #{item['n']}). Once the asker asks again, close it with `ledger answer {item['n']} ",
+                      ring)
 
     def test_a_hook_waits_for_a_new_askers_record_and_leaves_it(self):
         # cos asker writes asker.json under asker.json.lock: a hook that reads it meanwhile waits for the new asker's

@@ -317,6 +317,10 @@ HELP = (
             "[--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
+            "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
+            "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
+            "and its text and `decides:` lead, chief or human) and `## Scope`: a line per problem, then the template; "
+            "`--recover` relaunches a task whatever its brief holds",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
@@ -374,8 +378,8 @@ HELP = (
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
-            "with an older rex-agents that lacks --settings the lead keeps its own skills and plugins and writes "
-            "Claude Code's own memory, and `cos start` says so",
+            "with an older rex-agents that lacks --settings a Claude lead keeps its own skills and plugins and writes "
+            "Claude Code's own memory, and `cos start` says so; the channel startup hook is absent too",
             "a lead reads its repo's memory, the chiefs' folder (`cos chief`), at the end of its terms: the folder "
             "and MEMORY.md's first 200 lines as they stood at launch (`cos terms --hook` hands a Claude lead a newer "
             "index at its next restart or compaction)",
@@ -537,7 +541,11 @@ HELP = (
             "its decisions go through the same code as `cos decide`",
             "`--serve`: every request needs the random token printed in its URL and a local Host; a decision also "
             "needs a local Origin and a JSON body, else 403; a decision carries the head sha the page showed, and is "
-            "refused (409, nothing recorded) when the item's head has moved since")),
+            "refused (409, nothing recorded) when the item's head has moved since",
+            "a ready item carries `media`, the captures its lead's evidence file lists at the PR head "
+            "(`captures: [{path, kind: still|clip, sha}]`, under `.cos/captures/`, at most 4 stills and 1 clip), "
+            "with absolute paths; `--serve` shows them as a thumbnail and a play control on the row and serves "
+            "only a path its last item list named, behind the same token and Host checks")),
         ("watches", "[--json] [--serve]", "every PR cos watches, its owner and its wakes", "r",
          ("watches [--json]", "watches --serve [--port N]"), (
             "one row per PR, and why: a ledger task, or a subscriber in its PR object, or its Branch object before "
@@ -596,7 +604,8 @@ HELP = (
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
             "item, the verdict, the option's text, the reason; a PR's reject asks for changes): an ask's asker is "
             "its task's lead, or the ledger's chief (from chief.json's live process) for a task-less ask, and a "
-            "PR's is its task's lead",
+            "PR's is its task's lead; a ready PR's approve with no reason tells no one, since the PR's end notice "
+            "tells its lead it merged",
             "the same `ledger decide` write files that line as an inbox item for the asker, keyed "
             "decision:<id>#<seq>; `cos decide` sends it to the asker's live session over Reason, else reopens a gone "
             "lead with it, and closes the item once it arrives",
@@ -688,6 +697,10 @@ HELP = (
             "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
+            "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "
+            "the process <ledger>/asker.json records files one open inbox item for the chief per conversation, "
+            "naming why (`ledger ask --as asker`, keyed `asker-unowned:<conversation>`), rung when new, since that "
+            "session's decisions do not reach you",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
@@ -699,9 +712,13 @@ HELP = (
             "CLAUDE_CONFIG_DIR as its account for every later `cos chief`: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
-            "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone",
+            "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone; `disableAgentView` "
+            "keeps ← and /background from moving it to the background, where Claude Code 2.1.337 would fork a copy "
+            "whose dialogs cos claim-hook refuses",
             "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
-            "a second is refused while that process runs, saying where it runs",
+            "a second is refused while that process runs, saying where it runs; a session started as the asker that "
+            "is not that process has its cos questions refused, and the chief gets one inbox item per such "
+            "conversation (cos help claim-hook)",
             "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "
             "no timeout; the chief never asks and never waits on you (README's The asker)",
             "`--wait`, run by the asker itself, blocks until a decision waits that it has not asked, then prints its "
@@ -837,8 +854,9 @@ HELP = (
             "over every worker, at most 3 tries per session and installed version, 10 minutes apart on any version; "
             "<state root>/.sessions/restarts.json is its record",
             "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
-        ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
-         "w", ('restart-me [--force] ["<note>"]',), (
+        ("restart-me", '[--force] ["<note>"] | --fresh "<handoff>"',
+         "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me [--force] ["<note>"]', 'restart-me --fresh "<handoff>"'), (
             "run it as a tool call from a Claude Code session in a Rex pane, then end your turn: once the session "
             "has been idle 5 s, "
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
@@ -856,6 +874,10 @@ HELP = (
             "nothing its last restart loaded has changed (README's Restart on request)",
             "`--force` skips that last check, after a change it does not see: a hook script, a skill, a local plugin, "
             "a project's .claude/settings",
+            "`--fresh \"<handoff>\"`, a chief's alone (refused elsewhere, and with no handoff), skips it too: the pass "
+            "exits the chief and runs `cos chief --fresh` in its pane, a new conversation whose first prompt names the "
+            "old one and its transcript, then the handoff; use it at a milestone, with no action in flight; while "
+            "another process holds its ledger, the pass types nothing and pops you up naming it",
             "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "

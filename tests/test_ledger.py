@@ -1,4 +1,5 @@
 import json
+import io
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cos.ledger import model  # noqa: E402
+from cos.ledger import cli, model  # noqa: E402
 LEDGER = [sys.executable, "-c",
           f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
 MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")
@@ -267,6 +268,98 @@ class Ledger(unittest.TestCase):
         self.assertIn("you are ana. Your tasks: x (todo). Open inbox items for you: 1", text)
         r = subprocess.run(hook, input=payload, env=self.env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
+
+    def test_channel_posts_and_reads(self):
+        self.assertEqual(self.run_l("channel").stdout.strip(), "No channel posts.")
+        self.run_l("post", "chief learning", who="driver")
+        self.run_l("post", "lead learning", who="ana")
+        for i in range(10):
+            self.run_l("post", f"note {i}", who="ana")
+        posts = self.json("channel")
+        self.assertEqual([p["text"] for p in posts], [f"note {i}" for i in range(10)])
+        self.assertEqual([p["text"] for p in self.json("channel", "--last", "2")], ["note 8", "note 9"])
+        self.assertEqual([p["actor"] for p in self.json("channel", "LEARNING")], ["driver", "ana"])
+        self.assertTrue(all(p["at"].endswith("Z") for p in posts))
+        lines = self.run_l("channel", "learning").stdout.splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn("driver: chief learning", lines[0])
+        self.assertIn("ana: lead learning", lines[1])
+        for text in ("x" * 301, "a\nb", "a\rb", "a\u2028b"):
+            r = self.run_l("post", text, ok=False)
+            self.assertIn("300", r.stderr)
+        self.assertEqual(len(self.log()), 12)
+
+    def test_hook_channel_is_bounded_and_absent_when_empty(self):
+        self.run_l("new", "x", "X")
+        hook = [*LEDGER, "_hook", "session-start", "--channel-only"]
+        def context():
+            r = subprocess.run(hook, input="{}", env=dict(self.env, LEDGER_AS="ana"), capture_output=True, text=True)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
+        self.assertEqual(context(), "")
+        self.run_l("post", "x" * 300, who="ana")
+        self.assertIn("x" * 300, context())
+        for i in range(6):
+            self.run_l("post", f"{i}" + "x" * 299, who="ana")
+        text = context()
+        self.assertLessEqual(len(text), 1200)
+        channel = text.split("Channel (recent posts):\n", 1)[1]
+        self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
+
+    def test_channel_actor_newlines(self):
+        self.run_l("post", "ok", who="ana")
+        log = self.log()
+        log[-1]["actor"] = "ana\n"
+        (self.repo / ".git/ledger/events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
+        self.assertIn(r"ana\n: ok", self.run_l("channel").stdout)
+        self.assertEqual(self.json("channel")[0]["actor"], "ana\n")
+        hook = subprocess.run([*LEDGER, "_hook", "session-start", "--channel-only"], input="{}", capture_output=True, text=True,
+                              env=dict(self.env, LEDGER_AS="ana"))
+        context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(r"ana\n: ok", context)
+
+    def test_channel_only_hook_never_folds_tasks(self):
+        self.run_l("new", "x", "X")
+        def hook():
+            output = io.StringIO()
+            with unittest.mock.patch.dict(os.environ, dict(self.env, LEDGER_AS="ana"), clear=True), \
+                    unittest.mock.patch.object(sys, "stdin", io.StringIO("{}")), \
+                    unittest.mock.patch.object(sys, "stdout", output), \
+                    unittest.mock.patch.object(model, "fold", side_effect=AssertionError("unexpected fold")):
+                cli.hook_session_start(channel_only=True)
+            return output.getvalue()
+        self.assertEqual(hook(), "")
+        self.run_l("post", "a learning")
+        text = json.loads(hook())["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("a learning", text)
+
+    def test_managed_hook_and_global_hook_deliver_channel_once(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("post", "a learning")
+        before = self.log()
+        env = dict(self.env, LEDGER_AS="ana")
+        def hook(*args):
+            r = subprocess.run([*LEDGER, "_hook", "session-start", *args], input="{}", capture_output=True,
+                               text=True, env=env)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        summary = hook()
+        channel = hook("--channel-only")
+        self.assertIn("x (todo)", summary)
+        self.assertNotIn("a learning", summary)
+        self.assertEqual((summary + channel).count("a learning"), 1)
+        self.assertEqual(self.log(), before)
+
+    def test_channel_only_exact_fit_and_repeated_flag(self):
+        self.run_l("new", "x", "X")
+        env = dict(self.env, LEDGER_AS="ana")
+        hook = [*LEDGER, "_hook", "session-start", "--channel-only", "--channel-only"]
+        self.assertEqual(subprocess.run(hook, input="{}", capture_output=True, text=True, env=env).stdout, "")
+        for size in (300, 300, 300, 209):
+            self.run_l("post", "x" * (size - 1) + "z", who="ana")
+        r = subprocess.run(hook, input="{}", capture_output=True, text=True, env=env)
+        text = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(len(text), 1200)
+        self.assertEqual(text.count("z"), 4)
+        self.assertNotIn("…", text)
 
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")

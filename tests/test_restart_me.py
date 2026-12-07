@@ -14,11 +14,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_restart import NEW, PINNED, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
 import effects  # noqa: E402
 import restart  # noqa: E402
+import revive  # noqa: E402
 
 REAL_TRANSCRIPT = restart.transcript
 CONV = "claude-code:5e551011-0000-4000-8000-000000000001"
 NOTE = "run make test, then push"
 LINE = f"cos: restarted onto {NEW}; continue: {NOTE}"
+HANDOFF = "merging #263 (task t1); next: cos close t1, then cos queue"
+FRESH = "5e551011-0000-4000-8000-00000000f5e5"  # the conversation cos chief --fresh starts
 # The variables a harness, cos or launchd sets that restart-me reads; each test starts without them.
 READS = {"CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE", "REX_AGENTS_RECORD",
          "COS_AUTO_RESTART"}
@@ -161,6 +164,55 @@ class Ask(Me):
                 self.assertEqual(self.ask(*argv)[0], 2)
         self.assertFalse(self.path().parent.exists())
 
+    def test_fresh_writes_a_chief_request_with_its_handoff(self):
+        self.env["COS_ROLE"] = "chief"
+        code, out, err = self.ask("--fresh", HANDOFF)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("types /exit here, then `cos chief --fresh` in this pane", out)
+        self.assertIn("and your terms anew", out)
+        self.assertEqual({k: self.request()[k] for k in ("note", "chief", "fresh")},
+                         {"note": HANDOFF, "chief": True, "fresh": True})
+
+    def test_fresh_is_refused_with_nothing_written_without_a_handoff_outside_a_chief_or_off_claude_code(self):
+        chief, task = {**self.env, "COS_ROLE": "chief"}, "a lead's or worker's context is its task"
+        cases = {
+            "no handoff": (chief, ["--fresh"], "--fresh needs a handoff"),
+            "a blank handoff": (chief, ["--fresh", " \n "], "--fresh needs a handoff"),
+            "a session cos did not launch": (self.env, ["--fresh", HANDOFF], task),
+            "a lead": ({**self.env, "COS_ROLE": "lead"}, ["--fresh", HANDOFF], task),
+            "a Codex worker": ({"CODEX_THREAD_ID": "019a"}, ["--fresh", HANDOFF], task),
+            "a Codex chief": ({"CODEX_THREAD_ID": "t-1", "COS_ROLE": "chief"}, ["--fresh", HANDOFF],
+                              "a chief runs on Claude Code only"),
+            "an agy chief": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "COS_ROLE": "chief"}, ["--fresh", HANDOFF],
+                             "a chief runs on Claude Code only"),
+        }
+        for case, (env, argv, want) in cases.items():
+            with self.subTest(case):
+                self.env = env
+                code, _, err = self.ask(*argv)
+                self.assertEqual(code, 2)
+                self.assertIn(want, err)
+                self.assertFalse(self.path().parent.exists())
+
+    def test_fresh_takes_force_either_side_of_it(self):
+        self.env["COS_ROLE"] = "chief"
+        for argv in (["--force", "--fresh", HANDOFF], ["--fresh", "--force", HANDOFF]):
+            with self.subTest(argv=argv[0]):
+                self.assertEqual(self.ask(*argv)[0], 0)
+                self.assertTrue(self.request()["fresh"])
+                self.path().unlink()
+        self.assertEqual(self.ask("--fresh", "--fresh", HANDOFF)[0], 2)
+
+    def test_fresh_replaces_a_pending_plain_request_and_a_second_fresh_keeps_the_first_handoff(self):
+        self.env["COS_ROLE"] = "chief"
+        self.ask(NOTE)
+        self.assertEqual(self.ask("--fresh", HANDOFF)[0], 0)
+        self.assertEqual((self.request()["note"], self.request().get("fresh")), (HANDOFF, True))
+        code, out, _ = self.ask("--fresh", "something else")
+        self.assertEqual(code, 0)
+        self.assertIn(f"one is already pending, and its handoff stands: {HANDOFF!r}", out)
+        self.assertEqual(self.request()["note"], HANDOFF)
+
 
 class Pass(Me):
     def as_chief(self, stack):
@@ -194,6 +246,202 @@ class Pass(Me):
             for key in ("CLAUDE_CONFIG_DIR", "COS_LEAD_CONFIG"):
                 os.environ.pop(key, None)
             return self.run_main(*argv)
+
+    def fresh(self, stack, runs="fresh"):
+        """Make the pane's session the ledger's chief, launched with --model opus in "my repo", its registry entry and
+        transcript under its own config dir; its pane's shell, given a line ending in --fresh, runs a Claude Code by
+        runs: "fresh" on a new conversation that chief.json records, as cos chief --fresh does, "unrecorded" on one it
+        does not, "old" on the old one, or "nothing". The ledger."""
+        ledger = self.as_chief(stack)
+        rec = json.loads((ledger / "chief.json").read_text())
+        (ledger / "chief.json").write_text(json.dumps(dict(
+            rec, conv=self.c.sid, cwd=str(self.tmp / "my repo"), args=["--session-id", self.c.sid, "--model", "opus"])))
+        self.own_config(stack)
+        real = self.c.key
+
+        def key(name):
+            run = name == "enter" and self.c.state == "shell" and self.c.shell.endswith(" --fresh")
+            if run and runs == "nothing":
+                self.c.keys.append(("key", name))
+                self.c.typed.append(self.c.shell)
+                self.c.shell = ""
+                return
+            real(name)
+            if run and runs in ("fresh", "unrecorded"):
+                old, self.c.sid = self.c.sid, FRESH
+                rec = json.loads((ledger / "chief.json").read_text())
+                if runs == "fresh":
+                    (ledger / "chief.json").write_text(json.dumps(dict(
+                        rec, conv=FRESH, previous=old, procs=[dict(rec["procs"][0], pid=self.c.pid)])))
+        self.c.key = key
+        return ledger
+
+    def fresh_line(self, ledger, prompt):
+        """The line the chief's pane's shell gets to start it on a new conversation with prompt."""
+        return f"cd {shlex.quote(str(self.tmp / 'my repo'))} && " + shlex.join(
+            ["env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={prompt}", f"LEDGER_DIR={ledger}", "cos",
+             "chief", "--model", "opus", "--fresh"])
+
+    def test_a_fresh_request_reopens_the_chief_on_a_new_conversation_with_its_handoff(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid, log, path = self.c.sid, self.c.log, self.path()
+            self.assertEqual(self.ask("--fresh", HANDOFF)[0], 0)
+            code, out = self.run_main("--auto")
+            self.assertEqual(code, 0, out)
+            line = self.fresh_line(ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript "
+                                           f"{log}: search it with grep for an id when you need its detail, never read "
+                                           f"it whole. Handoff: {HANDOFF}")
+            self.assertEqual(self.c.keys, [("send", "/exit"), ("key", "enter"), ("send", line), ("key", "enter")])
+            self.assertEqual(self.c.sid, FRESH)
+            self.assertIn("lead-a: restarted on request on a new conversation", out)
+            self.assertFalse(path.exists())
+            self.t += 60
+            self.run_main("--auto")
+        self.assertEqual((self.told, self.popped, len(self.c.keys)), ([], [], 4))
+
+    def test_a_fresh_start_with_no_transcript_on_disk_names_the_old_conversation_alone(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid = self.c.sid
+            self.ask("--fresh", HANDOFF)
+            self.c.log.unlink()
+            self.c.log = None
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.c.typed, [self.fresh_line(
+            ledger, f"cos: fresh start; the conversation before this one is {sid}. Handoff: {HANDOFF}")])
+
+    def assert_fresh_down(self, runs):
+        """A fresh reopen whose pane's shell runs as runs (fresh()'s) fails, and the human gets the line by hand."""
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack, runs)
+            sid, log = self.c.sid, self.c.log
+            self.ask("--fresh", HANDOFF)
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        line = self.fresh_line(ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript "
+                                       f"{log}: search it with grep for an id when you need its detail, never read "
+                                       f"it whole. Handoff: {HANDOFF}")
+        self.assertEqual(self.c.typed, [line])
+        (text,) = self.popped
+        self.assertEqual(text, f"cos restart-me --fresh: lead-a ({CONV}) asked to start on a new conversation; cos "
+                               f"typed /exit to start it anew, but cos chief --fresh did not bring it back on a new "
+                               f"conversation in {restart.START_S} s. By hand: {line}")
+
+    def test_a_fresh_chief_back_on_its_old_conversation_pops_up_the_line(self):
+        self.assert_fresh_down("old")
+
+    def test_a_fresh_chief_on_a_conversation_chief_json_does_not_record_pops_up_the_line(self):
+        self.assert_fresh_down("unrecorded")
+
+    def test_a_fresh_chief_that_does_not_come_back_pops_up_the_line(self):
+        self.assert_fresh_down("nothing")
+
+    def test_a_fresh_request_after_a_restart_that_left_nothing_to_reload_is_asked(self):
+        self.ask(NOTE)
+        self.run_main("--auto")
+        self.run_main("--auto")
+        self.assertIn("nothing it reloads changed since", self.ask("again")[2])
+        self.env["COS_ROLE"] = "chief"
+        self.assertEqual(self.ask("--fresh", HANDOFF)[0], 0)
+        self.assertTrue(self.request()["fresh"])
+        self.assertEqual(self.ask("again")[0], 2)  # the receipt refuses a plain one, and the fresh one stays
+        self.assertEqual((self.request()["note"], self.request().get("fresh")), (HANDOFF, True))
+        self.assertEqual(self.ask("--force", "again")[0], 0)
+        self.assertEqual((self.request()["note"], self.request().get("fresh")), ("again", None))
+
+    def test_a_fresh_line_names_no_conversation_a_chief_was_launched_on_with_an_attached_resume(self):
+        for spelling in (f"-r{self.c.sid}", f"-r={self.c.sid}"):
+            with self.subTest(spelling):
+                line = revive.chief_line("/l", {"cwd": "/", "args": [spelling, "--model", "opus"]}, None, "hi", "")
+                argv = shlex.split(line.split(" && ", 1)[1])
+                self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--fresh"])
+
+    def test_a_restart_in_place_after_a_fresh_ask_still_starts_it_on_a_new_conversation(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid, log = self.c.sid, self.c.log
+            self.ask("--fresh", HANDOFF)
+            self.c.send("/restart")  # the human's, in its pane: the same process and conversation, a later startedAt
+            self.c.key("enter")
+            self.assertEqual(self.c.restarts, 1)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.told, [])
+        self.assertEqual(self.c.typed, [self.fresh_line(
+            ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript {log}: search it with "
+                    f"grep for an id when you need its detail, never read it whole. Handoff: {HANDOFF}")])
+        self.assertEqual(self.c.sid, FRESH)
+        self.assertFalse(self.path().exists())
+
+    def another_process(self, stack, ledger):
+        """Record a second live process on the ledger's chief, as a `cos chief` that joined it in pane block:c does."""
+        rec = json.loads((ledger / "chief.json").read_text())
+        (ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[*rec["procs"], {
+            "pid": 202, "start": "t", "pane": "block:c", "session": None, "config": str(self.home)}])))
+        stack.enter_context(mock.patch.object(restart, "alive", lambda pid, start: pid == 202 or self.up(pid)))
+
+    def test_a_fresh_request_while_another_process_holds_the_ledger_leaves_the_chief_running_and_names_it(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            self.another_process(stack, self.fresh(stack))
+            self.ask("--fresh", HANDOFF)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.c.keys, self.c.state, self.told), ([], "claude", []))
+        (text,) = self.popped
+        self.assertEqual(text, f"cos restart-me: lead-a ({CONV}) asked to restart and cos could not: pid 202, in pane "
+                               "block:c, holds its ledger too, and `cos chief --fresh` refuses to start while it runs, "
+                               "so cos typed nothing and left it running; exit pid 202, then have it ask again.")
+        self.assertFalse(self.path().exists())
+
+    def test_a_plain_request_while_another_process_holds_the_ledger_resumes_it(self):
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            ledger = self.as_chief(stack)
+            self.another_process(stack, ledger)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.c.typed, ["cd / && " + shlex.join([
+            "env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={LINE}", f"LEDGER_DIR={ledger}", "cos", "chief",
+            "--resume", self.c.sid])])
+        self.assertEqual((self.told, self.popped), ([], []))
+
+    def test_a_fresh_chief_that_outlives_its_exit_pops_up_the_line_to_run_once_its_shell_shows(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid, log = self.c.sid, self.c.log
+            self.c.on_exit = "claude"  # /exit entered, and its process runs on
+            self.ask("--fresh", HANDOFF)
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.c.keys, self.c.typed), ([("send", "/exit"), ("key", "enter")], []))
+        line = self.fresh_line(ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript "
+                                       f"{log}: search it with grep for an id when you need its detail, never read "
+                                       f"it whole. Handoff: {HANDOFF}")
+        (text,) = self.popped
+        self.assertEqual(text, f"cos restart-me --fresh: lead-a ({CONV}) asked to start on a new conversation; cos "
+                               f"typed /exit to start it anew, but it has not exited after {restart.EXIT_S} s; once its "
+                               f"pane shows its shell, run by hand: {line}")
+
+    def test_after_a_fresh_start_a_plain_ask_from_the_new_conversation_is_refused_until_forced(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            self.fresh(stack)
+            self.ask("--fresh", HANDOFF)
+            self.assertEqual(self.run_main("--auto")[0], 0)
+            self.env["CLAUDE_CODE_SESSION_ID"] = FRESH
+            code, _, err = self.ask("again")
+            self.assertEqual(code, 2)
+            self.assertIn("nothing it reloads changed since", err)
+            self.assertEqual(self.ask("--force", "again")[0], 0)
+            self.assertEqual(self.request()["conv"], f"claude-code:{FRESH}")
 
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)

@@ -417,7 +417,8 @@ async def end(ctx, s, cycle):
 
 def reap_later(ctx, who, told, notice):
     """An ack delay after who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it,
-    if any, on who's machine: the delay is the lead's chance to answer its end notice. notice is how the notice went
+    if any, on who's machine: the delay lets a lead that was mid-turn when its PR ended finish that turn and leave its
+    worktree clean before cos close stops it. notice is how the notice went
     (delivered, gone, or missed: a failed send, a session elsewhere, or a report from before notice was kept); the
     host leaves a missed one, or a gone lead back by then, to the task's driver."""
     from .owner import reap as owner_reap

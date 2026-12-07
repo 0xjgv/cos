@@ -6,7 +6,12 @@ A failed launch reruns to one task, worktree and worker, naming the command and 
 The start that launches sets the task `active`, so a rerun once its worker is gone points at `cos start --recover`.
 `--dry-run` runs no `rex`, changes nothing, sends nothing to a stub ingress (nor does a start), and matches a real start (6 commands: task, worktree, fields, terms, launch, active), the terms file's digest included.
 The task records the cos version as its sha, and the caller as the lead's parent (`owner` its conversation, `parent` its Reason address) with no chief record written;
-a second parent (`sid-b`) records its own address, also in its `CHIEF`, and a failed launch rerun from `sid-b` rewrites the terms with its address, at the end of the brief too when rex-agents lacks `--append-system-prompt-file`.
+a second parent (`sid-b`) records its own address,
+also in its `CHIEF`,
+and a failed launch rerun from `sid-b` rewrites the terms with its address,
+at the end of the brief too when rex-agents lacks `--append-system-prompt-file`,
+starting on a line of their own after a brief that ends in `(none)` with no newline,
+so the rerun reads the brief it first read.
 A start with no Reason address and no pane launches in `<ledger>-leads` with one stderr line and a `CHIEF` of `none`, its terms sending each message through `cos tell`, which leaves it in the ledger inbox.
 An agy chief (`ANTIGRAVITY_CONVERSATION_ID` set, no Claude Code session) records `owner=antigravity:<id>` and, from a `reason-network who` that finds it only with `REASON_NETWORK_AGENT=antigravity` and `REASON_NETWORK_SESSION`, its address as `parent` and the terms' parent.
 A lead with a live worker is not started again, another conversation's live worker with the lead's name is refused, and an active task with no live worker points at `cos start --recover`.
@@ -21,6 +26,7 @@ A start runs the poteto lead: its `harness=`, `model=claude-opus-5-5` and `effor
 The terms go in `x.terms.md` beside brief `x.md`, the harness preface (`cos/agents/harness/claude-code.md`) first, passed as `--append-system-prompt-file` and rewritten whole on a rerun, with `COS_TERMS`, the terms file's digest, in the launch;
 the repo's memory comes last (after the Code Mode terms, and not in a brief that holds the terms): the chiefs' folder `cos-<main checkout dir>` while the test repo has no origin, which no start makes;
 a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`),
+and the ledger session-start hook,
 merged into the lead's,
 and `remoteControlAtStartup: false`,
 so a lead runs without Remote Control whatever the user's settings say.

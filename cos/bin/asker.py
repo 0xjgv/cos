@@ -6,7 +6,7 @@ question dialogs (AskUserQuestion), one at a time, so the chief never waits on t
   cos asker --wait    inside the asker: wait for a decision it has not asked, and print its question
 
 `cos asker` records itself in <ledger>/asker.json (its pid and start time, its conversation, Rex pane, cwd and Claude
-Code config, None for the default account), then becomes `claude --remote-control "<ledger> decisions"` on Sonnet, so
+Code config, None for the default account), then becomes `claude --remote-control "<ledger> decisions"` on Haiku, so
 each dialog also reaches the human's phone. It refuses while the asker it records runs. Its prompt (agents/asker.md)
 loops: run `cos asker --wait` in the background, ask exactly the question it prints, then wait again. cos claim-hook,
 its PreToolUse and PostToolUse hook on AskUserQuestion, lets a question through only as cos asker --wait gave it and
@@ -45,11 +45,13 @@ HOOK = {"type": "command", "command": "cos claim-hook --harness claude-code || t
 # With LEAN's settings files skipped, SETTINGS skips --dangerously-skip-permissions' start-up prompt itself, keeps the
 # phone's push for a waiting dialog, and keeps out of its context the advisor tool, the memory of the directory it runs
 # in, and the chart tool of the one built-in plugin that adds a tool (Claude Code 2.1.337), which no settings source
-# turns off.
+# turns off. disableAgentView keeps the asker from moving to the background on ← at its prompt or /background: the
+# background copy is not the process asker.json records, so cos claim-hook would refuse its every dialog.
 SETTINGS = {"hooks": {"PreToolUse": [{"matcher": "Bash|AskUserQuestion", "hooks": [HOOK]}],
                       "PostToolUse": [{"matcher": "AskUserQuestion", "hooks": [HOOK]}]},
             "skipDangerousModePermissionPrompt": True, "agentPushNotifEnabled": True, "advisorModel": "off",
-            "autoMemoryEnabled": False, "enabledPlugins": {"cc-plugin-easel@builtin": False}}
+            "autoMemoryEnabled": False, "enabledPlugins": {"cc-plugin-easel@builtin": False},
+            "disableAgentView": True}
 # Every model call carries only what the loop uses: its prompt in place of Claude Code's (launch), of the built-in
 # tools Bash and AskUserQuestion (no Skill tool, so no skill list), no MCP server, and no user, project or local
 # settings file (their plugins, hooks and output style).

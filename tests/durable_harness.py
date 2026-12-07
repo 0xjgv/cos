@@ -89,9 +89,10 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
             {"content-type": "application/json"}), timeout=10).close()
     sys.exit(0)
 if cmd == "send":
-    sent = send(args[1], " ".join(args))
-    if sent and args[1] != "--notify":
-        arrive(args[1], args[-1])
+    to = args[2] if args[1] == "--fyi" else args[1]
+    sent = send(to, " ".join(args))
+    if sent and to != "--notify":
+        arrive(to, args[-1])
     sys.exit(0 if sent else 1)
 log(" ".join(args))
 if cmd == "listen":

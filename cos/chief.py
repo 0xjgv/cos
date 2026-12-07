@@ -14,8 +14,8 @@ from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
-# The chief runs at claude's highest effort with low verbosity, set per session: --effort xhigh and the Concise
-# output style.
+# The chief runs on Fable at high effort with low verbosity, set per session: --model fable --effort high and the
+# Concise output style.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
 # settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a
 # prompt is filed once.
@@ -192,6 +192,24 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
+def pinned(rec, args):
+    """args, with the --model and --effort rec's args (chief.json, a record cos chief wrote) give first, each the one
+    the caller does not give before `--`: a reopen keeps the model and effort its chief ran on, the caller's own win,
+    and args reach claude as given. Each takes one value; other recorded flags are not replayed, since a reopen
+    cannot tell an option's value from a prompt."""
+    saved, opts = rec.get("args"), args[:args.index("--")] if "--" in args else args
+    if not isinstance(saved, list) or not all(isinstance(a, str) for a in saved):
+        return args
+    saved, pins = saved[:saved.index("--")] if "--" in saved else saved, {}
+    for i, a in enumerate(saved):
+        key, eq, value = a.partition("=")
+        value = value if eq else saved[i + 1] if i + 1 < len(saved) else ""
+        if key in ("--model", "--effort") and value and not value.startswith("-"):
+            pins[key] = value
+    return [x for key, value in pins.items() if not any(a == key or a.startswith(key + "=") for a in opts)
+            for x in (key, value)] + args
+
+
 def resumed(ledger, args):
     """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief, a Claude Code
     one, has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for
@@ -332,6 +350,13 @@ def launch(args):
                       "--resume is refused", file=sys.stderr)
                 return 2
             verdict = check(ledger, conv)
+            # A resume of the recorded chief's conversation, which check may have just repaired, or another process
+            # of the live one keeps its model and effort; a new conversation, --fresh or --session-id, keeps none.
+            rec = recorded(ledger)
+            opts = args[:args.index("--")] if "--" in args else args
+            new = "--fresh" in own or any(a == "--session-id" or a.startswith("--session-id=") for a in opts)
+            if not new and rec and harness(rec) == "claude" and conv and (conv == rec.get("conv") or verdict == "join"):
+                args = pinned(rec, args)
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":
                     print(verdict, file=sys.stderr)
@@ -355,7 +380,8 @@ def launch(args):
                     "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
                     else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    # Its own flags, which a reopen (revive.chief_line) passes again.
+                    # Its own flags, which a reopen (revive.chief_line) passes again; its model and effort, which
+                    # any reopen of its conversation keeps (pinned).
                     "args": args})
             if os.environ.get("REX_BLOCK"):
                 try:
@@ -377,6 +403,8 @@ def launch(args):
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
+        settings["hooks"]["SessionStart"].append(
+            {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]})
         # Claude Code takes a PreCompact hook's stdout as instructions for the summary: cos's keeps ids, drops payloads.
         settings["hooks"]["PreCompact"] = [{"hooks": [hook]}]
         env["COS_TERMS"] = digest(prompt)
@@ -384,7 +412,7 @@ def launch(args):
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
         # caller's `--`, after which claude reads none.
         end = args.index("--") if "--" in args else len(args)
-        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args[:end], "--settings",
+        command = ["claude", "--model", "fable", "--effort", "high", "--name", name, *args[:end], "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
                    "--disallowedTools=AskUserQuestion", *args[end:], *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)

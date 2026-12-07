@@ -1,5 +1,5 @@
 `tests/test_chief.py`: `cos chief`'s launch (claude with its model,
-`--effort xhigh` and name,
+`--model fable --effort high` and name,
 its harness preface and `cos.md` appended and the caller's arguments,
 `--disallowedTools=AskUserQuestion`,
 so it cannot open a dialog,
@@ -10,6 +10,7 @@ no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every eve
 the tool events matching `Bash`,
 a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
+and the ledger session-start hook for channel context,
 `PreCompact` among those events,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
@@ -26,6 +27,14 @@ a program in an exited chief's old pane does not block, and the start names the 
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
+a reopen by hand of the recorded chief's conversation passes its recorded `--model` and `--effort` after cos's and before the caller's flags,
+and no other recorded flag nor its first prompt,
+a caller's `--effort` replaces the recorded one and keeps its model,
+a reopen adds no second copy of either,
+a `--resume` of another conversation or `--fresh` keeps none,
+a record whose `args` hold a non-string keeps none,
+and the caller's flags reach claude as given,
+in their order;
 with no conversation named,
 a chief that exited is resumed with `--resume <conv>`,
 saying so and not that a new chief starts,
@@ -47,6 +56,7 @@ an exited chief with no conversation recorded names `claude --resume` to list it
 a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
 a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
+with `--fresh` after the chief's flags, as `cos restart-me --fresh` types it, it is the last argument too, and the record names the new `--session-id` conversation, the old one as `previous`, and the flags without `--fresh`;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
 `--bg` and `--background` are refused, while a `--background` after `--` launches as the prompt;

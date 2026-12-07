@@ -50,9 +50,14 @@ def request_reviewers(pr, number, who, timeout=None):
                            f"repos/{m[1]}/{m[2]}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
 
 
+def ledger_key(key):
+    """key as ledger --key takes it: each character a key may not hold made -, cut to 128."""
+    return re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
+
+
 def ask(task, text, to, key, env=None, timeout=None):
     """ledger ask with an idempotency key, so a repeated ask reuses its open item; its number, or None."""
-    key = re.sub(r"[^A-Za-z0-9._:/@#+=-]", "-", key)[:128]
+    key = ledger_key(key)
     ok, out, err = run("ledger", "ask", task, text, "--to", to, "--as", "heartbeat", "--json", "--key", key,
                        env=env, timeout=timeout)
     try:
@@ -133,9 +138,12 @@ def ledgers():
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
 
 
-def read_board(env=None):
+BOARD_S = 20
+
+
+def read_board(env=None, timeout=BOARD_S):
     return read_json(lambda b: isinstance(b, dict) and isinstance(b.get("tasks"), list),
-                     "ledger", "board", "--all", "--json", env=env, timeout=20)
+                     "ledger", "board", "--all", "--json", env=env, timeout=timeout)
 
 
 # rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A

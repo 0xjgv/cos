@@ -1,11 +1,11 @@
 `tests/test_harness_contract.py`: the harness contract, its hook cases run over each record of `identities.HARNESSES` (Claude Code, Codex, agy), so a new harness is a row the suite covers.
 Launch cases run `cos chief` against a stub `claude` from a shell that carries another session's identity.
 The terms reach the chief as `--append-system-prompt` after Claude Code's preface (`cos/agents/harness/claude-code.md`);
-the chief runs at xhigh effort with low verbosity, set per session (`--effort xhigh` and the `Concise` output style), and nothing appears under the fake HOME;
+the chief runs on Fable at high effort with low verbosity, set per session (`--model fable --effort high` and the `Concise` output style), and nothing appears under the fake HOME;
 `--dangerously-skip-permissions` is passed;
 every hook cos passes runs `cos claim-hook --harness claude-code || true`, and the chief's `SessionStart` runs `cos terms --hook || true` after it, on exactly the events cos owns (all six, `UserPromptSubmit` included, and `PreCompact`);
-the inherited conversation ids and Reason variables are gone, and `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=chief` are set;
-`chief.json` records the conversation and no harness.
+the chief also registers the ledger session-start hook.
+the inherited conversation ids and Reason variables are gone, and `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=chief` are set; `chief.json` records the conversation and no harness.
 Hooks, fed the payloads each harness sent (`tests/fixtures/hooks/<kind>/<Event>.json`, trimmed from the probes) to `cos claim-hook --harness <kind>` against a stub restate ingress: `gh pr merge` and a `pkill` are each denied with their reason in that harness's reply shape and `git status` is not;
 a `Stop` that owes a wake is refused with that harness's decision (`block`, `block`, `continue`);
 a fresh push subscribes `<kind>:<id>` to its branch;

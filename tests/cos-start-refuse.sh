@@ -12,6 +12,68 @@ touch "$tmp/ledger-down"
 refuses "ledger down" "cos-start: ledger show a failed" a "${ok_args[@]}"
 rm "$tmp/ledger-down"
 refuses "no brief" "cos-start: no brief file: $tmp/nope.md" a --repo "$repo" --branch feat-a --title T --brief "$tmp/nope.md" --done D
+# A brief out of the spec's shape refuses before any change, under --dry-run too: a line per problem, then the template.
+template='A brief holds these four sections, spelled so, in any order among any others:
+## Goal
+<the outcome, in a line or more>
+## Done criteria
+- <criterion> proof: <the command, test or capture that shows it met>
+## Open choices
+- <choice> default: <what the lead builds on> decides: <lead, chief or human>
+(or `(none)` alone when there is no open choice)
+## Scope
+<the branch, base and worktree; what is the lead'"'"'s and what is not>'
+goal="Ship it." done_ok="- It works. proof: a test." none="(none)" scope="This repo."
+# spec_refuses <label> <problem lines>, the brief on stdin.
+spec_refuses() {
+  local label=$1 problems=$2 dry
+  cat >"$tmp/brief s.md"
+  for dry in "" --dry-run; do
+    refuses "$label${dry:+, dry run}" "$(sed "s#^#$tmp/brief s.md: #" <<<"$problems")
+$template" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D ${dry:+"$dry"}
+  done
+}
+brief_of - "$done_ok" "$none" "$scope" | spec_refuses "no goal" 'no "## Goal" heading'
+brief_of "$goal" - "$none" "$scope" | spec_refuses "no done criteria" 'no "## Done criteria" heading'
+brief_of "$goal" "$done_ok" - "$scope" | spec_refuses "no open choices" 'no "## Open choices" heading'
+brief_of "$goal" "$done_ok" "$none" - | spec_refuses "no scope" 'no "## Scope" heading'
+brief_of - "$done_ok" "$none" - | spec_refuses "no goal, no scope" 'no "## Goal" heading
+no "## Scope" heading'
+{ brief_of "$goal" - "$none" "$scope"; printf '## Done when\n%s\n' "$done_ok"; } |
+  spec_refuses "done when" 'no "## Done criteria" heading ("## Done when" is not it)'
+brief_of "" "$done_ok" "$none" "$scope" | spec_refuses "empty goal" '"## Goal" is empty'
+brief_of "$goal" "$done_ok" "$none" "" | spec_refuses "empty scope" '"## Scope" is empty'
+brief_of "$goal" "It works." "$none" "$scope" | spec_refuses "no done item" '"## Done criteria" lists no item ("- " or "<n>. ")'
+brief_of "$goal" "$done_ok"$'\n2. It is fast.' "$none" "$scope" |
+  spec_refuses "done item without proof" 'done criterion 2 has no "proof:" text: It is fast.'
+brief_of "$goal" "$done_ok" "- Where it lives. decides: lead" "$scope" |
+  spec_refuses "choice without default" 'open choice 1 has no "default:" text: Where it lives. decides: lead'
+brief_of "$goal" "$done_ok" "- Where it lives. default: cos/bin. decides: me" "$scope" |
+  spec_refuses "choice without a decider" 'open choice 1 has no "decides:" lead, chief or human: Where it lives. default: cos/bin. decides: me'
+for deciders in "lead|chief|human" "lead/human"; do
+  brief_of "$goal" "$done_ok" "- Where it lives. default: cos/bin. decides: $deciders" "$scope" |
+    spec_refuses "choice deciding $deciders" "open choice 1 has no \"decides:\" lead, chief or human: Where it lives. default: cos/bin. decides: $deciders"
+done
+brief_of "$goal" "$done_ok" $'(none)\n- Where it lives. default: cos/bin. decides: lead' "$scope" |
+  spec_refuses "(none) beside a choice" '"## Open choices" holds (none) beside choices: write (none) alone, or the choices alone'
+brief_of "$goal" "- It works. proof:  " "$none" "$scope" |
+  spec_refuses "blank proof" 'done criterion 1 has no "proof:" text: It works. proof:  '
+brief_of "$goal" "$done_ok" "- Where it lives. default:  decides: lead" "$scope" |
+  spec_refuses "blank default" 'open choice 1 has no "default:" text: Where it lives. default:  decides: lead'
+brief_of "$goal" "- proof: make test" "$none" "$scope" |
+  spec_refuses "proof without a criterion" 'done criterion 1 names no criterion before "proof:": proof: make test'
+brief_of "$goal" "$done_ok" "- default: 3 decides: lead" "$scope" |
+  spec_refuses "default without a choice" 'open choice 1 names no choice before "default:" and "decides:": default: 3 decides: lead'
+[[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
+[[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
+# In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
+# a proof and a default of punctuation alone, a fenced block whose lines are no items and one that holds a proof, and
+# choices with a default and a decider, one followed by a full stop.
+brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []\n4. It lists. proof: this output:\n```\n- First entry\n1. Second\n```\n5. It runs. proof:\n```\nmake test\n```' \
+  $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human\n- Its args. default: [] decides: chief.' "$scope" >"$tmp/brief s.md"
+"$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >/dev/null 2>"$tmp/err" ||
+  fail "a brief in the shape: $(cat "$tmp/err")"
+rm "$tmp/brief s.md"
 for bad in list rm done prune; do
   refuses "branch $bad" "cos-start: branch name is a wt-impl subcommand: $bad" a --repo "$repo" --branch "$bad" --title T --brief "$tmp/brief a.md" --done D
 done
@@ -139,7 +201,7 @@ got=$("$root/bin/cos-start" a "${ok_args[@]}" --dry-run 2>&1 >/dev/null) && fail
 # The branch wt-impl resolves the name to must be free too.
 holds b active "$repo" lin-1-thing >"$tmp/board.cos-sibling"
 echo lin-1-thing >"$tmp/wt-branch"
-printf 'Resolve the name.\n' >"$tmp/brief c.md"
+spec 'Resolve the name.' >"$tmp/brief c.md"
 got=$(start c 2>&1 >/dev/null) && fail "resolved branch held: started"
 [[ $got == *"cos-start: branch lin-1-thing of $repo is held by open task b in ledger $tmp/state/cos-sibling"* ]] ||
   fail "resolved branch held: '$got'"

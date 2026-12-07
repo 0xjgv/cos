@@ -23,10 +23,21 @@ in this process, with the record read first as such a pass and then as a failure
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
 a ready PR whose task has no check field ready as before;
+a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;
+none once its head moves, nor for a task with no worktree;
+none for a path outside `<worktree>/.cos/captures/` (named outright, by `..` or by a symlink in that folder),
+a `.cos/captures` that is a symlink out of its worktree,
+an extension its kind does not take,
+a kind of neither,
+a file over 32 MB,
+a path that is no UTF-8 (skipped on a volume that refuses such a name),
+or an entry of the wrong types or missing a field,
+its siblings kept;
+none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once) or over 1 MB, and the captures of one reached through a symlink, as `cos evidence` reads it;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
-a `cos watch` PR's `watch:ready:<o/r#n>` item from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
+a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
 listed while its `PR` object holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it);
 `cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason,
 its option's text named,
@@ -36,7 +47,7 @@ a request's too (its ask listed and its decision recorded under the request's ID
 found from `chief.json` and Claude Code's registry,
 or for a Codex or agy chief from the conversation `chief.json` names;
 with no live chief the driver's inbox item and exit 1;
-a ready PR's approve and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
+a ready PR's approve with no reason merged and recorded with no send and no delivery item, one with a reason told to the lead with the merge, and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 and an earlier build's heartbeat `decision:` item left alone,
@@ -71,6 +82,13 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
+its `/media` sending a capture's bytes with its content type and a CSP that lets the page show it,
+only for a path the last `/items` reply listed: 403 with no or a wrong token,
+404 before any `/items`,
+for another file in the captures folder,
+a `..` path out of it,
+the listed path with a trailing `/`,
+and the listed path once a symlink or a FIFO replaces it (answered at once);
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).
@@ -100,7 +118,15 @@ shows another base (`its base is release on GitHub, not main as shown`) or head 
 a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded, and its question handed again by `cos asker --wait`;
 two `PostToolUse` runs at once on one call (cos's hook installed twice, both started while the test holds the call's state lock and released once each notes it waits on it) recording the answer once, the other saying and recording nothing, and leaving the call neither cleared nor answering;
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
-a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker, `asker.json` unchanged and nothing recorded;
+a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker,
+`asker.json` unchanged and nothing recorded,
+each telling the chief (one item for the conversation);
+with a live chief,
+a question cleared in the recorded asker filing no inbox item and ringing no one,
+then two denied from that conversation once `asker.json` records another pid,
+the first filing one open item to `driver` from `asker` (keyed `asker-unowned:claude-code:<session>`, naming that conversation and the recorded pid and conversation) and ringing the chief with how to close it,
+the second filing and ringing nothing more,
+each reason ending `told the chief (inbox #<n>)`;
 a hook that reaches `asker.json` while the test holds `asker.json.lock` waiting until it is released, then reading the new asker's record written meanwhile, denied and leaving it;
 a question whose check raises (`asker.json.lock` read-only) denied with `cos: cannot check this question (PermissionError: ...); nothing recorded`, and its answer recording nothing;
 a call a killed `PostToolUse` left answering no longer answering once the next question is cleared;
