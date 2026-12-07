@@ -177,7 +177,8 @@ def reopening(ledger, rec):
     """(`cos chief --resume <conv>` in its chief's directory on ledger, a function of the conversation; claude's own
     command that reopens a conversation there, and the one that lists them)."""
     config = own_config(rec.get("config"))
-    home = f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config else ""
+    # The default account unsets one the caller's shell sets: the conversation is only on the account it ran on.
+    home = f"CLAUDE_CONFIG_DIR={shlex.quote(config)} " if config else "env -u CLAUDE_CONFIG_DIR "
     cd = f"cd {shlex.quote(rec['cwd']) if rec.get('cwd') else '~'}"
     reopen = lambda c: f"{cd} && {home}LEDGER_DIR={shlex.quote(str(ledger))} cos chief --resume {shlex.quote(c)}"
     return reopen, (f"{cd} && {home}claude --resume", "claude --resume")
@@ -211,29 +212,24 @@ def pinned(rec, args):
 
 
 def resumed(ledger, args):
-    """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief, a Claude Code
-    one, has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for
-    the default, else None). A chief another harness recorded is never resumed: its conversation is not claude's."""
+    """args, with `--resume <conv>` first when they name no conversation and the ledger's last chief, a Claude Code
+    one, has exited, cleanly or not, on the caller's Claude account. A chief another harness recorded is never resumed:
+    its conversation is not claude's. Nor is one on another account: the caller's account decides, so a new
+    conversation starts there, and check names the line that resumes the old one on its own."""
     rec = recorded(ledger)
     opts = args[:args.index("--")] if "--" in args else args
     named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session")
     if not rec or harness(rec) != "claude" or not rec.get("conv") \
             or any(a.split("=", 1)[0] in named or a.startswith("-r") for a in opts) or alive(rec) != []:
-        return args, None
+        return args
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
     config = Path(rec.get("config") or Path.home() / ".claude")
-    if not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
-        return args, None
-    account = None
-    if os.path.realpath(config) != os.path.realpath(
-            os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"):
-        # It resumes on the account that holds its transcript; the default runs with no CLAUDE_CONFIG_DIR, as a
-        # chief started there did.
-        account = "" if os.path.realpath(config) == os.path.realpath(Path.home() / ".claude") else str(config)
-    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it"
-          f"{'' if account is None else f' on its Claude account {config}'}. "
+    caller = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    if os.path.realpath(config) != os.path.realpath(caller) or not any(config.glob(f"projects/*/{rec['conv']}.jsonl")):
+        return args
+    print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
-    return ["--resume", rec["conv"], *args], account
+    return ["--resume", rec["conv"], *args]
 
 
 def check(ledger, conv):
@@ -257,7 +253,8 @@ def check(ledger, conv):
                   "Starting a new chief.", file=sys.stderr)
         # Resuming the recorded chief starts no new one.
         elif not conv or conv != rec.get("conv"):
-            print(f"cos chief: {ledger.name}'s last chief has exited; "
+            print(f"cos chief: {ledger.name}'s last chief, on {own_config(rec.get('config')) or 'the default account'}, "
+                  "has exited; "
                   f"{reopens(ledger, rec, (rec.get('conv'), rec.get('previous')))}. Starting a new chief.",
                   file=sys.stderr)
         return None
@@ -343,11 +340,7 @@ def launch(args):
             # Not chief.lock: a cos 0.9.0 chief holds that for its life.
             lock = open(ledger / "chief.json.lock", "w")
             fcntl.flock(lock, fcntl.LOCK_EX)
-            args, account = (args, None) if "--fresh" in own else resumed(ledger, args)
-            if account is not None:
-                env.pop("CLAUDE_CONFIG_DIR", None)
-                if account:
-                    env["CLAUDE_CONFIG_DIR"] = account
+            args = args if "--fresh" in own else resumed(ledger, args)
             conv, args = conversation(args)
             rec = recorded(ledger)
             if rec and harness(rec) != "claude" and conv and conv == rec.get("conv"):

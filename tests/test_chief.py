@@ -599,20 +599,33 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         (self.root / "ledger" / "chief.json").write_text(json.dumps(rec))
         self.assertIn("old-chief", self.launched(self.cli("chief", "--report")))
 
-    def test_an_unclean_exit_resumes_on_the_claude_account_it_ran_on(self):
-        work = self.root / "work"
+    def test_a_last_chief_on_another_account_is_left_there_and_the_caller_starts_a_new_one_on_its_own(self):
+        work, default = self.root / "work", self.root / "home" / ".claude"
+        ledger = shlex.quote(str((self.root / "ledger").resolve()))
+        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        # work -> the default account, then the default account -> work.
+        for old, env, home, account, given in ((work, bare, f"CLAUDE_CONFIG_DIR={shlex.quote(str(work))}", work, None),
+                                                (default, dict(self.env, CLAUDE_CONFIG_DIR=str(work)),
+                                                 "env -u CLAUDE_CONFIG_DIR", "the default account", str(work))):
+            with self.subTest(old=old):
+                self.record(live=False, config=str(old))
+                result = self.cli("chief", "--report", env=env)
+                args = self.launched(result)
+                self.assertNotIn("--resume", args)
+                self.assertNotEqual(self.recorded()["conv"], "old-chief")
+                # The caller's account, untouched; its asker opens there too.
+                self.assertEqual(self.reported()["CLAUDE_CONFIG_DIR"], given)
+                self.assertEqual(self.recorded()["config"], given)
+                self.assertIn(f"cos chief: ledger's last chief, on {account}, has exited; `cd {shlex.quote(str(self.root))}"
+                              f" && {home} LEDGER_DIR={ledger} cos chief --resume old-chief` reopens it. "
+                              "Starting a new chief.\n", result.stderr)
+                self.assertEqual(result.stderr.count("last chief"), 1)
+        # On the caller's own account it resumes, as before.
         self.record(live=False, config=str(work))
-        result = self.cli("chief", "--report")
-        self.assertIn("--resume", self.launched(result))
-        self.assertIn(f"resuming it on its Claude account {work}.", result.stderr)
-        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (str(work), str(work)))
-        # Its asker runs on that account too, not on the caller's.
+        result = self.cli("chief", "--report", env=dict(self.env, CLAUDE_CONFIG_DIR=str(work)))
+        self.assertEqual(self.launched(result)[self.launched(result).index("--resume") + 1], "old-chief")
+        self.assertIn("ledger's last chief (old-chief) has exited; resuming it.", result.stderr)
         self.assertIn(f"CLAUDE_CONFIG_DIR={work}", self.splits()[-1])
-        # The default account runs with no CLAUDE_CONFIG_DIR, as a chief started there did.
-        default = self.root / "home" / ".claude"
-        self.record(live=False, config=str(default))
-        self.assertIn("--resume", self.launched(self.cli("chief", "--report")))
-        self.assertEqual((self.reported()["CLAUDE_CONFIG_DIR"], self.recorded()["config"]), (None, None))
 
     def test_a_default_account_chief_records_and_exports_no_config_dir(self):
         # CLAUDE_CONFIG_DIR=~/.claude is not the default: claude then keeps its state in ~/.claude/.claude.json, not

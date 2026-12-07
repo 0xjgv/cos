@@ -168,7 +168,7 @@ def launch(ledger):
     try:
         os.execvpe(command[0], command, env)
     except OSError as exc:
-        # The launch failed: the record goes back to the asker it named, and the account a reopen starts it on.
+        # The launch failed: the record goes back to the asker it named.
         record.write_bytes(before) if before else record.unlink(missing_ok=True)
         return refuse(str(exc))
 
