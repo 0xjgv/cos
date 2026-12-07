@@ -106,8 +106,9 @@ sys.stdin.readline()
 
     def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs_on_its_account_or_an_unrecorded_one(self):
         (self.root / "ledger").mkdir()
-        # The chief's own account; an asker.json from before asker.json recorded one (no config key).
-        for config in ({"config": str(self.root / "config")}, {}):
+        # The chief's own account, spelled as it is or with a trailing slash; an asker.json from before asker.json
+        # recorded one (no config key).
+        for config in ({"config": str(self.root / "config")}, {"config": f"{self.root / 'config'}/"}, {}):
             with self.subTest(config=config):
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
                     {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c",

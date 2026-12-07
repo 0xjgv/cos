@@ -94,9 +94,10 @@ def command(ledger, config):
     return ["env", *env, f"COS_STATE={profiles.state_root()}", f"LEDGER_DIR={ledger}", "cos", "asker"]
 
 
-def stop(ledger, procs):
+def stop(ledger, procs, keep):
     """Ends the recorded asker: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, then closes
-    the Rex pane asker.json records, if Rex still has it. A process ps cannot read counts as running."""
+    the Rex pane asker.json records, if Rex still has it and it is not keep, the chief's. A process ps cannot read
+    counts as running."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in procs:
             try:
@@ -110,7 +111,7 @@ def stop(ledger, procs):
         if not procs:
             break
     pane = (recorded(ledger) or {}).get("pane")
-    if pane:
+    if pane and pane != keep:
         try:
             leadpane.rex("block", "close", "-s", pane, pane, parse=False)
         except leadpane.Error:
@@ -124,11 +125,12 @@ def open_pane(ledger, block, cwd, config):
     (moved); (None, "running") while it runs on config, or on an account asker.json does not record. Raises
     leadpane.Error when Rex cannot do it."""
     procs, rec = live(ledger), recorded(ledger) or {}
-    moved = bool(procs) and "config" in rec and rec["config"] != config
+    same = lambda a, b: a == b or bool(a and b) and os.path.realpath(a) == os.path.realpath(b)
+    moved = bool(procs) and "config" in rec and not same(rec["config"], config)
     if procs and not moved:
         return None, "running"
     if moved:
-        stop(ledger, procs)
+        stop(ledger, procs, block)
     got, how = leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
                                "--cwd", cwd)
     return got, "moved" if moved else how
