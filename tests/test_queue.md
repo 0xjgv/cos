@@ -23,11 +23,14 @@ a `.cos/captures` that is a symlink out of its worktree,
 an extension its kind does not take,
 a kind of neither,
 a file over 32 MB,
-an evidence file that is no JSON or an entry of the wrong types;
+a path that is no UTF-8 (skipped on a volume that refuses such a name),
+or an entry of the wrong types or missing a field,
+its siblings kept;
+none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once), a symlink or over 1 MB;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
-a `cos watch` PR's `watch:ready:<o/r#n>` item from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
+a `cos watch` PR's `watch:ready:<o/r#n>` item with `media` `[]` from a stub admin `/query` and ingress server (left out while an open ledger task holds the PR, so its `after` hold and decisions stand;
 listed while its `PR` object holds `ready` and a `cos watch` subscriber that has not declined, not for one only pushed, not once an approve or reject is recorded at its head, a note leaving it);
 `cos decide` for each kind and verdict (an ask answered and its answer sent to its live lead over Reason,
 its option's text named,
@@ -78,7 +81,7 @@ only for a path the last `/items` reply listed: 403 with no or a wrong token,
 for another file in the captures folder,
 a `..` path out of it,
 the listed path with a trailing `/`,
-and the listed path once a symlink replaces it;
+and the listed path once a symlink or a FIFO replaces it (answered at once);
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).

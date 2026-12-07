@@ -383,7 +383,7 @@ class Queue(unittest.TestCase):
 
     def media(self):
         """Each ready item's media, as cos queue --json prints it."""
-        r = self.cos("queue", "--json")
+        r = self.cos("queue", "--json", timeout=60)  # a read that blocks fails here, not hangs the suite
         self.assertEqual(r.returncode, 0, r.stderr)
         return {i["id"]: i.get("media") for i in json.loads(r.stdout) if i["kind"] == "ready"}
 
@@ -436,11 +436,48 @@ class Queue(unittest.TestCase):
         (other / ".cos/evidence.json").write_text(evidence.read_text())
         self.append(kind="set", task="r", fields={"worktree": str(other)})
         self.assertEqual(self.media()["cos-x:ready:r"], [])
-        # An evidence file that is no JSON, or an entry of the wrong types.
+        # An evidence file that is no JSON, or whose captures are no list.
         self.append(kind="set", task="r", fields={"worktree": str(wt)})
-        for bad in ("{", json.dumps({"captures": [{"path": 5, "kind": "still", "sha": head}]})):
+        for bad in ("{", json.dumps({"captures": 5})):
             evidence.write_text(bad)
             self.assertEqual(self.media()["cos-x:ready:r"], [], bad)
+        # An entry of the wrong types or missing a field is left out, and its siblings kept.
+        evidence.write_text(json.dumps({"captures": [
+            {}, {"path": 5, "kind": "still", "sha": head}, ".cos/captures/s0.png",
+            {"path": ".cos/captures/s1.png", "kind": "still"}, {"path": ".cos/captures/s2.png", "kind": "still", "sha": head}]}))
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "s2.png")}])
+
+    def test_an_evidence_path_that_is_no_regular_file_of_at_most_1_mb_gives_no_media_and_never_blocks(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        (caps / "row.png").write_bytes(b"x")
+        listed = json.dumps({"captures": [{"path": ".cos/captures/row.png", "kind": "still", "sha": head}]})
+        (wt / "ev.json").write_text(listed)
+        os.mkfifo(wt / "fifo.json")  # no writer: a blocking open of it waits forever
+        (wt / "link.json").symlink_to(wt / "ev.json")
+        (wt / "big.json").write_text(listed + " " * 2**20)
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "ev.json"})
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
+        for name in ("fifo.json", "link.json", "big.json"):
+            self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": name})
+            self.assertEqual(self.media()["cos-x:ready:r"], [], name)
+
+    def test_a_capture_whose_path_is_no_utf_8_is_no_media(self):
+        # The page puts each path in a URL, and encodeURIComponent throws on the lone surrogate such a name reads as.
+        wt, head, name = self.tmp / "wt", "1" * 40, os.fsdecode(b"\xff.png")
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        try:
+            (caps / name).write_bytes(b"x")
+        except OSError as exc:
+            self.skipTest(f"this volume refuses a name that is no UTF-8 (APFS does): {exc}")
+        (caps / "row.png").write_bytes(b"x")
+        (wt / ".cos/evidence.json").write_text(json.dumps({"captures": [
+            {"path": f".cos/captures/{name}", "kind": "still", "sha": head},
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": head}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
 
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
@@ -465,6 +502,7 @@ class Queue(unittest.TestCase):
                          ("watch", None, "claude-code:w", "https://github.com/o/r/pull/7", "7" * 40,
                           "merge #7 PR 7 (review APPROVED, checks SUCCESS)",
                           {"status": "ok", "detail": "checks SUCCESS · review APPROVED"}))
+        self.assertEqual([i.get("media") for i in ready], [[]] * 6)  # every ready item's, a cos watch PR's included
         self.assertIn(" watch:ready:o/r#7  4h  -  https://github.com/o/r/pull/7  merge #7 PR 7", self.cos("queue").stdout)
         self.assertEqual({path for path, _, _ in self.restate.seen}, {"/query"})
 
@@ -1198,9 +1236,12 @@ class Queue(unittest.TestCase):
         self.assertIn("img-src 'self'; media-src 'self'", csp)
         for p in (str(caps.resolve() / "other.png"), str(caps.resolve() / "../../secret.png"), listed + "/", ""):
             self.assertEqual(get(p)[0], 404, p)
-        # A listed path that no longer resolves to itself.
+        # A listed path that no longer resolves to itself, or is no regular file (a FIFO it must not wait on).
         (caps / "row.png").unlink()
         (caps / "row.png").symlink_to(wt / "secret.png")
+        self.assertEqual(get(listed)[0], 404)
+        (caps / "row.png").unlink()
+        os.mkfifo(caps / "row.png")
         self.assertEqual(get(listed)[0], 404)
 
     def asker_env(self):

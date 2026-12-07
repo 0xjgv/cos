@@ -39,11 +39,12 @@ key) that approves the ask with that option's id as the reason.
 An item whose task has a PR carries its last read's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
 checks failed), merged or closed.
-A ready item of a ledger task carries its media, [] for none: the captures its lead's evidence file (the task's
-evidence field, else .cos/evidence.json, under its worktree) lists as {path, kind: still or clip, sha} at its head
-(7 or more characters of it), each, symlinks resolved, a regular file under <worktree>/.cos/captures/ of an image
-(still) or video (clip) type it knows, at most 32 MB; the first 4 stills and the first clip, as {kind, path}, the
-path resolved. A capture missing or wrong is left out and holds nothing.
+A ready item carries its media, [] for none (a cos watch PR's always): the captures its ledger task's lead's evidence
+file (the task's evidence field, else .cos/evidence.json, under its worktree; a regular file, not a symlink, of at
+most 1 MB) lists as {path, kind: still or clip, sha} at its head (7 or more characters of it), each, symlinks
+resolved, a regular file under <worktree>/.cos/captures/ of an image (still) or video (clip) type it knows, at most
+32 MB, its path UTF-8; the first 4 stills and the first clip, as {kind, path}, the path resolved. A capture missing
+or wrong is left out and holds nothing.
 
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
@@ -117,6 +118,7 @@ import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from stat import S_ISREG
 from urllib.parse import parse_qs, urlsplit
 
 import board
@@ -150,6 +152,7 @@ MEDIA = {"still": (4, {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "imag
                        ".webp": "image/webp"}),
          "clip": (1, {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".gif": "image/gif"})}
 MEDIA_MAX = 32 << 20  # bytes
+EVIDENCE_MAX = 1 << 20  # bytes
 
 
 def lead_pane(t, live, reads, env=None):
@@ -393,7 +396,7 @@ def watch_items(objects, claimed=()):
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
                           "sha": r["sha"], "base": (last.get("base") or "") if last.get("sha") == r["sha"] else "",
-                          "diff": r.get("diff"), "t": {},
+                          "diff": r.get("diff"), "t": {}, "media": [],
                           "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
                                                "state": "OPEN"})})
         except (KeyError, TypeError, AttributeError) as exc:
@@ -411,24 +414,48 @@ def held(fields, sha):
     return at_head(fields.get("held") or "", sha)
 
 
+def read_regular(p, limit):
+    """p's bytes, when p is a regular file of at most limit bytes as opened, its last part no symlink; else OSError.
+    The open never blocks, so a FIFO named p is refused, not waited on."""
+    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        st, data = os.fstat(fd), b""
+        if S_ISREG(st.st_mode) and st.st_size <= limit:
+            while len(data) <= limit:  # one byte past limit: grown since fstat
+                chunk = os.read(fd, limit + 1 - len(data))
+                if not chunk:
+                    return data
+                data += chunk
+    finally:
+        os.close(fd)
+    raise OSError(f"{p}: not a regular file of at most {limit} bytes")
+
+
 def media(fields, sha):
     """A ready item's media: [{kind, path}] of each capture its lead's evidence file (the task's evidence field, under
-    its worktree unless absolute, else .cos/evidence.json there) lists at head sha (at_head), whose path, symlinks
-    resolved, is a regular file under <worktree>/.cos/captures/ of at most MEDIA_MAX bytes with an extension its kind
-    takes (MEDIA): the first of each kind MEDIA allows, in listed order, each path resolved. No worktree, or an
-    evidence file or entry that cannot be read so, gives []."""
+    its worktree unless absolute, else .cos/evidence.json there; read_regular, at most EVIDENCE_MAX bytes) lists at
+    head sha (at_head), whose path, symlinks resolved, is UTF-8 and a regular file under <worktree>/.cos/captures/ of
+    at most MEDIA_MAX bytes with an extension its kind takes (MEDIA): the first of each kind MEDIA allows, in listed
+    order, each path resolved. No worktree, or an evidence file that cannot be read so, gives []; an entry that
+    cannot be read so is left out."""
     wt, got = fields.get("worktree"), []
     if not isinstance(wt, str) or not wt:  # Path("") is the chief's own directory
         return got
     try:
         captures = Path(wt).resolve() / ".cos/captures"
-        for e in json.loads(Path(wt, fields.get("evidence") or ".cos/evidence.json").read_bytes()).get("captures") or []:
+        listed = json.loads(read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"), EVIDENCE_MAX)) \
+            .get("captures") or []
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+        return got
+    for e in listed if isinstance(listed, list) else []:
+        try:
             f, (most, types) = Path(wt, e["path"]).resolve(), MEDIA.get(e["kind"], (0, {}))
+            str(f).encode()  # UnicodeEncodeError on a lone surrogate, which the page's encodeURIComponent throws on
             if at_head(e["sha"], sha) and f.suffix.lower() in types and captures in f.parents and f.is_file() \
                     and f.stat().st_size <= MEDIA_MAX and sum(m["kind"] == e["kind"] for m in got) < most:
                 got.append({"kind": e["kind"], "path": str(f)})
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
-        return []
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+            continue
     return got
 
 
@@ -1074,7 +1101,7 @@ function diffView(d, pr) {
   box.onclick = e => e.stopPropagation();
   return box;
 }
-function mediaEl(media) {
+function mediaEl(media, i) {
   const box = document.createElement("div");
   box.className = "media";
   media.forEach(m => {
@@ -1088,7 +1115,8 @@ function mediaEl(media) {
     }
     box.append(a);
   });
-  box.onclick = e => e.stopPropagation();
+  // Selects the row, as a click on it does, but renders once the link has opened its tab: render replaces the link.
+  box.onclick = e => { e.stopPropagation(); sel = i; setTimeout(render); };
   return box;
 }
 function itemEl(it, i) {
@@ -1134,7 +1162,7 @@ function itemEl(it, i) {
     txt.className = "txt";
     txt.append(...li.childNodes);
     li.classList.add("has-media");
-    li.append(mediaEl(it.media), txt);
+    li.append(mediaEl(it.media, i), txt);
   }
   li.onclick = () => { sel = i; render(); };
   return li;
@@ -1292,8 +1320,7 @@ class Page(BaseHTTPRequestHandler):
             p = (parse_qs(url.query).get("p") or [""])[0]
             f, kind = Path(p), self.media.get(p)
             try:
-                data = f.read_bytes() if kind and f.resolve() == f and f.is_file() and \
-                    f.stat().st_size <= MEDIA_MAX else None
+                data = read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
             except (OSError, ValueError, RuntimeError):
                 data = None
             if data is not None:
