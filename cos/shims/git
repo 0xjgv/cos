@@ -4,8 +4,8 @@
 # stash unchecked. Move this into a git hook if git ever gains a pre-command one.
 # shortcut: a lead's push is held only as a direct `git push` through this shim
 # (gh pr create's push included, through the gh shim): git by absolute path or
-# without this directory on PATH, an alias and git send-pack push unchecked, and
-# cos queue still holds the PR.
+# without this directory on PATH, a git alias or a gh alias of gh pr create, and
+# git send-pack push unchecked, and cos queue still holds the PR.
 skip=0 stash= n=0 sub=
 for a in "$@"; do
   if [ -n "$stash" ]; then stash=$a; break; fi
