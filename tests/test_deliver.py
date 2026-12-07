@@ -419,9 +419,10 @@ class Deliver(unittest.TestCase):
         self.assertEqual(reply["result"], "failed", reply["why"])
         self.assertIn("already has a Rex pane", reply["why"])
 
-    def close(self, close=PR, id="c-1", conv=CONV, **more):
-        """A close request for CONV on close, through the listener, with cos close a stub that logs its task and
-        LEDGER_DIR and exits as world's close_rc, its stdout world's close_out, its stderr world's close_err."""
+    def close(self, close=PR, id="c-1", conv=CONV, idle=False, **more):
+        """A close request (with idle, a close_idle request) for CONV on close, through the listener, with cos close a
+        stub that logs its task and LEDGER_DIR and exits as world's close_rc, its stdout world's close_out, its stderr
+        world's close_err."""
         import deliver
         stub = self.box / "cos-close"
         stub.write_text(
@@ -436,7 +437,8 @@ class Deliver(unittest.TestCase):
             "print(world.get('close_err', ''), file=sys.stderr)\n"
             "sys.exit(world.get('close_rc', 0))\n")
         stub.chmod(0o755)
-        body = json.dumps({"id": id, "conv": conv, "close": close, "notice": "delivered", "reply": "sign_1a/b", **more})
+        body = json.dumps({"id": id, "conv": conv, "close_idle" if idle else "close": close, "notice": "delivered",
+                           "reply": "sign_1a/b", **more})
         with mock.patch.object(deliver, "CLOSE", stub):
             reply, calls, err = self.deliver(raw=body)
         return reply, [c for c in calls if c["cmd"] == "cos-close" or c["argv"][:1] == ["ask"]], err
@@ -712,6 +714,63 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
         reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-2")
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
+        reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-4", idle=True)
+        self.assertEqual((reply["result"], reply["why"], calls),
+                         ("failed", "bad request: close_idle must be a PR URL", []))
+
+    def test_a_close_idle_request_closes_only_a_lead_whose_pane_reads_its_turn_is_over(self):
+        self.record(env=[f"LEDGER_DIR={self.state / 'L1'}", "LEDGER_AS=a"])
+        lead = {"id": "a", "lead": "lead-a", "state": "review",
+                "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}
+        boards = self.ledgers(L1=[lead])
+        worker = {"name": "lead-a", "owner": hashlib.sha256(OWNER.encode()).hexdigest()[:16], "session": "session:p",
+                  "block": PANE}
+        at = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+        shows = lambda state, ago=0: dict(AGENT, program_status={"records": [{"state": state, "updated_at": at(ago)}]})
+        # As cos board reads the pane: working, hung (no update for 30+ min), a state it does not know, a pane Rex
+        # does not have, or a lead in no worker pane or two, whose pane it does not read.
+        busy = (("working", {PANE: shows("working")}, [worker]),
+                ("hung", {PANE: shows("working", 2 * 3600)}, [worker]),
+                ("unknown", {PANE: shows("compacting")}, [worker]),
+                ("unread", {}, [worker]),
+                ("unread", {}, []),
+                ("unread", {PANE: AGENT}, [worker, dict(worker, block="block:other")]))
+        for i, (state, panes, workers) in enumerate(busy):
+            self.world({"boards": boards, "panes": panes, "workers": workers})
+            reply, calls, _ = self.close(id=f"b-{i}", end="e0", idle=True)
+            self.assertEqual((reply, calls), ({"id": f"b-{i}", "result": "busy",
+                                               "why": f"lead-a's pane reads {state}, so cos close waits for its turn "
+                                                      "to end"}, []), state)
+        # The pane the request names is not the worker's: that pane may hold the lead mid-turn, so the worker's idle
+        # one is not read.
+        self.world({"boards": boards, "panes": {PANE: AGENT, "block:other": shows("working")}, "workers": [worker]})
+        reply, calls, _ = self.close(id="b-p", end="e0", idle=True, pane="block:other")
+        self.assertEqual((reply["result"], reply["why"], calls),
+                         ("busy", "lead-a's pane reads unread, so cos close waits for its turn to end", []))
+        # A read that fails, rex-agents status or, for a lead told gone, Rex and Reason, is busy too (a plain close's
+        # unknown).
+        for i, (world, more, why) in enumerate((({"status_fails": True}, {}, "rex-agents status could not be read here"),
+                                                ({"who_fails": True}, {"notice": "gone"},
+                                                 "Rex or Reason could not be read here"))):
+            self.world({"boards": boards, **world})
+            reply, calls, _ = self.close(id=f"u-{i}", end="e0", idle=True, **more)
+            self.assertEqual((reply, calls), ({"id": f"u-{i}", "result": "busy", "why": why}, []), why)
+        # Busy is not kept: the same end asked again closes once the pane reads idle, waiting on a prompt or in error,
+        # the request naming no pane or the worker's.
+        for i, (case, panes, workers) in enumerate((("idle", {PANE: AGENT}, [worker]),
+                                                    ("waiting_input", {PANE: shows("blocked")}, [worker]),
+                                                    ("error", {PANE: shows("error")}, [worker]))):
+            self.world({"boards": boards, "panes": panes, "workers": workers})
+            reply, calls, _ = self.close(id=f"c-{i}", end=f"e{i}", idle=True, **({"pane": PANE} if i else {}))
+            self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]), case)
+        # A lead told gone, and still gone here, has no turn to wait for, though its worker's pane cannot be read.
+        self.world({"boards": boards, "panes": {}, "workers": [worker]})
+        reply, calls, _ = self.close(id="g-1", end="g", idle=True, notice="gone", pane=PANE)
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]), "gone")
+        # A plain close, which the orchestrator sends from its bound on, runs whatever the pane reads.
+        self.world({"boards": boards, "panes": {PANE: shows("working")}, "workers": [worker]})
+        reply, calls, _ = self.close(id="d-1", end="e9")
+        self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]))
 
     def test_a_gone_lead_whose_pr_ended_is_never_resumed(self):
         self.record()

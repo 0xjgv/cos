@@ -15,7 +15,7 @@ from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import reaper
 from cos.bin import prstate
@@ -51,6 +51,7 @@ class Restate(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
+        self.server.arrived(self.path)
         reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
         data = json.dumps(reply).encode()
         self.send_response(200)
@@ -83,24 +84,30 @@ class Queue(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
         self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
+        self.restate.arrived = lambda path: None  # a test's look at what cos decide did before each request came
         threading.Thread(target=self.restate.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.restate.server_close)
         self.addCleanup(self.restate.shutdown)
         restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
-        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails.
+        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger decide --json,
+        # the record after its --check, fails while decide-fails exists, its arguments logged to refused.
         stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
                              f'[ "$1" = board ] && rm {t}/board-fails 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
+                             f'[ "$1" = decide ] && [ -e {t}/decide-fails ] && for a; do [ "$a" = --json ] && '
+                             f'{{ echo "$*" >>{t}/refused; echo "decide refused" >&2; exit 1; }}; done; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
-        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null; and the PR read
+        # right after it, as the poller reads PR n (n0): read-<n>.json, else nothing.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") n=; for a; do case $a in n=*) n=${{a#n=}} ;; esac; done; '
+                         f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
+                         f'[ -n "$p" ] && exec cat {t}/read-$p.json; '
                          f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
@@ -680,6 +687,84 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
                                         "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
                                         "reason: nice tests"])
+
+    def read_after_merge(self, n):
+        """(url, head) of PR n, which the read right after its merge finds MERGED at that head."""
+        url = f"https://github.com/o/r/pull/{n}"
+        node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
+                "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
+        (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+                                                                      "p0": {"pullRequest": node}}}))
+        return url, f"{n}" * 40
+
+    def test_a_merge_cos_queue_makes_is_read_at_once_once_its_decision_is_recorded_and_told(self):
+        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
+        # The decisions recorded and the lines sent as each read arrives: the end notice it brings may close the lead.
+        before = []
+        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
+            (path, [e.get("item") for e in self.log() if e["kind"] == "decision"], self.sends()))
+        url, sha = self.read_after_merge(2)
+        self.assertIn(f"merged {url} at 2222222 (squash)", self.decide("cos-x:ready:g", "approve"))
+        [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen if path == observe(url)]
+        self.assertEqual((idem, body["cycle"]), (f"observe:{url}:queue:{sha}", f"queue:{sha}"))
+        self.assertEqual({k: body["s"][k] for k in ("state", "number", "sha", "url")},
+                         {"state": "MERGED", "number": 2, "sha": sha, "url": url})
+        self.assertEqual(before, [(observe(url), ["cos-x:ready:g"], [])])
+        # An approve with a reason: the lead has the reason first.
+        url, _ = self.read_after_merge(1)
+        self.assertIn("told r: sent to its session", self.decide("cos-x:ready:r", "approve", "--reason", "nice tests"))
+        self.assertEqual(before[1:], [(observe(url), ["cos-x:ready:g", "cos-x:ready:r"], [
+            "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
+            "approve, merged it (squash), reason: nice tests"])])
+        # A cos watch PR: once its PR object recorded the decision.
+        self.watch(watched(7))
+        self.read_after_merge(7)
+        self.restate.seen.clear()
+        self.assertIn("merged https://github.com/o/r/pull/7 at 7777777 (squash)",
+                      self.decide("watch:ready:o/r#7", "approve"))
+        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
+                         ["decide", "observe"])
+
+    def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
+        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
+        # The records refused and the decisions recorded as each read arrives.
+        before = []
+        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
+            (path, len(self.read("refused").splitlines()), [e.get("item") for e in self.log() if e["kind"] == "decision"]))
+        # The ledger refuses the record after the merge: exit 1, the read after that refusal.
+        url, _ = self.read_after_merge(2)
+        (self.tmp / "decide-fails").touch()
+        self.assertIn(f"cos decide: merged {url}, but ledger decide failed, nothing recorded: decide refused",
+                      self.decide("cos-x:ready:g", "approve", code=1))
+        self.assertEqual(before, [(observe(url), 1, [])])
+        # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
+        # an inbox item, exit 1, and the read after the record.
+        (self.tmp / "decide-fails").unlink()
+        self.assertIn("cos decide: g was not reached (left as inbox item",
+                      self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
+        self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
+        # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
+        self.watch(watched(7))
+        self.read_after_merge(7)
+        self.restate.seen.clear()
+        self.restate.answer = {"recorded": False}
+        self.assertIn("was decided at 7777777 already; nothing recorded", self.decide("watch:ready:o/r#7", "approve",
+                                                                                      code=1))
+        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
+                         ["decide", "observe"])
+
+    def test_a_merge_whose_read_fails_is_recorded_and_left_to_the_poller(self):
+        # GitHub's answer does not parse (prstate.state raises on a list for data): no read is sent.
+        (self.tmp / "read-1.json").write_text(json.dumps({"data": ["not an object"]}))
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
+        self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:r", "approve"))
+        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
+        # No Restate to send the read to.
+        url, _ = self.read_after_merge(2)
+        r = self.cos("decide", "cos-x:ready:g", "approve", env=dict(self.env, COS_RESTATE_INGRESS="http://127.0.0.1:9"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"merged {url} at 2222222 (squash)", r.stdout)
+        self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:g", "approve"))
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")

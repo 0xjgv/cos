@@ -237,6 +237,10 @@ HELP = (
             "a merged or closed PR gets one end notice per non-declined subscriber, sent by its Owner through the "
             "cos-actions session of the subscriber's machine as a wake is, but never resuming a gone session; a "
             "notice that machine replies `unknown` to or never answers goes again at the next read",
+            "right after a subscriber is told, its Owner asks that machine to close the task it leads on the PR "
+            "(`cos help close`); a merge approved through `cos decide` (cos queue, the asker) hands PR.observe a "
+            "read of that PR at once, so its end notice does not wait for the poller, and a failed read leaves it "
+            "to the next poll",
             "once every such subscriber is told, the PR leaves its owner's Poller, and a read of an ended PR removes "
             "it again: a push re-adds it through its branch and `cos watch` reads it again, so a reopened PR wakes "
             "again, but a reopen with neither goes unseen",
@@ -844,7 +848,10 @@ HELP = (
             "`<subagent_type> <file>:<line>`, else `none in <transcript>` and exit 1; cos evidence asks it for the "
             "brief check")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
-            "the poller runs it on the lead's machine an ack delay after the lead's end notice (README's Auto-close)",
+            "the poller runs it on the lead's machine right after the lead's end notice when the lead's pane, as "
+            "`cos board` reads it, does not read working; for a working, hung or unreadable pane the machine "
+            "answers busy and is asked again every 60 s until COS_ACK_MIN minutes (15) after the notice, when it runs whatever the pane "
+            "reads (README's Auto-close)",
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
             "the owner has more than one live worker named for the lead",
             "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "
