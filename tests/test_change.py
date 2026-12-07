@@ -270,9 +270,11 @@ class Read(unittest.TestCase):
             with self.subTest(pr), self.gh([pr]):
                 live = change.read([url], {url: prior}, T + prstate.NO_CHECKS_S, timeout=30)[url]
                 facts = prstate.states([url])[url]
-            durable = prstate.derive(facts, prior, T + prstate.NO_CHECKS_S)  # as PR.observe calls it
-            self.assertEqual({k: live[k] for k in ("flags", "ready", "next", "wake_key")},
-                             {k: durable[k] for k in ("flags", "ready", "next", "wake_key")})
+            # As PR.observe stores it, but for its read_at: the state from the facts alone, and who read it.
+            durable = dict(prstate.derive(prstate.check_facts(facts), prior, T + prstate.NO_CHECKS_S),
+                           viewer=facts["viewer"])
+            self.assertEqual(live, durable)
+            self.assertEqual(live["viewer"], "me")
             self.assertEqual(self.timeouts, [30, 60])
 
     def test_a_partial_reply_keeps_each_pr_that_parsed(self):

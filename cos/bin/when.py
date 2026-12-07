@@ -45,9 +45,9 @@ def term(text):
     if keys.is_pr(text):
         key = keys.change_key(text)
         return Term("pr", key, key)
-    if m := keys.PR.fullmatch(text):
-        # A browser reads a backslash as a /, and resolves a . or .. segment (%2e too), so /pull/12/../13 is #13 and
-        # /o/../pull/12 no PR: refuse it anywhere rather than guess.
+    if m := keys.PR.fullmatch(text.replace("\\", "/")):
+        # A browser reads a backslash as a / (so /pull/12\files is a PR URL to it), and resolves a . or .. segment
+        # (%2e too), so /pull/12/../13 is #13 and /o/../pull/12 no PR: refuse it anywhere rather than guess.
         raise ValueError(f"{text}: " + ("a PR URL holds no backslash" if "\\" in text else
                                         "no PR is numbered 0" if not int(m[3]) else "a PR URL holds no . or .. segment"))
     if TIME.fullmatch(text):

@@ -55,7 +55,7 @@ a malformed task path,
 a ledger name that starts with a dot (`../qa`, `.cos-y/qa`) or holds 256 characters,
 and a PR URL with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `%2E%2e` too, `/o/../pull/12`, `/./r/pull/12`; `%2e%2e` as its repo is no term),
 saying `a PR URL holds no . or .. segment`,
-a PR URL holding a backslash (`#notes\text`),
+a PR URL holding a backslash (`#notes\text`, `/pull/12\files`, `/o/r\pull\12`),
 saying `a PR URL holds no backslash`,
 and PR 0,
 saying `no PR is numbered 0`.

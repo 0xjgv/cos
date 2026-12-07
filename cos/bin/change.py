@@ -34,7 +34,9 @@ def read(keys, priors=None, now=None, timeout=60):
     got = {}
     for key, facts in found.items():
         try:
-            got[key] = facts and prstate.derive(prstate.check_facts(facts), (priors or {}).get(key) or {}, now)
+            # Beside the state, as PR.observe stores it: the login that read it (states' viewer).
+            got[key] = facts and dict(prstate.derive(prstate.check_facts(facts), (priors or {}).get(key) or {}, now),
+                                      **({"viewer": facts["viewer"]} if "viewer" in facts else {}))
         except Exception as exc:
             print(f"change: {key}: {exc!r}", file=sys.stderr)
             got[key] = None

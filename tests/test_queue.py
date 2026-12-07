@@ -103,20 +103,21 @@ class Queue(unittest.TestCase):
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
-        # A PR's state read (prstate.states, alias p0 for PR n0) fails once while read-fails-<n> exists, taking it; else,
-        # once a merge of PR n succeeded here (merged-<n>, which only a merge that exits 0 writes), it is the read right
-        # after the merge, as the poller reads PR n: read-<n>.json, else nothing; before, MERGED once pr-merged exists,
-        # else OPEN.
+        # A PR's state read (prstate.states, alias p0 for PR <o0>/<r0>#<n0>, named <o0>+<r0>+<n0> below) fails once while
+        # read-fails-<name> exists, taking it; else, once a merge of that PR succeeded here (merged-<name>, which only a
+        # merge that exits 0 writes), it is the read right after the merge, as the poller reads the PR:
+        # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
+                         f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
+                         f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
                          f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
                          f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
                          f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
-                         f'touch {t}/merged-${{3##*/}} ;; esac')
+                         f'u=${{3#https://github.com/}}; r=${{u#*/}}; touch "{t}/merged-${{u%%/*}}+${{r%%/*}}+${{u##*/}}" ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -721,7 +722,7 @@ class Queue(unittest.TestCase):
         url = f"https://github.com/o/r/pull/{n}"
         node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
                 "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
-        (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+        (self.tmp / f"read-o+r+{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
                                                                       "p0": {"pullRequest": node}}}))
         return url, f"{n}" * 40
 
@@ -752,6 +753,8 @@ class Queue(unittest.TestCase):
                       self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
                          ["decide", "observe"])
+        # Another repo's PR 7 was not merged here: it reads open, not as o/r#7's merge.
+        self.assertIn(" · open · ", self.cos("pr", "https://github.com/x/y/pull/7").stdout)
 
     def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
         observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
@@ -769,10 +772,10 @@ class Queue(unittest.TestCase):
         # an inbox item, exit 1, and the read after the record. Read, its PR is merged by now and the line moot, so the
         # read that would say so fails.
         (self.tmp / "decide-fails").unlink()
-        (self.tmp / "read-fails-2").touch()
+        (self.tmp / "read-fails-o+r+2").touch()
         self.assertIn("cos decide: g was not reached (left as inbox item",
                       self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
-        self.assertFalse((self.tmp / "read-fails-2").exists())
+        self.assertFalse((self.tmp / "read-fails-o+r+2").exists())
         self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
         # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
         self.watch(watched(7))
@@ -786,7 +789,7 @@ class Queue(unittest.TestCase):
 
     def test_a_merge_whose_read_fails_is_recorded_and_left_to_the_poller(self):
         # GitHub's answer does not parse (prstate.state raises on a list for data): no read is sent.
-        (self.tmp / "read-1.json").write_text(json.dumps({"data": ["not an object"]}))
+        (self.tmp / "read-o+r+1.json").write_text(json.dumps({"data": ["not an object"]}))
         self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
         self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:r", "approve"))
         self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])

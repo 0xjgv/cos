@@ -509,7 +509,8 @@ def board_rows(prs, live, rows, inbox=None, activity=None, human=()):
             nxt = nxt or ("chief working" if not led else "resume" if gone else
                           "human answers" if state == "waiting_input" else "lead working")
             line = f"{head} no PR worker={worker} next: {nxt}"
-        elif not s or s.get("read_failed") or not s.get("sha") or s.get("task_url", url) != url:
+        elif not s or s.get("read_failed") or not (s.get("sha") or s.get("state") == "MERGED") \
+                or s.get("task_url", url) != url:
             nxt = nxt or ("resume" if gone else "-")
             why = "gh read failed" if s and s.get("read_failed") and s.get("task_url", url) == url \
                 else "not read yet"
@@ -531,9 +532,12 @@ def board_rows(prs, live, rows, inbox=None, activity=None, human=()):
                 elif nxt == "waiting on review":
                     pushed = epoch(s.get("committed_at") or "")
                     nxt += f" (head {ago(time.time() - pushed)} old)" if pushed else ""
-            ci = s["checks"]["rollup"] + (f" ({blocked(s)})" if blocked(s) else "")
-            line = (f"{head} {pr_link(s)} ci={ci} review={s['review']} "
-                    f"threads={len(s['threads'])} worker={worker} next: {nxt}")
+            if not s.get("sha"):  # a merged read an earlier build kept with its lifecycle alone, which --live shows
+                line = f"{head} {url} (merged) worker={worker} next: {nxt}"
+            else:
+                ci = s["checks"]["rollup"] + (f" ({blocked(s)})" if blocked(s) else "")
+                line = (f"{head} {pr_link(s)} ci={ci} review={s['review']} "
+                        f"threads={len(s['threads'])} worker={worker} next: {nxt}")
         if state == "waiting_input" and not gone:
             group = "needs the human"
             line += f" prompt: {one_line(prompt) or '-'}"

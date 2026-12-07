@@ -465,6 +465,19 @@ class Board(unittest.TestCase):
         self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=SUCCESS review=APPROVED threads=0 "
                       "worker=working next: human merges", lines)
 
+    def test_live_keeps_a_lifecycle_only_merged_last_read_over_a_later_one_that_is_not(self):
+        # e's PR object holds an earlier build's merged read, its lifecycle alone (no sha), then GitHub reads it open:
+        # the merged read stays, as PR.observe keeps it, so e's gone lead is closed, not resumed.
+        self.restate()
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] != URL.format(5)] + rows(
+            "PR", URL.format(5), last={"url": URL.format(5), "state": "MERGED", "read_at": iso(3600), "full": False})
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        self.assertIn(f"  e - active {URL.format(5)} (merged) worker=gone (no rex pane) next: close",
+                      got.stdout.splitlines())
+
     def delta(self, conv, *args, ledger=None):
         """cos board --delta from conversation conv's shell."""
         return self.cos("board", "--delta", *args,

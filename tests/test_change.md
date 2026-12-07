@@ -34,7 +34,7 @@ the grace is an open change's alone (merged and closed, past a wait on their hea
 the grace changes no `wake_key`, of a clean, a conflicting and a threaded head;
 `flags_since` is kept while one head stays flagged, more flags included, and starts over at a new head, at flags new on a clean head and for an earlier build's read with none;
 none with no flags.
-`change.read` derives as the PR object's observe does from the same facts, prior (last read and wait) and clock (flags, `ready`, `next`, `wake_key`), for a green, a no-checks, a conflicting and a merged PR, passing its `timeout` to `gh`;
+`change.read` gives the state the PR object's observe stores, but for its `read_at`, from the same facts, prior (last read and wait) and clock, `viewer` included, for a green, a no-checks, a conflicting and a merged PR, passing its `timeout` to `gh`;
 a partial reply keeps each PR that parsed, None for a null one and for one `github_facts` cannot parse, which stderr names;
 a node with a head but no lifecycle reads None from `prstate.states` and from `change.read`, which stderr names, the other keys kept;
 `change.read` derives from a source's facts alone, so an old flag age or wait the source's facts carry on a clean head derives no `flags_since` or `no_checks_since`;

@@ -46,15 +46,16 @@ keyed `observe:<url>:queue:<sha>` with cycle `queue:<sha>` and the PR read again
 sent only once the ledger holds the decision and,
 for an approve with a reason,
 the lead's line went out (the fake Restate reads the ledger and the sends as the request arrives),
-and for a `cos watch` PR only after `PR.decide`;
+and for a `cos watch` PR only after `PR.decide`,
+another repository's PR of that number still read open;
 that read sent on every exit after a merge,
 the exit 1 kept,
 after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
 a reason for a lead no session of its reaches,
-recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<n>` exists),
+recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<owner>+<repo>+<n>` exists),
 and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
-a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<n>`);
+a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<owner>+<repo>+<n>`);
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 and an earlier build's heartbeat `decision:` item left alone,

@@ -742,6 +742,8 @@ class Grammar(unittest.TestCase):
                           ("https://github.com/o/r/pull/12/%2E%2e/13", "a PR URL holds no . or .. segment"),
                           ("https://github.com/o/../pull/12", "a PR URL holds no . or .. segment"),
                           ("https://github.com/o/r/pull/12#notes\\text", "a PR URL holds no backslash"),
+                          ("https://github.com/o/r/pull/12\\files", "a PR URL holds no backslash"),
+                          ("https://github.com/o/r\\pull\\12", "a PR URL holds no backslash"),
                           ("https://github.com/o/r/pull/0", "no PR is numbered 0")):
             with self.subTest(text), self.assertRaises(ValueError) as caught:
                 when.parse(text)

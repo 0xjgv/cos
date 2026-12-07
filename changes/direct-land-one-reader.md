@@ -13,7 +13,7 @@ the ledger and `when.py` load it by its path, so a malformed `COS_NO_CHECKS_S`, 
 `cos pr`, `cos watch`, `cos unwatch` and `cos ack` read a target whole: one with a scheme as given, one that starts with `github.com/` or `www.github.com/` with `https://` before it, and no other;
 so a compare key is no PR, even when its branch spells a PR's URL, nor is a URL the parser refuses (`.../pull/2/../3`, `http://`, `ftp://`, a compare URL with no fragment, `www.github.com/...`), and no PR URL is found inside other text any more (`see https://github.com/o/r/pull/3` names no PR).
 Readers refuse a URL holding a backslash, which a browser reads as `/`, and a compare key whose base or branch is `HEAD` or has a `/`-separated part starting with `-`.
-The poller moves a pushed branch's subscribers only to a PR that GitHub's listing of the branch shows open at a head, past a partial one.
+Of the PRs GitHub's listing of a pushed branch returns, the poller takes only one open at a head, past one that is not.
 A resume check that lists a PR of the lead's repository and branch with a state other than open, merged or closed reads the lead's PR as unknown, whatever that PR's head, so the lead is not resumed.
 A `when` PR term is kept as its key, a PR URL holding a backslash is refused as such, and `cos watches` labels show owner and repo in lowercase.
 A task PR that is no PR URL (an old ledger's bare number) reads as unread: `cos evidence` and `cos close` refuse it.
