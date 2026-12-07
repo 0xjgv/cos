@@ -130,7 +130,10 @@ CLAUDE_CODE_SESSION_ID=sid-b start s2 >/dev/null || fail "rerun parent: exited $
 cmp -s "$tmp/brief s2.terms.md" <(lead_terms me/second) ||
   fail "rerun parent: CHIEF is not the new parent's: $(head -c 300 "$tmp/brief s2.terms.md")"
 touch "$STUB/old-rex" "$tmp/launch-down"
-spec 'Do s3.' >"$tmp/brief s3.md"
+# A brief that ends in its (none) with no newline: the terms appended to it start on a line of their own, so the rerun
+# reads the same brief.
+{ printf 'Do s3.\n\n'; brief_of "Ship it." "- It works. proof: a test." - "This repo."; printf '## Open choices\n(none)'; } \
+  >"$tmp/brief s3.md"
 start s3 >/dev/null 2>&1 && fail "old rex rerun parent: the launch did not fail"
 rm "$tmp/launch-down"
 CLAUDE_CODE_SESSION_ID=sid-b start s3 >/dev/null 2>&1 || fail "old rex rerun parent: exited $?"
@@ -139,6 +142,7 @@ grep -qF '`me/second`' "$tmp/brief s3.md" && ! grep -qF '`me/cos-chief-home`' "$
   fail "old rex rerun parent: the brief's terms keep the old parent: $(grep -F 'Reason address' "$tmp/brief s3.md")"
 [[ $(grep -cF -- "${marker:-Your parent, the session}" "$tmp/brief s3.md") == 1 ]] ||
   fail "old rex rerun parent: the terms are in the brief more than once"
+grep -qx '(none)' "$tmp/brief s3.md" || fail "old rex rerun parent: the terms joined the brief's last line: $(grep -F '(none)' "$tmp/brief s3.md")"
 # Leads open in the playground, cos-chief-leads, never the parent's tab: --with a lead in the first of its tabs
 # with room, else a new tab of it. tests/test_leadpane.py has the rule itself: sizes, unsized tabs, other panes, resizes.
 placed() { # lead, then the placement its launch must get

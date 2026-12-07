@@ -287,10 +287,10 @@ terms_steps() {
   fi
   # Else the terms go at the end of the brief (an old rex-agents), unless they are there already.
   (( recover || durable_terms )) || ! grep -qF -- "$marker" "$dest" 2>/dev/null || had=1
-  # The lead's harness preface first: it says how that harness does what the terms name.
+  # The lead's harness preface first, on a line of its own: it says how that harness does what the terms name.
   local preface=$pkg/agents/harness/claude-code.md
   [[ $kind != codex ]] || preface=$pkg/agents/harness/codex.md
-  (( had )) || step terms "{ cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } >> $(q "$dest")"
+  (( had )) || step terms "{ [ -z \"\$(tail -c 1 $(q "$dest"))\" ] || echo; cat $(q "$preface"); echo; sed $(q "s#CHIEF#${parent:-none}#g" "$terms"); } >> $(q "$dest")"
   # Terms already at the end of the brief name the parent of the run that wrote them.
   if (( had )) && ! grep -qF -- "$marker${parent:-none}\`" "$dest"; then
     local old
