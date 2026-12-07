@@ -74,6 +74,15 @@ a still-gone one closed and an unreadable Reason `unknown`;
 a gone session not resumed replying `gone: true`;
 a refused close `failed` with `cos close`'s stderr and one `ledger ask <task> ... --to driver --as heartbeat --json --key auto-close:<task>:<end>`, `unknown` when that item cannot be written, and its retry, the worktree clean by then, writing only the item;
 an unreadable board with no task found `unknown`, and a close that is null or no PR URL `failed`, nothing run;
+a close_idle request (`close_idle: <PR>`) `busy` (`<lead>'s pane reads <state>, so cos close waits for its turn to end`) with nothing run and no item while its lead's one worker pane,
+as `cos board` reads it,
+reads working,
+hung (no update for 2 h) or a state it does not know,
+Rex has no such pane,
+or the lead runs in two panes;
+for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, or the lead has no worker or was told gone and still is, its worker pane unread;
+a plain close request running `cos close` on a pane that reads working;
+and a close_idle that is no PR URL `failed`;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>`,

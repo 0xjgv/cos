@@ -25,9 +25,11 @@ STUBS = ("gh", "cos-gh", "rex", "rex-agents")
 # orchestrator me, finds it only when that person is me, as Reason resolves a session only on its own machine);
 # resume-<id> a gone one that resumes; reply-<id> a reply result that wins (none: no reply; other-id: a delivered
 # reply naming another request's id; not-json: a body that is no JSON); who-down every who read failing (deliver:
-# unknown); fail-<to> and slow-<to> a send to <to> failing or taking 3 s. A deliver request to <person>/cos-actions goes to deliver.jsonl with its
-# reply, which resolves the awakeable the request names at the ingress the file ingress names; the rest is logged
-# to reason-network.log. The stub directory is baked in: effects.as_reason strips the environment.
+# unknown); fail-<to> and slow-<to> a send to <to> failing or taking 3 s; close-<id> and close_idle-<id> the reply to
+# that close request, "<result>: <why>" (none: delivered). A deliver request to <person>/cos-actions goes to
+# deliver.jsonl with its reply and the time it came, and the reply resolves the awakeable the request names at the
+# ingress the file ingress names; the rest is logged to reason-network.log. The stub directory is baked in:
+# effects.as_reason strips the environment.
 REASON = r"""#!/usr/bin/env python3
 import json, pathlib, os, sys, time, urllib.request
 d, args = pathlib.Path(STUB), sys.argv[1:]
@@ -59,8 +61,11 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
     native = req["conv"].split(":", 1)[1]
     who = d / f"who-{native}.json"
     live = json.loads(who.read_text()) if who.exists() else None
-    if "close" in req:
-        result, why = "delivered", "the stub closes nothing"
+    kind = next((k for k in ("close", "close_idle") if k in req), None)
+    if kind:
+        text = (d / f"{kind}-{native}").read_text().strip() if on(f"{kind}-{native}") else "delivered"
+        result, _, why = text.partition(": ")
+        why = why or "the stub closes nothing"
     elif on(f"reply-{native}"):
         result, why = (d / f"reply-{native}").read_text().strip(), "the reply file"
     elif on("who-down"):
@@ -81,7 +86,7 @@ if cmd == "send" and args[1].endswith("/cos-actions"):
     if result == "other-id":
         reply.update(id="other", result="delivered")
     with (d / "deliver.jsonl").open("a") as f:
-        f.write(json.dumps({"to": to, "args": args[:-1], "request": req, "reply": reply}) + "\n")
+        f.write(json.dumps({"to": to, "args": args[:-1], "request": req, "reply": reply, "at": time.time()}) + "\n")
     if result != "none":
         urllib.request.urlopen(urllib.request.Request(
             f"{(d / 'ingress').read_text()}/restate/awakeables/{req['reply']}/resolve",
@@ -118,8 +123,8 @@ sys.exit(0)
 REX = r"""#!/usr/bin/env python3
 import json, pathlib, subprocess, sys
 d, args = pathlib.Path(STUB), sys.argv[1:]
-if args[:3] == ["--autostart=false", "--timeout", "8s"]:
-    args = args[3:]
+if args[:1] == ["--autostart=false"]:
+    args = args[3:] if args[1:3] == ["--timeout", "8s"] else args[1:]
 pane = lambda block: d / f"pane-{block.split(':', 1)[-1]}.json"
 if args[:2] == ["session", "inspect"]:
     if not pane(args[2]).exists():

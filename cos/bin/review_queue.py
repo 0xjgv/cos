@@ -865,7 +865,20 @@ def merge(item):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
                        timeout=120)
+    if ok:
+        read_now(prstate.pr_key(item["pr"]), item["sha"])
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
+
+
+def read_now(key, sha):
+    """PR.observe, as the poller sends it, with a read of the PR merged at sha made now, so its end notice need not
+    wait for the next poll. With no read, or no Restate, the poller reads it as before."""
+    s = prstate.state(key)
+    if s:
+        try:
+            ingress.send("PR", key, "observe", {"s": s, "cycle": f"queue:{sha}"}, idem=f"observe:{key}:queue:{sha}")
+        except ingress.Error:
+            pass
 
 
 def picked(item, verdict, reason):

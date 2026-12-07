@@ -121,14 +121,16 @@ class Wakes:
         url = re.escape(URL.format(n)) + r"(?!\d)"
         return [e for e in re.split(r"^(?=(?:send|who) )", log, flags=re.M) if e.startswith("send ") and re.search(url, e)]
 
-    def deliveries(self, n):
-        """Each deliver request a machine's cos-actions got for PR n, with its reply."""
+    def deliveries(self, n, close=False):
+        """Each deliver request (with close, each close request) a machine's cos-actions got for PR n, with its reply
+        and the time it came."""
         try:
             rows = [json.loads(line) for line in (self.h.stubs / "deliver.jsonl").read_text().splitlines()]
         except OSError:
             return []
         url = re.escape(URL.format(n)) + r"(?!\d)"
-        return [r for r in rows if re.search(url, r["request"].get("packet") or r["request"].get("close") or "")]
+        of = lambda r: (r.get("close") or r.get("close_idle")) if close else r.get("packet")
+        return [r for r in rows if re.search(url, of(r["request"]) or "")]
 
     def gh_posts(self, n):
         try:

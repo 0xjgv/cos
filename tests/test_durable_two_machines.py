@@ -4,6 +4,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from durable_harness import ROOT, arrived, ingress, wait_until
 from test_durable_pr import URL, Wakes, conv, footer
 
 import cos
+from cos.bin import prstate
+from cos.bin.ingress import lit
 
 AGENT = {"process": {"foreground": {"name": "2.1.332"}},
          "program_status": {"records": [{"state": "idle", "updated_at": "2026-11-28T14:45:00+01:00"}]}}
@@ -136,19 +139,20 @@ class TwoMachineTests(Wakes, unittest.TestCase):
 
 
 # far's commands for a real `cos close`: this tree's ledger, rex-agents whose live workers are the lines "<name>
-# <owner hash>" of far/stub/panes (cleanup --name drops the caller's worker of that name, logged to
-# rex-agents.log), gh reading the PR's state from far/stub/pr-state, and wt-impl removing the branch's worktree.
+# <owner hash> [<session> <block>]" of far/stub/panes (cleanup --name drops the caller's worker of that name, logged
+# to rex-agents.log), gh reading the PR's state from far/stub/pr-state, and wt-impl removing the branch's worktree.
 FAR_CLOSE = {
     "ledger": f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
               f'from cos.ledger.cli import main; sys.exit(main())" "$@"',
     "rex-agents": """
 if [ "$1 $2" = "status --all" ]; then
-  jq -Rn '{workers: [inputs | select(length > 0) | split(" ") | {name: .[0], owner: .[1]}]}' "$STUB/panes"; exit
+  jq -Rn '[inputs | select(length > 0) | split(" ") | {name: .[0], owner: .[1], session: .[2], block: .[3]}]
+    | {workers: .}' "$STUB/panes"; exit
 fi
 echo "$*" >>"$STUB/rex-agents.log"
 me=$(printf 'claude-code:%s' "$CLAUDE_CODE_SESSION_ID" | shasum -a 256 | cut -c 1-16)
 [ "$1 $2" = "cleanup --name" ] || exit 2
-grep -vxF "$3 $me" "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
+awk -v n="$3" -v o="$me" '!($1 == n && $2 == o)' "$STUB/panes" >"$STUB/panes.new"; mv "$STUB/panes.new" "$STUB/panes"
 """,
     "gh": '[ "$1 $2" = "pr view" ] && cat "$STUB/pr-state"; [ "$1 $2" != "auth token" ]',
     "wt-impl": """
@@ -160,10 +164,15 @@ git worktree remove "$wt"
 CHIEF = "claude-code:chief-1"
 
 
-@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
-class AutoCloseTests(Wakes, unittest.TestCase):
-    """A lead's ledger task closed on its machine, far, an ack delay after it was told its PR ended."""
-    ACK_S, DELIVER_S = "4", "30"
+def shows(state, ago=0):
+    """A lead's Rex pane whose agent status record reads state, written ago seconds back."""
+    at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ago))
+    return dict(AGENT, program_status={"records": [{"state": state, "updated_at": at}]})
+
+
+class FarLeads(Wakes):
+    """far with a ledger of lead tasks, whose host runs the real `cos close` on them."""
+    DELIVER_S = "30"
 
     @classmethod
     def setUpClass(cls):
@@ -195,8 +204,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         return got.stdout
 
     def task(self, n, state="review"):
-        """Lead task t<n> of PR n on far, its worktree checked out, its lead c<n>-1 a live worker of the chief with
-        its rex-agents record."""
+        """Lead task t<n> of PR n on far, its worktree checked out, its lead c<n>-1 a live worker of the chief in pane
+        block:far-<n>-1 with its rex-agents record."""
         wt = self.repo / ".worktrees" / f"feat-{n}"
         self.git("worktree", "add", "-q", "-b", f"feat-{n}", str(wt))
         self.ledger("new", f"t{n}", f"task {n}", "--lead", f"lead-{n}")
@@ -208,7 +217,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.ledger("set", f"t{n}", f"lead_conversation={conv(n, 1)}")
         chief = hashlib.sha256(CHIEF.encode()).hexdigest()[:16]
         with (self.far.stubs / "panes").open("a") as f:
-            f.write(f"lead-{n} {chief}\n")
+            f.write(f"lead-{n} {chief} session:p block:far-{n}-1\n")
         # The worker record cos start leaves, which names its ledger, task and worktree.
         record = Path(self.far.env["XDG_STATE_HOME"]) / "rex-agents" / "workers" / chief / f"lead-{n}.json"
         record.parent.mkdir(parents=True, exist_ok=True)
@@ -230,11 +239,11 @@ class AutoCloseTests(Wakes, unittest.TestCase):
     def panes(self, n):
         return [line for line in (self.far.stubs / "panes").read_text().splitlines() if line.startswith(f"lead-{n} ")]
 
-    def on_far(self, n, k, live=True):
+    def on_far(self, n, k, live=True, pane=AGENT):
         if live:
             (self.far.stubs / f"who-c{n}-{k}.json").write_text(json.dumps({"person": "far", "sessions": [
                 {"is_me": True, "status": "online", "address": f"far/s{n}-{k}", "since": 1}]}))
-            self.far.rex_shows(f"far-{n}-{k}", AGENT)
+            self.far.rex_shows(f"far-{n}-{k}", pane)
         self.call(n, "subscribe", {"sub": {"conv": conv(n, k), "worktree": str(self.far.cwd), "via": "push" if k == 1
                                            else "watch", "person": "far", "pane": f"block:far-{n}-{k}",
                                            "cwd": str(self.far.cwd)}})
@@ -249,7 +258,31 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         return wait_until(lambda: ((self.owner(n, k) or {}).get("close") or {}).get("result") not in (None, "unknown")
                           and self.owner(n, k)["close"], timeout=60)
 
-    def test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not(self):
+    def asked(self, n):
+        """The kind of each close request for PR n's lead that went to far's cos-actions, in order."""
+        sent = [json.loads(e.split(" ", 2)[2]) for e in self.sends(n) if e.startswith("send far/cos-actions ")]
+        return [k for r in sent if r["conv"] == conv(n, 1) for k in ("close", "close_idle") if k in r]
+
+    def reaps(self, n):
+        """Each Owner.reap of PR n's lead: its idempotency key, its status and the seconds it was sent to wait."""
+        # Restate 1.8 fills scheduled_start_at in a SELECT * only, not when the column is named.
+        rows = ingress.query(f"SELECT * FROM sys_invocation WHERE target = {lit(f'Owner/{conv(n, 1)}/reap')} "
+                             "ORDER BY created_at")
+        return [{"key": r["idempotency_key"], "status": r["status"],
+                 "wait": prstate.epoch(r["scheduled_start_at"]) - prstate.epoch(r["created_at"])
+                 if r.get("scheduled_start_at") else 0} for r in rows]
+
+    def told(self, n, k=1):
+        return self.state(n)["told"][conv(n, k)]
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class CloseAtOnceTests(FarLeads, unittest.TestCase):
+    """A lead's ledger task closed on its machine, far, as soon as its pane reads that its turn is over after it was
+    told its PR ended; the bound, an ack delay (COS_ACK_S) after that, is 600 s here, so no close waits it out."""
+    ACK_S = "600"
+
+    def test_a_merged_prs_idle_lead_is_closed_right_after_its_end_notice_and_its_watcher_is_not(self):
         wt = self.task(801)
         with (self.far.stubs / "panes").open("a") as f:
             f.write(f"decoy-801 {hashlib.sha256(CHIEF.encode()).hexdigest()[:16]}\n")
@@ -265,11 +298,11 @@ class AutoCloseTests(Wakes, unittest.TestCase):
                  if line.startswith("send ") and URL.format(801) in line]
         self.assertEqual(sorted(sends), [f"send --fyi far/s801-1 {notice}", f"send far/s801-2 {notice}"],
                          "the lead's notice starts no turn; the watcher's wakes it")
-        self.assertEqual((self.show(801)["state"], len(self.panes(801)), wt.is_dir()), ("review", 1, True),
-                         "the lead's task stays open through its ack delay")
         lead = self.closes(801, 1)
         self.assertEqual((lead["to"], lead["result"]), ("far", "delivered"), lead)
         self.assertEqual(lead["why"], f"closed t801: {URL.format(801)} MERGED, state=done")
+        self.assertLess(lead["at"] - prstate.epoch(self.told(801)), 60, "closed right after its notice, not 600 s on")
+        self.assertEqual(self.asked(801), ["close_idle"])
         self.assertEqual((self.show(801)["state"], self.panes(801), wt.exists()), ("done", [], False))
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
         self.assertEqual(len([p for p in (self.far.stubs / "panes").read_text().splitlines()
@@ -279,9 +312,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
             "delivered", f"no open task here has {conv(801, 2)} as the lead of {URL.format(801)}; nothing to close"))
         self.assertEqual(self.items(801), [])
         [item] = self.told_items(801)
-        told = self.state(801)["told"][conv(801, 1)]
         self.assertEqual((item["from"], item["key"], item["text"]), (
-            "heartbeat", f"auto-close:t801:{told}",
+            "heartbeat", f"auto-close:t801:{self.told(801)}",
             f"{URL.format(801)} ended and cos closed its lead lead-801 (t801): {lead['why']}"))
         self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
         # A second trigger for the same end asks nothing again.
@@ -289,6 +321,105 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual(self.closes(801, 1), lead)
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
         self.assertEqual(self.told_items(801), [item])
+
+    def test_a_lead_waiting_on_a_prompt_or_in_error_is_closed_at_once_too(self):
+        for n, state in ((807, "blocked"), (808, "error")):
+            with self.subTest(state=state):
+                self.task(n)
+                (self.far.stubs / "pr-state").write_text("MERGED\n")
+                self.on_far(n, 1, pane=shows(state))
+                self.observe(n, state="MERGED", flags=())
+                got = self.closes(n, 1)
+                self.assertEqual((got["result"], got["why"]), ("delivered", f"closed t{n}: {URL.format(n)} MERGED, "
+                                                                            "state=done"))
+                self.assertLess(got["at"] - prstate.epoch(self.told(n)), 60)
+                self.assertEqual(self.asked(n), ["close_idle"])
+
+    def test_a_working_hung_or_unread_lead_is_busy_and_asked_again_a_minute_later(self):
+        # A record with no time breaks Rex's schema, so cos board reads nothing of that pane.
+        unread = dict(AGENT, program_status={"records": [{"state": "working"}]})
+        for n, pane, state in ((810, shows("working"), "working"), (811, shows("working", ago=2 * 3600), "hung"),
+                               (812, unread, "unread")):
+            with self.subTest(state=state):
+                wt = self.task(n)
+                (self.far.stubs / "pr-state").write_text("MERGED\n")
+                self.on_far(n, 1, pane=pane)
+                self.observe(n, state="MERGED", flags=())
+                [retry] = wait_until(lambda: [r for r in self.reaps(n) if r["status"] == "scheduled"], timeout=60)
+                self.assertEqual(retry["key"], f"reap:{URL.format(n)}:{conv(n, 1)}:{self.told(n)}:1:busy1")
+                self.assertAlmostEqual(retry["wait"], 60, delta=1)
+                self.assertIn(f"{conv(n, 1)}: busy: lead-{n}'s pane reads {state}, so cos close waits for its turn "
+                              "to end", self.h.log("host-far"))
+                self.assertEqual(self.asked(n), ["close_idle"])
+                self.assertEqual((self.show(n)["state"], len(self.panes(n)), wt.is_dir(), self.items(n)),
+                                 ("review", 1, True, []))
+                self.assertNotIn("close", self.owner(n, 1) or {}, "a busy answer is not kept")
+
+    def test_a_busy_chain_ends_once_the_lead_is_told_again_or_its_pr_reopens(self):
+        self.task(813)
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(813, 1, pane=shows("working"))
+        self.observe(813, state="MERGED", flags=())
+        wait_until(lambda: [r for r in self.reaps(813) if r["status"] == "scheduled"], timeout=60)
+        told = self.told(813)
+        retry = lambda at: self.h.wait_completed(self.h.send("Owner", conv(813, 1), "reap", {
+            "pr": URL.format(813), "told": at, "busy": 1}))
+        # The retry of an earlier end, then the retry of this one once the PR reopened, asks nothing.
+        retry("2026-01-01T00:00:00Z")
+        self.observe(813, "c2")
+        self.assertNotIn("told", self.state(813))
+        retry(told)
+        self.assertEqual(self.asked(813), ["close_idle"])
+        self.assertNotIn("close", self.owner(813, 1) or {})
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class AutoCloseTests(FarLeads, unittest.TestCase):
+    """A lead's ledger task closed on its machine, far, after it was told its PR ended, at the bound, an ack delay
+    (COS_ACK_S, 4 s here) after that, at the latest."""
+    ACK_S = "4"
+
+    def test_a_working_lead_is_closed_at_the_bound_whatever_its_pane_reads(self):
+        wt = self.task(814)
+        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        self.on_far(814, 1, pane=shows("working"))
+        self.observe(814, state="MERGED", flags=())
+        got = self.closes(814, 1)
+        self.assertEqual((got["result"], got["why"]),
+                         ("delivered", f"closed t814: {URL.format(814)} MERGED, state=done"))
+        self.assertGreaterEqual(got["at"], prstate.epoch(self.told(814)) + 4)
+        self.assertEqual(self.asked(814), ["close_idle", "close"])
+        self.assertIn(f"{conv(814, 1)}: busy: lead-814's pane reads working", self.h.log("host-far"))
+        self.assertEqual((self.show(814)["state"], self.panes(814), wt.exists()), ("done", [], False))
+
+    def test_an_older_host_that_refuses_close_idle_is_asked_to_close_at_the_bound(self):
+        # A host from before close_idle reads a request with no close key as a deliver request, which needs a cwd.
+        (self.h.stubs / "close_idle-c815-1").write_text("failed: bad request: cwd must be an absolute path")
+        self.addCleanup((self.h.stubs / "close_idle-c815-1").unlink)
+        self.subscribe(815, 1)
+        self.observe(815, state="MERGED", flags=())
+        got = self.closes(815, 1)
+        self.assertEqual((got["result"], got["why"]), ("delivered", "the stub closes nothing"))
+        asked = [(next(k for k in ("close", "close_idle") if k in r["request"]), r["at"], r["reply"]["result"])
+                 for r in self.deliveries(815, close=True)]
+        self.assertEqual([(k, result) for k, _, result in asked], [("close_idle", "failed"), ("close", "delivered")])
+        self.assertGreaterEqual(asked[1][1], prstate.epoch(self.told(815)) + 4, "no close before the bound")
+        self.assertEqual([e for e in self.sends(815) if e.startswith("send --notify me ")], [])
+
+    def test_busy_answers_use_up_no_try_of_a_close_its_machine_cannot_answer(self):
+        for kind, reply in (("close_idle", "busy: its pane reads working"), ("close", "unknown: no ledger here")):
+            (self.h.stubs / f"{kind}-c816-1").write_text(reply)
+            self.addCleanup((self.h.stubs / f"{kind}-c816-1").unlink)
+        self.subscribe(816, 1)
+        self.observe(816, state="MERGED", flags=())
+        wait_until(lambda: [r["status"] for r in self.reaps(816)] == ["completed"] * 4, timeout=60)
+        key = f"reap:{URL.format(816)}:{conv(816, 1)}:{self.told(816)}"
+        self.assertEqual([r["key"] for r in self.reaps(816)], [key, f"{key}:1:busy1", f"{key}:2", f"{key}:3"])
+        self.assertEqual([next(k for k in ("close", "close_idle") if k in r["request"])
+                          for r in self.deliveries(816, close=True)], ["close_idle", "close", "close", "close"])
+        [popup] = [e for e in self.sends(816) if e.startswith("send --notify me ")]
+        self.assertIn(f"{URL.format(816)} ended, and the task {conv(816, 1)} leads on it was not closed on me: "
+                      "no ledger here", popup)
 
     def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
         wt = self.task(802, state="blocked")
@@ -360,7 +491,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         reaps = lambda: [r["status"] for r in self.h.invocations(f"Owner/{conv(806, 1)}/reap")]
         wait_until(lambda: reaps() == ["completed"], timeout=30)
         self.assertEqual(self.owner(806, 1)["close"]["why"], "its subscriber entry names no machine")
-        self.assertEqual([r for r in self.deliveries(806) if "close" in r["request"]], [])
+        self.assertEqual(self.deliveries(806, close=True), [])
         [popup] = [e for e in self.sends(806) if e.startswith("send --notify me ")]
         self.assertIn(f"{URL.format(806)} ended, and the task {conv(806, 1)} leads on it was not closed on its machine",
                       popup)

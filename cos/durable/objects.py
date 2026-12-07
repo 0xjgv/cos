@@ -26,7 +26,7 @@ KEPT = 20
 BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
-REPLIES = ("delivered", "resumed", "failed", "unknown")
+REPLIES = ("delivered", "resumed", "failed", "unknown", "busy")
 # Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane and its cwd.
 WHERE = ("person", "pane", "cwd")
 VERDICTS = ("approve", "reject", "note")
@@ -416,14 +416,14 @@ async def end(ctx, s, cycle):
 
 
 def reap_later(ctx, who, told, notice):
-    """An ack delay after who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it,
-    if any, on who's machine: the delay lets a lead that was mid-turn when its PR ended finish that turn and leave its
-    worktree clean before cos close stops it. notice is how the notice went
-    (delivered, gone, or missed: a failed send, a session elsewhere, or a report from before notice was kept); the
-    host leaves a missed one, or a gone lead back by then, to the task's driver."""
+    """Once who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it, if any, on
+    who's machine as soon as its turn is over: while its pane may be mid-turn that machine answers busy and the Owner
+    asks again each minute, until an ack delay after told, when the close runs whatever the pane reads. notice is how
+    the notice went (delivered, gone, or missed: a failed send, a session elsewhere, or a report from before notice
+    was kept); the host leaves a missed one, or a gone lead back by then, to the task's driver."""
     from .owner import reap as owner_reap
     ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "notice": notice},
-                    send_delay=ack_delay(), idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
+                    idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
 
 
 async def close(ctx, subs, told, telling, now):

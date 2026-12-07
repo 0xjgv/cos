@@ -4,8 +4,9 @@ to this machine's cos-actions Reason session.
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
           "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>,
           "fyi": <an ended PR's pr_key, on its end notice only>}
-Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
-         value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
+Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown" | "busy",
+         "why": <text>}, the value the awakeable is resolved with through the orchestrator's ingress
+         (COS_RESTATE_INGRESS)
 
 Where the session is, read here: Reason resolves a conversation's address only on the session's own machine.
 
@@ -32,6 +33,10 @@ naming the lead, the PR and cos close's line (`closed <task>: ...`; none when co
 ended), with no ring (unknown when that item cannot be written, so the
 orchestrator tries again, for that item only). A delivered or failed result is kept for a week by PR, conversation
 and end, and a later request for the same end gets it again without acting.
+A close_idle request, the same with "close_idle" in place of "close", which the orchestrator sends until an ack delay
+after end, runs `cos close` only on a lead with no rex-agents worker here, one told gone and still gone, or whose pane, as `cos board` reads it, is
+idle, waiting on a prompt or in error: any other pane (working, hung, a state cos board does not know, one Rex cannot
+read) or a lead in more than one pane is busy, which closes nothing, files no item and is not kept.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, its husk
@@ -71,8 +76,9 @@ def parse(r):
     pane = r.get("pane")
     conv = ("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>")
     reply = ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id")
-    if "close" in r:
-        checks = (conv, ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"), reply)
+    kind = next((k for k in ("close", "close_idle") if k in r), None)
+    if kind:
+        checks = (conv, (kind, isinstance(r[kind], str) and pr_key(r[kind]) == r[kind], "a PR URL"), reply)
     else:
         checks = (conv,
                   ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),
@@ -186,14 +192,16 @@ def close(r):
     lead missed its end notice, nor when a rex-agents worker cos close would stop by name is not verified as conv on
     this task: those, like a refusal, go to the task's driver, one item per task and end. A close that ran tells the
     driver too, in one item on no task, so it outlives the task. A result already given for this end is given again;
-    a result whose item could not be written retries only the item."""
-    url, conv, end = r["close"], r["conv"], r.get("end") or r["id"]
+    a result whose item could not be written retries only the item. A close_idle request closes a lead only once its
+    pane reads that its turn is over, else it is busy."""
+    idle = "close" not in r
+    url, conv, end = r["close_idle" if idle else "close"], r["conv"], r.get("end") or r["id"]
     key = f"close {url} {conv} {end}"
     prior = (replies().get(key) or {}).get("reply") or {}
     if prior.get("result") in ("delivered", "failed"):
         return prior["result"], prior["why"]
     result, why, item = (UNFILED[prior["result"]], prior["why"], prior["item"]) if prior.get("result") in UNFILED \
-        else closing(url, conv, r.get("notice"), r.get("pane"))
+        else closing(url, conv, r.get("notice"), r.get("pane"), idle)
     if item:
         unfiled = "closed" if result == "delivered" else "refused"
         keep(replies(), key, {"result": unfiled, "why": why, "item": item}, time.time())
@@ -201,14 +209,14 @@ def close(r):
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         if not effects.ask(on, text, "driver", f"auto-close:{task}:{end}", env=env, timeout=20):
             return "unknown", f"{why}; the ledger item to its driver failed too"
-    if result != "unknown":
+    if result in ("delivered", "failed"):
         keep(replies(), key, {"result": result, "why": why}, time.time())
     return result, why
 
 
-def closing(url, conv, notice, pane):
+def closing(url, conv, notice, pane, idle):
     """(result, why, item): item is [ledger, task, text, the task to ask on ("-" for an ended one)] when the task's
-    driver must decide or be told cos closed it."""
+    driver must decide or be told cos closed it. With idle, a lead whose pane may be mid-turn is busy."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
         return "unknown", "a ledger board could not be read, so its lead task is unknown", None
@@ -238,6 +246,13 @@ def closing(url, conv, notice, pane):
     elif (mine or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
         why = f"the rex-agents worker {name} is not verified as {conv} on this task, and cos close would stop it"
     else:
+        # cos board's read of the pane (board.from_rex): none for a lead in more than one. A gone lead, still gone
+        # here (above), has no turn to wait for.
+        if idle and notice != "gone" and mine:
+            records = effects.pane_records(mine[0]) if len(mine) == 1 else None
+            state = "unread" if records is None else effects.classify(records, time.time())
+            if state not in ("idle", "waiting_input", "error"):
+                return "busy", f"{name}'s pane reads {state}, so cos close waits for its turn to end", None
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
         if ok:
@@ -350,7 +365,7 @@ def off_reason(r):
 
 def act(r):
     """(result, why) of delivering the request r, and {"gone": true} for a gone session it does not resume."""
-    if "close" in r:
+    if "close" in r or "close_idle" in r:
         return close(r)
     conv, pane, until = r["conv"], r.get("pane"), time.monotonic() + FYI_S
     at, address = where(conv, pane)

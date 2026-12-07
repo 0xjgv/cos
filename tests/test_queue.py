@@ -15,7 +15,7 @@ from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import reaper
 from cos.bin import prstate
@@ -97,10 +97,12 @@ class Queue(unittest.TestCase):
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
-        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null; and the PR read
+        # right after it, as the poller reads PR n (n0): read-<n>.json, else nothing.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") n=; for a; do case $a in n=*) n=${{a#n=}} ;; esac; done; '
+                         f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
+                         f'[ -n "$p" ] && exec cat {t}/read-$p.json; '
                          f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
                          f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
@@ -680,6 +682,29 @@ class Queue(unittest.TestCase):
         self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
                                         "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
                                         "reason: nice tests"])
+
+    def test_a_merge_cos_queue_makes_is_read_at_once_through_the_pr_object_the_poller_feeds(self):
+        def read(n):
+            url = f"https://github.com/o/r/pull/{n}"
+            node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
+                    "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
+            (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+                                                                          "p0": {"pullRequest": node}}}))
+            return url, f"{n}" * 40
+        url, sha = read(1)
+        self.restate.seen.clear()
+        self.assertIn(f"merged {url} at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
+        [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen
+                          if path == f"/restate/send/PR/{quote(url, safe='')}/observe"]
+        self.assertEqual((idem, body["cycle"]), (f"observe:{url}:queue:{sha}", f"queue:{sha}"))
+        self.assertEqual({k: body["s"][k] for k in ("state", "number", "sha", "url")},
+                         {"state": "MERGED", "number": 1, "sha": sha, "url": url})
+        # With no Restate to send it to, the merge stands and is recorded: the poller reads the PR as before.
+        url, sha = read(2)
+        r = self.cos("decide", "cos-x:ready:g", "approve", env=dict(self.env, COS_RESTATE_INGRESS="http://127.0.0.1:9"))
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn(f"merged {url} at 2222222 (squash)", r.stdout)
+        self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:g", "approve"))
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")

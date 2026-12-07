@@ -12,11 +12,12 @@ It runs the real `cos durable serve` objects on the test `restate-server` that `
 `far` is the session's machine, a `durable_harness.Machine`.
 It has its own state root (`COS_STATE`), its own `machine.json` (person `far`, orchestrator `me`), its own `HOME`, and its own stub `rex`, `rex-agents`, `claude` and `reason-network` first on its `PATH`.
 It runs a real `cos teammate host`.
-`AutoCloseTests` adds a `far` ledger run by this tree's `cos.ledger`,
+`AutoCloseTests` and `CloseAtOnceTests` add (through `FarLeads`) a `far` ledger run by this tree's `cos.ledger`,
 a real git repo with a worktree and a rex-agents worker record per task,
-and stub `rex-agents` (live workers in a file, `cleanup --name` dropping only the caller's worker of that name),
+and stub `rex-agents` (live workers in a file, each lead's in pane `block:far-<n>-1`, `cleanup --name` dropping only the caller's worker of that name),
 `gh` (the PR's state from a file) and `wt-impl` (`git worktree remove`),
-so `far`'s host runs the real `cos close`.
+so `far`'s host reads the lead's pane as `cos board` does and runs the real `cos close`.
+`CloseAtOnceTests` runs with an ack delay (`COS_ACK_S`) of 600 s, which no test waits out, and `AutoCloseTests` with 4 s.
 The host's environment holds those paths and the test server's `COS_RESTATE_INGRESS` and `COS_RESTATE_ADMIN`, and nothing from the shell that runs the test.
 
 ## Reason between them
@@ -27,6 +28,7 @@ The host reads `far`'s Rex and Reason stubs, delivers or resumes on `far`, and r
 The `Owner` on `me` reads that reply as it does in production.
 
 A person with no `host-<person>` file still gets the stub's own answer, so `tests/test_durable_pr.py` runs unchanged.
+Its answer to a close request is a `close-<id>` or `close_idle-<id>` file's `<result>: <why>`, else `delivered`, and each request it answers lands in `deliver.jsonl` with the time it came.
 
 Each machine's stubs add a line to that machine's `sessions.jsonl` for each packet that reaches one of its sessions.
 A Reason send to a session address adds one, `--fyi` or not, and so does the prompt of a `claude --resume`.
@@ -42,7 +44,13 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
 | `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
 | `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
-| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open, the lead's sent `--fyi` (no turn) and the watcher's plain; an ack delay (`COS_ACK_S`, 4 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`, and the driver gets one inbox item on no task naming the lead, the PR and `cos close`'s `MERGED` line. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again and files no second item. | `PR.report`'s delayed `Owner.reap` and deliver's close request, and the item that close files; the lead's `--fyi`, the `fyi` key on its end notice's request or the host's check of it. |
+| `test_a_merged_prs_idle_lead_is_closed_right_after_its_end_notice_and_its_watcher_is_not` (`CloseAtOnceTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice, the lead's sent `--fyi` (no turn) and the watcher's plain. The lead's pane reads idle, so one `close_idle` request closes it right after the notice, under 60 s by the harness's clock with an ack delay of 600 s: `far`'s host runs the real `cos close`, its pane is cleaned up once, its worktree removed, its task `done`, and the driver gets one inbox item on no task naming the lead, the PR and `cos close`'s `MERGED` line. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again and files no second item. | `PR.report`'s undelayed `Owner.reap`, its `close_idle` request and the host's pane read; the item that close files; the lead's `--fyi`, the `fyi` key on its end notice's request or the host's check of it. On `origin/main` the close waits the 600 s ack delay and the test times out. |
+| `test_a_lead_waiting_on_a_prompt_or_in_error_is_closed_at_once_too` (`CloseAtOnceTests`) | A lead whose pane reads `blocked` (waiting on a prompt) or `error` is closed by its one `close_idle` request, under 60 s after its notice. | The same. |
+| `test_a_working_hung_or_unread_lead_is_busy_and_asked_again_a_minute_later` (`CloseAtOnceTests`) | A lead whose pane reads working, working with no update for 2 h (hung), or a status record Rex's schema refuses (unread) is not closed: `far`'s host answers `busy: lead-<n>'s pane reads <state>, ...`, the task, pane and worktree stay, no item is filed and the `Owner` keeps no close. Its next `Owner.reap` is scheduled 60 s on (`sys_invocation`'s `scheduled_start_at`), keyed `reap:<url>:<conv>:<told>:1:busy1`. | `BUSY` and the busy branch of `Owner.reap`; the host's busy answer. On `origin/main` the only scheduled reap is the 600 s one. |
+| `test_a_busy_chain_ends_once_the_lead_is_told_again_or_its_pr_reopens` (`CloseAtOnceTests`) | After a busy answer, a busy retry for an earlier end, and one for this end after the PR reopened, send no request. | `Owner.reap`'s guard running before the busy branch. |
+| `test_a_working_lead_is_closed_at_the_bound_whatever_its_pane_reads` (`AutoCloseTests`) | A lead whose pane reads working answers `busy` to its `close_idle`; the retry at the bound (4 s after it was told, or later) sends a plain `close`, which runs the real `cos close`. | The last busy retry landing at the bound, and the plain close after it. |
+| `test_an_older_host_that_refuses_close_idle_is_asked_to_close_at_the_bound` (`AutoCloseTests`) | A host that answers `close_idle` with `failed: bad request: cwd must be an absolute path`, as a host from before it does, gets no close before the bound, then a plain `close`, and nobody is popped up. | `Owner.reap` waiting for the bound on a bad request. |
+| `test_busy_answers_use_up_no_try_of_a_close_its_machine_cannot_answer` (`AutoCloseTests`) | A `busy` answer, then `unknown` to every plain close: four reaps, keyed `<key>`, `<key>:1:busy1`, `<key>:2` and `<key>:3`, then one pop-up. | Busy answers kept out of `try` and `REAPS`. |
 | `test_a_closed_prs_gone_lead_is_dropped_after_the_fallback` (`AutoCloseTests`) | A closed PR whose lead is gone (the end notice `failed`) counts it told, and the close still runs: task `dropped`, worktree removed. | The same. |
 | `test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why` (`AutoCloseTests`) | A dirty worktree refuses the close: pane, worktree and task stay, and the driver gets one ledger item naming the uncommitted changes and none saying it closed, and a second reap for the same end reruns nothing. | The refusal's `ledger ask --key`. |
 | `test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human` (`AutoCloseTests`) | With an unreadable ledger on `far` and no lead task found, the close reads `unknown`; it reaps three times in all, then pops up the human once. A reap from an earlier end (another `told`) does nothing. | `Owner.reap`'s retry, pop-up and `told` guard. |
@@ -66,7 +74,9 @@ COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 pyth
 Three runs took 4.91 s to 4.97 s.
 Starting `restate-server` and the endpoint takes 1.4 s, starting `far`'s host takes 0.5 s, and each test takes 0.35 s to 1.0 s.
 A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails in seconds.
-`AutoCloseTests` starts its own server and host and waits out its 4 s ack delay in each test, three of them in the retry test, so it adds about 50 s.
+`AutoCloseTests` and `CloseAtOnceTests` each start their own server and host.
+`AutoCloseTests` waits out its 4 s ack delay in most tests, three of them in each retry test, and takes about 60 s.
+`CloseAtOnceTests` waits no delay and takes about 20 s.
 
 ## Not covered
 
@@ -76,3 +86,5 @@ A reply that never comes costs one `COS_DELIVER_S`, 10 s, so a broken path fails
 - `me` runs no real host.
   A request sent to `me/cos-actions` gets the stub's answer.
 - A lead resumed with `rex-agents resume` is not exercised on `far`.
+- The older host is the stub's answer, the one `deliver.parse` from before `close_idle` gives, not a host running an older build.
+- A busy retry's 60 s is read from its scheduled invocation; no test waits for it to run.
