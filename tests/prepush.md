@@ -1,0 +1,13 @@
+`tests/prepush.sh`: a lead's `git push` (`cos/shims/git`, then the pre-push hook `cos/hooks/pre-push`, which runs `cos/bin/prepush.py`) on a real repo with a bare remote,
+this tree's `ledger` in a scratch `LEDGER_DIR`,
+a scratch `COS_STATE` and `PATH=<tree>/cos/shims:<stubs>:$PATH` as `cos start` gives a lead.
+A task with a check field and a brief refuses a head with no passing `cos verify` record and no clean brief check, one line naming the local ref, the SHA, both reasons and what to run, and nothing reaches the remote or the repo's own pre-push hook;
+so do a `--dry-run` of it, a `HEAD:refs/heads/<branch>` refspec, and a push whose `-c include.path=` file sets `core.hooksPath`.
+`--no-verify` and its prefix `--no-veri`, and a caller's `core.hooksPath` (`-c` in either case, `--config-env` in both forms), are refused by the shim.
+A verified head with no brief check is refused for the brief check alone.
+A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
+A refspec push checks its source's commit, not HEAD's, both ways; a matching push (`git push origin :`, `push.default=matching`) checks every branch it sends, and one unready branch holds them all.
+A delete (`:<branch>`, `-d`, `--delete`) is refused.
+`gh pr create`'s own push, through the gh shim and a fake gh that pushes with the git on its PATH, is held until the head is ready.
+A task with a check field and no brief is held to its record alone, a task with neither field pushes, an all-digit task id is read as that task, a `LEDGER_AS` that names no task pushes and deletes, and a ledger that cannot be read holds the push.
+With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`.

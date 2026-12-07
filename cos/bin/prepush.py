@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""cos's pre-push hook for a lead's git push, which cos/hooks/pre-push runs (cos/shims/git points a lead's push at that
+directory with core.hooksPath): the push leaves only when each commit it sends is ready, as cos queue asks of a ready
+PR (review_queue.readiness), and then the repo's own pre-push hook decides.
+
+  argv: <remote> <url>; stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per ref the push updates
+
+Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
+names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A name no task has (a chief's)
+pushes as the repo's own hook allows; a ledger it cannot read holds the push. For the task, a delete (a local sha of
+zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
+"""
+import json
+import os
+import subprocess
+import sys
+
+import review_queue
+
+AGAIN = ("Run cos verify and the brief check (step 3 of your terms) at it, then push again; cos holds a lead's push "
+         "until its head is ready, and there is no bypass")
+
+
+def task(name):
+    """The task called name, None when the ledger has none; raises ValueError when the ledger cannot be read."""
+    try:
+        done = subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True,
+                              stdin=subprocess.DEVNULL)
+    except OSError as e:
+        raise ValueError(e) from None
+    try:
+        tasks = json.loads(done.stdout)["tasks"] if done.returncode == 0 else None
+        return next((t for t in tasks if t["id"] == name), None)
+    except (ValueError, KeyError, TypeError):
+        raise ValueError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]) from None
+
+
+def held(t, refs):
+    """One line per ref of refs (stdin's lines, split) that t's lead may not push."""
+    found = []
+    for local_ref, sha, remote_ref, _ in refs:
+        if not sha.strip("0"):
+            found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
+            continue
+        why = review_queue.readiness(t["fields"], sha)[0]
+        if why:
+            found.append(f"cos: {local_ref} at {sha[:7]} is not ready: {'; '.join(why)}. {AGAIN}")
+    return found
+
+
+def main():
+    lead, data = os.environ.get("LEDGER_AS", ""), sys.stdin.buffer.read()
+    try:
+        t = task(lead)
+    except ValueError as e:
+        print(f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds this "
+              "push; there is no bypass", file=sys.stderr)
+        return 1
+    found = held(t, [line.split() for line in data.decode().splitlines() if line.strip()]) if t else []
+    if found:
+        print("\n".join(found), file=sys.stderr)
+        return 1
+    # shortcut: of the hooks git runs in a push only pre-push is chained, so a repo's reference-transaction hook does
+    # not run for a lead's push; chain it too when a repo needs it.
+    # The hooks directory the repo uses without the shim's -c (git passes it in GIT_CONFIG_PARAMETERS), relative to the
+    # directory git runs hooks in, this hook's cwd.
+    env = {k: v for k, v in os.environ.items() if k != "GIT_CONFIG_PARAMETERS"}
+    hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], env=env, capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, check=True).stdout.strip()
+    own = os.path.join(hooks, "pre-push")
+    if not (os.path.isfile(own) and os.access(own, os.X_OK)):
+        return 0
+    return subprocess.run([own, *sys.argv[1:]], input=data).returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

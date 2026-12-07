@@ -1,7 +1,11 @@
 #!/bin/sh
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
 # map api paths to owners if a lead needs them.
+lead_path=$PATH
 . "${0%/*}/next-path.sh"
+# gh pr create pushes with the git on gh's PATH: this directory stays on it, so that push is the git shim's, held by
+# cos's pre-push hook.
+PATH=$lead_path
 [ $# -gt 0 ] && [ "$1" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec "$bin" "$@"
 repo= next=
 for a in "$@"; do
