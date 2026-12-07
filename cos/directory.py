@@ -68,7 +68,7 @@ class Assignments:
             history.append(dict(current, at=event["at"], event=event["seq"]))
         url = fields.get("pr")
         if isinstance(url, str) and url:
-            key = prstate.pr_key(url) or url
+            key = prstate.change_key(url) or url
             history_for_pr = self.prs.setdefault(task["id"], {}).setdefault(key, [])
             if not history_for_pr or history_for_pr[-1] != history[-1]:
                 history_for_pr.append(history[-1])
@@ -89,7 +89,7 @@ def observed_state(entry, unavailable):
 
 
 def observations(objects):
-    """{pr_key: {state, checked_at}} from each PR object's last read (a full or a lifecycle-only one)."""
+    """{change_key: {state, checked_at}} from each PR object's last read (a full or a lifecycle-only one)."""
     seen = {}
     for (kind, key), state in (objects or {}).items():
         last = state.get("last") if kind == "PR" else None
@@ -111,7 +111,7 @@ def ledger_section(ledger, target, archive, objects):
     if torn:
         errors.append("ledger: incomplete last event")
     unavailable, seen = objects is None, observations(objects)
-    target_url = prstate.pr_key(target) or target
+    target_url = prstate.change_key(target) or target
     for task_id, task in tasks.items():
         if model.is_request(task):
             continue
@@ -145,7 +145,7 @@ def restate_section(sections, objects, error, target, archive):
     if objects is None:
         return out
     matched = {e["pr"]["url"] for section in sections for e in section["entries"] if e["pr"]}
-    wanted = prstate.pr_key(target)
+    wanted = prstate.change_key(target)
     seen = observations(objects)
     for (kind, key), state in sorted(objects.items()):
         subs = [s for s in ingress.subscribers(state) if native(s["conv"])]

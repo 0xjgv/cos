@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import flags_since, no_checks, pr_key, wake_due
+from ..bin.prstate import change_key, change_ref, flags_since, no_checks, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -128,7 +128,8 @@ def merge(subs, new, take=False):
 
 
 def pr_label(key):
-    return "/".join(key.split("/")[3:5]) + "#" + key.rsplit("/", 1)[1]
+    ref = change_ref(key)
+    return "{}/{}#{}".format(*ref[1]) if ref and ref[0] == "pr" else key
 
 
 def login_of(key):
@@ -437,8 +438,8 @@ async def close(ctx, subs, told, telling, now):
 @pr.handler()
 async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     url = ctx.key()
-    if pr_key(url) != url or not isinstance(arg, dict):
-        raise restate.TerminalError(f"PR.subscribe: {url} is not a pr_key, or {arg!r} is not an object")
+    if change_key(url) != url or not isinstance(arg, dict):
+        raise restate.TerminalError(f"PR.subscribe: {url} is not a change key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
     subs, ended = await entries_of(ctx), await ctx.get("ended", type_hint=dict)
@@ -835,8 +836,8 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
     key = arg.get("key") if isinstance(arg, dict) else None
-    if not isinstance(key, str) or pr_key(key) != key and not TREE_KEY.fullmatch(key):
-        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <pr_key or tree URL>}}")
+    if not isinstance(key, str) or change_key(key) != key and not TREE_KEY.fullmatch(key):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <change key or tree URL>}}")
     keys = await ctx.get("keys", type_hint=list) or []
     if key not in keys:
         ctx.set("keys", sorted([*keys, key]))

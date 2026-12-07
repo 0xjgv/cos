@@ -31,18 +31,20 @@ An open item on another task holding the key a promise fires under stays open, t
 A task unblocked with its `wait_for` cleared, its dependency reopened and blocked on it again fires again once the dependency ends again, and a request given a new `when` after it fired fires again once.
 A ledger whose lock another process holds gives up at the pass's `ledger` time limit (patched to 1 second) once, not once per due item, prints `ledger fire failed, so <ledger>'s other fires wait for the next pass` and lets the next ledger fire in that pass, then fires both once the lock is free.
 The read-only pass prints `would fire` and writes and sends nothing; an unreadable ledger is one line and the others still fire; bad usage is refused with exit 2.
-The grammar parses each kind of term to its value (a task, a task in another ledger, a PR URL, a time with or without seconds, `queue<N`, `leads<N`, `load<N`),
+The grammar parses each kind of term to its value (a task, a task in another ledger, a PR URL as its change key, a time with or without seconds, `queue<N`, `leads<N`, `load<N`),
 a dotted ledger name,
 a ledger name as long as a directory's (a 71-character `cos-<repo dir>.claude`, 255 characters),
 a PR URL pasted with a trailing `/`,
 a sub-path,
-a `#fragment` or a query as the PR's own URL,
+a `#fragment` or a query as the PR's own key,
+owner and repo in lowercase,
 and counts as exact whole numbers (`queue<9007199254740993`, a 309-digit `leads<N`),
 and refuses by name no term,
 a request ID,
 a bad date,
 a non-UTC time,
 an issue URL,
+a change's compare key,
 plain HTTP,
 a cap below 1,
 a fractional count,

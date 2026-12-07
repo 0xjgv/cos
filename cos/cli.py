@@ -1097,9 +1097,8 @@ def pr(args):
     if len(args) != 1:
         print(usage("pr"), file=sys.stderr)
         return 2
-    target, task, url = args[0], None, ""
-    if prstate.URL.search(target):
-        url = target
+    target, task = args[0], None
+    url = _pr(target) or ""
     ledger_dir = os.environ.get("LEDGER_DIR")
     if ledger_dir:
         try:
@@ -1108,7 +1107,7 @@ def pr(args):
         except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
             tasks = []
         pr_of = lambda t: (t.get("fields") or {}).get("pr") or ""
-        found = [t for t in tasks if (url and pr_of(t) == url) or (not url and (
+        found = [t for t in tasks if (url and prstate.change_key(pr_of(t)) == url) or (not url and (
             target in (t.get("id"), t.get("lead")) or (target.isdigit() and pr_of(t).endswith(f"/pull/{target}"))))]
         if len(found) > 1 and not url:
             print(f"cos pr: {target} matches {', '.join(t['id'] for t in found)}; pass the PR URL", file=sys.stderr)
@@ -1133,7 +1132,7 @@ def _conv():
 
 def _pr(target):
     m = prstate.URL.search(target)
-    return m and prstate.pr_key("https://github.com/{}/{}/pull/{}".format(*m.groups()))
+    return m and prstate.change_key("https://github.com/{}/{}/pull/{}".format(*m.groups()))
 
 
 def watch(args):
@@ -1186,7 +1185,8 @@ def unwatch(args):
         print(f"cos unwatch: gh read of {url} failed, so its pushed branch's subscribers stay; nothing declined",
               file=sys.stderr)
         return 1
-    branch = s and f"{(s.get('head_repo') or '/'.join(url.split('/')[3:5])).lower()} {s['branch']}"
+    owner, repo, _ = prstate.change_ref(url)[1]
+    branch = s and f"{(s.get('head_repo') or f'{owner}/{repo}').lower()} {s['branch']}"
     try:
         pending = [x["conv"] for x in ingress.subscribers(ingress.call("Branch", branch, "get")) if x.get("conv")] \
             if branch else []
@@ -1516,7 +1516,7 @@ def _pr_problems():
     for ledger in effects.ledgers()[1]:
         found = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
         for t, *_ in effects.open_rows(found) if found else []:
-            if prstate.pr_key((t.get("fields") or {}).get("pr")):
+            if prstate.change_key((t.get("fields") or {}).get("pr")):
                 tasks.append((ledger, t))
     try:
         objects = board.read() if tasks else {}
@@ -1532,8 +1532,8 @@ def _ci_blocked(reads):
     owners = {}
     for _, t, s in reads:
         if (s or {}).get("state") == "OPEN" and prstate.blocked(s):
-            url = prstate.pr_key(s.get("url")) or prstate.pr_key(t["fields"]["pr"])
-            urls = owners.setdefault(prstate.URL.search(url)[1], [])
+            url = prstate.change_key(s.get("url")) or prstate.change_key(t["fields"]["pr"])
+            urls = owners.setdefault(prstate.change_ref(url)[1][0], [])
             urls += [] if url in urls else [url]
     return {f"ci-blocked:{owner}": (
         f"GitHub Actions starts no job on {owner}'s PRs (CI blocked: billing, \"recent account payments have failed or "
@@ -1550,7 +1550,7 @@ def _poller_lag(reads, now):
     for _, t, s in reads:
         at = prstate.epoch((s or {}).get("read_at") or "")
         if at is not None and prstate.stale(s, now):
-            late[prstate.pr_key(t["fields"]["pr"])] = at
+            late[prstate.change_key(t["fields"]["pr"])] = at
     if not late:
         return {}
     url, at = min(late.items(), key=lambda read: read[1])
@@ -1594,7 +1594,7 @@ def _stuck(reads, objects, now):
         if not s or s.get("state") != "OPEN" or not s.get("flags") or since is None or prstate.stale(s, now):
             continue
         url = t["fields"]["pr"]
-        pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.pr_key(url))) or {})
+        pushes = [p["push"]["at"] for p in ingress.subscribers(objects.get(("PR", prstate.change_key(url))) or {})
                   if isinstance(p["push"], dict) and isinstance(p["push"].get("at"), int)]
         check = _check_seconds(s["sha"])
         age, bound = now - max([since, *pushes]), 2 * prstate.POLL_S + check
@@ -1620,7 +1620,7 @@ def _stuck(reads, objects, now):
 
 def _stuck_key(url, sha):
     """stuck:<hash of the PR and its head>: an item key holds 128 characters, which a long owner and repo outgrow."""
-    return "stuck:" + hashlib.sha256(f"{prstate.pr_key(url)} {sha}".encode()).hexdigest()[:16]
+    return "stuck:" + hashlib.sha256(f"{prstate.change_key(url)} {sha}".encode()).hexdigest()[:16]
 
 
 def _flag(target, text, key):

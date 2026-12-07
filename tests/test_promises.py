@@ -237,9 +237,9 @@ class Promises(unittest.TestCase):
         self.restate.fail.add("https://github.com/o/r/pull/8")
         out = self.sweep("--auto")
         self.assertEqual((self.fired(merged), self.fired(closed)), ([], []))
-        self.assertRegex(out, rf"\Acos-x/{closed}: https://github.com/O/R/pull/8 unread "
+        self.assertRegex(out, rf"\Acos-x/{closed}: https://github.com/o/r/pull/8 unread "
                               r"\(restate: [^\n]*HTTP 500[^\n]*\); waits\n\Z",
-                         "a term that cannot be read does not hold, and its line says why")
+                         "a term that cannot be read does not hold, and its line says why; the ledger keeps its key")
         self.restate.prs[PR] = {"last": {"state": "MERGED"}}
         self.restate.fail.clear()
         self.restate.prs["https://github.com/o/r/pull/8"] = {"last": {"state": "CLOSED"}}
@@ -709,7 +709,7 @@ class Grammar(unittest.TestCase):
         self.assertEqual([(t.kind, t.text, t.value) for t in got], [
             ("task", "build", (None, "build")),
             ("task", "cos-y/qa", ("cos-y", "qa")),
-            ("pr", "https://github.com/O/r.js/pull/12", "https://github.com/O/r.js/pull/12"),
+            ("pr", "https://github.com/o/r.js/pull/12", "https://github.com/o/r.js/pull/12"),
             ("time", "2026-12-03T15:00Z", AT_1500),
             ("time", "2026-12-03T15:00:30Z", AT_1500 + 30),
             ("queue", "queue<5", 5), ("leads", "leads<10", 10), ("load", "load<2.5", 2.5)])
@@ -747,13 +747,15 @@ class Grammar(unittest.TestCase):
             with self.subTest(len(name)):
                 self.assertEqual(when.parse(f"{name}/qa")[0].value, (name, "qa"))
 
-    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own(self):
+    def test_a_pr_url_pasted_with_more_is_kept_as_the_prs_own_key(self):
         import when
         pr = "https://github.com/O/r.js/pull/12"
-        for text in (pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
+        for text in (pr, pr + "/", pr + "/files", pr + "#issuecomment-1", pr + "/files#diff-1", pr + "?w=1"):
             with self.subTest(text):
                 [t] = when.parse(text)
-                self.assertEqual((t.kind, t.text, t.value), ("pr", pr, pr))
+                self.assertEqual((t.kind, t.text, t.value), ("pr", pr.lower(), pr.lower()))
+        with self.assertRaises(ValueError, msg="a change's compare key is no PR term"):
+            when.parse("https://github.com/o/r/compare/main...feat#l/x")
 
     def test_counts_parse_whole_and_exact(self):
         import when

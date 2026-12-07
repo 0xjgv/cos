@@ -44,10 +44,13 @@ def pr_state(url, timeout=30):
 
 
 def request_reviewers(pr, number, who, timeout=None):
-    m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
+    ref = prstate.change_ref(pr)
+    if not ref or ref[0] != "pr":
+        return False
+    owner, repo, _ = ref[1]
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
-    return bool(m) and run(str(Path(__file__).resolve().parent / "cos-gh"), pr, "api", "-X", "POST",
-                           f"repos/{m[1]}/{m[2]}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
+    return run(str(Path(__file__).resolve().parent / "cos-gh"), pr, "api", "-X", "POST",
+               f"repos/{owner}/{repo}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
 
 
 def ledger_key(key):

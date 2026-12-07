@@ -77,8 +77,8 @@ def jsonl(path):
 
 
 def repo_of(url):
-    m = prstate.URL.search(url or "")
-    return f"{m[1]}/{m[2]}" if m else ""
+    ref = prstate.change_ref(url)
+    return "{}/{}".format(*ref[1][:2]) if ref else ""
 
 
 class Contacts:
@@ -124,7 +124,7 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
     for t, _, _, _ in effects.open_rows(found):
         f = t.get("fields") or {}
         url = f.get("pr") or ""
-        key = prstate.pr_key(url)
+        key = prstate.change_key(url)
         if not key:
             continue
         try:
@@ -146,7 +146,8 @@ def read_ledger(ledger, contacts, rows, events, problems, objects):
         t = tasks.get(i.get("task") or subject.split("@")[0]) or {}
         events.append({"at": i.get("at") or "", "kind": "alert" if subject else "ask", "ledger": name,
                        "alert": key[6:].rpartition("#")[0] if subject else "",
-                       "task": t.get("id") or i.get("task") or "", "pr": prstate.pr_key((t.get("fields") or {}).get("pr")),
+                       "task": t.get("id") or i.get("task") or "",
+                       "pr": prstate.change_key((t.get("fields") or {}).get("pr")),
                        "status": i.get("status") or "", "text": prstate.one_line(i.get("text"))})
     read_wakes(Path(ledger) / "wakes.jsonl", name, events)
 
@@ -157,14 +158,14 @@ def read_wakes(path, where, events):
     for r in lines:
         if r.get("kind") == "wake":
             events.append({"at": r.get("at") or "", "kind": "wake", "ledger": where, "task": r.get("task") or "",
-                           "pr": prstate.pr_key(r.get("pr")), "id": r.get("id"), "sha": r.get("sha") or "",
+                           "pr": prstate.change_key(r.get("pr")), "id": r.get("id"), "sha": r.get("sha") or "",
                            "via": r.get("via") or "", "to": r.get("to") or r.get("lead") or "",
                            "text": f"WAKE {'+'.join(r.get('flags') or [])} @ {(r.get('sha') or '')[:7]} to "
                                    f"{r.get('to') or r.get('lead') or '-'} via {r.get('via') or '-'}"})
         elif r.get("kind") == "outcome":
             w = wakes.get(r.get("wake")) or {}
             events.append({"at": r.get("at") or "", "kind": "outcome", "ledger": where, "task": w.get("task") or "",
-                           "pr": prstate.pr_key(w.get("pr")), "wake": r.get("wake"), "text": outcome_text(r)})
+                           "pr": prstate.change_key(w.get("pr")), "wake": r.get("wake"), "text": outcome_text(r)})
 
 
 def outcome_text(r):
@@ -195,12 +196,12 @@ def read_restate(rows, snaps, contacts, objects):
         reached = walked_to_first_active(subs, state.get("owner"))
         repo, _, branch = key.partition(" ")
         if kind == "PR":
-            url, snap = key, next((s for s in snaps if prstate.pr_key(s.get("url")) == key), None)
+            url, snap = key, next((s for s in snaps if prstate.change_key(s.get("url")) == key), None)
         else:
             pushes = [s["push"] for s in subs if isinstance(s.get("push"), dict) and isinstance(s["push"].get("at"), int)]
             snap = find_pr(snaps, repo, branch, max(pushes, key=lambda p: p["at"]).get("sha") if pushes else None)
             url = f"https://github.com/{repo}/tree/{branch}"
-        row_key = key if kind == "PR" else (prstate.pr_key(snap["url"]) if snap else None) or url
+        row_key = key if kind == "PR" else (prstate.change_key(snap["url"]) if snap else None) or url
         if row_key not in rows and ((snap or {}).get("state") in ("CLOSED", "MERGED") or state.get("ended")):
             continue
         row = rows.setdefault(row_key, new_row(row_key, snap["url"] if snap and kind == "Branch" else url))
@@ -267,8 +268,9 @@ def report():
 def finish(row, wake, alerts, objects):
     """The row's JSON; objects is the Restate read, None when it failed (its PR reads are unknown)."""
     s, read = row["snapshot"] or {}, board.raw_last(objects or {}, row["key"])
-    m = prstate.URL.search(row["url"])
-    label = f"{m[1]}/{m[2]}#{m[3]}" if m else row["url"].split("github.com/", 1)[-1].replace("/tree/", ":")
+    ref = prstate.change_ref(row["url"])
+    m = ref[1] if ref and ref[0] == "pr" else None
+    label = "{}/{}#{}".format(*m) if m else row["url"].split("github.com/", 1)[-1].replace("/tree/", ":")
     hows = [w["how"] for w in row["watch"]]
     for w in row["watch"]:
         w.setdefault("woken", w["how"] == "ledger task")
@@ -281,7 +283,7 @@ def finish(row, wake, alerts, objects):
     late = prstate.stale(read, time.time()) if is_open and followed and objects is not None else None
     flags += [late] if late else []
     return {
-        "key": row["key"], "url": row["url"] if m else "", "label": label, "number": int(m[3]) if m else None,
+        "key": row["key"], "url": row["url"] if m else "", "label": label, "number": m[2] if m else None,
         "title": s.get("title") or "", "branch": s.get("branch") or next(
             (w.get("branch") for w in row["watch"] if w.get("branch")), ""),
         "sha": s.get("sha") or "", "state": s.get("state") or "", "checked_at": s.get("read_at") or "",

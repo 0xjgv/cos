@@ -71,7 +71,7 @@ def pr_state(url):
     """The PR's state as its PR object last read it. The poller reads only a PR some session subscribed to, and its
     object is pruned days after the PR ends, so with no read state the term is unread until someone runs cos watch."""
     try:
-        state = ingress.call("PR", prstate.pr_key(url), "get", timeout=5)
+        state = ingress.call("PR", prstate.change_key(url), "get", timeout=5)
     except ingress.Error as exc:
         raise Unread(f"restate: {exc}") from None
     last = state.get("last") if isinstance(state, dict) else None

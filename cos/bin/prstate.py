@@ -6,6 +6,7 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import unquote
 
 HERE = Path(__file__).resolve().parent
 FRAGMENT = """fragment pr on PullRequest{
@@ -53,6 +54,12 @@ URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
 TREE = re.compile(r"github\.com/([^/]+)/([^/]+)/tree/(.+)$")
+PR_KEY = re.compile(r"https://github\.com/([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+)/pull/([0-9]{1,10})(/[^?#\s]*)?(?:[?#].*)?",
+                    re.IGNORECASE | re.ASCII)
+# base and branch are git refs from a strict charset; ledger is a ledger's directory name (when.py's) and task the
+# ledger's task name (cos/ledger/cli.py's NAME).
+COMPARE_KEY = re.compile(r"https://github\.com/([a-z0-9_-]+)/([a-z0-9._-]+)/compare/([A-Za-z0-9._/-]+?)\.\.\."
+                         r"([A-Za-z0-9._/-]+)#([A-Za-z0-9][A-Za-z0-9._-]{0,254})/([a-z0-9][a-z0-9_-]{0,62})", re.ASCII)
 
 
 # partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh.
@@ -308,19 +315,36 @@ def stale(s, now):
     return f"not read {ago(now - at)}" if now - at >= 2 * POLL_S else None
 
 
-def pr_key(url):
-    if not isinstance(url, str):
-        return None
-    match = re.fullmatch(r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/([0-9]{1,20})/?(?:[?#].*)?", url,
-                         re.IGNORECASE | re.ASCII)
-    if match:
-        return "https://github.com/{}/{}/pull/{}".format(match[1].lower(), match[2].lower(), int(match[3]))
+def change_ref(url):
+    """(kind, parts) of a change key, owner and repo lowercase: ("pr", (owner, repo, number)) for a PR URL as any caller
+    takes one (any case, with a trailing /, a sub-path such as /files, a ?query or a #fragment; a . or .. segment
+    refused, %2e too, since a browser resolves it), ("compare", (owner, repo, base, branch, ledger, task)) for a compare
+    key in its canonical form alone, https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>; else
+    None."""
+    m = PR_KEY.fullmatch(url) if isinstance(url, str) else None
+    if m and int(m[3]) and not any(unquote(seg) in (".", "..") for seg in (m[2] + (m[4] or "")).split("/")):
+        return "pr", (m[1].lower(), m[2].lower(), int(m[3]))
+    m = COMPARE_KEY.fullmatch(url) if isinstance(url, str) else None
+    if m and m[2] not in (".", "..") and all(
+            ".." not in ref and "//" not in ref and ref[0] not in "/." and ref[-1] not in "/." for ref in (m[3], m[4])):
+        return "compare", m.groups()
     return None
+
+
+def change_key(url):
+    """url's change key, the one form every reader and writer keeps a change by: change_ref's parts written back; None
+    when change_ref refuses url."""
+    ref = change_ref(url)
+    if not ref:
+        return None
+    kind, p = ref
+    return f"https://github.com/{p[0]}/{p[1]}/pull/{p[2]}" if kind == "pr" else \
+        f"https://github.com/{p[0]}/{p[1]}/compare/{p[2]}...{p[3]}#{p[4]}/{p[5]}"
 
 
 def owner_marks(state, url):
     prs = state.get("prs") if isinstance(state, dict) else None
-    e = prs.get(pr_key(url)) if isinstance(prs, dict) else None
+    e = prs.get(change_key(url)) if isinstance(prs, dict) else None
     return e if isinstance(e, dict) else {}
 
 
@@ -347,10 +371,10 @@ def flags_since(s, prev, now):
 
 def log_tail(url, check_url, budget):
     m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
-    repo = URL.search(url)
-    if not m or not repo or budget <= 0:
+    ref = change_ref(url)
+    if not m or not ref or ref[0] != "pr" or budget <= 0:
         return []
-    out = gh(url, "run", "view", m[1], "--job", m[2], "--log-failed", "-R", f"{repo[1]}/{repo[2]}") or ""
+    out = gh(url, "run", "view", m[1], "--job", m[2], "--log-failed", "-R", "{}/{}".format(*ref[1][:2])) or ""
     lines = [re.sub(r"^\S+Z ", "", line.split("\t")[-1]).rstrip() for line in out.splitlines()]
     return [line for line in lines if line.strip()][-budget:]
 

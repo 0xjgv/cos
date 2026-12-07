@@ -581,6 +581,22 @@ class Queue(unittest.TestCase):
         self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
 
+    def test_a_changes_compare_key_never_reaches_gh_pr_merge(self):
+        # A compare key names no PR: a watched object keyed by one lists no item, and merge refuses one before gh.
+        compare = "https://github.com/o/r/compare/main...feat#cos-x/r"
+        self.watch([dict(r, service_key=compare) for r in watched(7)])
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(compare, r.stdout)
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        item = {"id": "watch:ready:o/r#7", "pr": compare, "sha": "7" * 40, "base": "main"}
+        with mock.patch.object(review_queue, "run") as run:
+            self.assertEqual(review_queue.merge(item), (False, f"no PR URL and head to merge: {compare}"))
+            self.assertEqual(review_queue.act_watch(item, item["id"], "approve", ""), (
+                1, f"cos decide: {compare} was not merged, nothing recorded: no PR URL and head to merge: {compare}"))
+        run.assert_not_called()
+
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")
         r = self.cos("queue", "--json")

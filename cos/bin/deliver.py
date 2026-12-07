@@ -3,7 +3,7 @@ to this machine's cos-actions Reason session.
 
 Request: {"id": <str>, "conv": "claude-code:<id>" or "codex:<id>", "pane": <the session's Rex block id, or null>,
           "cwd": <the session's directory>, "packet": <text>, "resume": <bool>, "reply": <a Restate awakeable id>,
-          "fyi": <an ended PR's pr_key, on its end notice only>}
+          "fyi": <an ended PR's change_key, on its end notice only>}
 Reply:   {"id": <the request's id>, "result": "delivered" | "resumed" | "failed" | "unknown", "why": <text>}, the
          value the awakeable is resolved with through the orchestrator's ingress (COS_RESTATE_INGRESS)
 
@@ -22,7 +22,7 @@ A gone session not resumed replies with "gone": true too. A live pane with no Re
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
 
-Close request: {"id", "conv", "close": <the ended PR's pr_key>, "notice": "delivered" | "gone" | "missed",
+Close request: {"id", "conv", "close": <the ended PR's change_key>, "notice": "delivered" | "gone" | "missed",
 "pane", "end": <when the session was told>, "reply"}, the same reply. The open lead task (active, review or
 blocked) whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
 task is here, failed when `cos close` refused, or did not run because the lead missed its end notice (notice not
@@ -59,7 +59,7 @@ import ingress
 import leadpane
 import machine
 from claim import end_mark, state_root
-from prstate import pr_key
+from prstate import change_key
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -72,7 +72,8 @@ def parse(r):
     conv = ("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>")
     reply = ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id")
     if "close" in r:
-        checks = (conv, ("close", isinstance(r["close"], str) and pr_key(r["close"]) == r["close"], "a PR URL"), reply)
+        checks = (conv, ("close", isinstance(r["close"], str) and change_key(r["close"]) == r["close"], "a PR URL"),
+                  reply)
     else:
         checks = (conv,
                   ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),
@@ -165,7 +166,7 @@ def lead_task(url, conv, until=None):
             continue
         for t in board["tasks"]:
             fields = t.get("fields") or {}
-            if t.get("state") == "todo" or pr_key(fields.get("pr")) != url \
+            if t.get("state") == "todo" or change_key(fields.get("pr")) != url \
                     or conv not in (fields.get("lead_conversation"), identities.task_worker(ledger, t)[0]):
                 continue
             if t["state"] not in ("done", "dropped"):
