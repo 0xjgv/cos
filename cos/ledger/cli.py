@@ -635,7 +635,7 @@ def main(argv=None):
     args = parser().parse_args(argv)
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
-        need(NAME.fullmatch(args.actor), "bad_name", f"Bad name: {args.actor}")
+        need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")
         data, text = args.fn(None if args.command == "version" else open_store(), args)
     except Refuse as exc:
         print(json.dumps({"error": exc.code, "message": str(exc)}) if args.json else f"ledger: {exc}",

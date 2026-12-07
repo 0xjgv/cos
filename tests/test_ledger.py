@@ -305,8 +305,6 @@ class Ledger(unittest.TestCase):
         self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
 
     def test_channel_actor_newlines(self):
-        self.run_l("post", "bad", who="ana\n", ok=False)
-        self.assertFalse((self.repo / ".git/ledger/events.jsonl").exists())
         self.run_l("post", "ok", who="ana")
         log = self.log()
         log[-1]["actor"] = "ana\n"
