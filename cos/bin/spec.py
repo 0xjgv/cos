@@ -5,8 +5,8 @@
 
 A brief is markdown holding these four `## ` headings, spelled so, in any order, among any others:
   ## Goal            text
-  ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines), each holding the criterion, then
-                     `proof:` and text
+  ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines and through fenced code blocks, whose
+                     lines are no items), each holding the criterion, then `proof:` and text
   ## Open choices    `(none)` alone, or list items each holding the choice, then `default:` and text, and
                      `decides:` and one of lead, chief or human, ending the item or followed by a blank or one of
                      .,;:!?
@@ -56,13 +56,16 @@ def sections(text):
 
 
 def items(lines):
-    """Each list item's text, its indented continuation lines joined to it with a space."""
-    out = []
+    """Each list item's text, joined with a space to its indented continuation lines and to the lines of a fenced code
+    block after it, which start no item."""
+    out, fenced = [], False
     for line in lines:
-        item = ITEM.match(line)
+        fence = FENCE.match(line)
+        fenced = fenced != bool(fence)
+        item = None if fence or fenced else ITEM.match(line)
         if item:
             out.append(item.group(1))
-        elif out and line[:1] in (" ", "\t") and line.strip():
+        elif out and not fence and line.strip() and (fenced or line[:1] in (" ", "\t")):
             out[-1] += " " + line.strip()
     return out
 

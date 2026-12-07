@@ -35,7 +35,15 @@ with a name or none and under `--recover` too (naming the change: every lead is 
 and a task that names another lead,
 under `--recover` too (naming `ledger set <task> lead=` to clear it),
 each refuse.
-A brief in the shape passes a `--dry-run` start, with a heading inside a fenced block that is no section, numbered done items, a `proof:` on an indented continuation line, a `proof:` and a `default:` of `[]`, and open choices with a default and a decider, one followed by a full stop.
+A brief in the shape passes a `--dry-run` start,
+with a heading inside a fenced block that is no section,
+numbered done items,
+a `proof:` on an indented continuation line,
+a `proof:` and a `default:` of `[]`,
+a fenced block after a done item whose list lines are no items,
+a `proof:` whose text is a fenced block,
+and open choices with a default and a decider,
+one followed by a full stop.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
 read from a stub admin `/query`,
 refuse the start,

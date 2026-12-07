@@ -67,8 +67,9 @@ brief_of "$goal" "$done_ok" "- default: 3 decides: lead" "$scope" |
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
-# a proof and a default of punctuation alone, and choices with a default and a decider, one followed by a full stop.
-brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []' \
+# a proof and a default of punctuation alone, a fenced block whose lines are no items and one that holds a proof, and
+# choices with a default and a decider, one followed by a full stop.
+brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []\n4. It lists. proof: this output:\n```\n- First entry\n1. Second\n```\n5. It runs. proof:\n```\nmake test\n```' \
   $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human\n- Its args. default: [] decides: chief.' "$scope" >"$tmp/brief s.md"
 "$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >/dev/null 2>"$tmp/err" ||
   fail "a brief in the shape: $(cat "$tmp/err")"
