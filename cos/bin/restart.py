@@ -641,25 +641,27 @@ def chiefs():
     return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
 
 
+def running(rec):
+    """The processes the chief.json record rec holds that still run, each by its pid and the start it had."""
+    return [p for p in rec.get("procs") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)
+            and alive(p["pid"], str(p.get("start")))]
+
+
 def chief_sessions(ledger):
     """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start. A chief
     from cos 0.9.0 holds chief.lock instead, which carries its token, so it is not read: such a chief is not
     restarted."""
-    try:
-        rec = json.loads((Path(ledger) / "chief.json").read_text())
-    except (OSError, ValueError):
-        return []
+    rec = chief_record(ledger)
     found = []
-    for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
-        if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
-            # Its registry names the conversation it runs now; chief.json's can predate a /clear.
-            config = proc.get("config") or rec.get("config")
-            reg = registry(proc["pid"], config)
-            # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
-            # block ID wherever a session goes.
-            pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
-            if reg:
-                found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
+    for proc in running(rec):
+        # Its registry names the conversation it runs now; chief.json's can predate a /clear.
+        config = proc.get("config") or rec.get("config")
+        reg = registry(proc["pid"], config)
+        # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
+        # block ID wherever a session goes.
+        pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
+        if reg:
+            found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
     return found
 
 
