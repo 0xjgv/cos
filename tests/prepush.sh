@@ -168,6 +168,13 @@ git -C "$wt" tag -a v1 -m v1 "$one"
 push push origin v1
 [[ $status -eq 0 && $(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/tags/v1) == $(git -C "$wt" rev-parse v1) ]] ||
   fail "an annotated tag of a ready commit: exited $status: $out"
+# git sends a tag's own object, whatever a replace ref shows: a tag of an unready commit, replaced by v1, is held.
+side=$(git -C "$wt" commit-tree -p "$one" -m side "$one^{tree}")
+git -C "$wt" tag -a v2 -m v2 "$side"
+git -C "$wt" replace "$(git -C "$wt" rev-parse v2)" "$(git -C "$wt" rev-parse v1)"
+push push origin v2
+refused "a tag of an unready commit, replaced by a tag of a ready one" "$(unready refs/tags/v2 "$side")"
+git -C "$wt" replace -d "$(git -C "$wt" rev-parse v2)" >/dev/null
 git -C "$wt" tag -a tree1 -m tree1 "$one^{tree}"
 tree1=$(git -C "$wt" rev-parse tree1)
 push push origin tree1

@@ -64,9 +64,10 @@ def other_repository(wt):
 
 
 def peel(sha):
-    """The commit object sha names, itself or the commit a tag of it points at; None when it points at none."""
-    done = subprocess.run(["git", "rev-parse", "--verify", "-q", f"{sha}^{{commit}}"], capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL)
+    """The commit object sha names, itself or the commit a tag of it points at, read as git sends them, with no replace
+    ref; None when it points at none."""
+    done = subprocess.run(["git", "--no-replace-objects", "rev-parse", "--verify", "-q", f"{sha}^{{commit}}"],
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL)
     return done.stdout.strip() if done.returncode == 0 else None
 
 
