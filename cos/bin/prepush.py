@@ -6,9 +6,10 @@ PR (review_queue.readiness), and then the repo's own pre-push hook decides.
   argv: <remote> <url>; stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per ref the push updates
 
 Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
-names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A name no task has (a chief's)
-pushes as the repo's own hook allows; a ledger it cannot read holds the push. A push from another repository than the
-task's worktree (a test's scratch repository) is not the lead's and is not held. For a task readiness holds, a delete (a
+names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. The shim runs this hook only
+in a lead's session, so a name no task has means a lost or wrong ledger, which holds the push as a ledger it cannot read
+does. A push from another repository than the task's worktree (a test's scratch repository) is not the lead's and is not
+held. For a task readiness holds, a delete (a
 local sha of zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
 """
 import json
@@ -74,7 +75,11 @@ def main():
         print(f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds this "
               "push; there is no bypass", file=sys.stderr)
         return 1
-    lead_repo = t and not other_repository(t["fields"].get("worktree"))
+    if t is None:
+        print(f"cos: task {lead} is not in the ledger (ledger board --all --json), so cos holds this push; there is no "
+              "bypass", file=sys.stderr)
+        return 1
+    lead_repo = not other_repository(t["fields"].get("worktree"))
     found = held(t, [line.split() for line in data.decode().splitlines() if line.strip()]) if lead_repo else []
     if found:
         print("\n".join(found), file=sys.stderr)

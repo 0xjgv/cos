@@ -206,12 +206,25 @@ L set 123 "check=make test" "worktree=$wt"
 seven=$(commit seven)
 as=123 push push origin feat
 refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" check)"
-as=chief push push origin feat
-pushed "LEDGER_AS naming no task, as a chief's" feat "$seven"
-as=chief push push origin "$one:refs/heads/r1"
-pushed "a push by a LEDGER_AS naming no task" r1 "$one"
-as=chief push push origin :r1
-pushed "a delete by a LEDGER_AS naming no task" r1 ""
+as=nobody push push origin feat
+refused "a lead whose LEDGER_AS names no task" \
+  "cos: task nobody is not in the ledger (ledger board --all --json), so cos holds this push; there is no bypass"
+# A chief's push (COS_ROLE=chief) reads no ledger, and pushes and deletes as git would.
+: >"$tmp/ledger.log"
+as=chief role=chief push push origin feat
+pushed "a chief's push" feat "$seven"
+as=chief role=chief push push origin "$one:refs/heads/r1"
+pushed "a chief's push by refspec" r1 "$one"
+as=chief role=chief push push origin :r1
+pushed "a chief's delete" r1 ""
+[[ ! -s $tmp/ledger.log ]] || fail "a chief's push read the ledger: $(cat "$tmp/ledger.log")"
+mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
+commit held-by-missing >/dev/null
+push push origin feat
+refused "a ledger with no events.jsonl" \
+  "cos: task h-lead is not in the ledger (ledger board --all --json), so cos holds this push; there is no bypass"
+[[ $(remote feat) == "$seven" ]] || fail "a ledger with no events.jsonl let the push through"
+mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
 
 L set h-lead "check=make test"
 echo garbage >>"$LEDGER_DIR/events.jsonl"
