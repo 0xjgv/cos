@@ -395,7 +395,8 @@ HELP = (
             "stash is shared by every worktree of a repo, and says how to see a test fail before a fix instead, but "
             "does not see git by absolute path, git aliases, hooks, --autostash, "
             "or a lead resumed from a record made before this shim; it runs a `git push` with cos's pre-push hook, "
-            "which refuses it until each commit it sends is ready, and refuses --no-verify (README's Push hold); its "
+            "defined in git's config, which refuses it until each commit it sends is ready, and refuses --no-verify "
+            "and a git before 2.54 on a push it holds (README's Push hold); its "
             "gh keeps cos/shims on gh's PATH and runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),

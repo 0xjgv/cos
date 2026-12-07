@@ -1541,30 +1541,38 @@ A pull request with no checks counts as green after the grace, as before.
 
 **Push hold.** A lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
 `cos start` puts `cos/shims` first on a lead's `PATH`,
-and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with `-c core.hooksPath=<cos>/hooks` right before `push`,
+and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with cos's pre-push hook defined in git's config,
+`-c hook.cos.command='<cos>/bin/prepush.py' -c hook.cos.event=pre-push -c hook.cos.enabled=true` right before `push`,
 after every option of the caller's,
-so none of them (a `-c include.path=` among them) points hooks elsewhere.
+so no `-c` of theirs (a `-c include.path=` among them),
+`GIT_CONFIG_COUNT` or config file turns it off or replaces it,
+and a hooks directory of their own (`core.hooksPath`, `/dev/null` too) does not reach it.
+Git runs it before the repo's own pre-push hooks and runs those whatever it decides, then fails the push when any of them fails.
 A dry run (`--dry-run`, or `-n` alone or in a short cluster such as `-nv`, unless a later `--no-dry-run` undoes it) publishes nothing, so the shim leaves it to the repo's own hooks, as git would run them.
-Git runs that directory's `pre-push` (`cos/bin/prepush.py`) with each ref the push sends, as git resolved it: each branch of a matching push (`git push origin :`, `push.default=matching`) too, and a tag as the commit it points at.
-It reads `$LEDGER_AS`'s task from `ledger board --all --json`,
-which names an all-digit task too,
-and refuses each commit sent whose task has a `check` field and no passing `cos verify` record at it,
-or a brief and no brief check at it that reads clean (Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
+Git runs `prepush.py` with each ref the push sends, as git resolved it: each branch of a matching push (`git push origin :`, `push.default=matching`) too, and a tag as the commit it points at, read with no replace ref, as git sends it.
+It reads `$LEDGER_AS`'s task from `ledger board --all --json`, which names an all-digit task too.
+A task is held when readiness gives it a reason at the zero SHA, as for a task with a `check` field or a brief, and a push is held when its task is and it comes from the task's worktree's repository, each repository read as its common git directory, compared by file identity.
+For a held task it refuses each commit sent that lacks a passing `cos verify` record at it (for a `check` field) or a brief check at it that reads clean (for a brief;
+Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
 then which of `cos verify` and the brief check to run.
 Each refused ref is one line, a character that does not print (a newline in a worktree path) escaped.
-For such a task it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), each with `ask your chief`.
-It refuses any push while it cannot read the ledger, while the ledger gives no answer in 30 s, and when `$LEDGER_AS` names no task, since in a lead's session that is a lost or wrong ledger.
+For a held task it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), whatever receipts sit at that object's SHA, each with `ask your chief`.
+It refuses any push while it cannot read the ledger, while the ledger gives no answer in 30 s, and when the ledger has no task at all, since in a lead's session that is a lost ledger; a ledger with tasks but none named `$LEDGER_AS` (a test's own) holds nothing.
 A chief's push (`COS_ROLE=chief`) is not held and reads no ledger; a task with neither field pushes and deletes, and so does a push from another repository than the task's worktree (a test's scratch one).
-Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`; never cos's own again) with git's argv and stdin, as git runs a hook (a script with no `#!` line with `/bin/sh`), and exits with that hook's status.
-The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes, but not as an option's operand such as `-o <value>`) and a caller's own `core.hooksPath`; there is no bypass.
+The shim refuses `--no-verify`,
+which skips the hook (from `--no-veri`, the shortest prefix git takes, but not as an option's operand such as `-o <value>`, nor when a later `--verify` or `--no-no-verify` undoes it),
+and a push with a git before 2.54,
+which runs no hook defined in config (git's 2.54.0 release notes): `needs git >= 2.54`.
+It refuses either only for a push cos holds, as `prepush.py --exempt` reads it with the caller's options before `push`, so a scratch repository pushes with them; there is no bypass.
+An installed `prepush.py` that is missing or not executable fails the push, as git fails a hook it cannot run.
+A source git cannot resolve (`src refspec ... does not match any`) fails in git before any hook runs, with git's own message.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too.
 Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias and `git send-pack` push unchecked, and so does a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts;
 `gh pr create` with `--head`, or on a branch already on the remote, pushes nothing and opens the PR at a tip that only a held push, or one of those, put there;
-a missing or non-executable installed `cos/hooks/pre-push`, or git's pre-push event disabled by config (`hook.pre-push.enabled=false`), lets a push through unchecked;
-the repo's `reference-transaction` hook does not run for a lead's push, and a `pre-push` hook defined in config (`hook.<name>.command`) may run before cos's check;
-the repo's own hook is found without the caller's `-c`, so a hooks directory a `-c include.path=` selects is not seen, and that hook sees cos's `core.hooksPath` in its config;
-a delete is held by readiness at the zero SHA, so a passing `cos verify` record or a clean brief check at that SHA, which neither `cos verify` nor the brief check writes, would let it through;
-and in a lead's session a script that points `LEDGER_DIR` at a scratch ledger and pushes, even in a scratch repository, is refused unless it also unsets `LEDGER_AS` or `COS_ROLE`, since the ledger is read before the repository is compared.
+git's pre-push event turned off by config (`hook.pre-push.enabled=false`, which git 2.56.1 honours and 2.54.0 does not) lets a push through unchecked;
+the repo's own pre-push hooks run for a push cos refuses, as git runs every hook before it fails the push, and a hook the repo's config names `cos` (`hook.cos.*`) is cos's for a lead's push;
+a task whose every applicable receipt sits at the zero SHA (a passing `cos verify` record and, with a brief, a clean brief check), which neither `cos verify` nor the brief check writes, is not held at all, so its deletes and pushes go through;
+and in a lead's session a script that points `LEDGER_DIR` at a scratch ledger with no task and pushes, even from a scratch repository, is refused unless it also unsets `LEDGER_AS` or `COS_ROLE`, since that ledger reads as lost before the repository is compared.
 `cos queue` still holds a ready PR to the same check, for a push the hold did not see.
 
 Leads keep ownership of their PRs when follow-up requests arrive.

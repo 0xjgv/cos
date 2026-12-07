@@ -3,24 +3,23 @@ Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <probl
 A task with no brief is held to no brief check, as before.
 A lead's head now meets that readiness before it leaves the machine.
 In a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`),
-its git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/hooks/pre-push`, which runs `cos/bin/prepush.py`),
+its git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/bin/prepush.py`) defined in git's config (`hook.cos.command`, git 2.54 or later),
 which refuses each commit git sends that lacks a passing `cos verify` record of the task's check or,
 on a task with a brief,
 a brief check at that SHA that reads clean,
 through the same check `cos queue` runs (`review_queue.readiness`).
 It reads a tag as the commit it points at, and a refusal names only the checks that fail, each refused ref on one line.
-It refuses a lead's delete of a remote branch, a tag that points at no commit, and a push while it cannot read the ledger, while the ledger gives no answer in 30 s, or when `LEDGER_AS` names no task;
-a task with neither field and a push from another repository than the task's worktree (a test's scratch one) push.
+It refuses a lead's delete of a remote branch, an object that points at no commit, and a push while it cannot read the ledger, while the ledger gives no answer in 30 s, or when the ledger has no task;
+a task with neither field, a `LEDGER_AS` that names no task in a ledger with tasks, and a push from another repository than the task's worktree (a test's scratch one) push.
 A chief's push reads no ledger.
 A dry run publishes nothing, so the shim leaves it to the repo's own hooks.
-Once cos's checks pass, the repo's own pre-push hook runs, as git would run it.
-The shim refuses `--no-verify` and a caller's own `core.hooksPath`; there is no bypass.
+The repo's own pre-push hooks run after cos's, as git runs them, for a push cos refuses too.
+On a push cos holds, the shim refuses `--no-verify` and a git before 2.54; there is no bypass.
 The gh shim keeps `cos/shims` on gh's PATH, so `gh pr create`'s own push is held too.
 `cos queue`'s gate stays, for a push the hold misses: git by absolute path or a git alias;
 `gh pr create` with `--head`, or on a branch already on the remote, which pushes nothing and opens the PR at a tip that only a held push, or one the hold missed, put there;
-a missing or non-executable installed `cos/hooks/pre-push`, or `hook.pre-push.enabled=false`;
-a pre-push hook defined in config (`hook.<name>.command`), which may run before cos's check, and the repo's `reference-transaction` hook, which does not run for a lead's push;
-a delete, held by readiness at the zero SHA, which a passing `cos verify` record or clean brief check at that SHA would let through, though neither `cos verify` nor the brief check writes one.
+git's pre-push hooks turned off by config (`hook.pre-push.enabled=false`);
+a task whose every applicable receipt sits at the zero SHA, which neither `cos verify` nor the brief check writes, and which is then not held at all.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.
 A merge answered on a ready PR's question that is no longer the one its item asks now (its text changed at the same head: a brief check rewritten so the rules it shows, the first 3 in order and the count, differ, or its title or notes changed) is refused,
@@ -40,6 +39,7 @@ a lead's `git push` of a head that is not ready is refused,
 in leads already running too: `cos start` put the installed package's own `cos/shims` on the lead's PATH (`<uv tool dir>/cos/lib/python3.<minor>/site-packages/cos/shims`),
 which the install's `uv tool install --force` rewrites at the same path,
 so the lead's next `git push` runs the new shim and hook.
+A lead whose `git` is older than 2.54 is refused on such a push, `needs git >= 2.54`, until git is upgraded.
 An install on another Python minor version moves that directory, and a lead launched before it then pushes unheld, with no stash refusal either, until it restarts; `cos queue` still holds its PR.
 A lead refused runs `cos verify` and the brief check at its head, then pushes again; one on old terms gets the current step-3 prompt as below.
 At the deploy, every ready PR of a lead whose task has a brief, and whose head has no brief-check file or one with a problem, drops to stalled, `rules not checked at <sha7>: ...`.
