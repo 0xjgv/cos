@@ -146,7 +146,8 @@ class DispatchTests(unittest.TestCase):
         stale, me = cos(["restart-stale", "--me"], env=env), cos(["restart-me", "a", "b"], env=env)
         self.assertEqual((stale.returncode, stale.stderr),
                          (2, "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto\n"))
-        self.assertEqual((me.returncode, me.stderr), (2, 'usage: cos restart-me [--force] ["<note>"]\n'))
+        self.assertEqual((me.returncode, me.stderr),
+                         (2, 'usage: cos restart-me [--force] ["<note>"] | cos restart-me --fresh "<handoff>"\n'))
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")

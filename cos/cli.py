@@ -835,8 +835,9 @@ HELP = (
             "over every worker, at most 3 tries per session and installed version, 10 minutes apart on any version; "
             "<state root>/.sessions/restarts.json is its record",
             "each pass first acts on the `cos restart-me` requests, and leaves a session that has one to it")),
-        ("restart-me", '[--force] ["<note>"]', "have your own Claude Code session restarted in place, then continue from note",
-         "w", ('restart-me [--force] ["<note>"]',), (
+        ("restart-me", '[--force] ["<note>"] | --fresh "<handoff>"',
+         "have your own Claude Code session restarted in place, then continue from note",
+         "w", ('restart-me [--force] ["<note>"]', 'restart-me --fresh "<handoff>"'), (
             "run it as a tool call from a Claude Code session in a Rex pane, then end your turn: once the session "
             "has been idle 5 s, "
             "the next `cos restart-stale` pass types /restart into its pane, and the pass after sends `cos: restarted "
@@ -854,6 +855,10 @@ HELP = (
             "nothing its last restart loaded has changed (README's Restart on request)",
             "`--force` skips that last check, after a change it does not see: a hook script, a skill, a local plugin, "
             "a project's .claude/settings",
+            "`--fresh \"<handoff>\"`, a chief's alone (refused elsewhere, and with no handoff), skips it too: the pass "
+            "exits the chief and runs `cos chief --fresh` in its pane, a new conversation whose first prompt names the "
+            "old one and its transcript, then the handoff; use it at a milestone, with no action in flight; while "
+            "another process holds its ledger, the pass types nothing and pops you up naming it",
             "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
