@@ -77,21 +77,20 @@ brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md, /etc/hosts ../up
 "files:" names a/../b, not a path inside the repo
 "files:" names ., not a path inside the repo
 "files:" names ./, not a path inside the repo'
-brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md src/*.py <path> a?b [x]' |
+brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: ok.md src/*.py <path> a?b' |
   spec_refuses "patterns" '"files:" names src/*.py, a glob or placeholder that matches no file: list each path
 "files:" names <path>, a glob or placeholder that matches no file: list each path
-"files:" names a?b, a glob or placeholder that matches no file: list each path
-"files:" names [x], a glob or placeholder that matches no file: list each path'
+"files:" names a?b, a glob or placeholder that matches no file: list each path'
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
 # a proof and a default of punctuation alone, a fenced block whose lines are no items and one that holds a proof,
 # choices with a default and a decider, one followed by a full stop, and a files: line of backticked, ./-led and
-# /-ended paths split by commas and spaces, continued on lines indented by a tab or spaces, the same path twice and a
-# path that exists nowhere, after a fenced block whose files: line is no list.
+# /-ended paths split by commas and spaces, continued on lines indented by a tab or spaces, the same path twice, a
+# path that exists nowhere and a route named in brackets, after a fenced block whose files: line is no list.
 brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []\n4. It lists. proof: this output:\n```\n- First entry\n1. Second\n```\n5. It runs. proof:\n```\nmake test\n```' \
   $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human\n- Its args. default: [] decides: chief.' \
-  $'This repo.\n```\nfiles: /etc/hosts\n```\nfiles: `cos/bin/`, ./README.md,docs\n\tnew/file.py\n  cos/bin/spec.py docs/\nNot a path: this line ends the list.' >"$tmp/brief s.md"
+  $'This repo.\n```\nfiles: /etc/hosts\n```\nfiles: `cos/bin/`, ./README.md,docs\n\tnew/file.py app/[id]/page.tsx\n  cos/bin/spec.py docs/\nNot a path: this line ends the list.' >"$tmp/brief s.md"
 "$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >/dev/null 2>"$tmp/err" ||
   fail "a brief in the shape: $(cat "$tmp/err")"
 rm "$tmp/brief s.md"
@@ -283,9 +282,14 @@ refuses "overlap, two afters" \
   "cos-start: --after takes one task, since after= holds one: order o after the task that merges last and --beside the rest" \
   "${o_args[@]}" --after ob --after oc --dry-run
 for flag in --after --beside; do
-  refuses "overlap, $flag not a task name" "cos-start: $flag takes a task name, 1-64 lowercase letters, digits and hyphens: 'O B'" \
+  refuses "overlap, $flag not a task name" \
+    "cos-start: $flag takes a task name, 1-63 lowercase letters, digits, - and _, starting with a letter or digit: 'O B'" \
     "${o_args[@]}" "$flag" 'O B' --dry-run
 done
+# A task name of the ledger's grammar, here one with _, gets past the flag's check to the overlap check.
+refuses "overlap, a stray name with _" \
+  "cos-start: o_b shares no file with o's brief: --after and --beside name only the open tasks it overlaps (ob, oc)
+$hit_lines" "${o_args[@]}" --beside o_b --dry-run
 refuses "--recover --after" "cos-start: $usage" --recover o --after ob
 refuses "--recover --beside" "cos-start: $usage" --recover o --beside ob
 # answered <label> <fields the start records> <answers the note names> <args>: a dry run passes, prints the hit lines
@@ -319,6 +323,13 @@ answered "rerun, beside clears after" "after= beside=oc,ob" "beside ob, beside o
 # A task whose own after= or beside= names the lead is answered.
 overlapping '{"ob": {"after": "o"}, "oc": {"beside": "x,o"}}'
 answered "their answers" "" "before ob, beside oc"
+# --after a task whose own after= names the lead would have the two PRs wait on each other.
+refuses "overlap, after a task after the lead" \
+  "cos-start: --after ob and ob's own after=o would have the two PRs wait on each other: drop --after ob, since ob's after= answers it, or clear that first (ledger set ob after=)
+$hit_lines" "${o_args[@]}" --after ob --beside oc --dry-run
+# A beside= stored with a newline in it gives only its task names, so the fields step records one field a line.
+overlapping '{"o": {"beside": "ob\nafter=evil"}}'
+answered "rerun, beside stored with a newline" "beside=ob,oc" "beside ob, beside oc" --beside oc
 overlapping
 # The lead's own branch, checked out before its task records it (a rerun after a failed start), is no other.
 "$root/bin/cos-start" w --repo "$repo" --branch wip-o --title T --brief "$tmp/brief o.md" --done D --beside ob \
@@ -331,17 +342,24 @@ oc: src/x.py (uncommitted)" ]] || fail "own branch: stderr $(cat "$tmp/err")"
 printf 'o %s\n' "$(printf '%s' claude-code:chief-conv | shasum -a 256 | cut -c 1-16)" >"$tmp/workers"
 got=$("$root/bin/cos-start" "${o_args[@]}" --dry-run 2>&1) || fail "live worker: $got"
 [[ $got == "cos-start: o already has a live worker" ]] || fail "live worker: '$got'"
+"$root/bin/cos-start" "${o_args[@]}" --after ob --beside oc --dry-run >"$tmp/out" 2>"$tmp/err" ||
+  fail "live worker, answers: $(cat "$tmp/err")"
+[[ $(cat "$tmp/out") == "cos-start: o already has a live worker" ]] || fail "live worker, answers: stdout $(cat "$tmp/out")"
+[[ $(cat "$tmp/err") == "cos-start: o already runs, so --after ob --beside oc went unrecorded: record them with ledger set o after=<task> or beside=<task>,... (beside= holds every task)" ]] ||
+  fail "live worker, answers: stderr $(cat "$tmp/err")"
 : >"$tmp/workers"
 rm -f "$tmp/log"
 "$root/bin/cos-start" "${o_args[@]}" --beside ob --beside oc >/dev/null 2>"$tmp/err" || fail "overlap answered: $(cat "$tmp/err")"
 grep -q '^ledger set o repo=.* beside=ob,oc$' "$tmp/log" || fail "overlap answered: recorded $(cat "$tmp/log")"
-# A worktree git cannot read refuses, naming the task, rather than counting as one that shares nothing.
-mkdir "$tmp/not a checkout"
-overlapping "$(jq -nc --arg w "$tmp/not a checkout" '{oc: {worktree: $w}}')"
+# A task's worktree git cannot read refuses, naming the task, rather than counting as one that shares nothing.
+git -C "$repo" worktree add -q -b feat-ou "$repo/.worktrees/feat-ou"
+cp "$repo/.worktrees/feat-ou/.git" "$tmp/feat-ou.git"
+echo "gitdir: $tmp/nowhere" >"$repo/.worktrees/feat-ou/.git"
+overlapping "$(jq -nc --arg w "$repo/.worktrees/feat-ou" '{oc: {branch: "feat-ou", worktree: $w}}')"
 rm -f "$tmp/log"
 got=$("$root/bin/cos-start" p --repo "$repo" --branch feat-p --title T --brief "$tmp/brief o.md" --done D --dry-run 2>&1 >/dev/null) &&
   fail "worktree unread: started"
-[[ $got == "cos-start: whether open work touches p's files is unknown: task oc: git "*" in $tmp/not a checkout failed: "* ]] ||
+[[ $got == "cos-start: whether open work touches p's files is unknown: task oc: git "*" in $repo/.worktrees/feat-ou failed: "* ]] ||
   fail "worktree unread: '$got'"
 [[ ! -e $tmp/log ]] || fail "worktree unread: ran $(cat "$tmp/log")"
 touch "$tmp/board-down.cos-chief"
@@ -350,5 +368,32 @@ refuses "board unread" \
   "cos-start: the board of $tmp/state/cos-chief cannot be read, so whether an open task touches p's files is unknown" \
   p --repo "$repo" --branch feat-p --title T --brief "$tmp/brief o.md" --done D --dry-run
 rm "$tmp/board-down.cos-chief"
+# A worktree no task names that git cannot read prints a warning and is left out.
+brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: unrelated.md' >"$tmp/brief u.md"
+u_args=(u --repo "$repo" --branch feat-u --title T --brief "$tmp/brief u.md" --done D --dry-run)
+echo '{"tasks": []}' >"$tmp/board.cos-chief"
+"$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "other unread: $(cat "$tmp/err")"
+[[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read worktree $repo/.worktrees/feat-ou (feat-ou): git status "* ]] ||
+  fail "other unread: stderr $(cat "$tmp/err")"
+cp "$tmp/feat-ou.git" "$repo/.worktrees/feat-ou/.git"
+# What is no task of the repo never refuses: an open task whose repo= is a folder outside git, a done task of that
+# folder whose branch is a worktree's here, and a worktree on a branch with no history in common with main.
+mkdir "$tmp/plain dir"
+# u_starts <label>: a dry run of u passes and prints nothing on stderr.
+u_starts() {
+  "$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "$1: $(cat "$tmp/err")"
+  [[ ! -s $tmp/err ]] || fail "$1: stderr $(cat "$tmp/err")"
+}
+jq -n --arg d "$tmp/plain dir" --arg t "$tmp" '{tasks: [{id: "og", state: "active", fields: {repo: $d, brief: "\($t)/brief ob.md"}}]}' \
+  >"$tmp/board.cos-chief"
+u_starts "an open task of a folder outside git"
+jq -n --arg d "$tmp/plain dir" '{tasks: [{id: "oh", state: "done", fields: {repo: $d, branch: "wip-o"}}]}' >"$tmp/board.cos-chief"
+u_starts "a done task of a folder outside git on a worktree's branch"
+git -C "$repo" worktree add -q --detach "$repo/.worktrees/orphan"
+git -C "$repo/.worktrees/orphan" checkout -q --orphan orphan
+git -C "$repo/.worktrees/orphan" -c user.name=t -c user.email=t@t commit -q --allow-empty -m orphan
+echo '{"tasks": []}' >"$tmp/board.cos-chief"
+u_starts "an orphan branch's worktree"
+rm "$tmp/board.cos-chief"
 
 echo "cos-start-refuse: ok"

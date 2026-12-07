@@ -12,9 +12,9 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
                      .,;:!?
   ## Scope           text, and a line outside a fenced code block that starts `files:` listing each repo-relative
                      file or directory the lead changes, split by blanks or commas (so no path can hold one) and
-                     continued on the indented lines after it (files()); backticks, a leading ./ and a trailing / are
-                     dropped; none may be absolute, `.`, hold `..` or hold one of *?[]<> (a glob or a placeholder,
-                     which matches no file)
+                     continued on the indented lines after it up to a fence (files()); backticks, a leading ./ and a
+                     trailing / are dropped; none may be absolute, `.`, hold `..` or hold one of *?<> (a glob or a
+                     placeholder, which matches no file; [ and ] name a route such as app/[id]/page.tsx)
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -43,7 +43,7 @@ HEADING = re.compile(r"##? (.*\S)\s*$")
 FENCE = re.compile(r"\s*(```|~~~)")
 ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
 DECIDER = re.compile(r"\s*(?:lead|chief|human)(?:$|[\s.,;:!?])")
-PATTERN = re.compile(r"[*?\[\]<>]")
+PATTERN = re.compile(r"[*?<>]")
 
 
 def sections(text):
@@ -113,7 +113,8 @@ def paths(text):
 
 def files(text):
     """paths() of the first `files:` line outside a fenced code block in `## Scope` and the lines after it that start
-    with a blank, up to the first other line; a problem line instead when there is no such line or it names no path."""
+    with a blank, up to the first other line or fence; a problem line instead when there is no such line or it names no
+    path."""
     lines = sections(text).get("Scope") or []
     fenced, start = False, None
     for i, line in enumerate(lines):
@@ -126,7 +127,7 @@ def files(text):
     if start is not None:
         listed.append(lines[start][len("files:"):])
         for line in lines[start + 1:]:
-            if line[:1] not in (" ", "\t") or not line.strip():
+            if line[:1] not in (" ", "\t") or not line.strip() or FENCE.match(line):
                 break
             listed.append(line)
     found, bad = paths(" ".join(listed))

@@ -14,8 +14,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
-# The fixture's git runs in the folder it names, whatever git context the caller's environment holds.
-GIT_ENV = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+# The fixture's git, and cos overlap, run in the folder they name, whatever git the caller's environment sets.
+GIT_ENV = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
 BRIEF = "## Goal\nShip it.\n\n## Done criteria\n- It works. proof: a test.\n\n## Open choices\n(none)\n\n## Scope\nThis repo.\n"
 
 
@@ -44,7 +44,7 @@ class OverlapTests(unittest.TestCase):
         ledger.write_text(f"#!/bin/sh\nPYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                           f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"\n")
         ledger.chmod(0o755)
-        cls.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "XDG_STATE_HOME")}
+        cls.env = {k: v for k, v in GIT_ENV.items() if k not in ("LEDGER_DIR", "LEDGER_AS", "XDG_STATE_HOME")}
         cls.env.update(PATH=f"{t / 'bin'}:{os.environ['PATH']}", COS_STATE=str(t / "state"),
                        GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
 
@@ -52,7 +52,7 @@ class OverlapTests(unittest.TestCase):
         repo.mkdir()
         git(repo, "init", "-q", "-b", "main")
         commit(repo, {"README.md": "r\n", "src/a.py": "a\n", "docs/guide.md": "g\n", "M.md": "m\n", "C.md": "c\n",
-                      "E.md": "e\n", "X.md": "x\n"}, "init")
+                      "E.md": "e\n", "X.md": "x\n", "D.md": "d\n", "S.md": "s\n"}, "init")
         # origin/HEAD names the default branch, which local main runs ahead of once main moves below.
         git(t, "clone", "-q", "--bare", str(repo), str(t / "origin.git"))
         git(repo, "remote", "add", "origin", str(t / "origin.git"))
@@ -126,12 +126,17 @@ class OverlapTests(unittest.TestCase):
         task("gone", state="dropped", brief="files: README.md\n")
         task("apart", brief="files: lib/\n")
         task("astray", branch="feat/astray", worktree=other)
-        # main moves on, then the merging lead merges it: M.md comes in clean, C.md conflicts with the lead's own, and
-        # the lead edits E.md once the merge stops.
+        # A task whose worktree field names a folder of the main checkout, which is no worktree of the repo.
+        task("plain", worktree=repo / "src")
+        # main moves on, then the merging lead merges it: M.md comes in clean, D.md goes, C.md conflicts with the
+        # lead's own, and the lead edits E.md once the merge stops.
+        git(repo, "rm", "-q", "D.md")
         commit(repo, {"M.md": "m-main\n", "C.md": "c-main\n", "E.md": "e-main\n"}, "main moves")
         cls.merge = subprocess.run([*GIT, "-C", str(merging), "merge", "main"], capture_output=True, text=True,
                                    env=GIT_ENV)
         (merging / "E.md").write_text("e-lead\n")
+        # The main checkout holds an edit no task's worktree does.
+        (repo / "S.md").write_text("s2\n")
 
     @classmethod
     def make_ledger(cls, name, cwd):
@@ -178,8 +183,23 @@ class OverlapTests(unittest.TestCase):
         # while the conflicted C.md the lead committed and is resolving, and its own edit to E.md, are its.
         status = git(self.wt["merging"], "status", "--porcelain")
         self.assertIn("M  M.md", status.splitlines())
-        self.assertLines(self.overlap("M.md", "C.md"), 1, ["merging: C.md (committed, uncommitted)"])
+        self.assertIn("D  D.md", status.splitlines())
+        self.assertLines(self.overlap("M.md", "D.md", "C.md"), 1, ["merging: C.md (committed, uncommitted)"])
         self.assertLines(self.overlap("E.md"), 1, ["merging: E.md (uncommitted)"])
+
+    def test_a_file_only_touched_is_no_uncommitted_file_and_its_index_stays(self):
+        where = self.wt["comm"]
+        index = Path(git(where, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+        os.utime(where / "M.md", (1e9, 1e9))
+        # Its stat no longer matches the index, so a diff that refreshes nothing names it.
+        self.assertEqual(git(where, "-c", "diff.autoRefreshIndex=false", "diff", "--name-only", "HEAD"), "M.md\n")
+        before = index.read_bytes()
+        self.assertLines(self.overlap("M.md"), 0, [])
+        self.assertEqual(index.read_bytes(), before)
+
+    def test_a_task_worktree_that_is_no_worktree_of_the_repo_gives_nothing(self):
+        self.assertIn(" M S.md", git(self.repo, "status", "--porcelain").splitlines())
+        self.assertLines(self.overlap("S.md"), 0, [])
 
     def test_a_worktree_on_a_branch_no_task_names_is_other_and_exits_1(self):
         self.assertLines(self.overlap("wip-only.txt"), 1, [f"other: wip at {self.wt['wip']}: wip-only.txt (committed)"])
@@ -195,6 +215,10 @@ class OverlapTests(unittest.TestCase):
         (decoy / "events.jsonl").write_text("")
         self.assertLines(self.overlap("--repo", str(self.repo), "README.md", cwd=self.tmp,
                                       env=dict(self.env, LEDGER_DIR=str(decoy))), 1, want)
+        # A caller's git context, a hook's say, names the other repo: the ledger and the work are still --repo's.
+        context = dict(self.env, GIT_DIR=str(self.other / ".git"), GIT_WORK_TREE=str(self.other),
+                       GIT_INDEX_FILE=str(self.other / ".git" / "index"), GIT_CEILING_DIRECTORIES=str(self.tmp))
+        self.assertLines(self.overlap("--repo", str(self.repo), "README.md", cwd=self.tmp, env=context), 1, want)
 
     def test_a_brief_gives_its_files_and_leaves_out_its_own_task(self):
         brief = self.tmp / "brief decl.md"
@@ -205,6 +229,11 @@ class OverlapTests(unittest.TestCase):
         got = self.overlap("--brief", str(mine))
         self.assertLines(got, 1, ["all: X.md (declared, committed, uncommitted)", "decl: docs (declared)",
                                   "dirty: README.md (uncommitted)", *self.readme_others()])
+
+    def test_a_fenced_block_under_the_files_line_adds_nothing(self):
+        brief = self.tmp / "fenced brief.md"
+        brief.write_text(BRIEF + "files: real.md\n  ```\n  README.md\n  ```\n")
+        self.assertLines(self.overlap("--brief", str(brief)), 0, [])
 
     def test_a_brief_leaves_out_the_task_whose_brief_recover_rewrote_from_it(self):
         self.assertLines(self.overlap("R.md"), 1, ["recov: R.md (declared)"])
@@ -237,19 +266,36 @@ class OverlapTests(unittest.TestCase):
         self.assertTrue(got.stderr.startswith(f"cos overlap: no ledger for {no_chief} on this machine"), got.stderr)
         self.assertIn("run cos overlap there", got.stderr)
 
-    def test_a_git_read_that_fails_exits_2_naming_the_task(self):
-        repo, lost = self.tmp / "unread repo", self.tmp / "not a checkout"
+    def unread(self, name):
+        """A repo with a ledger of its own and a worktree on branch lost that git cannot read, its .git file broken."""
+        repo = self.tmp / name
         repo.mkdir()
-        lost.mkdir()
         git(repo, "init", "-q", "-b", "main")
         commit(repo, {"README.md": "u\n"}, "init")
-        ledger = self.make_ledger("cos-unread", repo)
+        lost = repo / ".worktrees" / "lost"
+        git(repo, "worktree", "add", "-q", "-b", "lost", str(lost))
+        (lost / ".git").write_text("gitdir: /nonexistent\n")
+        return repo, self.make_ledger(f"cos-{name.replace(' ', '-')}", repo), lost
+
+    def test_a_task_worktree_git_cannot_read_exits_2_naming_the_task(self):
+        repo, ledger, lost = self.unread("unread repo")
         self.ledger_run("new", "--lead", "lost", "--", "lost", "Task lost", ledger=ledger)
         self.ledger_run("set", "lost", f"repo={repo}", "branch=lost", f"worktree={lost}", ledger=ledger)
         got = self.overlap("--repo", str(repo), "elsewhere.md")
         self.assertEqual((got.returncode, got.stdout), (2, ""))
-        self.assertTrue(got.stderr.startswith("cos overlap: task lost: git rev-parse "), got.stderr)
-        self.assertIn(f" in {lost} failed: fatal: not a git repository", got.stderr)
+        self.assertTrue(got.stderr.startswith("cos overlap: task lost: git status "), got.stderr)
+        self.assertIn(f" in {lost} failed: fatal: ", got.stderr)
+
+    def test_a_worktree_no_task_names_that_git_cannot_read_is_left_out_with_a_warning(self):
+        repo, ledger, lost = self.unread("skipped repo")
+        worktree = repo / ".worktrees" / "edit"
+        git(repo, "worktree", "add", "-q", "-b", "edit", str(worktree))
+        (worktree / "README.md").write_text("e\n")
+        got = self.overlap("--repo", str(repo), "README.md")
+        self.assertEqual((got.returncode, got.stdout), (1, f"other: edit at {worktree}: README.md (uncommitted)\n"))
+        self.assertTrue(got.stderr.startswith(f"cos overlap: cannot read worktree {lost} (lost): git status "),
+                        got.stderr)
+        self.assertEqual(len(got.stderr.splitlines()), 1, got.stderr)
 
     def test_it_writes_nothing(self):
         def snapshot():
