@@ -48,8 +48,14 @@ def repo_ledgers(directory, registered=False):
     if not main:
         return None
     root = effects.state_root()
-    dirs = sorted(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json")) if registered \
-        else effects.ledgers()[1]
+    dirs = effects.ledgers()[1]
+    if registered:
+        # Each name on its own, so one entry the scan cannot read hides no other.
+        try:
+            names = os.listdir(root)
+        except OSError:
+            names = []
+        dirs = [f"{root}/{n}" for n in sorted(names) if not n.startswith(".") and os.path.isfile(f"{root}/{n}/chief.json")]
     return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
 
 

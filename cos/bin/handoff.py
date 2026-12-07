@@ -125,9 +125,9 @@ def main(argv):
             return refuse(f"{taken} exists: pick another name, or send it with `cos handoff {shlex.quote(taken)}`")
         if not os.path.realpath(folder).startswith(home):
             return refuse(f"{os.path.realpath(folder)} lies outside {briefs}/: make {folder}/ a folder, not a link")
-        for where in (f"{briefs}/evidence", folder):
+        for where in (briefs, f"{briefs}/evidence", folder):
             if os.path.lexists(where) and not os.path.isdir(where):
-                return refuse(f"{where} exists and is no folder: move it, or pick another name")
+                return refuse(f"{where} exists and is no folder: move it" + (", or pick another name" if where == folder else ""))
         print(f"brief: {taken}", f"evidence: {folder}/", spec.TEMPLATE, sep="\n")
         return 0
 

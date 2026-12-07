@@ -305,7 +305,7 @@ class HandoffTests(unittest.TestCase):
                 (lambda: (shutil.move(str(evidence), str(self.tmp / "moved")), evidence.symlink_to(scratch)), "fresh",
                  f"{scratch}/fresh lies outside {self.briefs}/: make {evidence}/fresh/ a folder, not a link"),
                 (lambda: (evidence.unlink(), evidence.write_text("x")), "fresh",
-                 f"{evidence} exists and is no folder: move it, or pick another name")):
+                 f"{evidence} exists and is no folder: move it")):
             with self.subTest(name=name, why=why):
                 setup()
                 got = self.handoff("--where", name)

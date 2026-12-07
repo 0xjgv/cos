@@ -725,7 +725,7 @@ HELP = (
             "runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this "
             "brief included, and prints each hit as `overlap: <line>`; a hit "
             "never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request",
-            "files `ledger request --as handoff --key handoff:<brief stem>` (`handoff#<hash>` for a stem no key can hold) naming the brief, its evidence, you (as "
+            "files `ledger request --as handoff --key handoff:<brief stem>` (`handoff#<hash>` for a stem past 112 characters or holding a character no key can) naming the brief, its evidence, you (as "
             "`cos flag` names a sender) and the overlap lines; a second run finds that request and rings no one",
             "a new request rings the ledger's live chief at its current Reason address (review_queue.send_chief); "
             "with none it waits on the ledger's board for the chief's next start",
