@@ -27,12 +27,27 @@ def sub(n, k, **more):
             "pane": f"block:{n}-{k}", "cwd": f"/w/{n}/{k}", **more}
 
 
-def pr_state(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", **more):
-    s = {"state": state, "number": n, "title": "t", "url": URL.format(n), "branch": "feat", "base": "main",
-         "base_sha": "b" * 40, "sha": sha, "flags": list(flags), "checks": {"failed": [{"name": "unit", "url": ""}]},
-         "threads": [], "comments": [], **more}
-    s["wake_key"] = prstate.wake_key(s)
-    return s
+def pr_facts(n, sha="aaaaaaa1", flags=("ci-failed",), state="OPEN", checks=None, **more):
+    """PR n's facts at head sha, as the poller sends them to PR.observe, whose state carries flags: a failed unit check
+    for ci-failed, a conflict, changes requested on the head, THREAD for review-threads and COMMENT for pr-comments
+    unless more names its threads or comments; checks given are laid over the default. Never ready: its review is
+    required."""
+    failed = "ci-failed" in flags
+    facts = {"state": state, "number": n, "title": "t", "url": URL.format(n), "branch": "feat", "head_repo": "o/r",
+             "base": "main", "base_sha": "b" * 40, "base_oid": "b" * 40, "sha": sha,
+             "mergeable": "CONFLICTING" if "conflict" in flags else "MERGEABLE", "merge_state": "BLOCKED",
+             "review": "REVIEW_REQUIRED", "requested": [], "rerequest": [],
+             "threads": [THREAD] if "review-threads" in flags else [], "changes_on_head": "changes-requested" in flags,
+             "checks": dict({"rollup": "FAILURE" if failed else "SUCCESS", "pass": 0, "failed": [UNIT] if failed else [],
+                             "pending": [], "blocked": []}, **(checks or {})),
+             "updated_at": None, "committed_at": None, "merged_at": None, "merged_by": "", "diff": None,
+             "comments": [COMMENT] if "pr-comments" in flags else []}
+    return dict(facts, **more)
+
+
+def pr_state(n, **kw):
+    """The state PR.observe derives from pr_facts(n, **kw) with no last read."""
+    return prstate.derive(pr_facts(n, **kw), {}, time.time())
 
 
 def footer(n, nxt):
@@ -104,11 +119,10 @@ class Wakes:
         self.h.wait_undelayed(f"PR/{URL.format(n)}/")
 
     def observe(self, n, cycle="c1", **kw):
-        s = pr_state(n, **kw)
-        self.h.wait_completed(self.h.send("PR", URL.format(n), "observe", {"s": s, "cycle": cycle},
+        self.h.wait_completed(self.h.send("PR", URL.format(n), "observe", {"facts": pr_facts(n, **kw), "cycle": cycle},
                                           f"observe:{URL.format(n)}:{cycle}"))
         self.wait_undelayed(n)
-        return s
+        return pr_state(n, **kw)
 
     def owner(self, n, k):
         return self.h.state("Owner", conv(n, k)).get("prs", {}).get(URL.format(n))
@@ -209,6 +223,19 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
+    def test_observe_derives_as_a_live_read_does_from_the_same_facts_and_last_read(self):
+        # A head first read with no checks an hour ago: past its grace, ready, as cos board --live derives it from the
+        # same last read (change.read is prstate.derive on prstate.states' facts).
+        facts = pr_facts(191, flags=(), review="APPROVED", checks={"rollup": "NONE"})
+        prior = dict(prstate.derive(facts, {}, time.time() - 3600), read_at="2026-01-01T00:00:00Z")
+        self.put(191, lambda st: st.update(last=prior))
+        self.h.wait_completed(self.h.send("PR", URL.format(191), "observe", {"facts": facts, "cycle": "c1"},
+                                          f"observe:{URL.format(191)}:c1"))
+        stored, live = self.state(191)["last"], prstate.derive(facts, prior, time.time())
+        self.assertEqual({k: stored[k] for k in ("flags", "ready", "next", "wake_key", "no_checks_since")},
+                         {k: live[k] for k in ("flags", "ready", "next", "wake_key", "no_checks_since")})
+        self.assertEqual((stored["ready"], stored["no_checks_since"]), (True, prior["no_checks_since"]))
+
     def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
         self.observe(190)
         self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -249,11 +276,16 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual([(s["conv"], s["via"]) for s in self.state(126)["subscribers"]],
                          [(conv(126, 1), "watch"), (conv(126, 2), "ledger")])
 
-    def test_a_malformed_wake_key_fails_terminally(self):
-        s = pr_state(124)
-        s["wake_key"] = "nope"
-        with self.assertRaises(durable_harness.ingress.Error):
-            self.call(124, "observe", {"s": s, "cycle": "c1"})
+    def test_facts_it_cannot_derive_a_state_from_fail_terminally_and_hold_nothing_up(self):
+        facts = pr_facts(124)
+        for arg in ({"facts": {k: v for k, v in facts.items() if k != "checks"}, "cycle": "c1"},
+                    {"facts": dict(facts, checks="none"), "cycle": "c1"},
+                    {"s": pr_state(124), "cycle": "c1"}):  # an earlier build's derived state: the next tick resends
+            with self.subTest(arg=arg), self.assertRaises(durable_harness.ingress.Error):
+                self.call(124, "observe", arg)
+        self.assertNotIn("last", self.state(124))
+        self.observe(124)
+        self.assertEqual(self.state(124)["last"]["flags"], ["ci-failed"])
 
     def test_a_subscriber_its_machine_cannot_reach_or_resume_is_offline(self):
         self.subscribe(110, 1)
@@ -330,7 +362,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.subscribe(293, 1)
         self.flag("slow-a293_s1")
         url = URL.format(293)
-        self.h.send("PR", url, "observe", {"s": pr_state(293, state="CLOSED", flags=()), "cycle": "c1"}, f"observe:{url}:c1")
+        self.h.send("PR", url, "observe", {"facts": pr_facts(293, state="CLOSED", flags=()), "cycle": "c1"},
+                    f"observe:{url}:c1")
         wait_until(lambda: "telling" in self.state(293) and self.sends(293))
         self.observe(293, "c2")
         st = self.state(293)
@@ -743,8 +776,8 @@ class AckTests(Wakes, unittest.TestCase):
     def test_a_push_answers_the_missed_wake_while_another_keys_offer_waits_on_its_report(self):
         self.missed(177, 1)
         self.flag("slow-a177_s1")
-        url, threaded = URL.format(177), pr_state(177, flags=("ci-failed", "review-threads"), threads=[THREAD])
-        self.h.wait_completed(self.h.send("PR", url, "observe", {"s": threaded, "cycle": "c2"}, f"observe:{url}:c2"))
+        url, threaded = URL.format(177), pr_facts(177, flags=("ci-failed", "review-threads"), threads=[THREAD])
+        self.h.wait_completed(self.h.send("PR", url, "observe", {"facts": threaded, "cycle": "c2"}, f"observe:{url}:c2"))
         wait_until(lambda: len(self.woken(177)) == 2)
         owner = self.state(177).get("owner")
         self.h.call("PR", url, "subscribe", {"sub": sub(177, 1, push={"sha": "bbbbbbb2", "at": int(time.time())}),
@@ -1083,7 +1116,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.subscribe(292, 1, 2)
         self.flag("slow-a292_s1")
         url, s = URL.format(292), pr_state(292)
-        self.h.send("PR", url, "observe", {"s": s, "cycle": "c1"}, f"observe:{url}:c1")
+        self.h.send("PR", url, "observe", {"facts": pr_facts(292), "cycle": "c1"}, f"observe:{url}:c1")
         wait_until(lambda: self.sends(292))
         self.assertEqual(self.state(292)["pending"]["phase"], "offered")
         self.call(292, "subscribe", {"sub": sub(292, 2), "take": True})
@@ -1140,7 +1173,7 @@ class SessionTests(Wakes, unittest.TestCase):
         self.assertEqual(self.owner(213, 1)["ci"]["round"], 1, "a green read started the rounds over")
 
     def test_legacy_entries_pending_and_marks_read_as_before_and_are_rewritten(self):
-        url, s = URL.format(214), pr_state(214, ready=True, rerequest=["alice"])
+        url, s = URL.format(214), pr_state(214, rerequest=["alice"])
         old = [{"conv": conv(214, k), "address": f"me/s214-{k}", "worktree": f"/w/214/{k}", "via": "watch",
                 "status": "active", "since": "2026-11-01T00:00:00Z", "push": None, "offline": None} for k in (1, 2)]
         pending = {"key": s["wake_key"], "to": conv(214, 1), "at": "2026-11-01T00:00:00Z", "gen": "inv_old"}
@@ -1151,7 +1184,7 @@ class SessionTests(Wakes, unittest.TestCase):
             k: list(json.dumps(v).encode()) for k, v in state.items()}}, method="POST", timeout=10)
         for k in (1, 2):
             self.live(214, k)
-        self.observe(214, ready=True, rerequest=["alice"])
+        self.observe(214, rerequest=["alice"])
         self.assertEqual((self.sends(214), self.gh_posts(214)), ([], []), "the old marks hold at this head")
         self.assertEqual({k: self.owner(214, 1)[k] for k in ("ready", "rerequested")},
                          {"ready": state["popped"], "rerequested": state["rerequested"]})

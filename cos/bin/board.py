@@ -27,6 +27,7 @@ import sys
 import time
 from pathlib import Path
 
+import change
 import effects
 import identities
 import ingress
@@ -223,15 +224,15 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         return 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
-        read, now = prstate.states([u for _, u in urls]) if urls else {}, prstate.now_iso()
+        # Derived from Restate's last read of each, as the PR object derives its next: the no-checks wait counts from it.
+        priors = {u: last(objects or {}, u) for _, u in urls}
+        read, now = change.read([u for _, u in urls], priors) if urls else {}, prstate.now_iso()
         for t, url in urls:
             s = read.get(url)
             if s is None:
                 prs[t["id"]] = {"url": url, "task_url": url, "read_failed": True}
                 continue
-            prs[t["id"]] = s = task_read(s, t, url, now)
-            # The no-checks wait counts from Restate's last read of this head, as the PR object's does.
-            prstate.no_checks(s, last(objects or {}, url) or {}, time.time())
+            prs[t["id"]] = task_read(s, t, url, now)
         print("live: PRs from GitHub, read now")
     else:
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]

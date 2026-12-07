@@ -127,9 +127,9 @@ class PollerTests(unittest.TestCase):
             for idem, arg in seen:
                 slot = arg["cycle"].split(":")[1]
                 self.assertEqual(idem, f"observe:{url('obs', n)}:obs:{slot}")
-                self.assertEqual(arg, {"s": dict(prstate.derive(pr), viewer="me"), "cycle": f"obs:{slot}"})
-        self.assertEqual(seen[0][1]["s"]["state"], "MERGED")
-        self.assertEqual(self.inputs(f"PR/{url('obs', 1)}/observe")[0][1]["s"]["flags"], ["conflict"])
+                self.assertEqual(arg, {"facts": dict(prstate.github_facts(pr), viewer="me"), "cycle": f"obs:{slot}"})
+        self.assertEqual(seen[0][1]["facts"]["state"], "MERGED")
+        self.assertEqual(self.inputs(f"PR/{url('obs', 1)}/observe")[0][1]["facts"]["mergeable"], "CONFLICTING")
 
     def test_a_failed_read_skips_the_tick_and_keeps_the_loop(self):
         down = self.h.stubs / "gh-down-down"

@@ -147,16 +147,16 @@ class DecideTests(unittest.TestCase):
         self.fixture(4, node("dc", 4, sha="g1", reviewDecision="APPROVED"))
         self.live("n-4", "me/n4")
         self.cos("watch", key, sid="n-4")
-        since = wait_until(lambda: self.h.state("PR", key).get("no_checks"))
-        self.assertEqual((since["sha"], "ready" in self.h.state("PR", key)), ("g1", False))
+        since = wait_until(lambda: (self.h.state("PR", key).get("last") or {}).get("no_checks_since"))
+        self.assertEqual((self.h.state("PR", key)["last"]["sha"], "ready" in self.h.state("PR", key)), ("g1", False))
         wait_until(lambda: self.popups(key))
         self.assertEqual(self.popups(key), [f"send --notify me cos dc/r#4: PR 4 {key} is ready to merge (review APPROVED, "
                                             "no checks); cos queue lists it"])
-        self.assertEqual(self.h.state("PR", key)["no_checks"], since)
+        self.assertEqual(self.h.state("PR", key)["last"]["no_checks_since"], since)
         self.assertEqual(self.queue(key), [("watch:ready:dc/r#4", "g1")])
         self.fixture(4, node("dc", 4, sha="g2", reviewDecision="APPROVED"))
-        # A state read can land mid-invocation, after no_checks is written for g2 and before ready is cleared.
-        got = wait_until(lambda: (st := self.h.state("PR", key))["no_checks"]["sha"] == "g2" and "ready" not in st and st)
+        # A state read can land mid-invocation, after last is written for g2 and before ready is cleared.
+        got = wait_until(lambda: (st := self.h.state("PR", key))["last"]["sha"] == "g2" and "ready" not in st and st)
         self.assertEqual(got["last"]["sha"], "g2")
         wait_until(lambda: len(self.popups(key)) == 2)
         time.sleep(2)

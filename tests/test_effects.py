@@ -18,6 +18,11 @@ import prstate  # noqa: E402
 AT = 1767225600  # 2026-01-01T00:00:00Z
 
 
+def derive(pr, prior=None, now=AT):
+    """The state PR.observe derives from the GraphQL node pr's facts, with prior as its last read, at now."""
+    return prstate.derive(prstate.github_facts(pr), prior or {}, now)
+
+
 def records(state, *extra):
     return [{"state": state, "updated_at": "2026-01-01T00:00:00Z"}, *extra]
 
@@ -224,12 +229,11 @@ class PrState(unittest.TestCase):
                 "annotations": {"nodes": [{"message": BILLING}]}}
         unit = {"name": "unit", "status": "COMPLETED", "conclusion": "FAILURE", "detailsUrl": "https://x/job/2",
                 "annotations": {"nodes": [{"message": "Process completed with exit code 1."}]}}
-        blocked = prstate.derive(node(**rollup(scan)))
+        blocked = derive(node(**rollup(scan)))
         self.assertEqual((blocked["flags"], blocked["checks"]["rollup"], blocked["checks"]["failed"], blocked["ready"]),
                          ([], "BLOCKED", [], False), "no ci-failed, so no WAKE")
         self.assertEqual(blocked["next"], "CI blocked: billing", "in its grace")
-        graced = dict(blocked)
-        prstate.no_checks(graced, {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}, time.time())
+        graced = derive(node(**rollup(scan)), {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}, time.time())
         self.assertTrue(graced["ready"], "ready as a PR with no checks is, once its grace passes")
         self.assertEqual(blocked["checks"]["blocked"], [{"name": "scan", "url": "https://x/job/1", "why": "billing"}])
         self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
@@ -237,33 +241,33 @@ class PrState(unittest.TestCase):
         board = prstate.render(*prstate.board_rows({"t1": dict(blocked, url="https://x/pull/1")}, "t1",
                                                           [(task, None, None, None)]))
         self.assertIn(" ci=BLOCKED (CI blocked: billing) review=APPROVED ", board)
-        both = prstate.derive(node(**rollup(scan, unit)))
+        both = derive(node(**rollup(scan, unit)))
         self.assertEqual((both["flags"], both["checks"]["rollup"], [c["name"] for c in both["checks"]["failed"]]),
                          (["ci-failed"], "FAILURE", ["unit"]), "a real failure beside it still wakes, for itself alone")
         self.assertIn("failed: unit https://x/job/2", prstate.packet(dict(both, url="")))
         self.assertNotIn("scan", prstate.packet(dict(both, url="")))
         quoted = dict(scan, annotations={"nodes": [{"message": "Process completed with exit code 1."},
                                                   {"message": BILLING}]})
-        self.assertEqual(prstate.derive(node(**rollup(quoted)))["flags"], ["ci-failed"], "a job that ran and quotes it")
+        self.assertEqual(derive(node(**rollup(quoted)))["flags"], ["ci-failed"], "a job that ran and quotes it")
         unread = rollup(scan)
         unread["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = 101
-        self.assertEqual(prstate.derive(node(**unread))["flags"], ["ci-failed"], "a failure may hide past 100 checks")
-        odd = prstate.derive(node(**rollup(dict(unit, conclusion="SUCCESS", annotations={"nodes": [None]}),
+        self.assertEqual(derive(node(**unread))["flags"], ["ci-failed"], "a failure may hide past 100 checks")
+        odd = derive(node(**rollup(dict(unit, conclusion="SUCCESS", annotations={"nodes": [None]}),
                                            dict(scan, annotations={"nodes": [None]}))))
         self.assertEqual(odd["flags"], ["ci-failed"], "a null annotation reads as no billing note")
-        running = prstate.derive(node(**rollup(scan, {"name": "lint", "status": "IN_PROGRESS"})))
+        running = derive(node(**rollup(scan, {"name": "lint", "status": "IN_PROGRESS"})))
         self.assertEqual((running["checks"]["rollup"], running["ready"]), ("PENDING", False))
         self.assertIn("annotations(first:2){nodes{message}}", prstate.FRAGMENT, "the poller's one read carries it")
 
     def test_a_ready_pr_has_no_flag_and_an_approvals_body_is_none(self):
-        self.assertEqual((prstate.derive(node())["flags"], prstate.derive(node())["ready"]), ([], True))
-        approved = prstate.derive(node(reviews={"nodes": [{"id": "r1", "author": {"login": "human"}, "state": "APPROVED",
+        self.assertEqual((derive(node())["flags"], derive(node())["ready"]), ([], True))
+        approved = derive(node(reviews={"nodes": [{"id": "r1", "author": {"login": "human"}, "state": "APPROVED",
                                                            "body": "LGTM", "submittedAt": "2026-01-01T02:00:00Z"}]}))
         self.assertEqual((approved["flags"], approved["ready"]), ([], True))
-        asked = prstate.derive(node(comments={"nodes": [{"id": "c1", "author": {"login": "human"}, "body": "why?",
+        asked = derive(node(comments={"nodes": [{"id": "c1", "author": {"login": "human"}, "body": "why?",
                                                          "createdAt": "2026-01-01T02:00:00Z"}]}))
         self.assertEqual((asked["flags"], asked["ready"]), (["pr-comments"], False))
-        conflict = prstate.derive(node(mergeable="CONFLICTING"))
+        conflict = derive(node(mergeable="CONFLICTING"))
         self.assertEqual((conflict["flags"], conflict["ready"]), (["conflict"], False))
 
     def test_a_branch_read_asks_for_its_prs_heads_alone(self):
@@ -288,29 +292,14 @@ class PrState(unittest.TestCase):
             prstate.states([tree])
         self.assertNotIn("fragment", sent[1], "GraphQL refuses a fragment no alias uses")
 
-    def test_flags_since_holds_while_one_head_stays_flagged_and_starts_over_at_a_new_head_or_new_flags(self):
-        at = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
-        conflict, clean = prstate.derive(node(mergeable="CONFLICTING")), prstate.derive(node())
-        first = prstate.flags_since(conflict, {}, 1000)
-        self.assertEqual(first, at(1000), "first read")
-        read = dict(conflict, flags_since=first)
-        self.assertEqual(prstate.flags_since(conflict, read, 2000), first, "the same head, still flagged")
-        red = prstate.derive(node(mergeable="CONFLICTING", reviewDecision="CHANGES_REQUESTED"))
-        self.assertEqual(prstate.flags_since(red, read, 2000), first, "more flags on the same head")
-        pushed = prstate.derive(node(mergeable="CONFLICTING", headRefOid="s2"))
-        self.assertEqual(prstate.flags_since(pushed, read, 2000), at(2000), "a new head starts over")
-        self.assertIsNone(prstate.flags_since(clean, read, 2000), "no flags, none")
-        self.assertEqual(prstate.flags_since(conflict, clean, 3000), at(3000), "flags that appear on a clean head")
-        self.assertEqual(prstate.flags_since(conflict, conflict, 3000), at(3000), "an earlier build's read: none kept")
-
     def test_the_wake_packet_says_what_to_do_for_each_flag_in_order(self):
-        s = prstate.derive(node(mergeable="CONFLICTING", baseRefName="main", reviewDecision="CHANGES_REQUESTED"))
+        s = derive(node(mergeable="CONFLICTING", baseRefName="main", reviewDecision="CHANGES_REQUESTED"))
         self.assertEqual(prstate.todo(s), ["merge main in and resolve the conflicts", "address the requested changes"])
         self.assertTrue(prstate.packet(s).endswith("\ndo: merge main in and resolve the conflicts; address the "
                                                    "requested changes; push once, then end your turn."))
 
     def test_the_base_branchs_head_is_in_a_conflicts_wake_key_alone(self):
-        key = lambda **more: prstate.derive(node(**more))["wake_key"]
+        key = lambda **more: derive(node(**more))["wake_key"]
         moved = {"baseRef": {"target": {"oid": "b2"}}}
         self.assertTrue(key(mergeable="CONFLICTING").endswith("/b1"))
         self.assertTrue(key(mergeable="CONFLICTING", **moved).endswith("/b2"), "GitHub keeps baseRefOid at b1")

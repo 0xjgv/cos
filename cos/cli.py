@@ -1118,7 +1118,9 @@ def pr(args):
         where = f"no task {target} with a PR in {ledger_dir}" if ledger_dir else "LEDGER_DIR is not set"
         print(f"cos pr: {where}; pass the PR URL", file=sys.stderr)
         return 2
-    s = prstate.state(url)
+    sys.path.insert(0, str(PKG / "bin"))
+    import change
+    s = change.read([url])[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
         return 1

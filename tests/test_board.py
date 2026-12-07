@@ -52,7 +52,7 @@ def node(n, ci="SUCCESS", review="APPROVED", state="OPEN", threads=()):
 
 def last(n, read_s=30, **kw):
     """PR.last: the derived state of node(n) and when the poller read it."""
-    return dict(prstate.derive(node(n, **kw)), read_at=iso(read_s))
+    return dict(prstate.derive(prstate.github_facts(node(n, **kw)), {}, time.time() - read_s), read_at=iso(read_s))
 
 
 def rows(kind, key, **values):

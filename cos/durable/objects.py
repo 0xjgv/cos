@@ -12,7 +12,7 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import change_key, change_ref, flags_since, no_checks, wake_due
+from ..bin.prstate import FACTS, change_key, change_ref, derive, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -333,16 +333,6 @@ async def assign(ctx, owner, pending: Pending):
                     idempotency_key=f"timeout:{key}:{pending['key']}:{owner}:{pending['gen']}")
 
 
-async def grace(ctx, s):
-    s = dict(s)
-    no_checks(s, await ctx.get("no_checks", type_hint=dict) or {}, await ctx.time())
-    if "no_checks_since" in s:
-        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
-    else:
-        ctx.clear("no_checks")
-    return s
-
-
 async def settled(ctx, key, s):
     settle = await ctx.get("settle", type_hint=dict)
     sticky_due = bool(settle and settle.get("due"))
@@ -548,17 +538,18 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
 
 @pr.handler()
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
-    s = arg.get("s") if isinstance(arg, dict) else None
+    facts = arg.get("facts") if isinstance(arg, dict) else None
     key = ctx.key()
-    if not isinstance(s, dict) or not isinstance(s.get("state"), str) or not isinstance(s.get("flags"), list) \
-            or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
-            or not isinstance(s.get("sha"), str):
-        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
-    if s["state"] == "OPEN":
-        s = await grace(ctx, s)
-    now = await ctx.time()
-    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
-    ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
+    if not isinstance(facts, dict) or any(k not in facts for k in FACTS) or not isinstance(facts["state"], str) \
+            or not isinstance(facts["sha"], str):
+        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{facts, cycle}} with a change's facts")
+    last, now = await ctx.get("last", type_hint=dict) or {}, await ctx.time()
+    try:
+        s = derive(facts, last, now)
+    except Exception as exc:
+        # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
+        raise restate.TerminalError(f"PR.observe: {key}: no state from {arg!r}: {exc!r}") from None
+    ctx.set("last", dict(s, read_at=iso(now)))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id

@@ -75,7 +75,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         s = got.get(key)
         if is_pr(key):
             if s:
-                ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}"},
+                ctx.object_send(observe, key=key, arg={"facts": s, "cycle": f"{owner}:{slot}"},
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
         m = prstate.TREE.search(key)

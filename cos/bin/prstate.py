@@ -30,12 +30,17 @@ HEAD = "state number url headRefName headRefOid headRepository{nameWithOwner}"
 CHUNK = 20
 FAILED = {"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 # A job GitHub Actions never started for the account's billing reads FAILURE with this as its only annotation. It is
-# the account owner's to fix, not the lead's: the PR reads CI BLOCKED, gated as one with no checks (no_checks), and
-# clears itself once a job runs. The annotations cost one point of the read's three per PR.
+# the account owner's to fix, not the lead's: the PR reads CI BLOCKED, gated as one with no checks (derive's grace),
+# and clears itself once a job runs. The annotations cost one point of the read's three per PR.
 BILLING = ("The job was not started because recent account payments have failed or your spending limit needs to be "
            "increased")
 PENDING = {"PENDING", "EXPECTED", "QUEUED", "IN_PROGRESS", "WAITING", "REQUESTED"}
 FLAGS = ("conflict", "ci-failed", "changes-requested", "review-threads", "pr-comments")
+# A change's facts: what each source of them returns (github_facts from a PR's GraphQL node), derive's one input, and
+# a subset of the state it derives, so a reader of either reads one name.
+FACTS = ("state", "number", "url", "branch", "sha", "head_repo", "title", "base", "base_sha", "base_oid", "mergeable",
+         "merge_state", "review", "requested", "threads", "rerequest", "changes_on_head", "checks", "updated_at",
+         "committed_at", "merged_at", "merged_by", "diff", "comments")
 STUCK = {"idle": "lead idle", "hung": "lead hung", "error": "lead error"}  # the board's next for a no-PR lead's pane
 # shortcut: the query reads 50 reviews and review requests, 100 threads, the last 5
 # comments of each and 100 checks; raise the counts if a PR outgrows them.
@@ -78,7 +83,10 @@ def head(pr):
             "head_repo": (pr.get("headRepository") or {}).get("nameWithOwner") or ""}
 
 
-def derive(pr):
+def github_facts(pr):
+    """The FACTS of a PR's GraphQL node, parsed and judged nowhere: derive makes its state from them. number may be
+    None; changes_on_head is whether a review requested changes on the head (each reviewer's latest opinion, else
+    the PR's review decision); base_oid is GitHub's baseRefOid, which covers.py takes as the base of cos evidence."""
     author = (pr.get("author") or {}).get("login")
     commit = (((pr.get("commits") or {}).get("nodes") or [{}])[0] or {}).get("commit") or {}
     rollup = commit.get("statusCheckRollup") or {}
@@ -137,22 +145,38 @@ def derive(pr):
             rerequest.append(login)
     # GitHub keeps a conflicting PR's baseRefOid at its last test merge; baseRef (null once deleted) is the base's head.
     base_sha = ((pr.get("baseRef") or {}).get("target") or {}).get("oid") or pr.get("baseRefOid") or ""
-    s = {**head(pr), "title": pr.get("title") or "",
-         "base": pr.get("baseRefName") or "", "base_sha": base_sha,
-         "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
-         "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
-         "rerequest": rerequest if pr.get("state") == "OPEN" else [],
-         "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending, "blocked": blocked},
-         "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
-         "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
-         "diff": diff(pr)}
+    return {**head(pr), "title": pr.get("title") or "",
+            "base": pr.get("baseRefName") or "", "base_sha": base_sha, "base_oid": pr.get("baseRefOid") or "",
+            "mergeable": pr.get("mergeable"), "merge_state": pr.get("mergeStateStatus"),
+            "review": review or "NONE", "requested": [r for r in requested if r], "threads": threads,
+            "rerequest": rerequest if pr.get("state") == "OPEN" else [],
+            "changes_on_head": any(changes_on_head) if changes_on_head else review == "CHANGES_REQUESTED",
+            "checks": {"rollup": ci, "pass": passed, "failed": failed, "pending": pending, "blocked": blocked},
+            "updated_at": pr.get("updatedAt"), "committed_at": commit.get("committedDate"),
+            "merged_at": pr.get("mergedAt"), "merged_by": (pr.get("mergedBy") or {}).get("login") or "",
+            "diff": diff(pr), "comments": unanswered(pr, author, commit.get("committedDate"))}
+
+
+def derive(facts, prior, now):
+    """A change's state from its facts (FACTS), prior, its last state ({} for none: its object's last as stored, an
+    earlier build's lifecycle-only read with no sha included), and now, the read's time in epoch seconds: its flags,
+    settle's ready and next, the no-checks grace, flags_since and wake_key. The grace: an open change whose head has no
+    checks, or only checks GitHub never started (BLOCKED), counts as green NO_CHECKS_S after that head was first read
+    so; no_checks_since holds when, kept while each read of the head since was so. flags_since holds when the head was
+    first read with flags, kept while it keeps flags; neither is set without its condition."""
+    s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    ci, same = s["checks"]["rollup"], prior.get("sha") == s["sha"]
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
-          "changes-requested": any(changes_on_head) if changes_on_head else review == "CHANGES_REQUESTED",
-          "review-threads": bool(threads)}
-    s["comments"] = unanswered(pr, author, commit.get("committedDate"))
-    on["pr-comments"] = bool(s["comments"])
+          "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
+          "pr-comments": bool(s["comments"])}
     s["flags"] = [f for f in FLAGS if on[f]]
     settle(s, ci == "SUCCESS")
+    if s["state"] == "OPEN" and ci in ("NONE", "BLOCKED"):
+        s["no_checks_since"] = (same and prior.get("no_checks_since")) or at
+        if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
+            settle(s, True)
+    if s["flags"]:
+        s["flags_since"] = (same and prior.get("flags") and prior.get("flags_since")) or at
     s["wake_key"] = wake_key(s)
     return s
 
@@ -223,7 +247,10 @@ def own(nodes, repo):
             str((n.get("headRepository") or {}).get("nameWithOwner")).lower() == repo.lower()]
 
 
-def states(urls):
+def states(urls, timeout=60):
+    """{url: facts or None}: a PR URL's FACTS (github_facts), a tree URL's open PR's head (head), from one GraphQL read
+    per CHUNK URLs of an owner whose partial reply keeps each PR that parsed; None for one unread, or one that does not
+    parse, which stderr names."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
@@ -248,12 +275,12 @@ def states(urls):
             query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
             if any(m.re is URL for _, m in batch):
                 query += f"\n{FRAGMENT}"
-            out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", partial=True)
+            out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", timeout=timeout, partial=True)
             try:
                 data = json.loads(out)["data"]
             except (TypeError, ValueError, KeyError):
                 if len(batch) > 1:
-                    found.update((url, state(url)) for url, _ in batch)
+                    found.update((url, state(url, timeout)) for url, _ in batch)
                 continue
             viewer = ((data or {}).get("v") or {}).get("login") or ""
             for i, (url, m) in enumerate(batch):
@@ -268,7 +295,7 @@ def states(urls):
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
                     continue
                 try:
-                    s = head(pr) if m.re is TREE else derive(pr)
+                    s = head(pr) if m.re is TREE else github_facts(pr)
                 except Exception as exc:
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
@@ -278,8 +305,8 @@ def states(urls):
     return found
 
 
-def state(url):
-    return states([url])[url]
+def state(url, timeout=60):
+    return states([url], timeout)[url]
 
 
 def now_iso():
@@ -346,27 +373,6 @@ def owner_marks(state, url):
     prs = state.get("prs") if isinstance(state, dict) else None
     e = prs.get(change_key(url)) if isinstance(prs, dict) else None
     return e if isinstance(e, dict) else {}
-
-
-def no_checks(s, prev, now):
-    """A PR with no checks, or only checks GitHub never started (BLOCKED), counts as green NO_CHECKS_S after its head
-    was first read so; prev is the last read of it, now the read's time. Sets no_checks_since, kept while the head
-    stays."""
-    if (s.get("checks") or {}).get("rollup") not in ("NONE", "BLOCKED"):
-        return
-    s["no_checks_since"] = (prev.get("sha") == s["sha"] and prev.get("no_checks_since")) or \
-        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-    if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
-        settle(s, True)
-
-
-def flags_since(s, prev, now):
-    """When s's head was first read with flags, carried from prev (its PR object's last read) while that head kept
-    flags, else now (a new head, or flags new on it); None when s has none."""
-    if not s.get("flags"):
-        return None
-    return (prev.get("sha") == s["sha"] and prev.get("flags") and prev.get("flags_since")) or \
-        time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
 
 
 def log_tail(url, check_url, budget):
