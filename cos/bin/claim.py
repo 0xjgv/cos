@@ -616,16 +616,17 @@ def record_chief(kind, native):
         tmp.replace(path)
 
 
-def chiefs_own(pids):
+def chiefs_own(pids, rows=None):
     """Whether this hook runs in the session of the chief or asker that runs as one of pids: a session it starts from
     its shell (`claude -p`, `claude --resume`) runs its hooks under its process too, but under its own agent process
     first. A process of pids not named as an agent (an npm install's node) may wrap its harness's own process, so for
-    it any agent between counts as its own."""
+    it any agent between counts as its own. rows: a process table already read (human.table), else one is read."""
     import human
-    try:
-        rows = human.table()
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+    if rows is None:
+        try:
+            rows = human.table()
+        except (OSError, subprocess.TimeoutExpired):
+            return False
     chain, _ = human.lineage(rows or {}, os.getpid())
     between = False
     for p in chain[1:]:
@@ -808,8 +809,9 @@ def cleared(kind, conv, hook):
     live = [q for i in review_queue.waiting(ledger, objects) or [] for q in review_queue.questions([i])]
     if any(q not in live for q in given["questions"]):
         return EDITED
-    if not own(ledger, conv):
-        n = told(ledger, conv)
+    why, rec = own(ledger, conv)
+    if why:
+        n = told(ledger, conv, why, rec)
         return UNOWNED + (f"; told the chief (inbox #{n})" if n else "")
     tid = hook.get("tool_use_id")
     with asks(ledger, conv) as state:
@@ -829,9 +831,11 @@ def still_asked(asked, live, objects):
 
 
 def own(ledger, conv):
-    """Whether this hook runs in the asker <ledger>/asker.json records (chiefs_own), pointing the record at conv when
-    it does: /clear starts a new conversation in the same asker, and ledger decide --dialog reads only the recorded
-    one's state. Under cos asker's lock, so a late hook never writes an old asker's record over a new one's."""
+    """(None, the record) when this hook runs in the asker <ledger>/asker.json records (chiefs_own), pointing the record
+    at conv: /clear starts a new conversation in the same asker, and ledger decide --dialog reads only the recorded
+    one's state. Else (why it is refused, the record or None). Under cos asker's lock, so a late hook never writes an
+    old asker's record over a new one's."""
+    import human
     record = Path(ledger) / "asker.json"
     with open(record.with_name("asker.json.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -839,36 +843,38 @@ def own(ledger, conv):
             rec = json.loads(record.read_text())
             pids = {p.get("pid") for p in rec["procs"]}
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
-            return False
-        if not chiefs_own(pids):
-            return False
+            return "cos cannot read <ledger>/asker.json", None
+        try:
+            rows = human.table()
+        except (OSError, subprocess.TimeoutExpired):
+            rows = None
+        if not rows:
+            return "cos cannot read the process table (ps)", rec
+        if not chiefs_own(pids, rows):
+            return "this session is not the process <ledger>/asker.json records", rec
         sid = conv.split(":", 1)[1]
         if rec.get("conv") != sid:
             tmp = record.with_name("asker.json.tmp")
             tmp.write_text(json.dumps(dict(rec, conv=sid)))
             tmp.replace(record)
-        return True
+        return None, rec
 
 
-def told(ledger, conv):
-    """The open inbox item that tells the ledger's chief conv is refused as not the asker <ledger>/asker.json records,
-    so no decision reaches the human: one per conversation (keyed asker-unowned:<conv>), rung when new. Its number, or
-    None when nothing was filed: with no readable asker.json or process table the refusal proves nothing about the
-    asker. A failure to file, or a ring that reaches no chief, is logged."""
+def told(ledger, conv, why, rec):
+    """The open inbox item that tells the ledger's chief cos refused conv's question as not the recorded asker, for why
+    (own's reason), with rec the asker.json own read: one per conversation (keyed asker-unowned:<conv>), rung when new.
+    Its number, or None when it could not be filed. A failure to file, or a ring that reaches no chief within RING_S,
+    is logged; neither changes the refusal."""
     n = None
     try:
-        import asker
         import effects
-        import flag  # here, not at the top: each imports this file
-        import human
-        rec = asker.recorded(ledger)
-        if rec is None or not human.table():
-            return None
-        pids = ", ".join(str(p["pid"]) for p in rec["procs"]) or "none"
-        text = (f"cos asker: an asker session (conversation {conv.split(':', 1)[1]}) is not the process "
-                f"{ledger}/asker.json records (pid {pids}, conversation {rec.get('conv') or 'none'}), so cos refuses "
-                "this session's dialogs and none of its decisions reach the human; if the asker's pane asks nothing, "
-                "restart the asker as README's The asker says (`cos asker` refuses while the recorded process runs)")
+        import review_queue  # here, not at the top: it imports most of cos/bin
+        pids = ", ".join(str(p.get("pid")) for p in (rec or {}).get("procs") or []) or "none"
+        text = (f"cos asker: cos refused a decision dialog in the asker session with conversation "
+                f"{conv.split(':', 1)[1]}, since {why} (pid {pids}, conversation {(rec or {}).get('conv') or 'none'} "
+                f"in {ledger}/asker.json), so that session's decisions do not reach the human; if the asker's pane "
+                "asks nothing, restart the asker as README's The asker says (`cos asker` refuses while the recorded "
+                "process runs)")
         ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "asker", "--json", "--key",
                                    effects.ledger_key(f"asker-unowned:{conv}"), env=dict(os.environ, LEDGER_DIR=ledger),
                                    timeout=30)
@@ -878,13 +884,21 @@ def told(ledger, conv):
         n = item["seq"]
         if not item.get("existing"):
             ring = f"{text} (inbox #{n}). Once the asker asks again, close it with `ledger answer {n} \"<what you did>\"`."
-            said = []
+            got = []
+
+            def send():
+                try:
+                    got.append(review_queue.send_chief(ledger, ring)[0])
+                except Exception as exc:
+                    got.append(exc)
             # The chief lookup's ps calls have no timeout of their own: the deny waits RING_S at most.
-            rang = threading.Thread(target=lambda: said.append(flag.ring(ledger, n, ring)), daemon=True)
+            rang = threading.Thread(target=send, daemon=True)
             rang.start()
             rang.join(RING_S)
-            if not said or "rang its chief" not in said[0]:
-                log(f"{conv} PreToolUse: {said[0] if said else f'ringing the chief for #{n} took over {RING_S}s'}")
+            if got != [True]:
+                cause = (f"took over {RING_S}s" if not got else "reached no live chief" if got[0] is False
+                         else f"{type(got[0]).__name__}: {got[0]}")
+                log(f"{conv} PreToolUse: ringing the chief for #{n} {cause}; it waits in the inbox")
     except Exception as exc:
         try:
             log(f"{conv} PreToolUse: telling the chief this session is not its asker: {type(exc).__name__}: {exc}")

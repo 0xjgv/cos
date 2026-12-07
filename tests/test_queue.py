@@ -1457,8 +1457,7 @@ class Queue(unittest.TestCase):
             said = self.ask("PreToolUse", [q], f"t{n}", env=env)["hookSpecificOutput"]
             self.assertEqual(said["permissionDecision"], "deny", ps)
             self.assertIn("not the ledger's recorded asker", said["permissionDecisionReason"])
-            # A process table ps cannot read proves nothing about the asker: the chief is not told.
-            self.assertEqual("told the chief" in said["permissionDecisionReason"], ps is not broken, ps)
+            self.assertIn("told the chief (inbox #", said["permissionDecisionReason"], ps)
             self.assertEqual(json.loads((self.ledger / "asker.json").read_text()), rec)
             self.assertIsNone(self.ask("PostToolUse", [q], f"t{n}", {q["question"]: "use 9090"}, env=env))
         self.assertEqual(self.decisions(), [])
@@ -1485,10 +1484,12 @@ class Queue(unittest.TestCase):
                              f"(<ledger>/asker.json); nothing recorded; told the chief (inbox #{item['n']})")
         self.assertEqual((item["key"], item["from"], item["to"]), ("asker-unowned:claude-code:asker-s", "asker",
                                                                   "driver"))
-        for words in ("(conversation asker-s)", "pid 4194306", "conversation asker-bg", "cos asker"):
+        for words in ("conversation asker-s,", "not the process <ledger>/asker.json records", "pid 4194306",
+                      "conversation asker-bg", "cos asker"):
             self.assertIn(words, item["text"])
         ring, = self.sends()
-        self.assertIn(f"(inbox #{item['n']})", ring)
+        self.assertIn(f"(inbox #{item['n']}). Once the asker asks again, close it with `ledger answer {item['n']} ",
+                      ring)
 
     def test_a_hook_waits_for_a_new_askers_record_and_leaves_it(self):
         # cos asker writes asker.json under asker.json.lock: a hook that reads it meanwhile waits for the new asker's

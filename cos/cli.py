@@ -684,10 +684,10 @@ HELP = (
             "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
-            "a cos question it denies in a session started as the asker (COS_ROLE=asker) that is not the process "
-            "<ledger>/asker.json records files one open inbox item for the chief per conversation (`ledger ask --as "
-            "asker`, keyed `asker-unowned:<conversation>`), rung when new, since that session's decisions do not "
-            "reach you",
+            "a cos question it denies in a session started as the asker (COS_ROLE=asker) that it cannot confirm is "
+            "the process <ledger>/asker.json records files one open inbox item for the chief per conversation, "
+            "naming why (`ledger ask --as asker`, keyed `asker-unowned:<conversation>`), rung when new, since that "
+            "session's decisions do not reach you",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",

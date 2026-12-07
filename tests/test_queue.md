@@ -89,7 +89,7 @@ two `PostToolUse` runs at once on one call (cos's hook installed twice, both sta
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
 a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker,
 `asker.json` unchanged and nothing recorded,
-the chief told of the first two and not of the one `ps` cannot read;
+each telling the chief (one item for the conversation);
 with a live chief,
 a question cleared in the recorded asker filing no inbox item and ringing no one,
 then two denied from that conversation once `asker.json` records another pid,
