@@ -16,6 +16,7 @@ stderr, exit 1.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -23,6 +24,11 @@ import review_queue
 
 # What a lead runs for each gate readiness fails, by the start of its reason.
 RUNS = (("not verified", "cos verify"), ("rules not checked", "the brief check (step 3 of your terms)"))
+ZERO = "0" * 40
+# One record of git's pre-push input, `<local ref> <local sha> <remote ref> <remote sha>` and a line end: the local ref
+# is the source as the caller wrote it (HEAD@{1 hour ago}, a newline in it too), so a record ends at the first line end
+# after the fields that cannot hold a space or a line end, two object names around the remote's full ref name.
+RECORD = re.compile(rb"(.*?) ([0-9a-f]{40}|[0-9a-f]{64}) ([^ \n]+) ([0-9a-f]{40}|[0-9a-f]{64})\n", re.S)
 
 
 def task(name):
@@ -71,35 +77,34 @@ def peel(sha):
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def held(t, data):
-    """One line per ref of data (git's pre-push input) that t's lead may not push."""
-    found = []
-    for line in data.split(b"\n"):
-        if not line:
-            continue
-        # Only the local ref can hold a space (HEAD@{1 hour ago}): an object name or the remote's full ref name cannot.
-        fields = line.rsplit(b" ", 3)
-        if len(fields) != 4:
-            found.append(f"cos: cannot read git's line {line.decode('utf-8', 'backslashreplace')}, so cos holds this "
-                         "push; there is no bypass")
-            continue
-        local_ref, sha, remote_ref = (f.decode("utf-8", "backslashreplace") for f in fields[:3])
-        # A delete sends no commit: readiness holds its sha of zeros as it would any commit nothing checked, so a task
-        # with neither a check nor a brief deletes freely.
+def holds(fields):
+    """Whether readiness holds a task with fields at all: it gives a reason at the zero sha, which neither cos verify nor
+    the brief check writes a receipt for, so a task with a check field or a brief is held."""
+    return bool(review_queue.readiness(fields, ZERO)[0])
+
+
+def refused(fields, data):
+    """One line per ref of data (git's pre-push input) that the lead of a held task with fields may not push."""
+    found, end = [], 0
+    for m in RECORD.finditer(data):
+        end = m.end()
+        local_ref, sha, remote_ref = (f.decode("utf-8", "backslashreplace") for f in m.groups()[:3])
         if not sha.strip("0"):
-            if review_queue.readiness(t["fields"], sha)[0]:
-                found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
+            found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
             continue
-        # An object that points at no commit is held as a delete is, by readiness at git's own sha.
         commit = peel(sha)
-        why = review_queue.readiness(t["fields"], commit or sha)[0]
-        if why and commit is None:
+        if commit is None:
             found.append(f"cos: {local_ref} at {sha[:7]} points at no commit, so no check can make it ready; ask your "
                          "chief")
-        elif why:
+            continue
+        why = review_queue.readiness(fields, commit)[0]
+        if why:
             runs = " and ".join(run for gate, run in RUNS if any(w.startswith(gate) for w in why))
             found.append(f"cos: {local_ref} at {commit[:7]} is not ready: {'; '.join(why)}. Run {runs} at it, then push "
                          "again; cos holds a lead's push until its head is ready, and there is no bypass")
+    if end != len(data):
+        found.append(f"cos: cannot read git's input {data[end:].decode('utf-8', 'backslashreplace')}, so cos holds this "
+                     "push; there is no bypass")
     return found
 
 
@@ -121,7 +126,9 @@ def main():
     if t is None:
         return refuse([f"cos: task {lead} is not in the ledger (ledger board --all --json), so cos holds this push; "
                        "there is no bypass"])
-    found = [] if other_repository(t["fields"].get("worktree")) else held(t, data)
+    if not holds(t["fields"]) or other_repository(t["fields"].get("worktree")):
+        return 0
+    found = refused(t["fields"], data)
     return refuse(found) if found else 0
 
 

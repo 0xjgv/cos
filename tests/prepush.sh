@@ -162,6 +162,8 @@ pushed "a ready branch whose name has a no-break space" "$nbsp" "$one"
 git -C "$wt" branch -q -D "$nbsp"
 push push origin "HEAD@{0 seconds ago}:refs/heads/spaced"
 pushed "a ready commit named with spaces" spaced "$one"
+push push origin "HEAD@{0 seconds"$'\n'"ago}:refs/heads/newline"
+pushed "a ready commit named with a newline" newline "$one"
 push push -o --no-verification-note origin feat:refs/heads/opt
 pushed "a ready head with the push option --no-verification-note" opt "$one"
 git -C "$wt" tag -a v1 -m v1 "$one"
@@ -179,6 +181,10 @@ git -C "$wt" tag -a tree1 -m tree1 "$one^{tree}"
 tree1=$(git -C "$wt" rev-parse tree1)
 push push origin tree1
 refused "a tag of a tree" "cos: refs/tags/tree1 at ${tree1:0:7} points at no commit, so no check can make it ready; ask your chief"
+verified "$tree1"
+checked "$tree1"
+push push origin tree1
+refused "a tag of a tree, with receipts at its sha" "cos: refs/tags/tree1 at ${tree1:0:7} points at no commit, so no check can make it ready; ask your chief"
 
 git -C "$wt" branch -q ready "$one"
 two=$(commit two)
