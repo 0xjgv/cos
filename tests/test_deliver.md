@@ -79,8 +79,8 @@ as `cos board` reads it,
 reads working,
 hung (no update for 2 h) or a state it does not know,
 Rex has no such pane,
-or the lead runs in two panes;
-for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, or the lead has no worker or was told gone and still is, its worker pane unread;
+or the lead has no worker pane or runs in two;
+for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, or once the lead was told gone and still is, its worker pane unread;
 a plain close request running `cos close` on a pane that reads working;
 and a close_idle that is no PR URL `failed`;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;

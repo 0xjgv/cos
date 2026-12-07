@@ -34,9 +34,10 @@ ended), with no ring (unknown when that item cannot be written, so the
 orchestrator tries again, for that item only). A delivered or failed result is kept for a week by PR, conversation
 and end, and a later request for the same end gets it again without acting.
 A close_idle request, the same with "close_idle" in place of "close", which the orchestrator sends until an ack delay
-after end, runs `cos close` only on a lead with no rex-agents worker here, one told gone and still gone, or whose pane, as `cos board` reads it, is
-idle, waiting on a prompt or in error: any other pane (working, hung, a state cos board does not know, one Rex cannot
-read) or a lead in more than one pane is busy, which closes nothing, files no item and is not kept.
+after end, runs `cos close` only on a lead told gone and still gone, or whose one rex-agents worker pane, as
+`cos board` reads it, is idle, waiting on a prompt or in error: any other pane (working, hung, a state cos board does
+not know, one Rex cannot read) or a lead in no worker pane or more than one is busy, which closes nothing, files no
+item and is not kept for its end.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, its husk
@@ -246,9 +247,9 @@ def closing(url, conv, notice, pane, idle):
     elif (mine or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
         why = f"the rex-agents worker {name} is not verified as {conv} on this task, and cos close would stop it"
     else:
-        # cos board's read of the pane (board.from_rex): none for a lead in more than one. A gone lead, still gone
-        # here (above), has no turn to wait for.
-        if idle and notice != "gone" and mine:
+        # cos board's read of the pane (board.from_rex): none for a lead in no worker pane or more than one. A gone
+        # lead, still gone here (above), has no turn to wait for.
+        if idle and notice != "gone":
             records = effects.pane_records(mine[0]) if len(mine) == 1 else None
             state = "unread" if records is None else effects.classify(records, time.time())
             if state not in ("idle", "waiting_input", "error"):

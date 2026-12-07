@@ -553,10 +553,14 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
+    last = await ctx.get("last", type_hint=dict) or {}
+    # A merged PR never reopens: a read taken before its merge that lands after a later one (cos queue's) is stale.
+    if last.get("state") == "MERGED" and s["state"] != "MERGED":
+        return
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
-    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
+    since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")

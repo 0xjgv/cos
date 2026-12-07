@@ -918,8 +918,8 @@ Every other subscriber gets a waking send, as does a lead whose task's ledger ca
 
 **Auto-close.** Right after a subscriber is told its PR ended (its end notice delivered, or its session gone),
 `PR.report`'s `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
-Until an ack delay (`COS_ACK_MIN`, 15 minutes) has passed since the subscriber was told, the host closes only a lead whose pane, as `cos board` reads it, does not read working: idle, waiting on a prompt, errored, no pane at all, or a lead gone at its notice and still gone closes at once;
-for a pane reading working or hung, an unreadable pane or more than one pane, the host answers `busy`, and the `Owner` asks again every 60 seconds, the last time at the ack delay.
+Until an ack delay (`COS_ACK_MIN`, 15 minutes) has passed since the subscriber was told, the host closes only a lead whose pane, as `cos board` reads it, does not read working: idle, waiting on a prompt or errored, or a lead gone at its notice and still gone, closes at once;
+for a pane reading working or hung, an unreadable pane, or a lead in no worker pane or more than one, the host answers `busy`, and the `Owner` asks again every 60 seconds, the last time at the ack delay.
 From the ack delay on, the close runs whatever the pane reads.
 A host too old to know that early request refuses it, so its lead closes at the ack delay.
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).

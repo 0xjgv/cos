@@ -327,6 +327,11 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.observe(113, "c2", state="MERGED", flags=())
         self.assertEqual(len(self.sends(113)), 2)
         self.assertEqual([r["status"] for r in self.h.invocations(f"PR/{URL.format(113)}/prune")], ["scheduled"])
+        # A merged PR never reopens: an open read taken before the merge that lands after it (a poll racing cos
+        # queue's read) changes nothing.
+        self.observe(113, "c3")
+        self.assertEqual((self.state(113)["last"]["state"], sorted(self.state(113)["told"]), len(self.sends(113))),
+                         ("MERGED", [conv(113, 1), conv(113, 3)], 2))
 
     def test_a_late_end_report_after_the_pr_reopened_ends_nothing(self):
         self.subscribe(293, 1)

@@ -357,9 +357,9 @@ class CloseAtOnceTests(FarLeads, unittest.TestCase):
 
     def test_a_busy_chain_ends_once_the_lead_is_told_again_or_its_pr_reopens(self):
         self.task(813)
-        (self.far.stubs / "pr-state").write_text("MERGED\n")
+        (self.far.stubs / "pr-state").write_text("CLOSED\n")
         self.on_far(813, 1, pane=shows("working"))
-        self.observe(813, state="MERGED", flags=())
+        self.observe(813, state="CLOSED", flags=())
         wait_until(lambda: [r for r in self.reaps(813) if r["status"] == "scheduled"], timeout=60)
         told = self.told(813)
         retry = lambda at: self.h.wait_completed(self.h.send("Owner", conv(813, 1), "reap", {
