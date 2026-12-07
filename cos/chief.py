@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, flags, lstart
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -192,21 +192,40 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
+def pinned(rec, args):
+    """args with the chief's --model and --effort first: the last of each in rec's args (chief.json, a record cos
+    chief wrote), then in args, which win, so a reopen keeps the model and effort its chief ran on and records each
+    once. Each takes one value; other recorded flags are not replayed, since a reopen cannot tell an option's value
+    from a prompt."""
+    pins = {}
+    for given in (rec.get("args") if isinstance(rec.get("args"), list) else [], args):
+        opts = given[:given.index("--")] if "--" in given else given
+        for i, a in enumerate(opts):
+            key = a.split("=", 1)[0]
+            if key in ("--model", "--effort"):
+                value = a.split("=", 1)[1] if "=" in a else opts[i + 1] if i + 1 < len(opts) else None
+                if isinstance(value, str) and value and not value.startswith("-"):
+                    pins[key] = value
+    end, rest, i = args.index("--") if "--" in args else len(args), [], 0
+    while i < len(args):
+        a = args[i]
+        if i < end and a.split("=", 1)[0] in pins:
+            i += 1 if "=" in a or i + 1 >= end or args[i + 1].startswith("-") else 2
+        else:
+            rest.append(a)
+            i += 1
+    return [x for key, value in pins.items() for x in (key, value)] + rest
+
+
 def resumed(ledger, args):
     """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief, a Claude Code
     one, has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for
-    the default, else None). A chief another harness recorded is never resumed: its conversation is not claude's.
-    A bare reopen of that chief's conversation, args naming no flag of their own, gets its own flags (chief.json's
-    args) first; flags the caller gives are the whole set, as revive.chief_line's, which carries the recorded ones."""
+    the default, else None). A chief another harness recorded is never resumed: its conversation is not claude's."""
     rec = recorded(ledger)
-    if not rec or harness(rec) != "claude" or not rec.get("conv"):
-        return args, None
     opts = args[:args.index("--")] if "--" in args else args
     named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session")
-    if any(a.split("=", 1)[0] in named or a.startswith("-r") for a in opts):
-        bare = not flags(args) and not any(a.startswith("--session-id") for a in opts)
-        return [*flags(rec.get("args")), *args] if bare and conversation(args)[0] == rec["conv"] else args, None
-    if alive(rec) != []:
+    if not rec or harness(rec) != "claude" or not rec.get("conv") \
+            or any(a.split("=", 1)[0] in named or a.startswith("-r") for a in opts) or alive(rec) != []:
         return args, None
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
     config = Path(rec.get("config") or Path.home() / ".claude")
@@ -221,7 +240,7 @@ def resumed(ledger, args):
     print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it"
           f"{'' if account is None else f' on its Claude account {config}'}. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
-    return [*([] if flags(args) else flags(rec.get("args"))), "--resume", rec["conv"], *args], account
+    return ["--resume", rec["conv"], *args], account
 
 
 def check(ledger, conv):
@@ -338,6 +357,9 @@ def launch(args):
                       "--resume is refused", file=sys.stderr)
                 return 2
             verdict = check(ledger, conv)
+            if rec and harness(rec) == "claude" and conv and (conv == rec.get("conv") or verdict == "join"):
+                # A reopen of the recorded chief, or another process of the live one, keeps its model and effort.
+                args = pinned(rec, args)
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":
                     print(verdict, file=sys.stderr)
@@ -361,7 +383,8 @@ def launch(args):
                     "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
                     else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    # Its own flags, which a reopen (revive.chief_line, a bare resumed) passes again.
+                    # Its own flags, which a reopen (revive.chief_line) passes again; its model and effort, which
+                    # any reopen of its conversation keeps (pinned).
                     "args": args})
             if os.environ.get("REX_BLOCK"):
                 try:

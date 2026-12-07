@@ -162,8 +162,8 @@ a `--session-id` it names at launch,
 and cos's hooks on every event,
 `PreCompact` too,
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
-A bare reopen of the recorded chief's conversation (plain `cos chief`, or `cos chief --resume <its id>` with no other flag) passes the flags `chief.json` recorded after cos's, so a recorded `--model` or `--effort` beats Fable high;
-flags the caller gives on a reopen are the whole set, as in `cos restart-stale`'s line, which carries the recorded ones.
+Any reopen of the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) keeps the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
+a `--model` or `--effort` the caller gives comes after those and wins, and is recorded in their place.
 Every launch argument is per session: a chief writes nothing under `~/.claude`.
 `cos chief --harness` is refused, whatever its value; a `chief.json` that an earlier cos's Codex or agy chief wrote (`harness: codex` or `agy`) is never resumed, and its ledger stays that chief's ([Two chiefs for one repo](#two-chiefs-for-one-repo)).
 `cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;

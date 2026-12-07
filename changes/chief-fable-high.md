@@ -1,2 +1,2 @@
 `cos chief` launches the chief on Fable at high effort (`--model fable --effort high`) instead of Opus at `xhigh`.
-A bare reopen by hand (plain `cos chief`, or `cos chief --resume <its id>` with no other flag) now passes the flags `chief.json` recorded, as `cos restart-stale` does, so a chief recorded on `--model opus` stays on it; flags the caller gives on a reopen still replace the recorded ones.
+Any reopen of the recorded chief's conversation, by hand too (plain `cos chief` or `cos chief --resume <its id>`), keeps the `--model` and `--effort` `chief.json` recorded, so a chief recorded on `--model opus` stays on it; a `--model` or `--effort` the caller gives still comes after them and wins.
