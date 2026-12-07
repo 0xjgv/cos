@@ -2,12 +2,19 @@
 # A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook, git's config-defined hook
 # `cos`, holds it until each commit it sends is ready, and the repo's own pre-push hook runs after it.
 set -euo pipefail
-unset LEDGER_AS COS_ROLE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
+# A caller's git repository environment would point the fixture's git commands at the caller's repository.
+unset LEDGER_AS COS_ROLE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/prepush-test.XXXXXX")
 tmp=$(cd "$tmp_raw" && pwd -P)
-trap 'rm -rf "$tmp"' EXIT
+slow=
+cleanup() {  # the slow push below and every process it started end before the directory they run in goes
+  [[ -z $slow ]] || { kill -- -"$slow"; wait "$slow"; } 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export COS_STATE=$tmp/state LEDGER_DIR=$tmp/ledger
@@ -33,9 +40,11 @@ chmod +x "$tmp/slow/ledger"
 git init -q --bare "$tmp/slow-remote.git"
 git init -q -b main "$tmp/slow-wt"
 git -C "$tmp/slow-wt" commit -q --allow-empty -m slow
+set -m  # the push gets a process group of its own, which cleanup ends
 (cd "$tmp/slow-wt" && LEDGER_AS=h-lead COS_ROLE=lead PATH=$tmp/slow:$lead_path git push "$tmp/slow-remote.git" main ||
-  echo "exit $?") >"$tmp/slow.out" 2>&1 &
+  echo "exit $?") </dev/null >"$tmp/slow.out" 2>&1 &
 slow=$!
+set +m
 
 wt=$tmp/wt
 git init -q --bare "$tmp/remote.git"
@@ -366,6 +375,7 @@ pushed "a lead's push, the repo's core.hooksPath set" feat "$nine"
 grep -qx "refs/heads/feat $nine refs/heads/feat $eight" "$tmp/own.log" || fail "the repo's core.hooksPath hook did not run"
 
 wait "$slow"
+slow=
 grep -qxF "cos: cannot read task h-lead from the ledger (ledger board --all --json: no answer in 30 s), so cos holds this push; there is no bypass" "$tmp/slow.out" &&
   grep -qx "exit 1" "$tmp/slow.out" && [[ -z $(git --git-dir="$tmp/slow-remote.git" rev-parse -q --verify refs/heads/main) ]] ||
   fail "a ledger that never answers: $(cat "$tmp/slow.out")"
