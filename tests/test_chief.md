@@ -53,7 +53,10 @@ though a transcript of its conversation exists: a new chief starts,
 recording no harness and no previous,
 and a `--resume` of its conversation then resumes;
 an exited chief with no conversation recorded names `claude --resume` to list it;
-a last chief whose `chief.json` names another account than the caller's (work to the default account, the default to work) is not resumed: a new chief starts on the caller's `CLAUDE_CONFIG_DIR`, untouched in claude's environment (the stub writes it to `env.json`) and in the new record, with one line naming the old chief's account and its reopen line (`env -u CLAUDE_CONFIG_DIR` for the default account), and its asker opens there too;
+a last chief whose `chief.json` names another account than the caller's (work to the default account, the default to work) is not resumed: a new chief starts on the caller's `CLAUDE_CONFIG_DIR`,
+untouched in claude's environment (the stub writes it to `env.json`) and in the new record,
+with one line naming the old chief's account and its reopen line (`env -u CLAUDE_CONFIG_DIR` for the default account),
+and its asker opens there too;
 on the caller's own account it is resumed, saying so;
 a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
