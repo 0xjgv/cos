@@ -111,3 +111,307 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
   A change that cannot, as #134's reply channel could not, says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it (#132).
+
+## Guidelines
+
+ALWAYS follow these guidelines in the lines you write.
+Each entry shows a bad form and a good form from this repo's history.
+Before you report a unit done, run the Check of each entry your change touches.
+A violation in code your task does not touch is a finding to report, not an edit to make.
+
+### git-bytes: read git's path output as NUL-separated bytes
+
+A path may hold a newline, a quote or a byte that is not UTF-8.
+Without `-z` git C-quotes such a path, and a helper that decodes git's output as text raises on it or changes it.
+Call the module's own `git` helper asked for bytes; a module whose helper returns only text grows a bytes mode before it reads paths.
+
+Bad:
+
+```python
+def names(where, *args):
+    """The NUL-separated paths git prints for args in where; none when it fails."""
+    ok, out, _ = effects.git(where, *args)
+    return set(filter(None, out.split("\0"))) if ok else set()
+```
+
+Good:
+
+```python
+    touched = set()
+    for x in (h, sha):
+        out = git(v, "diff-tree", "-r", "-z", "--name-only", "--no-renames", x, base, raw=True)[1]
+        touched.update(p for p in out.split(b"\0") if p)
+```
+
+Check: run the code on a repo that tracks `$'a\nb'` and `$'c\xff'`, and see both paths come back as git stores them.
+
+### escape-text: escape text from outside before you print it
+
+A title, a post, an actor or a path written by another session can hold a control or bidirectional format character, which moves the cursor, clears the screen or starts a line that reads as a row of its own.
+Escape every field that came from outside, not only the one you thought of.
+
+Bad:
+
+```python
+def render_post(e):
+    actor = re.sub(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", lambda m: ascii(m.group())[1:-1],
+                   e.get('actor') or '-')
+    return f"{e['at'][:10]} {actor}: {e['text']}"
+```
+
+Good:
+
+```python
+def unsafe(c):
+    """A character that may not reach a terminal or a session's context raw: a control, line or paragraph
+    separator, bidirectional format character, or lone surrogate (bytes argv held that were not UTF-8)."""
+    return (unicodedata.category(c) in ("Cc", "Cs") or c in "\u2028\u2029\u200e\u200f"
+            or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069")
+
+
+def escaped(text):
+    return "".join(ascii(c)[1:-1] if unsafe(c) else c for c in text)
+
+
+# cos/ledger/cli.py, further down
+def render_post(e):
+    return f"{e['at'][:10]} {escaped(e.get('actor') or '-')}: {escaped(e['text'])}"
+```
+
+Check: pass each outside field a value holding `$'x\n\e[2J'`, and see `x\n\x1b[2J` printed on one line.
+
+### torn-tail: a reader of an append-only log sets a torn tail aside, and the writer cuts it under the lock
+
+A writer can die between two bytes, so the bytes after the last newline are a torn write, never a record.
+A malformed line before the tail is corruption, and it raises.
+The next append cuts the torn bytes off under the same lock as the read, so its record starts its own line.
+
+Bad:
+
+```python
+def entries(log):
+    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+```
+
+Good:
+
+```python
+# cos/ledger/store.py, Store
+    def read(self):
+        if not self.log.exists():
+            return [], 0
+        lines = self.log.read_bytes().split(b"\n")
+        tail = lines.pop()
+        events = []
+        for n, line in enumerate(lines, 1):
+            try:
+                event = json.loads(line)
+            except ValueError:
+                raise Corrupt(f"malformed line {n}") from None
+            if event.get("seq") != len(events) + 1:
+                raise Corrupt(f"sequence gap at line {n}")
+            if event.get("v") != 3:
+                raise Corrupt(f"line {n} (seq {event['seq']}) is not a v3 event")
+            events.append(event)
+        return events, len(tail)
+
+    def append(self, events, torn, event):
+        if torn:
+            with open(self.log, "r+b") as fh:
+                fh.truncate(self.log.stat().st_size - torn)
+                os.fsync(fh.fileno())
+            event = dict(event, repaired_torn_bytes=torn)
+        event = {"seq": len(events) + 1, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **event}
+        with open(self.log, "ab") as fh:
+            fh.write(json.dumps(event, sort_keys=True).encode() + b"\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return event
+
+# cos/ledger/cli.py
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+```
+
+Check: end the log with half a JSON object and no newline; the reader returns the complete records, and the next append is read back.
+Then put a malformed line before the last record and see the reader raise.
+
+### check-under-lock: a check and the write it guards run under one lock
+
+A value read before the lock is taken can be stale by the time the write lands, and a lock held around the check but not the write guards nothing.
+Run the check inside the lock that the write takes.
+
+Bad:
+
+```python
+    with open(Path(ledger) / "deliver.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        shown = due(env, tid, field, value, key)
+        if shown is None:
+            return None
+        message = text(shown)
+        ok, out, err = effects.run("ledger", "ask", tid, message, "--to", "driver", "--as", "cos", "--json",
+                                   "--key", key, env=env)
+```
+
+Good:
+
+```python
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+
+
+# cos/ledger/cli.py, further down
+def cmd_answer(store, a):
+    def build(s):
+        item = item_of(s, a.item)
+        need(item["status"] == "open", "item_closed", f"#{a.item} is {item['status']}: {item['answer']}")
+        return {"kind": "answer", "item": a.item, "task": item["task"], "text": a.text}
+    write(store, a.actor, build)
+    return {"item": a.item}, f"#{a.item} answered"
+```
+
+Check: for each write you add, name the read it depends on and find both inside one `with store.lock():`, or inside the `build` that `write` runs; a `ledger show` or `cos board` call before a `ledger` write is this defect.
+
+### one-reader: one reader per file format
+
+Two parsers of one file drift apart, and a file one of them accepts the other refuses.
+Import the reader that exists, and when there is none, write one module that every caller imports.
+
+Bad:
+
+```python
+    try:
+        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="surrogateescape").split("\n")
+    except (OSError, ValueError):
+        return missing
+    if lines[:1] != [f"# sha: {item['sha']}"]:
+        return missing
+```
+
+Good:
+
+```python
+    try:
+        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
+    except (OSError, ValueError):
+        return missing
+```
+
+Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file call the one reader.
+
+### distinct-fixtures: give each input a test must tell apart its own value
+
+A test passes for the wrong reason when two inputs the code must tell apart carry the same value, or when another rule already gives the answer the test expects.
+Here the case meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway.
+
+Bad:
+
+```python
+                             (".codex/hooks/x/.codex/hooks/y/auth.json", True)):  # \u017f, long s, casefolds to s
+```
+
+Good:
+
+```python
+                             (".codex/hooks/x/.codex/hooks/y/run.py", True),
+```
+
+Check: break the code so it reads the other input, or revert the rule under test, and see the test fail.
+
+### docs-match-code: docs and help text say what the code does
+
+README, `AGENTS.md`, `tests/*.md`, `cos help` and a script's usage line are read as the contract, and a reader trusts them over the code.
+Change them in the commit that changes the behaviour, and let a test compare a text with its source where one can.
+
+Bad:
+
+```python
+            "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
+            "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]",
+```
+
+Good:
+
+```python
+    def test_script_usage_matches_the_scripts_own(self):
+        for name, script in cli.SCRIPTS.items():
+            source = (cli.PKG / "bin" / script).read_text()
+            first = cli.usage(name).splitlines()[0]
+            self.assertIn(first, source, name)
+```
+
+Check: `git grep -n -- '<each flag, command or field you changed>' -- README.md AGENTS.md cos tests/*.md`, and see every line still say what the code does.
+
+### path-identity: compare paths by the file they name, not as typed
+
+One folder has many spellings: `/var` and `/private/var`, a symlink, another case on a case-insensitive disk, a worktree's `.git` file.
+String equality, even of two `realpath` results, calls one folder two.
+
+Bad:
+
+```python
+    top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
+        .partition("\n")
+    return os.path.realpath(top) == os.path.realpath(where) and os.path.realpath(gitdir.rstrip("\n")) == mine
+```
+
+Good:
+
+```python
+def itself(where, mine):
+    """Whether git in where reads that worktree of the repository whose common directory is mine, not a repository
+    put in its folder."""
+    top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
+        .partition("\n")
+    return same(top, where) and same(gitdir.rstrip("\n"), mine)
+
+
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+```
+
+Check: pass the code the same folder through a symlink (`/var/folders/...` against `/private/var/folders/...`) and in another case, and see it named one folder.
+
+### report-failure: a failure is reported as a failure
+
+A call that fails and returns what an empty result returns lets its caller report success: no units to run, no files touched, nothing to do.
+Return or raise the failure with its cause, and let the caller say it.
+
+Bad:
+
+```python
+def listed(runner, tree):
+    """The unit names runner lists in tree, else None when it cannot list them."""
+    done = subprocess.run([PYTHON, str(runner), "--list", "--root", str(tree)], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return done.stdout.split() if done.returncode == 0 else None
+```
+
+Good:
+
+```python
+def listed(runner, tree, whose):
+    """(the unit names runner, B's checkout, lists in tree, None), else (None, why it cannot, naming whose units they
+    are): PREDATES when its scripts/test.py refuses --list as argparse does."""
+    done = subprocess.run([PYTHON, str(runner / "scripts/test.py"), "--list", "--root", str(tree)], cwd=runner,
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env())
+    last = (done.stderr.strip().splitlines() or ["no output"])[-1]
+    if done.returncode == 2 and REFUSES_LIST.match(last):
+        return None, PREDATES
+    if done.returncode:
+        return None, f"the base's runner could not list {whose} units: {last}"
+    return done.stdout.split(), None
+```
+
+Check: make each call you added fail (a missing repo, a nonzero exit, a timeout), and see the caller report the failure and its cause, not an empty result or success.
