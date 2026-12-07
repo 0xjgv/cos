@@ -62,9 +62,9 @@ done
 # repo's own hooks, as it runs anyone's.
 [ -z "$dry" ] && [ "$recurse" != only ] || run
 hook=${0%/*}/../bin/prepush.py
-# git runs a hook defined in its config from 2.54 on (its release notes); an older git would push without cos's. git's
-# version, a builtin's output read from a pipe, runs no hook, alias or pager, so no variable of this subshell reaches
-# anything that reads it.
+# git runs a hook defined in its config from 2.54 on (its release notes); an older git would push without cos's. git
+# version, a builtin whose output this reads from a pipe, runs no hook, alias or pager, so no variable of this subshell
+# reaches anything that reads it.
 v=$("$bin" version 2>/dev/null) v=${v#git version }
 major=${v%%.*} minor=${v#*.} minor=${minor%%[!0-9]*} why=
 case $major/$minor in *[!0-9/]*|/*|*/) major=0 ;; esac

@@ -26,8 +26,8 @@ for a in "$@"; do
   esac
 done
 [ -n "$repo" ] || repo=${GH_REPO:-}
-# origin's url, a builtin's output read from a pipe, runs no hook, alias or pager, so no variable of this subshell
-# reaches anything that reads it.
+# git remote get-url, a builtin whose output this reads from a pipe, runs no hook, alias or pager, so no variable of
+# this subshell reaches anything that reads it.
 if [ -n "$repo" ]; then url=https://github.com/$repo
 else url=$(git remote get-url origin 2>/dev/null) || run; fi
 printf 'COS_GH_BIN=%s exec %s %s "$@"\n' "$(q "$bin")" "$(q "${0%/*}/../bin/cos-gh")" "$(q "$url")"
