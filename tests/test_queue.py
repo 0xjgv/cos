@@ -1,3 +1,4 @@
+import errno
 import fcntl
 import hashlib
 import http.client
@@ -459,7 +460,9 @@ class Queue(unittest.TestCase):
         (wt / "big.json").write_text(listed + " " * 2**20)
         self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "ev.json"})
         self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
-        for name in ("fifo.json", "link.json", "big.json"):
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "link.json"})  # as cos evidence reads it
+        self.assertEqual(self.media()["cos-x:ready:r"], [{"kind": "still", "path": str(caps.resolve() / "row.png")}])
+        for name in ("fifo.json", "big.json"):
             self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": name})
             self.assertEqual(self.media()["cos-x:ready:r"], [], name)
 
@@ -471,6 +474,8 @@ class Queue(unittest.TestCase):
         try:
             (caps / name).write_bytes(b"x")
         except OSError as exc:
+            if exc.errno not in (errno.EILSEQ, errno.EINVAL):
+                raise
             self.skipTest(f"this volume refuses a name that is no UTF-8 (APFS does): {exc}")
         (caps / "row.png").write_bytes(b"x")
         (wt / ".cos/evidence.json").write_text(json.dumps({"captures": [

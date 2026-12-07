@@ -40,8 +40,8 @@ An item whose task has a PR carries its last read's diff summary (+/- lines, fil
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
 checks failed), merged or closed.
 A ready item carries its media, [] for none (a cos watch PR's always): the captures its ledger task's lead's evidence
-file (the task's evidence field, else .cos/evidence.json, under its worktree; a regular file, not a symlink, of at
-most 1 MB) lists as {path, kind: still or clip, sha} at its head (7 or more characters of it), each, symlinks
+file (the task's evidence field, else .cos/evidence.json, under its worktree; a regular file, symlinks followed, of
+at most 1 MB) lists as {path, kind: still or clip, sha} at its head (7 or more characters of it), each, symlinks
 resolved, a regular file under <worktree>/.cos/captures/ of an image (still) or video (clip) type it knows, at most
 32 MB, its path UTF-8; the first 4 stills and the first clip, as {kind, path}, the path resolved. A capture missing
 or wrong is left out and holds nothing.
@@ -414,10 +414,10 @@ def held(fields, sha):
     return at_head(fields.get("held") or "", sha)
 
 
-def read_regular(p, limit):
-    """p's bytes, when p is a regular file of at most limit bytes as opened, its last part no symlink; else OSError.
-    The open never blocks, so a FIFO named p is refused, not waited on."""
-    fd = os.open(p, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+def read_regular(p, limit, follow=False):
+    """p's bytes, when p is a regular file of at most limit bytes as opened, its last part no symlink unless follow;
+    else OSError. The open never blocks, so a FIFO named p is refused, not waited on."""
+    fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
     try:
         st, data = os.fstat(fd), b""
         if S_ISREG(st.st_mode) and st.st_size <= limit:
@@ -433,7 +433,7 @@ def read_regular(p, limit):
 
 def media(fields, sha):
     """A ready item's media: [{kind, path}] of each capture its lead's evidence file (the task's evidence field, under
-    its worktree unless absolute, else .cos/evidence.json there; read_regular, at most EVIDENCE_MAX bytes) lists at
+    its worktree unless absolute, else .cos/evidence.json there; read_regular following symlinks, at most EVIDENCE_MAX bytes) lists at
     head sha (at_head), whose path, symlinks resolved, is UTF-8 and a regular file under <worktree>/.cos/captures/ of
     at most MEDIA_MAX bytes with an extension its kind takes (MEDIA): the first of each kind MEDIA allows, in listed
     order, each path resolved. No worktree, or an evidence file that cannot be read so, gives []; an entry that
@@ -443,7 +443,8 @@ def media(fields, sha):
         return got
     try:
         captures = Path(wt).resolve() / ".cos/captures"
-        listed = json.loads(read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"), EVIDENCE_MAX)) \
+        listed = json.loads(read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"), EVIDENCE_MAX,
+                                         follow=True)) \
             .get("captures") or []
     except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
         return got

@@ -26,7 +26,7 @@ a file over 32 MB,
 a path that is no UTF-8 (skipped on a volume that refuses such a name),
 or an entry of the wrong types or missing a field,
 its siblings kept;
-none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once), a symlink or over 1 MB;
+none at all for an evidence file that is no JSON, whose captures are no list, or that is a FIFO (answered at once) or over 1 MB, and the captures of one reached through a symlink, as `cos evidence` reads it;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
