@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""A lead's brief read as a spec, the one reader of its shape; cos start runs it before it changes anything.
+
+  spec.py <brief>
+
+A brief is markdown holding these four `## ` headings, spelled so, in any order, among any others:
+  ## Goal            text
+  ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines), each holding `proof:` and text
+  ## Open choices    `(none)` alone, or list items each holding `default:` and text, and `decides:` lead, chief
+                     or human
+  ## Scope           text
+A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
+first counts.
+
+Exit 0, printing nothing, for a brief in that shape. Else exit 1, printing to stderr one `<brief>: <problem>` line
+per problem, then TEMPLATE. Runs under the system python3 (3.9); stdlib only; imports no sibling.
+"""
+import re
+import sys
+
+TEMPLATE = """\
+A brief holds these four sections, spelled so, in any order among any others:
+## Goal
+<the outcome, in a line or more>
+## Done criteria
+- <criterion> proof: <the command, test or capture that shows it met>
+## Open choices
+- <choice> default: <what the lead builds on> decides: lead|chief|human
+(or `(none)` alone when there is no open choice)
+## Scope
+<the branch, base and worktree; what is the lead's and what is not>"""
+
+HEADING = re.compile(r"##? (.*\S)\s*$")
+FENCE = re.compile(r"\s*(```|~~~)")
+ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
+DECIDERS = ("lead", "chief", "human")
+
+
+def sections(text):
+    """{heading: [line]} for each `# ` or `## ` heading outside a fence, the first of a repeated heading kept."""
+    found, lines, fenced = {}, None, False
+    for line in text.splitlines():
+        if FENCE.match(line):
+            fenced = not fenced
+        heading = None if fenced else HEADING.match(line)
+        if heading:
+            lines = None
+            if line.startswith("## ") and heading.group(1) not in found:
+                lines = found[heading.group(1)] = []
+        elif lines is not None:
+            lines.append(line)
+    return found
+
+
+def items(lines):
+    """Each list item's text, its indented continuation lines joined to it with a space."""
+    out = []
+    for line in lines:
+        item = ITEM.match(line)
+        if item:
+            out.append(item.group(1))
+        elif out and line[:1] in (" ", "\t") and line.strip():
+            out[-1] += " " + line.strip()
+    return out
+
+
+def after(label, text, stop=None):
+    """The text after label in text, up to stop when stop follows it; None without label."""
+    m = re.search(rf"\b{label}:(.*)", text)
+    if not m:
+        return None
+    rest = m.group(1)
+    return re.split(rf"\b{stop}:", rest)[0] if stop else rest
+
+
+def said(text):
+    return text is not None and re.search(r"\w", text) is not None
+
+
+def problems(text):
+    """What keeps text from being a brief in the shape, one line each; [] for a brief in it."""
+    found = sections(text)
+    out = []
+    for name in ("Goal", "Done criteria", "Open choices", "Scope"):
+        if name not in found:
+            near = [h for h in found if h.split()[0].lower().startswith(name.split()[0].lower())]
+            out.append(f'no "## {name}" heading' + "".join(f' ("## {h}" is not it)' for h in near))
+    for name in ("Goal", "Scope"):
+        if name in found and not any(line.strip() for line in found[name]):
+            out.append(f'"## {name}" is empty')
+    if "Done criteria" in found:
+        done = items(found["Done criteria"])
+        if not done:
+            out.append('"## Done criteria" lists no item ("- " or "<n>. ")')
+        for n, item in enumerate(done, 1):
+            if not said(after("proof", item)):
+                out.append(f'done criterion {n} has no "proof:" text: {item[:60]}')
+    if "Open choices" in found:
+        body = [line.strip() for line in found["Open choices"] if line.strip()]
+        choices = items(found["Open choices"])
+        if body != ["(none)"]:
+            if not choices:
+                out.append('"## Open choices" lists no choice: write (none) alone, or items with "default:" and "decides:"')
+            for n, choice in enumerate(choices, 1):
+                if not said(after("default", choice, "decides")):
+                    out.append(f'open choice {n} has no "default:" text: {choice[:60]}')
+                decides = re.search(r"\bdecides:\s*(\w*)", choice)
+                if not decides or decides.group(1) not in DECIDERS:
+                    out.append(f'open choice {n} has no "decides:" lead, chief or human: {choice[:60]}')
+    return out
+
+
+def main(argv):
+    if len(argv) != 2:
+        print("usage: spec.py <brief>", file=sys.stderr)
+        return 2
+    with open(argv[1], encoding="utf-8", errors="replace") as f:
+        found = problems(f.read())
+    for problem in found:
+        print(f"{argv[1]}: {problem}", file=sys.stderr)
+    if found:
+        print(TEMPLATE, file=sys.stderr)
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

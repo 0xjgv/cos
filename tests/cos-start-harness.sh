@@ -6,7 +6,7 @@ chief_tab
 accounts
 
 # --harness overrides the lead's harness for one launch, with --why.
-printf 'Try it.\n' >"$tmp/brief t.md"
+spec 'Try it.' >"$tmp/brief t.md"
 t_args=(t --repo "$repo" --branch feat-t --title "Lead t" --brief "$tmp/brief t.md" --done D)
 refuses "bad harness" "cos-start: unknown harness 'gpt'. Use one of: claude, codex" "${t_args[@]}" --harness gpt:x --why trial
 refuses "harness, no model" "cos-start: invalid harness spec 'claude': expected harness:model[:effort]" "${t_args[@]}" --harness claude --why trial
@@ -14,7 +14,7 @@ refuses "harness, no why" 'cos-start: --harness needs --why "<reason>": the pick
 for bad in "" "  " $'one\ntwo'; do
   refuses "--why '$bad'" "cos-start: --why takes the reason for the pick on one line: '$bad'" "${t_args[@]}" --harness claude:sonnet --why "$bad"
 done
-printf 'Try fable.\n' >"$tmp/brief u.md"
+spec 'Try fable.' >"$tmp/brief u.md"
 over="cos-start: claude-fable-5-2 at effort max is over the limits in $HOME/.config/cos/limits.json: claude-fable-*:high; only the human allows more, for one task: ledger ask <task> \"limit_override=claude-fable-*:max claude-fable-5-2 at max: <why>\" --to human"
 refuses "harness over the limits" "$over" u --repo "$repo" --branch feat-u --title "Lead u" --brief "$tmp/brief u.md" --done D \
   --harness claude:fable:max --why "a hard design"
@@ -25,7 +25,7 @@ grep -qF -- "--model claude-fable-5-2 --effort high --permission-mode" "$tmp/log
 grep -qF -- " harness=claude:fable:high model=claude-fable-5-2 effort=high why=a hard design owner=" "$tmp/log" ||
   fail "harness override: field $(cat "$tmp/log")"
 # Only a human's approval of an ask to the human naming the override and its effort allows it, for that task.
-printf 'Try fable at xhigh.\n' >"$tmp/brief fx.md"
+spec 'Try fable at xhigh.' >"$tmp/brief fx.md"
 jq -n '{id: "fx", state: "todo", fields: {limit_override: "claude-fable-*:xhigh"}, history: [{kind: "ask", seq: 5, at: "T",
   to: "human", text: "limit_override=claude-fable-*:xhigh claude-fable-5-2 at xhigh: the design is subtle"}]}' >"$tmp/tasks/fx.json"
 refuses "an override no human approved" \
@@ -42,7 +42,7 @@ codex_plugin
 printf '{"installed":[{"pluginId":"pstack@pstack-claude","version":"0.9","enabled":true}]}\n' >"$tmp/codex-plugins.json"
 git -C "$repo" worktree add -q -b feat-v "$repo/.worktrees/feat-v"
 printf '%s\n' "$repo/.worktrees/feat-v" >"$tmp/plugin-cwd"
-printf 'Try codex.\n' >"$tmp/brief v.md"
+spec 'Try codex.' >"$tmp/brief v.md"
 rm -f "$tmp/log"
 start v --harness codex:gpt-6.1-sol --why "a codex trial" >/dev/null || fail "codex harness: exited $?"
 grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --append" "$tmp/log" || fail "codex harness: $(cat "$tmp/log")"
@@ -75,7 +75,7 @@ got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}
 [[ $got == "$(jq -r .path <<<"$hooks")" ]] || fail "codex hook: PATH '$got', want the lead's: $hooks"
 touch "$tmp/no-config"
 printf '%s\n' "$repo" >"$tmp/plugin-cwd"
-printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
+spec 'Try codex hooks.' >"$tmp/brief vh.md"
 refuses "codex lead, no --config" "cos-start: a Codex lead needs rex-agents launch --config for cos's hooks: update rex-agents" \
   vh --repo "$repo" --branch feat-vh --title "Lead vh" --brief "$tmp/brief vh.md" --done "PR green" --harness codex:gpt-6.1-sol --why trial
 rm "$tmp/no-config"
@@ -89,14 +89,14 @@ case "\$*:\$last" in *"s#PLUGIN#"*:*/on-claude.md) echo "sed: on-claude.md: unre
 exec $(command -v sed) "\$@"
 SH
 chmod +x "$tmp/badsed/sed"
-printf 'Bad sed.\n' >"$tmp/brief bs.md"
+spec 'Bad sed.' >"$tmp/brief bs.md"
 touch "$tmp/old-rex"
 err=$(PATH="$tmp/badsed:$PATH" start bs 2>&1 >/dev/null) && fail "profile terms, a failed sed: exited 0"
 rm "$tmp/old-rex"
 grep -qxF "cos-start: profile-terms failed: sed: on-claude.md: unreadable" <<<"$err" || fail "profile terms, a failed sed: stderr $err"
 # The lead on a Codex harness takes its Codex overlay, whose inline files require the developer-instruction channel,
 # even with a legacy brief.
-printf 'Try Sol.\n' >"$tmp/brief sol.md"
+spec 'Try Sol.' >"$tmp/brief sol.md"
 sed 's/CHIEF/old\/chief/g' "$root/agents/lead.md" >>"$tmp/brief sol.md"
 cp "$tmp/brief sol.md" "$tmp/legacy-sol.md"
 sol=(--harness codex:gpt-6.2-sol:high --why sol)
@@ -135,7 +135,7 @@ cmp -s "$tmp/brief sol.md" "$tmp/legacy-sol.md" || fail "Sol: changed the legacy
 git -C "$repo" worktree add -q -b feat-tx "$repo/.worktrees/feat-tx"
 printf '%s\n' "$repo/.worktrees/feat-tx" >"$tmp/plugin-cwd"
 for t in tx tc; do
-  printf 'Check the terms.\n' >"$tmp/brief $t.md"
+  spec 'Check the terms.' >"$tmp/brief $t.md"
   jq -n --arg t "$t" '{id: $t, state: "todo", fields: {}, history: []}' >"$tmp/tasks/$t.json"
 done
 start tx "${sol[@]}" >/dev/null || fail "terms on Codex: exited $?"
@@ -148,14 +148,14 @@ start tc >/dev/null || fail "terms on Claude Code: exited $?"
   fail "terms on Claude Code: fields $(jq -c .fields "$tmp/tasks/tc.json")"
 grep -qF -- "--env COS_TERMS=$(digest "$tmp/brief tc.terms.md") " "$tmp/log" || fail "terms on Claude Code: launched without its digest"
 same_terms tc "$tmp/brief tc.terms.md" || fail "terms on Claude Code: cos terms renders other terms: $(hook tc 0123456789abcdef)"
-printf 'State root.\n' >"$tmp/brief ts.md"
+spec 'State root.' >"$tmp/brief ts.md"
 COS_STATE="$tmp/state root" start ts >/dev/null || fail "state root: exited $?"
 grep -qF -- "--env COS_STATE=$tmp/state root " "$tmp/log" || fail "state root: the lead lost the caller's COS_STATE: $(cat "$tmp/log")"
 grep -qF -- "Edit(/$tmp/state root/memory/**)" "$tmp/log" ||
   fail "state root: deny rule not under it: $(cat "$tmp/log")"
 
 touch "$tmp/old-rex" "$tmp/launch-down"
-printf 'Old rex.\n' >"$tmp/brief d.md"
+spec 'Old rex.' >"$tmp/brief d.md"
 rm -f "$tmp/log"
 err=$(start d --code-mode 2>&1 >/dev/null) && fail "old rex launch down: exited 0"
 grep -qxF "cos-start: rex-agents launch lacks --append-system-prompt-file: the terms go at the end of the brief" <<<"$err" ||

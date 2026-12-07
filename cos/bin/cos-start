@@ -70,6 +70,7 @@ fi
 [[ -n ${LEDGER_DIR-} ]] || die "LEDGER_DIR is not set"
 if (( ! recover )); then
   [[ -f $brief ]] || die "no brief file: $brief"
+  python3 "$pkg/bin/spec.py" "$brief" || exit 1
   brief=$(cd "$(dirname "$brief")" && pwd -P)/$(basename "$brief")
   git -C "$repo" rev-parse --git-dir >/dev/null 2>&1 || die "not a git repo: $repo"
   repo=$(cd "$repo" && pwd -P)
