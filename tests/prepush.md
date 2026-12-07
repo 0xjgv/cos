@@ -1,4 +1,4 @@
-`tests/prepush.sh`: a lead's `git push` (`cos/shims/git`, which gives it `cos/bin/prepush.py` as git's config-defined pre-push hook `cos`) on a real repo with a bare remote,
+`tests/prepush.sh`: a lead's `git push` (`cos/shims/git`, which gives it `cos/bin/prepush.py` as git's config-defined pre-push hook `cos-push-hold`) on a real repo with a bare remote,
 this tree's `ledger` in a scratch `LEDGER_DIR`,
 a scratch `COS_STATE` and `PATH=<tree>/cos/shims:<stubs>:$PATH` as `cos start` gives a lead.
 It clears git's repository environment first, so a caller's `GIT_DIR` reaches none of its git commands.
@@ -8,12 +8,12 @@ A dry run of it (`--dry-run`, `-nv`) passes, leaves the remote unchanged and run
 A task whose worktree path has a newline, gone, is refused in one line, the newline escaped.
 `--no-verify` and its prefix `--no-veri` are refused by the shim, a later `--verify` or `--no-no-v` undoes them (cos's hook refuses the head), and a push option that starts `--no-veri` (`-o --no-verification-note`) on a ready head pushes.
 No config of the caller's turns cos's hook off or replaces it: `-c core.hooksPath=<dir>` or `/dev/null`,
-`-c hook.cos.enabled=false`,
-`-c hook.cos.command=true`,
-`-c hook.cos.event=`,
-`--config-env=hook.cos.enabled=<var>`,
+`-c hook.cos-push-hold.enabled=false`,
+`-c hook.cos-push-hold.command=true`,
+`-c hook.cos-push-hold.event=`,
+`--config-env=hook.cos-push-hold.enabled=<var>`,
 a `-c include.path=` file,
-`GIT_CONFIG_COUNT` and the repo's own `hook.cos.*` each still meet the refusal.
+`GIT_CONFIG_COUNT` and the repo's own `hook.cos-push-hold.*` each still meet the refusal.
 A verified head with no brief check is refused for the brief check alone, and names only the brief check to run.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
 A ready branch whose name has a no-break space, a ready commit named with ASCII spaces (`HEAD@{0 seconds ago}:<ref>`) or with a newline in its name, and an annotated tag of a ready commit push.

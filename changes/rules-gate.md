@@ -3,7 +3,7 @@ Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <probl
 A task with no brief is held to no brief check, as before.
 A lead's head now meets that readiness before it leaves the machine.
 In a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`),
-its git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/bin/prepush.py`) defined in git's config (`hook.cos.command`, git 2.54 or later),
+its git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/bin/prepush.py`) defined in git's config (`hook.cos-push-hold.command`, git 2.54 or later),
 which refuses each commit git sends that lacks a passing `cos verify` record of the task's check or,
 on a task with a brief,
 a brief check at that SHA that reads clean,

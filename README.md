@@ -1542,7 +1542,7 @@ A pull request with no checks counts as green after the grace, as before.
 **Push hold.** A lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
 `cos start` puts `cos/shims` first on a lead's `PATH`,
 and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with cos's pre-push hook defined in git's config,
-`-c hook.cos.command='<cos>/bin/prepush.py' -c hook.cos.event=pre-push -c hook.cos.enabled=true` right before `push`,
+`-c hook.cos-push-hold.command='<cos>/bin/prepush.py' -c hook.cos-push-hold.event=pre-push -c hook.cos-push-hold.enabled=true` right before `push`,
 after every option of the caller's,
 so no `-c` of theirs (a `-c include.path=` among them),
 `GIT_CONFIG_COUNT` or config file turns it off or replaces it,
@@ -1570,7 +1570,7 @@ A source git cannot resolve (`src refspec ... does not match any`) fails in git 
 Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias and `git send-pack` push unchecked, and so does a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts;
 `gh pr create` with `--head`, or on a branch already on the remote, pushes nothing and opens the PR at a tip that only a held push, or one of those, put there;
 git's pre-push event turned off by config (`hook.pre-push.enabled=false`, which git 2.56.1 honours and 2.54.0 does not) lets a push through unchecked;
-the repo's own pre-push hooks run for a push cos refuses, as git runs every hook before it fails the push, and a hook the repo's config names `cos` (`hook.cos.*`) is cos's for a lead's push;
+the repo's own pre-push hooks run for a push cos refuses, as git runs every hook before it fails the push, and a hook the repo's config names `cos` (`hook.cos-push-hold.*`) is cos's for a lead's push;
 a task whose every applicable receipt sits at the zero SHA (a passing `cos verify` record and, with a brief, a clean brief check), which neither `cos verify` nor the brief check writes, is not held at all, so its deletes and pushes go through;
 and in a lead's session a script that points `LEDGER_DIR` at a scratch ledger with no task and pushes, even from a scratch repository, is refused unless it also unsets `LEDGER_AS` or `COS_ROLE`, since that ledger reads as lost before the repository is compared.
 `cos queue` still holds a ready PR to the same check, for a push the hold did not see.

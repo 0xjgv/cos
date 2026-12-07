@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""cos's pre-push hook for a lead's git push, which cos/shims/git runs as git's config-defined hook `cos`
-(hook.cos.command): the push leaves only when each commit it sends is ready, as cos queue asks of a ready PR
+"""cos's pre-push hook for a lead's git push, which cos/shims/git runs as git's config-defined hook `cos-push-hold`
+(hook.cos-push-hold.command): the push leaves only when each commit it sends is ready, as cos queue asks of a ready PR
 (review_queue.readiness). git runs the repo's own pre-push hooks after it, whatever it decides, and fails the push when
 any of them fails.
 

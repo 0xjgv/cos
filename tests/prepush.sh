@@ -144,20 +144,20 @@ not_off() {  # not_off <git options...>: a push with those options before push s
 }
 not_off -c "core.hooksPath=$tmp/x"
 not_off -c core.hooksPath=/dev/null
-not_off -c hook.cos.enabled=false
-not_off -c hook.cos.command=true
-not_off -c hook.cos.event=
-OFF=false not_off --config-env=hook.cos.enabled=OFF
-printf '[hook "cos"]\n\tenabled = false\n' >"$tmp/inc.cfg"
+not_off -c hook.cos-push-hold.enabled=false
+not_off -c hook.cos-push-hold.command=true
+not_off -c hook.cos-push-hold.event=
+OFF=false not_off --config-env=hook.cos-push-hold.enabled=OFF
+printf '[hook "cos-push-hold"]\n\tenabled = false\n' >"$tmp/inc.cfg"
 not_off -c "include.path=$tmp/inc.cfg"
-GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.cos.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.cos.event \
+GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.cos-push-hold.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.cos-push-hold.event \
   GIT_CONFIG_VALUE_1= push push origin feat
 refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
-git -C "$wt" config hook.cos.enabled false
-git -C "$wt" config hook.cos.command true
+git -C "$wt" config hook.cos-push-hold.enabled false
+git -C "$wt" config hook.cos-push-hold.command true
 push push origin feat
 refused "the repo's config" "$(unready refs/heads/feat "$one")"
-git -C "$wt" config --remove-section hook.cos
+git -C "$wt" config --remove-section hook.cos-push-hold
 [[ -z $(remote feat) ]] || fail "a refused push reached the remote: $out"
 
 verified "$one"
