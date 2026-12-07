@@ -53,7 +53,11 @@ though a transcript of its conversation exists: a new chief starts,
 recording no harness and no previous,
 and a `--resume` of its conversation then resumes;
 an exited chief with no conversation recorded names `claude --resume` to list it;
-a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
+a last chief whose `chief.json` names another account than the caller's (work to the default account, the default to work) is not resumed: a new chief starts on the caller's `CLAUDE_CONFIG_DIR`,
+untouched in claude's environment (the stub writes it to `env.json`) and in the new record,
+with one line naming the old chief's account and its reopen line (`env -u CLAUDE_CONFIG_DIR` for the default account),
+and its asker opens there too;
+on the caller's own account it is resumed, saying so;
 a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
 with `--fresh` after the chief's flags, as `cos restart-me --fresh` types it, it is the last argument too, and the record names the new `--session-id` conversation, the old one as `previous`, and the flags without `--fresh`;
@@ -79,10 +83,16 @@ running `env CLAUDE_CONFIG_DIR=<the chief's> COS_STATE=<the chief's state root> 
 with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not the asker's;
-no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time);
-a chief on one account opens a dead asker on the `config` its `asker.json` records, `env -u CLAUDE_CONFIG_DIR` for `null`;
+no asker opens while the ledger's `asker.json` names a live process (a detached `sleep` with its start time, which is still running after) on the chief's account (its path with a trailing slash too, `~/.claude` for a default-account chief), with no `config` recorded or one that is no path;
+a dead asker opens on the chief's account whatever `asker.json` records (work to personal, `null` to personal, work to the default account, none recorded to personal);
+a live one on another account (a detached `sleep` recorded with its start time) stays while its `asks` state shows an answer being recorded,
+printing the line that moves it,
+then is killed,
+its recorded pane closed,
+and a new one opens on the chief's right on the chief's account,
+with one line naming both accounts;
 outside Rex, or with `--help` first, none opens;
-a Rex that cannot open it costs a warning naming `LEDGER_DIR=<ledger> cos asker`, and the chief starts.
+a Rex that cannot open it costs a warning naming `cd <the chief's directory> && env CLAUDE_CONFIG_DIR=<the chief's> COS_STATE=<its state root> LEDGER_DIR=<ledger> cos asker`, and the chief starts.
 `--harness`, with any value or none, and `--no-side`, anywhere before `--` (after `--fresh` too), each exit 2 with one line, making no ledger and opening no pane, while either after `--` reaches claude.
 A `chief.json` a Codex or agy chief wrote gets no claude reopen line, live or exited; while it runs, its Reason address is looked up as that harness's; `--resume` of its conversation exits 2 with one line and the record as it was, live or exited.
 With no `LEDGER_DIR` and `COS_STATE` set, in a repo whose `cos-<repo dir>` a Codex or agy chief recorded first, the chief takes `cos-<repo dir>.claude`, saying so, and leaves that record as it was;

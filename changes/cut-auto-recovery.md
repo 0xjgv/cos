@@ -10,9 +10,9 @@ Automatic revive is gone: `cos serve` no longer runs `cos revive --auto` each mi
 No sweep reopens dead sessions on a timer any more; a PR wake still resumes the gone lead it is for, as before.
 Any other dead lead now stays down until someone runs `LEDGER_DIR=<ledger> cos revive`.
 For a lead killed before it wrote a transcript, run `LEDGER_DIR=<ledger> cos revive --dry-run`, run the `husk: rex --autostart=false block close ...` line it prints for that lead's restored pane, then `LEDGER_DIR=<ledger> cos start --recover <task>` from the chief that owns the task.
-A dead chief stays down until someone runs `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane (plain `cos chief` in the repo for its default ledger), which resumes its last conversation and opens the asker beside it.
-A dead asker beside a live chief stays down until someone runs `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`,
-with `env -u CLAUDE_CONFIG_DIR` when `asker.json`'s `config` is null,
+A dead chief stays down until someone runs `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane (plain `cos chief` in the repo for its default ledger), which resumes its last conversation when run on the account that chief ran on and opens the asker beside it.
+A dead asker beside a live chief stays down until someone runs `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`,
+with `env -u CLAUDE_CONFIG_DIR` when `chief.json`'s `config` is null,
 in a Rex pane beside the chief.
 A `machine.json` that still holds `auto_revive` or `auto_chief_revive` reads as before, and the next `cos machine --write` drops them.
 `cos serve` removes the `.sweeps/revive` stamp at start, so `cos doctor` does not report it as a late loop.

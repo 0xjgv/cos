@@ -216,15 +216,27 @@ Each of its model calls carries only what its loop uses: its own prompt in place
 It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so none of their plugins (`--setting-sources ""`), no auto-memory, and not the built-in easel plugin's chart tool.
 Its `--settings` hold cos's hooks, skip the bypass-permissions prompt, keep the phone's push notifications on and the advisor tool off.
 They also set `disableAgentView`, so ← at its prompt and `/background` cannot move it to the background: Claude Code 2.1.337 would fork it into a background copy under a new conversation, which is not the process `asker.json` records, so the hook would refuse its every dialog.
-It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the account `asker.json` records, else the chief's, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
-`<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane, directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
+It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the chief's account (`CLAUDE_CONFIG_DIR` unset for the default account), with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
+`<ledger>/asker.json` records its process (pid and start time),
+conversation,
+Rex pane,
+directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs,
+saying where it runs,
+and `cos chief` then opens no pane when that asker runs on the chief's account or on one `asker.json` does not record.
+When it runs on another account, `cos chief` stops it (SIGTERM to its recorded processes, SIGKILL to any still running 10 seconds later, each only while `ps` shows it with its recorded start time, then closes its recorded Rex pane), opens a new one on the chief's account and says so in one line;
+while its hook may be recording an answer (a merge's record, or a question state it cannot read) it stays where it is,
+and `cos chief` prints the line that moves it once that is done,
+and an asker that outlives SIGKILL,
+or a new one started meanwhile that still runs or that `ps` cannot read,
+costs the same warning as a pane Rex cannot open;
+a question the stopped asker was showing is asked again, since what an asker has asked is kept per conversation.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
-When `claude` fails to start, `cos asker` puts back the record it replaced, so a reopen keeps the account recorded there.
-A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
+When `claude` fails to start, `cos asker` puts back the record it replaced.
+A Rex that cannot open the pane costs the chief a warning naming the line that starts it on the chief's account, never the chief.
 Once its process is gone, a pane you closed included, nothing reopens the asker while the chief runs: `cos chief` opens it only when it starts a chief.
-Start it by hand as `cos chief` would, in a Rex pane beside the chief: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `asker.json`'s `config` is null (the default account).
-Run any other way, `cos asker` records the caller's directory and `CLAUDE_CONFIG_DIR` in `asker.json` as its account, which every later `cos chief` reuses, and reads the queue under the caller's state root.
-Stale sessions does not move the asker: it stays on its Claude Code version and account until it exits, and `cos chief` opens the next one on the account `asker.json` records (`CLAUDE_CONFIG_DIR` unset for the default account), the chief's for an asker from before it recorded one.
+Start it by hand as `cos chief` would, in a Rex pane beside the chief: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `chief.json`'s `config` is null (the default account).
+Run any other way, `cos asker` records the caller's directory and `CLAUDE_CONFIG_DIR` in `asker.json` and reads the queue under the caller's state root; the next `cos chief` on another account moves it to its own.
+Stale sessions does not move the asker: it stays on its Claude Code version and account until it exits or the next `cos chief` starts on another account.
 Esc on a dialog in the asker's pane interrupts its turn, and with it the loop (measured on 2.1.335): the asker idles until you type anything in its pane, which starts the loop again.
 
 Its prompt (`cos/agents/asker.md`) is a loop.
@@ -1041,8 +1053,10 @@ A lead killed before it wrote a transcript is a lost conversation too, since `re
 When Rex restored its pane after a restart, that pane is a husk, a bare shell with no agent status records still labelled with the lead, and `cos start --recover` refuses a lead rex-agents still lists.
 So first run `LEDGER_DIR=<ledger> cos revive --dry-run`: for each lead whose own pane is a husk it prints `<ledger>/<task>: husk: rex --autostart=false block close -s <session> <block>`.
 Run that line, then `LEDGER_DIR=<ledger> cos start --recover <task>` from the chief that owns the task.
-A chief: `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane, which resumes the last chief's conversation on the account `chief.json` records and opens the asker beside it; plain `cos chief` in the repo does the same for the repo's default ledger.
-An asker: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `asker.json`'s `config` is null (the default account), in a Rex pane beside its chief (see The asker).
+A chief: `LEDGER_DIR=<the dead chief's ledger> cos chief` in a Rex pane, on the account the last chief ran on (`env -u CLAUDE_CONFIG_DIR` for the default account), which resumes its conversation and opens the asker beside it;
+on another account it starts a new chief there and prints the line that resumes the old one;
+plain `cos chief` in the repo does the same for the repo's default ledger.
+An asker: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `chief.json`'s `config` is null (the default account), in a Rex pane beside its chief (see The asker).
 `cos start` sets a new task `active` once its launch succeeded, so `cos revive` brings back a lead killed before its own first `ledger set` too.
 Every resume path,
 `deliver`,

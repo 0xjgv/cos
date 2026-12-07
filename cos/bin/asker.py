@@ -22,6 +22,7 @@ Runs under the system python3 (3.9); stdlib only.
 import fcntl
 import json
 import os
+import signal
 import sys
 import time
 import uuid
@@ -38,6 +39,7 @@ PREFIX = "cos-asker:"
 RATIO = "33"  # of the chief's pane: the asker takes a third of it, on its right
 TICK_S = 2
 READ_S = 60  # a PR turned ready waits at most this long for its question
+STOP_S = 10  # an asker moved to another account gets this long to exit on SIGTERM, then SIGKILL
 PROMPT = Path(__file__).resolve().parent.parent / "agents" / "asker.md"
 # cos claim-hook on AskUserQuestion clears and records the human's answers (a merge's gh calls take minutes, and a
 # hook killed between a merge and its record loses the record), and on Bash refuses a merge, as in every cos session.
@@ -75,17 +77,10 @@ def recorded(ledger):
     return rec if ok else None
 
 
-def account(ledger, default):
-    """The Claude Code config the asker opens on: the one asker.json records (None: the default account), else, for
-    a ledger with none recorded, default."""
-    rec = recorded(ledger) or {}
-    return rec["config"] if "config" in rec else default
-
-
-def live(ledger):
-    """The recorded asker's processes that still run, or None when ps cannot be read: a pid counts only with the start
-    time it had when recorded, so a reused pid does not."""
-    now = [(p, lstart(p["pid"], timeout=10)) for p in (recorded(ledger) or {}).get("procs", [])]
+def live(rec):
+    """The processes of rec (recorded's) that still run, or None when ps cannot be read: a pid counts only with the
+    start time it had when recorded, so a reused pid does not."""
+    now = [(p, lstart(p["pid"], timeout=10)) for p in (rec or {}).get("procs", [])]
     if any(n is None for _, n in now):
         return None
     return [p for p, n in now if n and n == p["start"]]
@@ -99,14 +94,86 @@ def command(ledger, config):
     return ["env", *env, f"COS_STATE={profiles.state_root()}", f"LEDGER_DIR={ledger}", "cos", "asker"]
 
 
+def account(config):
+    """config as one account: None for the default (unset, or ~/.claude, as the chief records it), else its real
+    path; a config that is no string, from a damaged record, is no account (False)."""
+    if config is not None and not isinstance(config, str):
+        return False
+    real = os.path.realpath(config) if config else None
+    return None if real == os.path.realpath(Path.home() / ".claude") else real
+
+
+def recording(ledger, rec):
+    """Whether the recorded asker's hook may be recording an answer now (claim.asks' answering): a merge's record,
+    which a stop would lose. A state that exists but cannot be read counts as recording."""
+    try:
+        state = json.loads(claim.asks_path(ledger, f"claude-code:{rec.get('conv')}").read_text())
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError):
+        return True
+    return not isinstance(state, dict) or bool(state.get("answering"))
+
+
+def stop(ledger, rec, procs, keep):
+    """Ends the asker rec records: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, each signal
+    only to a pid ps shows with its recorded start time, then closes its recorded Rex pane, unless it is keep, the
+    chief's, unless asker.json names another asker by then. Raises leadpane.Error when one still runs, ps cannot say,
+    or that other asker runs or cannot be read."""
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        for p in procs:
+            now = lstart(p["pid"], timeout=10)
+            if now is None:
+                raise leadpane.Error(f"cannot read whether pid {p['pid']} of the asker on another account runs (ps "
+                                     f"failed): its stop halted at {signal.Signals(sig).name}")
+            if now == p["start"]:
+                try:
+                    os.kill(p["pid"], sig)
+                except ProcessLookupError:
+                    pass
+        deadline = time.monotonic() + STOP_S
+        while procs and time.monotonic() < deadline:
+            time.sleep(0.2)
+            procs = [p for p in procs if lstart(p["pid"], timeout=10) in (None, p["start"])]
+        if not procs:
+            break
+    else:
+        raise leadpane.Error(f"the asker on another account still runs (pid {', '.join(str(p['pid']) for p in procs)})")
+    now = recorded(ledger)
+    if now is None or now["procs"] != rec["procs"]:
+        # Another `cos asker` wrote the record meanwhile: its pane is its own, and its process, while it runs, holds
+        # the ledger.
+        if now is not None and live(now) == []:
+            return
+        raise leadpane.Error("another asker started while cos stopped the one on another account, or cos cannot read "
+                             "whether it runs; it is left as it is")
+    pane = rec.get("pane")
+    if pane and pane != keep:
+        try:
+            leadpane.rex("block", "close", "-s", pane, pane, parse=False)
+        except leadpane.Error:
+            pass
+
+
 def open_pane(ledger, block, cwd, config):
-    """(the asker's block, opened | reused | replaced) on the right of block, the chief's pane, a third of it, running
-    command() in cwd, where Claude Code already trusts the folder (leadpane.beside); (None, "running") while the
-    recorded asker runs. Raises leadpane.Error when Rex cannot do it."""
-    if live(ledger):
+    """(the asker's block, opened | reused | replaced | moved) on the right of block, the chief's pane, a third of it,
+    running command() on config, the chief's Claude Code config (None: the default account), in cwd, where Claude
+    Code already trusts the folder (leadpane.beside). A recorded asker that runs on another account is stopped first
+    (moved); (None, "running") while it runs on config's, or on an account asker.json does not record; (None,
+    "recording") while one on another account records an answer. Raises leadpane.Error when Rex cannot do it, or the
+    asker it stops still runs."""
+    rec = recorded(ledger) or {}
+    procs = live(rec)
+    moved = bool(procs) and account(rec.get("config", False)) not in (False, account(config))
+    if procs and not moved:
         return None, "running"
-    return leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
-                           "--cwd", cwd)
+    if moved:
+        if recording(ledger, rec):
+            return None, "recording"
+        stop(ledger, rec, procs, block)
+    got, how = leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
+                               "--cwd", cwd)
+    return got, "moved" if moved and how != "reused" else how
 
 
 def launch(ledger):
@@ -116,11 +183,11 @@ def launch(ledger):
     # Held from the check to the exec, which closes it: a second `cos asker` reads this one's record.
     lock = open(ledger / "asker.json.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
-    procs = live(ledger)
+    rec = recorded(ledger)
+    procs = live(rec)
     if procs is None:
         return refuse(f"cannot read whether {ledger.name}'s asker runs (ps failed): run it again once `ps` works")
     if procs:
-        rec = recorded(ledger)
         return refuse(f"{ledger.name} already has a live asker: pid {', '.join(str(p['pid']) for p in procs)}, "
                       f"conversation {rec.get('conv') or '(unknown)'}, "
                       + (f"Rex pane {rec['pane']}" if rec.get("pane") else f"outside Rex, in {rec.get('cwd') or '?'}"))
@@ -143,7 +210,7 @@ def launch(ledger):
     try:
         os.execvpe(command[0], command, env)
     except OSError as exc:
-        # The launch failed: the record goes back to the asker it named, and the account a reopen starts it on.
+        # The launch failed: the record goes back to the asker it named.
         record.write_bytes(before) if before else record.unlink(missing_ok=True)
         return refuse(str(exc))
 

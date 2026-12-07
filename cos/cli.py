@@ -282,9 +282,10 @@ HELP = (
             "printing its conversation (as Claude Code's own session record has it, after any /clear), Reason "
             "address, Rex session and pane and the resume lines; a chief that exited does not block (it prints "
             "`cos chief --resume <id>` to reopen it), nor does `--resume` of the recorded chief",
-            "with no conversation named, the ledger's last chief is resumed once it has exited, cleanly or not, on "
-            "the Claude account it ran on, saying so when that is not the caller's; `--fresh` starts a new "
-            "conversation instead; a chief.json from a Codex or agy chief is never resumed",
+            "with no conversation named, the ledger's last chief is resumed once it has exited, cleanly or not, "
+            "when the caller runs on the Claude account it ran on; on another account a new chief starts on the "
+            "caller's, printing the line that resumes the old one on its own; `--fresh` starts a new conversation "
+            "instead; a chief.json from a Codex or agy chief is never resumed",
             "the chief's SessionStart hook keeps chief.json's conversation current after a /clear or /resume; a "
             "session the chief starts from its shell (`claude -p`, `claude --resume`) leaves it as it was",
             "when a Codex or agy chief recorded cos-<repo dir> first, the chief takes cos-<repo dir>.claude "
@@ -293,8 +294,10 @@ HELP = (
             "before `--` are refused, and so is `--resume` of a Codex or agy chief's conversation",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
-            "in Rex it opens `cos asker` on the chief's right, a third of its tab, unless the ledger's asker runs; a "
-            "pane Rex cannot open costs a warning, never the chief",
+            "in Rex it opens `cos asker` on the chief's right, a third of its tab, on the chief's account, unless "
+            "the ledger's asker runs there; one running on another account is stopped and opened again on the "
+            "chief's, unless its hook may be recording an answer, when it stays and cos chief prints the line that "
+            "moves it; a pane Rex cannot open costs a warning naming the line that starts it, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
@@ -710,10 +713,10 @@ HELP = (
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
          ("asker [--wait]",), (
             "opened by `cos chief` in Rex on the chief's right, a third of its tab, when it starts a chief; once it "
-            "exits, nothing reopens it: run `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<asker.json's config> "
+            "exits, nothing reopens it: run `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<chief.json's config> "
             "COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker` (`env -u CLAUDE_CONFIG_DIR` for a "
-            "null config) in a Rex pane beside the chief, since `cos asker` records the caller's directory and "
-            "CLAUDE_CONFIG_DIR as its account for every later `cos chief`: a Claude Code session "
+            "null config) in a Rex pane beside the chief, so it runs on the chief's account; `cos chief` moves a "
+            "live asker on another account to its own: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
             "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone; `disableAgentView` "
