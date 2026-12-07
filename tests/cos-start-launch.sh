@@ -23,7 +23,7 @@ wt="$repo/.worktrees/feat-a"
 [[ $(tail -n 1 <<<"$out") == "cos-start: started a in $wt" ]] || fail "rerun: got '$out'"
 [[ $(cat "$tmp/log") == "wt-impl feat-a in $repo
 ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/brief a.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home mode=
-rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
+rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
 ledger set a state=active" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
 # The start makes the task active once the launch succeeded, so cos revive resumes a lead that dies before its own
@@ -76,7 +76,7 @@ grep -qF -- "--append-system-prompt-file $(printf '%q' "$tmp/brief b.terms.md") 
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name b "* ]] ||
   fail "second parent: not a tab of cos-chief-leads: $(tail -n 1 "$tmp/argv")"
 grep -qv -e '^ls ' <(sed 's/^rex //' "$tmp/rex-log") && fail "second parent: changed Rex: $(cat "$tmp/rex-log")"
-grep -qF -- "--env COS_PROFILE=lead --env CLAUDE_CONFIG_DIR=$tmp/work config --settings $psettings --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --env CLAUDE_CONFIG_DIR=$tmp/work config --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: $(cat "$tmp/log")"
 grep -qF -- "worktree=$repo/.worktrees/feat-b account=$tmp/work config brief=" "$tmp/log" ||
   fail "COS_LEAD_CONFIG: not the task's account: $(cat "$tmp/log")"
@@ -97,7 +97,7 @@ rm -f "$tmp/log" "$tmp/config"
 CLAUDE_CONFIG_DIR="$tmp/chief config" start acct --account work >/dev/null || fail "--account work: exited $?"
 grep -qF -- "worktree=$repo/.worktrees/feat-acct account=$HOME/.claude-work brief=" "$tmp/log" ||
   fail "--account work: not recorded: $(cat "$tmp/log")"
-grep -qF -- "--env COS_PROFILE=lead --env CLAUDE_CONFIG_DIR=$HOME/.claude-work --settings $psettings --disallowed-tools" "$tmp/log" ||
+grep -qF -- "--env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --env CLAUDE_CONFIG_DIR=$HOME/.claude-work --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "--account work: launch $(cat "$tmp/log")"
 printf 'Use the default account.\n' >"$tmp/brief acct2.md"
 rm -f "$tmp/log" "$tmp/config"
@@ -110,7 +110,7 @@ printf "Use the caller's account.\n" >"$tmp/brief acct3.md"
 rm -f "$tmp/log"
 (unset COS_LEAD_CONFIG; CLAUDE_CONFIG_DIR="$tmp/chief config" start acct3 >/dev/null) || fail "caller's account: exited $?"
 grep -qF -- "worktree=$repo/.worktrees/feat-acct3 account=$tmp/chief config brief=" "$tmp/log" &&
-  grep -qF -- "--env COS_PROFILE=lead --env CLAUDE_CONFIG_DIR=$tmp/chief config --settings $psettings --disallowed-tools" "$tmp/log" ||
+  grep -qF -- "--env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --env CLAUDE_CONFIG_DIR=$tmp/chief config --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "caller's account: $(cat "$tmp/log")"
 
 # An agy chief: its conversation is the owner, and Reason finds its address as an antigravity session.
@@ -190,7 +190,7 @@ rm "$tmp/launch-down"
 start c --code-mode >/dev/null || fail "code mode rerun: exited $?"
 grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-c account=default brief=$tmp/brief c.md done=PR green, 0 threads sha=$sha mode=codemode harness=claude:opus:medium model=claude-opus-5-5 effort=medium owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "code mode: no mode field: $(cat "$tmp/log")"
-[[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env COS_TERMS=$(digest "$tmp/brief c.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -cF -- "--append-system-prompt-file $tmp/brief c.terms.md --env COS_TERMS=$(digest "$tmp/brief c.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=c --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --env CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1 --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
@@ -257,7 +257,7 @@ grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "lead: a placeholder or the frontmatter is in the terms"
 cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "lead: brief $(cat "$tmp/brief p.md")"
 [[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "lead: a start made a memory folder"
-[[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
+[[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --env COS_CHANNEL_HOOK=1 --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "lead: launch without the lead's settings: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
 printf 'Old rex, no settings.\n' >"$tmp/brief q.md"
@@ -267,6 +267,7 @@ err=$(start q 2>&1 >/dev/null) || fail "lead, no --settings: exited $?"
 cos-start: rex-agents launch lacks --settings: the lead runs without cos's merge guard and writes its own memory" ]] ||
   fail "lead, no --settings: stderr $err"
 grep -q -- '--settings' "$tmp/log" && fail "lead, no --settings: passed it: $(cat "$tmp/log")"
+grep -qF -- '--env COS_CHANNEL_HOOK= ' "$tmp/log" || fail "lead, no --settings: inherited channel marker"
 rm "$tmp/no-settings"
 
 # A task the chief made itself (ledger new with no --lead) gets the lead a start launches on it: cos watchdog, board

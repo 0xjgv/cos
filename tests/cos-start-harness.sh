@@ -49,6 +49,7 @@ grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --a
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 # Codex's own memories, shared by every Codex session of the user, are not written by a lead.
 grep -qF -- " --config memories.generate_memories=false" "$tmp/log" || fail "codex harness: writes Codex's memories: $(cat "$tmp/log")"
+grep -qF -- " --env COS_CHANNEL_HOOK=1" "$tmp/log" || fail "codex harness: missing channel marker"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
   fail "codex harness: field $(cat "$tmp/log")"
 cmp -s "$tmp/brief v.terms.md" <(lead_terms me/cos-chief-home codex) ||
@@ -56,7 +57,7 @@ cmp -s "$tmp/brief v.terms.md" <(lead_terms me/cos-chief-home codex) ||
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
 # Codex runs a hook with zsh -c, which reads ~/.zshenv first: the hook names the lead's PATH, so a startup file (here
 # bash's BASH_ENV) that puts another cos first does not pick it.
-hooks=$(python3.13 - "$tmp/launch.jsonl" <<'PY'
+hooks=$("${COS_TEST_PYTHON:-python3}" - "$tmp/launch.jsonl" <<'PY'
 import json, sys, tomllib
 argv = json.loads(open(sys.argv[1]).readlines()[-1])
 pairs = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--config", "--env")]
@@ -82,8 +83,8 @@ got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}
 export COS_TEST_SOURCE="${root%/cos}" COS_TEST_EXPECT_ACTOR=v
 mkdir -p "$LEDGER_DIR" "$tmp/other-ledger"
 mv "$LEDGER_DIR/events.jsonl" "$tmp/saved-events.jsonl"
-PYTHONPATH="$COS_TEST_SOURCE" LEDGER_AS=driver python3.13 -c 'from cos.ledger.cli import main; main(["post", "right ledger"])'
-PYTHONPATH="$COS_TEST_SOURCE" LEDGER_DIR="$tmp/other-ledger" LEDGER_AS=driver python3.13 -c 'from cos.ledger.cli import main; main(["post", "wrong ledger"])'
+PYTHONPATH="$COS_TEST_SOURCE" LEDGER_AS=driver "${COS_TEST_PYTHON:-python3}" -c 'from cos.ledger.cli import main; main(["post", "right ledger"])'
+PYTHONPATH="$COS_TEST_SOURCE" LEDGER_DIR="$tmp/other-ledger" LEDGER_AS=driver "${COS_TEST_PYTHON:-python3}" -c 'from cos.ledger.cli import main; main(["post", "wrong ledger"])'
 printf 'export LEDGER_DIR=%q LEDGER_AS=other\n' "$tmp/other-ledger" >"$tmp/startup"
 cmd=$(jq -r '.hooks.SessionStart[1]' <<<"$hooks")
 got=$(BASH_ENV=$tmp/startup bash -c "$cmd" <<< '{}')

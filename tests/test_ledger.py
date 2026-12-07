@@ -344,6 +344,35 @@ class Ledger(unittest.TestCase):
         text = json.loads(hook())["hookSpecificOutput"]["additionalContext"]
         self.assertIn("a learning", text)
 
+    def test_managed_hook_and_global_hook_deliver_channel_once(self):
+        self.run_l("new", "x", "X", "--lead", "ana")
+        self.run_l("post", "a learning")
+        before = self.log()
+        env = dict(self.env, LEDGER_AS="ana", COS_CHANNEL_HOOK="1")
+        def hook(*args):
+            r = subprocess.run([*LEDGER, "_hook", "session-start", *args], input="{}", capture_output=True,
+                               text=True, env=env)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        summary = hook()
+        channel = hook("--channel-only")
+        self.assertIn("x (todo)", summary)
+        self.assertNotIn("a learning", summary)
+        self.assertEqual((summary + channel).count("a learning"), 1)
+        self.assertEqual(self.log(), before)
+
+    def test_channel_only_exact_fit_and_repeated_flag(self):
+        self.run_l("new", "x", "X")
+        env = dict(self.env, LEDGER_AS="ana")
+        hook = [*LEDGER, "_hook", "session-start", "--channel-only", "--channel-only"]
+        self.assertEqual(subprocess.run(hook, input="{}", capture_output=True, text=True, env=env).stdout, "")
+        for size in (300, 300, 300, 209):
+            self.run_l("post", "x" * (size - 1) + "z", who="ana")
+        r = subprocess.run(hook, input="{}", capture_output=True, text=True, env=env)
+        text = json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertEqual(len(text), 1200)
+        self.assertEqual(text.count("z"), 4)
+        self.assertNotIn("…", text)
+
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")
         self.run_l("set", "login", "pr=https://github.com/o/r/pull/7")

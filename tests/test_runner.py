@@ -111,7 +111,7 @@ class RunnerTests(unittest.TestCase):
         uv = shutil.which("uv")
         for seen in imports:
             self.assertEqual(sorted(seen.keys() - {"__CF_USER_TEXT_ENCODING", "LC_CTYPE"}),
-                             sorted(["BUMP", "COS_REQUIRE_DURABLE", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS",
+                             sorted(["BUMP", "COS_REQUIRE_DURABLE", "COS_RESTATE_ADMIN", "COS_RESTATE_INGRESS", "COS_TEST_PYTHON",
                                      "COS_ROLE", "HOME",
                                      "LEDGER_AS", "LEDGER_DIR", "PATH", "PYTHONUSERBASE", "REASON_NETWORK",
                                      *(["UV_CACHE_DIR"] if uv else [])]))
@@ -119,6 +119,7 @@ class RunnerTests(unittest.TestCase):
                              ("leaked-ledger-as", "/nonexistent/leaked-ledger-dir",
                               "/nonexistent/leaked-reason-network"))
             self.assertNotIn(str(Path.home()), seen["HOME"])
+            self.assertEqual(seen["COS_TEST_PYTHON"], sys.executable)
             self.assertFalse(Path(seen["HOME"]).exists(), "a temp HOME outlived its process")
             # The packages and cache the runner's HOME holds stay in reach, so no unit downloads restate-sdk again.
             self.assertEqual(seen["PYTHONUSERBASE"], subprocess.run(

@@ -554,11 +554,11 @@ def hook_session_start(channel_only=False):
                     if t["lead"] == name and t["state"] not in model.ENDED]
             text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
                     f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
-        posts = channel_posts(events, 5)
+        posts = channel_posts(events, 5) if channel_only or not os.environ.get("COS_CHANNEL_HOOK") else []
         if posts:
             lines = [render_post(e) for e in posts]
             heading = "Channel (recent posts):\n"
-            budget = 1200 - 1 - len(heading) - len(lines) + 1
+            budget = 1200 - bool(text) - len(heading) - len(lines) + 1
             if sum(map(len, lines)) > budget:
                 limit = max(n for n in range(1, budget + 1) if sum(min(len(line), n) for line in lines) <= budget)
                 lines = [line if len(line) <= limit else line[:limit - 1] + "…" for line in lines]
@@ -636,7 +636,7 @@ def parser():
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:2] == ["_hook", "session-start"]:
-        return hook_session_start(channel_only=argv[2:] == ["--channel-only"])
+        return hook_session_start(channel_only="--channel-only" in argv[2:])
     args = parser().parse_args(argv)
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
