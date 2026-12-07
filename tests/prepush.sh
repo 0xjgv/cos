@@ -122,6 +122,14 @@ pushed "a ready branch whose name has a no-break space" "$nbsp" "$one"
 git -C "$wt" branch -q -D "$nbsp"
 push push origin "HEAD@{0 seconds ago}:refs/heads/spaced"
 pushed "a ready commit named with spaces" spaced "$one"
+git -C "$wt" tag -a v1 -m v1 "$one"
+push push origin v1
+[[ $status -eq 0 && $(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/tags/v1) == $(git -C "$wt" rev-parse v1) ]] ||
+  fail "an annotated tag of a ready commit: exited $status: $out"
+git -C "$wt" tag -a tree1 -m tree1 "$one^{tree}"
+tree1=$(git -C "$wt" rev-parse tree1)
+push push origin tree1
+refused "a tag of a tree" "cos: refs/tags/tree1 at ${tree1:0:7} points at no commit, so no check can make it ready; ask your chief"
 
 git -C "$wt" branch -q ready "$one"
 two=$(commit two)

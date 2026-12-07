@@ -9,8 +9,9 @@ Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up i
 names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. The shim runs this hook only
 in a lead's session, so a name no task has means a lost or wrong ledger, which holds the push as a ledger it cannot read
 does. A push from another repository than the task's worktree (a test's scratch repository) is not the lead's and is not
-held. For a task readiness holds, a delete (a
-local sha of zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
+held. For a task readiness holds, a delete (a local sha of zeros) and an object that points at no commit (a tag of a tree)
+are refused, and so is a commit readiness gives a reason against, a tag read as its commit. Each refusal is one line on
+stderr, exit 1.
 """
 import json
 import os
@@ -51,6 +52,13 @@ def other_repository(wt):
     return os.path.realpath(here.stdout.strip()) != os.path.realpath(there.stdout.strip())
 
 
+def peel(sha):
+    """The commit object sha names, itself or the commit a tag of it points at; None when it points at none."""
+    done = subprocess.run(["git", "rev-parse", "--verify", "-q", f"{sha}^{{commit}}"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
 def held(t, data):
     """One line per ref of data (git's pre-push input) that t's lead may not push."""
     found = []
@@ -70,9 +78,14 @@ def held(t, data):
             if review_queue.readiness(t["fields"], sha)[0]:
                 found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
             continue
-        why = review_queue.readiness(t["fields"], sha)[0]
-        if why:
-            found.append(f"cos: {local_ref} at {sha[:7]} is not ready: {'; '.join(why)}. {AGAIN}")
+        # An object that points at no commit is held as a delete is, by readiness at git's own sha.
+        commit = peel(sha)
+        why = review_queue.readiness(t["fields"], commit or sha)[0]
+        if why and commit is None:
+            found.append(f"cos: {local_ref} at {sha[:7]} points at no commit, so no check can make it ready; ask your "
+                         "chief")
+        elif why:
+            found.append(f"cos: {local_ref} at {commit[:7]} is not ready: {'; '.join(why)}. {AGAIN}")
     return found
 
 

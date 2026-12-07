@@ -6,7 +6,8 @@ so do a `--dry-run` of it, a `HEAD:refs/heads/<branch>` refspec, and a push whos
 `--no-verify` and its prefix `--no-veri`, and a caller's `core.hooksPath` (`-c` in either case, `--config-env` in both forms), are refused by the shim.
 A verified head with no brief check is refused for the brief check alone.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
-A ready branch whose name has a no-break space and a ready commit named with ASCII spaces (`HEAD@{0 seconds ago}:<ref>`) push.
+A ready branch whose name has a no-break space, a ready commit named with ASCII spaces (`HEAD@{0 seconds ago}:<ref>`) and an annotated tag of a ready commit push;
+a tag of a tree is refused, as pointing at no commit.
 A refspec push checks its source's commit, not HEAD's, both ways; a matching push (`git push origin :`, `push.default=matching`) checks every branch it sends, and one unready branch holds them all.
 A delete (`:<branch>`, `-d`, `--delete`) is refused for a task readiness holds.
 `gh pr create`'s own push, through the gh shim and a fake gh that pushes with the git on its PATH, is held until the head is ready.
