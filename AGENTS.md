@@ -174,13 +174,14 @@ def shown(path):
     return text if text.isprintable() else json.dumps(text)
 ```
 
-Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed on one line as `"x\n\u001b[2J\u061c"`.
+Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed on one line with no raw control or format character (`shown` prints `"x\n\u001b[2J\u061c"`).
 
-### torn-tail: a reader of an append-only log sets a torn tail aside, and the next append cuts it under the lock
+### torn-tail: a reader of an append-only log survives a torn tail, and the next append never joins it
 
-A writer can die between two bytes, so in a log whose writer ends each record with a newline the bytes after the last newline are a torn write, never a record.
-The next append cuts them off under the lock it holds across the read, so its record starts its own line.
-A malformed line before the tail is the format's own case and never vanishes in silence: the ledger's `events.jsonl` raises `Corrupt` on a line that is not JSON, and the teammate log counts it as skipped.
+A writer can die mid-record, so a log's last bytes may be half a record.
+In the ledger's `events.jsonl` a record counts once its newline lands: the reader sets the bytes after the last newline aside, and the next append cuts them off under the lock held across the read.
+The teammate log keeps a complete object that lacks its newline, and its writer starts the next record on a new line.
+A line before the tail that does not parse follows the format's rule too, and never vanishes unreported: the ledger raises `Corrupt`, the teammate log counts a nonblank one as skipped.
 
 Bad:
 
@@ -192,14 +193,21 @@ def entries(log):
 Good:
 
 ```python
-# cos/ledger/cli.py
-def write(store, actor, build):
-    with store.lock():
-        s, events, torn = load(store)
-        fields = build(s)
-        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.log = self.root / "events.jsonl"
 
-# cos/ledger/store.py, class Store
+    @contextlib.contextmanager
+    def lock(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        with open(self.root / "lock", "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
     def read(self):
         if not self.log.exists():
             return [], 0
@@ -232,7 +240,15 @@ def write(store, actor, build):
         return event
 ```
 
-Check: end a scratch log with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; a line that is not JSON before the last record raises in the ledger and counts as skipped in the teammate log.
+```python
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+```
+
+Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; then put a nonblank line that is not JSON before the last record and see the reader raise `Corrupt`.
 
 ### check-under-lock: a check and the write it guards run under one lock
 
@@ -260,9 +276,9 @@ def write(store, actor, build):
         s, events, torn = load(store)
         fields = build(s)
         return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+```
 
-
-# cos/ledger/cli.py, further down
+```python
 def cmd_answer(store, a):
     def build(s):
         item = item_of(s, a.item)
@@ -293,7 +309,31 @@ Bad:
 Good:
 
 ```python
-# cos/bin/review_queue.py, in unasked
+def unasked(item):
+    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
+    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
+    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
+    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
+    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
+    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
+    and head in the text."""
+    fields = (item.get("t") or {}).get("fields") or {}
+    brief, worktree = fields.get("brief"), fields.get("worktree")
+    missing = " No brief check names this head's rules."
+    if brief is None:
+        return ""
+    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
+        return missing  # the others
+    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
+        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+    except (OSError, ValueError):
+        gated = False
+    if not gated:
+        return ""
+    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
+    # no string must not stop the other items' questions.
+    if not isinstance(worktree, str) or not worktree:
+        return missing
     try:
         events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
     except (OSError, ValueError):
@@ -304,6 +344,13 @@ Good:
             rule = prstate.one_line(ev[1])
             rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
     incomplete = any(kind in ("head", "problem") for kind, *_ in events)
+    if not rules:
+        return missing if incomplete else ""
+    shown = list(rules.values())[:3]
+    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
+            f"{'; '.join(shown)}{more}.{partial}")
 ```
 
 Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`cos-evidence` runs `briefcheck.py <file> <head>`).
@@ -311,7 +358,7 @@ Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that re
 ### distinct-fixtures: give each input a test must tell apart its own value
 
 A test passes for the wrong reason when two inputs the code must tell apart carry the same value, or when another rule already gives the answer the test expects.
-Here the row meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway.
+Here the row meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway; the fix ends it in `run.py`, which only the hooks-path rule refuses.
 
 Bad:
 
@@ -322,11 +369,31 @@ Bad:
 Good:
 
 ```python
-# tests/test_teammate.py: the row
+    def test_a_codex_or_agy_teammate_is_refused_a_repo_that_holds_a_file_a_home_dir_deny_names(self):
+        # A dotfiles repo: the ~/.netrc deny names a path in the home dir, so a file is refused by its name or its
+        # path in the repo, committed or only staged.
+        for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/config", True),
+                             (".aws/credentials", False), (".codex/auth.json", True), (".env", True),
+                             ("id_rsa.pem", False), (".config/gh/hosts.yml", True), (".codex/config.toml", True),
+                             (".codex/history.jsonl", True), (".codex/hooks/.aws/credentials", True),
+                             (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True),
+                             (".codex/hooks/stop/.aws/credentials", True), (".codex/.env.example", True),
+                             (".\u017fsh/config", True), (".env.d/setting", True),
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
-# tests/test_teammate.py: what the loop asserts for each row
+                             (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text("machine x login y password z\n")
+            self.git("add", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", path, cwd=self.repo)
+            for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
                 with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / path))}"):
                     self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.git("rm", "-q", "-f", "--", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", f"no {path}", cwd=self.repo)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
 ```
 
 Check: break the code so it reads the other input, or revert the rule under test, and see the test fail.
@@ -334,7 +401,7 @@ Check: break the code so it reads the other input, or revert the rule under test
 ### docs-match-code: docs and help text say what the code does
 
 README, `AGENTS.md`, `tests/*.md`, `cos help` and a script's usage line are read as the contract, and a reader trusts them over the code.
-Change them in the commit that changes the behaviour, and let a test compare the whole text with what the code prints.
+Change them in the commit that changes the behaviour, and let a test compare each literal usage or output line with what the code prints.
 
 Bad:
 
@@ -354,7 +421,7 @@ Good:
         self.assertEqual(self.sent(), [])
 ```
 
-Check: for each usage or doc line you touch, run what it describes and compare the whole output with the text, every flag included.
+Check: for each command, flag or output you change, find every doc and usage line that names it, run the invocation each one shows, and see it do what the line says; a literal output example matches exactly.
 
 ### path-identity: compare paths by the file they name, not as typed
 
@@ -413,4 +480,4 @@ def listed(runner, tree, whose):
     return done.stdout.split(), None
 ```
 
-Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause, then run each case it lets pass on purpose and see that case named.
+Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause; for each case it lets pass on purpose, assert the named result where it is made (`listed` returns `PREDATES`).
