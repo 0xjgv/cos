@@ -29,7 +29,8 @@ The `Owner` on `me` reads that reply as it does in production.
 A person with no `host-<person>` file still gets the stub's own answer, so `tests/test_durable_pr.py` runs unchanged.
 
 Each machine's stubs add a line to that machine's `sessions.jsonl` for each packet that reaches one of its sessions.
-A Reason send to a session address adds one, and so does the prompt of a `claude --resume`.
+A Reason send to a session address adds one, `--fyi` or not, and so does the prompt of a `claude --resume`.
+Each send is also a line of that machine's `reason-network.log`, `--fyi` kept.
 Each test checks that the packet reached `far`'s log and not `me`'s.
 
 ## Tests
@@ -41,7 +42,7 @@ Each test checks that the packet reached `far`'s log and not `me`'s.
 | `test_an_earlier_builds_entry_with_no_person_is_woken_on_its_addresss_machine` | An entry an earlier build wrote, with no `person` and an address on `far`, is woken on `far`. | #137 (`352e18d`): the wake goes to `me`'s host, which replies `failed`. |
 | `test_a_merged_prs_end_notice_reaches_its_push_only_session_on_far` | A merged PR's end notice reaches a push-only session on `far`. | #138 (`20b02c8`): the PR records the session told, and nothing reaches it. |
 | `test_a_request_handed_to_fars_host_twice_acts_once` | One request handed to the host twice, with one id and one awakeable as a retried deliver run sends it, reaches the session once. | The host's repeated-id check in `deliver.serve`. |
-| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open; an ack delay (`COS_ACK_S`, 4 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again. | `PR.report`'s delayed `Owner.reap` and deliver's close request. |
+| `test_a_merged_prs_lead_is_closed_after_its_end_notice_and_its_watcher_is_not` (`AutoCloseTests`) | A merged PR's lead and a `cos watch` session on `far` both get the end notice while the lead's task stays open, the lead's sent `--fyi` (no turn) and the watcher's plain; an ack delay (`COS_ACK_S`, 4 s here) later, `far`'s host runs the real `cos close`: its pane is cleaned up once, its worktree removed, its task `done`. The chief's other worker survives, the watcher's reap closes nothing, and a second reap for the same end asks nothing again. | `PR.report`'s delayed `Owner.reap` and deliver's close request; the lead's `--fyi`, the `fyi` key on its end notice's request or the host's check of it. |
 | `test_a_closed_prs_gone_lead_is_dropped_after_the_fallback` (`AutoCloseTests`) | A closed PR whose lead is gone (the end notice `failed`) counts it told, and the close still runs: task `dropped`, worktree removed. | The same. |
 | `test_a_dirty_worktree_stays_and_the_driver_gets_one_item_naming_why` (`AutoCloseTests`) | A dirty worktree refuses the close: pane, worktree and task stay, and the driver gets one ledger item naming the uncommitted changes, and a second reap for the same end reruns nothing. | The refusal's `ledger ask --key`. |
 | `test_a_close_its_machine_cannot_answer_reaps_again_then_pops_up_the_human` (`AutoCloseTests`) | With an unreadable ledger on `far` and no lead task found, the close reads `unknown`; it reaps three times in all, then pops up the human once. A reap from an earlier end (another `told`) does nothing. | `Owner.reap`'s retry, pop-up and `told` guard. |

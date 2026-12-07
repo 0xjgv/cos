@@ -256,8 +256,12 @@ class AutoCloseTests(Wakes, unittest.TestCase):
                   "Carry on with what waited on it, if anything.")
         got = [(to, text) for to, text in arrived(self.far.stubs) if URL.format(801) in text]
         self.assertEqual(sorted(got), [("far/s801-1", notice), ("far/s801-2", notice)])
+        sends = [line for line in (self.far.stubs / "reason-network.log").read_text().splitlines()
+                 if line.startswith("send ") and URL.format(801) in line]
+        self.assertEqual(sorted(sends), [f"send --fyi far/s801-1 {notice}", f"send far/s801-2 {notice}"],
+                         "the lead's notice starts no turn; the watcher's wakes it")
         self.assertEqual((self.show(801)["state"], len(self.panes(801)), wt.is_dir()), ("review", 1, True),
-                         "the lead has its ack delay to answer before the close")
+                         "the lead's task stays open through its ack delay")
         lead = self.closes(801, 1)
         self.assertEqual((lead["to"], lead["result"]), ("far", "delivered"), lead)
         self.assertEqual(lead["why"], f"closed t801: {URL.format(801)} MERGED, state=done")
