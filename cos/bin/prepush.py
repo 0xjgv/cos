@@ -146,5 +146,6 @@ def main():
     found = [] if exempt(t, []) else refused(t["fields"], data)
     return refuse(found) if found else 0
 
+
 if __name__ == "__main__":
     sys.exit(main())
