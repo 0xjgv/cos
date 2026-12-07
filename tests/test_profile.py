@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 from cos.bin import profiles  # noqa: E402
 
 CODEX_FILES = ("skills/poteto-mode/SKILL.md", "skills/poteto-mode/references/codex-tools.md")
-AGY = ("cos launches agy only as a chief: rex-agents cannot launch, resume or revive an agy session (it takes "
+AGY = ("cos runs no lead on agy, only a teammate: rex-agents cannot launch, resume or revive an agy session (it takes "
        "only claude-* and gpt-* models); the cos repo's docs/experiments/harness-conformance.md has the probes")
 
 

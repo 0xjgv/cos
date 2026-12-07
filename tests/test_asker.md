@@ -12,3 +12,8 @@ A second `cos asker` while the first (a held stub) runs exits 1, naming its pid,
 `cos asker --wait`, with Restate down, prints the first ask to the human as one question, skips the questions its conversation's `<ledger>/asks/<session>.json` lists as asked while another conversation still gets them, and with all asked waits until a new ask lands in `events.jsonl`, then prints it.
 Five `events.jsonl` changes, then an ask, all within the minute, cost one Restate read (a counting `board.read`).
 A stray argument, a `LEDGER_DIR` that is no directory and `--wait` without `CLAUDE_CODE_SESSION_ID` exit 2 with nothing launched or recorded.
+Opening its pane, against a fake Rex (one session, one tab, its panes in a JSON file): `asker.open_pane` splits the chief's pane to the right at 33%, `--cwd` the given directory, labelled `cos-asker:<ledger>`, unfocused, running `asker.command`;
+a second open reuses the live pane and splits nothing;
+a pane with the label that shows only a shell (a husk) is closed and replaced, and another ledger's pane is left alone;
+a chief pane Rex does not know raises `leadpane.Error` and splits nothing;
+its label lacks rex-agents' worker prefix, the only panes `cos restart-stale` types into.

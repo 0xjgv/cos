@@ -8,14 +8,15 @@ inbox routing and answers returned once,
 the `head:` line,
 the removed `--wait`,
 `--timeout` and `--after` refused,
-a task blocked from review and unblocked back to review leaving `reworks` at 0,
+the removed `stats` and `update` refused as unknown verbs,
+a task moving review to blocked,
+blocked to review and blocked to done,
 `LEDGER_DIR` (bad dirs refused) and,
 with none,
 the checkout's ledger in its git common dir,
 bad names,
 a torn tail repaired and a sequence gap refused,
 the SessionStart hook,
-`stats` (requests left out),
 `recall` of tagged notes,
 `ask --key` (an open item reused, conflicts refused, six concurrent processes opening one item),
 an event that is not v3 refused with its line and seq,
@@ -26,7 +27,6 @@ a `decision` event with `by: human` and `via: terminal` that moves no state, `--
 another verdict or reason with `--answer` on an item whose decision lost its answer (the ledger stopped between the two writes) refused as `decided` with nothing written,
 a note on it still recorded,
 and the same decision again (every field it records but who and how) writing the answer and `--tell` item it lost under that decision,
-even a standing approval whose repo has since left the merge list,
 while another id or head is refused,
 with no second one;
 with `tests/fixtures/bin/ps` first on `PATH`, `claude`, `codex` or `agy` among its parents with the markers unset or empty, or no terminal, refused with `not_human` and nothing written, the Claude desktop app (`Claude`) not;
@@ -36,24 +36,10 @@ recording with `via: dialog` only an item a call both cleared and answering in `
 for the conversation `asker.json` records (a call cleared but not answering, as a dismissed dialog leaves it, refused, and one cleared and answering in another conversation's state, as a hook killed in an earlier asker leaves it, refused),
 and only under the `claude` `asker.json` records;
 refusing without naming the flag another call, an empty one or none, an item the call did not ask, no `asker.json`, a `claude` only `chief.json` records, and a caller under another `claude` (a lead's, the fixture's `FAKE_PS_AGENT_PID`);
-`--standing` refused with `not_human` for a lead (`LEDGER_AS`),
-no terminal or a `claude` parent,
-refused with `bad_standing` but on an approve of a ready item with a 40-hex `--sha` (not `HEAD`, 7 characters or upper case),
-`--pr` and a `--base` that is not empty,
-`--base` refused without `--standing` and `--pr` on an ask,
-recorded as `standing: true` with its `pr` and `base` and shown as `decision approve standing`,
-and holding no head: a plain approve at its head records,
-and a second standing one there is `decided`;
-a head decided before a standing approval refused still, and before that approval's lapse (`standing-lapsed:<seq>:`) taking one decision more, then `decided`;
-a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there),
-a lapse reopening the stalled row's head,
-another PR's decisions its own,
-its owner and repo in capitals naming the same PR (`decided`),
-and a lapse of another PR's approval reopening none of its heads;
-a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --standing` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set;
-refused with `not_listed` and nothing written for a PR whose repo the `machine.json` beside the ledger does not list (none written, another repo) and for a Corgea repo (owner or name corgea, `juangaitanv/corgea` and `Corgea/fusion` among them) listed in any case,
-and recorded once it lists the repo in another case),
-and `ledger update` pointing at cos.
+an old decision event with `standing: true` (as older ledgers hold) beside a `standing-lapsed:` note loading in `board` and shown as `decision approve`, and holding no head: a plain approve at its head records, and a second one there is `decided`;
+`--pr` on an ask refused with `bad_pr` and nothing written;
+a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there), another PR's decisions its own, and its owner and repo in capitals naming the same PR (`decided`);
+a PR URL with a query, a fragment holding another PR's URL, a path past the number, a trailing slash, `http` or a leading zero refused by `ledger decide --pr` and `ledger set` with `bad_pr` and nothing written, and `https://github.com/o/r/pull/1` or an empty one set).
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
 empty text and a hand-made `req-<n>` ID are refused;

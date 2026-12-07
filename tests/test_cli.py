@@ -7,7 +7,6 @@ jobs as LaunchAgents, or staged as LaunchDaemons for an admin, and the retired j
 import ast
 import concurrent.futures
 import contextlib
-import datetime
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -151,8 +150,9 @@ class DispatchTests(unittest.TestCase):
 
     def test_version_help_and_unknown(self):
         self.assertEqual(cos(["version"]).stdout, __version__ + "\n")
-        self.assertIn("prompt <cos|lead|lead-codemode|distill>", cos(["help", "prompt"]).stdout)
-        for args in ([], ["bogus"]):
+        self.assertIn("prompt <cos|lead|lead-codemode>", cos(["help", "prompt"]).stdout)
+        for args in ([], ["bogus"], ["distill"], ["improve"], ["cost"], ["retro"], ["side"], ["side", "--open"],
+                     ["doorbell"]):
             got = cos(args)
             self.assertEqual(got.returncode, 2)
             self.assertIn("usage: cos <command>", got.stderr)
@@ -162,7 +162,7 @@ class HelpTests(unittest.TestCase):
     def test_the_index_groups_every_command_by_stage_with_its_tags(self):
         got = cos(["help"])
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        stages = ["SET UP", "RUN", "OBSERVE", "STEER", "FINISH", "LEARN", "RECORDS"]
+        stages = ["SET UP", "RUN", "OBSERVE", "STEER", "FINISH", "RECORDS"]
         self.assertEqual([line for line in got.stdout.splitlines() if line in stages], stages)
         rows = [line.split() for line in got.stdout.splitlines() if line[:2] == "  " and line[2:3].strip()]
         self.assertEqual(sorted(row[0] for row in rows), sorted(cli.COMMANDS))
@@ -207,7 +207,7 @@ class HelpTests(unittest.TestCase):
 
 class PromptTests(unittest.TestCase):
     def test_prompts_print_the_packaged_files(self):
-        for name in ("cos", "lead", "lead-codemode", "distill"):
+        for name in ("cos", "lead", "lead-codemode"):
             got = cos(["prompt", name])
             self.assertEqual((got.returncode, got.stdout), (0, (ROOT / "cos/agents" / f"{name}.md").read_text()))
 
@@ -533,7 +533,7 @@ class DoctorTests(unittest.TestCase):
                                   'ledger "$@"')
 
     def cos_chief(self):
-        """The cos ledger, cos-cos, and cos-a, whose chiefs both work in the cos repo (COS_SRC): `cos flag <repo>`
+        """The cos ledger, cos-cos, and cos-a, whose chiefs both work in the cos repo: `cos flag <repo>`
         refuses a repo two ledgers share, so only the ledger's name reaches the cos chief."""
         self.real_ledger()
         src = self.dir / "cos-src"
@@ -542,7 +542,6 @@ class DoctorTests(unittest.TestCase):
         (self.state / "cos-cos/events.jsonl").write_text("")
         for ledger in ("cos-cos", "cos-a"):
             (self.state / ledger / "chief.json").write_text(json.dumps({"cwd": str(src), "procs": []}))
-        self.env["COS_SRC"] = str(src)
 
     def inbox(self, ledger="cos-cos"):
         got = cos(["ledger", "inbox", "--all", "--json"], env=dict(self.env, LEDGER_DIR=str(self.state / ledger)))
@@ -584,10 +583,29 @@ class DoctorTests(unittest.TestCase):
             self.assertRegex(line, lag)
         [item] = self.inbox()
         self.assertEqual((item["key"], item["status"]), ("poller-lag", "open"))
-        self.assertTrue(item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
+        self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ")
+                        and item["text"].endswith(": " + lines[0].removeprefix("PROBLEM ")), item["text"])
         self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]))
         (self.state / "machine.json").write_text(LAPTOP)
         self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator reads Restate's PRs")
+
+    def test_a_flag_that_finds_no_cos_ledger_is_one_line_and_no_record_so_the_next_run_files_it(self):
+        self.cos_chief()
+        (self.state / "cos-cos").rename(self.dir / "cos-cos")
+        self.task("cos-b", "t212", pr=PR212)
+        self.prs({PR212: {"last": pr_read(PR212, 22 * 60)}})
+        got = self.doctor("--alert")
+        self.assertTrue(got.stdout.startswith("PROBLEM the Poller is behind: "), got.stdout)
+        self.assertEqual(self.alerted(), None, "no cos ledger yet")
+        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for poller-lag (cos flag: "
+                                              "no ledger for cos on this machine "), got.stderr)
+        (self.dir / "cos-cos").rename(self.state / "cos-cos")
+        for _ in range(2):
+            got = self.doctor("--alert")
+            self.assertEqual((got.returncode, got.stderr), (1, ""))
+        [item] = self.inbox()
+        self.assertEqual((item["key"], item["status"], item["from"]), ("poller-lag", "open", "flag"))
+        self.assertEqual((self.pops(), self.alerted()), ([], ["poller-lag"]), "the chief's, not the human's")
 
     def test_an_item_is_filed_under_the_state_root_its_ledgers_were_read_from(self):
         """LEDGER_DIR names the state root the ledgers are read from (claim.state_root), over COS_STATE: cos flag
@@ -615,8 +633,8 @@ class DoctorTests(unittest.TestCase):
                                 "(load 3.0 on 12 cores)")):
             with mock.patch.dict(os.environ, self.env), mock.patch.object(cli.os, "cpu_count", return_value=12), \
                     mock.patch.object(cli.os, "getloadavg", return_value=(load, 90.0, 100.0)):
-                [(key, (target, text, evidence))] = cli._pr_problems()[0].items()
-            self.assertEqual((key, target, evidence), ("poller-lag", "cos", None))
+                [(key, (target, text))] = cli._pr_problems()[0].items()
+            self.assertEqual((key, target), ("poller-lag", "cos"))
             self.assertTrue(text.endswith(f"was read 22m ago; {why}"), text)
 
     def test_a_prs_flags_standing_with_no_push_past_two_polls_and_its_check_are_filed_once_for_its_chief(self):
@@ -801,48 +819,33 @@ class DoctorTests(unittest.TestCase):
         got = self.doctor()
         self.assertEqual(self.problems(got), [], got.stdout)
         self.assertIn(f"claim hooks {mine}/settings.json: PostToolUse, SessionStart, SessionEnd; none on Stop, so the "
-                      "stop gate and `cos cost`'s stop rows miss sessions there\n", got.stdout)
+                      "stop gate misses sessions there\n", got.stdout)
         (self.state / "machine.json").write_text(MINI[:-1] + ', "stop_gate": "block"}')
         self.assertEqual(self.problems(self.doctor()), [
             f"PROBLEM claim hooks {mine}/settings.json: no `cos claim-hook` on Stop, so cos does not see them from "
             "sessions there; README's hooks block lists them"])
 
-    def test_doctor_prints_whether_cos_serve_revives_restarts_and_watches_and_why(self):
-        for key in ("COS_AUTO_REVIVE", "COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_FAILOVER", "COS_AUTO_PROMISES",
-                    "COS_AUTO_CANARY", "COS_AUTO_MERGE"):
+    def test_doctor_prints_whether_cos_serve_restarts_watches_and_fires_promises_and_why(self):
+        for key in ("COS_AUTO_RESTART", "COS_AUTO_WATCHDOG", "COS_AUTO_PROMISES"):
             self.env.pop(key, None)
         # Never the real /Library/LaunchDaemons job.
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertIn("cos serve runs cos revive --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: on (default)\n", got.stdout)
-        self.assertIn("cos serve runs cos failover --auto: on (default)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: on (default)\n", got.stdout)
-        self.assertIn("cos serve runs the canary: on (default)\n", got.stdout)
-        self.assertIn("cos serve runs cos merge-verified --auto: on (default)\n", got.stdout)
-        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_revive": "off", "auto_watchdog": "off", '
-                                                             '"auto_failover": "off", "auto_promises": "off", '
-                                                             '"auto_canary": "off", "auto_merge": "off"}')
-        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_REVIVE=1 is not cos serve's.
+        (self.state / "machine.json").write_text(MINI[:-1] + ', "auto_watchdog": "off", "auto_promises": "off"}')
+        # cos serve's job sets COS_AUTO_RESTART=0; this shell's COS_AUTO_WATCHDOG=1 is not cos serve's.
         agents = self.home / "Library/LaunchAgents"
         agents.mkdir(parents=True)
         (agents / "com.0xjgv.cos.plist").write_bytes(plistlib.dumps(
             {"Label": "com.0xjgv.cos", "ProgramArguments": ["cos", "serve"],
              "EnvironmentVariables": {"PATH": "/bin", "COS_AUTO_RESTART": "0"}}))
-        self.env["COS_AUTO_REVIVE"] = "1"
+        self.env["COS_AUTO_WATCHDOG"] = "1"
         got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertIn("cos serve runs cos revive --auto: off (machine.json auto_revive)\n", got.stdout)
         self.assertIn("cos serve runs cos restart-stale --auto: off (COS_AUTO_RESTART=0)\n", got.stdout)
         self.assertIn("cos serve runs cos watchdog --auto: off (machine.json auto_watchdog)\n", got.stdout)
-        self.assertIn("cos serve runs cos failover --auto: off (machine.json auto_failover)\n", got.stdout)
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
-        self.assertIn("cos serve runs the canary: off (machine.json auto_canary)\n", got.stdout)
-        self.assertIn("cos serve runs cos merge-verified --auto: off (machine.json auto_merge)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
-        (self.state / "machine.json").write_text(LAPTOP)
-        got = cos(["doctor"], argv0=self.bin / "cos", env=self.env, daemons=self.dir / "daemons")
-        self.assertNotIn("the canary", got.stdout, "only the orchestrator runs the canary")
-        self.assertNotIn("merge-verified", got.stdout, "only the orchestrator merges when verified")
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],
@@ -1034,16 +1037,12 @@ class DoctorTests(unittest.TestCase):
 
     def test_old_names_warn_without_failing(self):
         self.ps.write_text("   24 ?? bash /u/.local/bin/cos-start a\n"
-                           "   25 ttys001 vim distill\n"
-                           "   26 ?? bash /u/.local/bin/distill\n")  # the Bash distill, still running
+                           "   25 ttys001 vim cos-start\n")
         stub(self.bin, "cos-close", "exit 0")  # left by an old install
-        stub(self.bin, "distill", "exit 0")  # the Bash distill, before distill.py
         got = self.doctor()
         self.assertEqual(got.returncode, 0, got.stdout)
         self.assertIn(f"warning: {self.bin}/cos-close is an old cos command; use `cos close`", got.stdout)
-        self.assertIn(f"warning: {self.bin}/distill is an old cos command; use `cos distill`", got.stdout)
-        for pid in (24, 26):
-            self.assertIn(f"warning: pid {pid} runs", got.stdout)
+        self.assertIn("warning: pid 24 runs", got.stdout)
         self.assertNotIn("warning: pid 25", got.stdout)  # an editor
 
     def test_problems_fail(self):
@@ -1211,7 +1210,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_late_sweeps_are_one_problem_popped_up_once(self):
         self.sweep("restart-stale", 1000)
-        self.sweep("revive", 10)
+        self.sweep("watchdog", 10)
         self.sweep("doctor", 3000, "2700")
         got = self.doctor("--alert")
         self.assertEqual(got.returncode, 1, got.stdout)
@@ -1225,9 +1224,9 @@ class DoctorTests(unittest.TestCase):
                                         f"{when['restart-stale']}, deadline 900 s) are late; "), line)
         for want in ("~/.local/state/cos/cos-launchd.log", kick):
             self.assertIn(want, line)
-        self.assertNotIn("revive", line)
+        self.assertNotIn("watchdog", line)
         self.assertEqual((self.pops(), self.alerted()), (["cos doctor: " + line[8:]], ["sweep"]))
-        self.sweep("revive", 1000)  # a third loop late too: the same hung serve, no second pop-up
+        self.sweep("watchdog", 1000)  # a third loop late too: the same hung serve, no second pop-up
         self.assertEqual(len(self.doctor("--alert").stdout.splitlines()), 1)
         self.assertEqual(len(self.pops()), 1, "one hung cos serve pops up once")
         line = self.doctor("--alert").stdout.splitlines()[0]
@@ -1242,7 +1241,7 @@ class DoctorTests(unittest.TestCase):
             os.utime(stamp, (0, 0))
 
         for setup in (lambda: None,
-                      lambda: self.sweep("revive", 10),
+                      lambda: self.sweep("watchdog", 10),
                       lambda: self.sweep("restart-stale", 100, asleep=5000),
                       lambda: self.sweep("doctor", 1000, "soon"),
                       lambda: old("doctor", "2700\n"),  # a stamp from before the uptime
@@ -1256,68 +1255,11 @@ class DoctorTests(unittest.TestCase):
         """An uptime past the clock's means a boot since the stamp: the loop is late once the boot is past its
         deadline."""
         (self.state / ".sweeps").mkdir()
-        (self.state / ".sweeps/revive").write_text("900 5000\n")
+        (self.state / ".sweeps/watchdog").write_text("900 5000\n")
         for up, want in ((100, []), (1000, ["sweep"])):
             with mock.patch.dict(os.environ, COS_STATE=str(self.state)), \
                     mock.patch.object(cli.serve_loop, "uptime", return_value=up):
                 self.assertEqual(list(cli._sweep_problems()), want, up)
-
-    def test_a_failed_or_stale_distill_on_the_orchestrator_is_a_problem_popped_up_once(self):
-        day = lambda ago: (datetime.date.today() - datetime.timedelta(days=ago)).isoformat()
-        (self.state / ".distill-ran").write_text(day(8) + "\n")
-        self.assertEqual(self.doctor("--alert").stdout, "", "a run 8 days ago is on time")
-        (self.state / ".distill-failed").write_text("2026-11-28 3\n")
-        failed = f"PROBLEM cos distill failed on 2026-11-28 (3 attempts); see {self.state}/distill/2026-11-28.log"
-        for _ in range(2):
-            got = self.doctor("--alert")
-            self.assertEqual((got.returncode, got.stdout), (1, failed + "\n"))
-        self.assertEqual(self.pops(), ["cos doctor: " + failed.removeprefix("PROBLEM ")])
-        self.assertIn(failed, self.problems(self.doctor()))
-        (self.state / ".distill-failed").unlink()
-        (self.state / ".distill-ran").write_text(day(9) + "\n")
-        stale = (f"PROBLEM cos distill last ran on {day(9)}, over 8 days ago; see cos serve's log "
-                 "~/.local/state/cos/cos-launchd.log")
-        self.assertEqual(self.doctor("--alert").stdout, stale + "\n")
-        self.assertEqual(len(self.pops()), 1, "one key for both: a failed day that turns stale pops up once")
-        (self.state / "machine.json").write_text(LAPTOP)
-        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs distill")
-
-    def test_the_canary_failing_the_installed_cos_on_the_orchestrator_is_filed_once_for_the_cos_chief(self):
-        self.cos_chief()
-        (self.state / "cos-cos").rename(self.dir / "cos-cos")
-        record = self.state / ".canary/result.json"
-        record.parent.mkdir()
-
-        def write(**fields):
-            record.write_text(json.dumps({"version": __version__, "sha": "a" * 40, "exit": 0, "log": "/c/x.log",
-                                          "at": "2026-12-02T00:00:00Z", **fields}))
-        write()
-        self.assertIn(f"\ncanary: the installed cos check ({__version__}) passes on main @ aaaaaaa\n",
-                      self.doctor().stdout)
-        self.assertEqual(self.doctor("--alert").stdout, "")
-        write(exit=2)
-        problem = f"the installed cos check ({__version__}) fails on main @ aaaaaaa; log /c/x.log"
-        got = self.doctor("--alert")
-        self.assertEqual((got.stdout, self.alerted()), (f"PROBLEM {problem}\n", None), "no cos ledger yet")
-        self.assertTrue(got.stderr.startswith("cos doctor --alert: no inbox item for canary:aaaaaaa:unknown (cos flag: "
-                                              "no ledger for cos on this machine "), got.stderr)
-        (self.dir / "cos-cos").rename(self.state / "cos-cos")
-        for _ in range(2):
-            got = self.doctor("--alert")
-            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, f"PROBLEM {problem}\n", ""))
-        [item] = self.inbox()
-        self.assertEqual((item["key"], item["status"], item["from"]), ("canary:aaaaaaa:unknown", "open", "flag"))
-        self.assertTrue(item["text"].startswith("FLAG from -/cos-doctor ") and item["text"].endswith(f": {problem}"),
-                        item["text"])
-        self.assertEqual((self.pops(), self.alerted()), ([], ["canary:aaaaaaa:unknown"]),
-                         "the chief's, not the human's")
-        self.assertIn(f"PROBLEM {problem}", self.problems(self.doctor()))
-        write(exit=2, version="0.0.1-old")
-        self.assertEqual(self.doctor("--alert").stdout, "", "another version's failure waits for the next pass")
-        self.assertEqual(self.alerted(), [], "a problem that clears leaves the record")
-        write(exit=2)
-        (self.state / "machine.json").write_text(LAPTOP)
-        self.assertEqual(self.doctor("--alert").stdout, "", "only the orchestrator runs the canary")
 
     def test_alert_with_an_unwritable_state_root_prints_and_pops_up_unlocked(self):
         self.env["COS_RESTATE_ADMIN"] = closed_port()
@@ -1598,7 +1540,7 @@ class LaunchdTests(unittest.TestCase):
             self.assertIn("<string>doctor</string>\n    <string>--alert</string>\n  </array>", doctor.read_text())
             for job in (serve, doctor):
                 self.assert_job(job.read_text(), job)
-            self.assertIn("cos serve --host-only: the host, doctor and revive", got.stdout)
+            self.assertIn("cos serve --host-only: the host, doctor and minute loops", got.stdout)
             self.assertIn(f"Loaded {doctor} ({DOCTOR_JOB})", got.stdout)
 
     def test_restate_server_missing_fails_only_its_job(self):
@@ -1786,7 +1728,7 @@ class LaunchdTests(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr)
         self.assertEqual(got.stdout, f"Unchanged {self.daemons}/com.0xjgv.cos-doctor.plist ({DOCTOR_JOB})\n"
                                      f"Restarted {self.daemons}/com.0xjgv.cos.plist (cos serve --host-only: the host, "
-                                     f"doctor and revive): stopped pid {serving.pid}\n")
+                                     f"doctor and minute loops): stopped pid {serving.pid}\n")
         self.assertEqual(serving.wait(timeout=5), -signal.SIGTERM)
         self.assertFalse(self.agents.exists())
         got = self.install(env=dict(self.env, REX_SERVER="unix:///elsewhere"))
@@ -1811,7 +1753,7 @@ class LaunchdTests(unittest.TestCase):
         got = self.install(env=shell)
         self.assertEqual((got.returncode, got.stdout), (0, f"Unchanged {self.daemons}/com.0xjgv.cos-doctor.plist "
                                                            f"({DOCTOR_JOB})\nUnchanged {self.daemons}/com.0xjgv.cos.plist "
-                                                           "(cos serve --host-only: the host, doctor and revive)\n"),
+                                                           "(cos serve --host-only: the host, doctor and minute loops)\n"),
                          got.stderr)
         staged = plistlib.loads((self.boot / "com.0xjgv.cos.plist").read_bytes())
         self.assertEqual(staged["EnvironmentVariables"]["SSH_AUTH_SOCK"], "/agent.sock")

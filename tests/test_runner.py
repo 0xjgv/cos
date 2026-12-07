@@ -171,7 +171,7 @@ class RunnerTests(unittest.TestCase):
             return sorted(re.findall(r"^ok +[\d.]+s (\S+)$", run.stdout, re.M))
         self.assertEqual(ran("claim.sh"), ["claim.sh"])
         self.assertEqual(ran("laim"), ["claim.sh", "xclaim.sh"])
-        # make test passes UNITS to the runner, so the canary reruns one unit as make test runs them all.
+        # make test passes UNITS to the runner, so one unit runs as make test runs them all.
         make = subprocess.run(["make", "-n", "test", "UNITS=claim.sh"], cwd=RUNNER.parents[1], capture_output=True,
                               text=True, timeout=60)
         self.assertIn("scripts/test.py claim.sh\n", make.stdout)
@@ -209,7 +209,7 @@ class RunnerTests(unittest.TestCase):
         self.assertTrue((root / "trapped.txt").exists(), "the unit got SIGKILL, not SIGTERM")
 
     def test_a_kill_of_the_runners_process_group_ends_its_units(self):
-        # As the canary stops a `make test` past its limit: os.killpg on the group make leads.
+        # As `cos verify` ends an interrupted check that outlives its SIGTERM: os.killpg on its group.
         root = self.tree({"sleeper.sh": SLEEPER})
         runner = self.start(root, process_group=0)
         sleeper = self.sleeper(root)

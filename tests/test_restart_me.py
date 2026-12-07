@@ -108,14 +108,8 @@ class Ask(Me):
     def test_refused_with_nothing_written(self):
         cases = {
             "outside an agent": ({}, {}, "not inside an agent session"),
-            "a Codex chief": ({"CODEX_THREAD_ID": "019a", "COS_ROLE": "chief"}, {},
-                              "codex cannot restart a session in place; exit, then run "
-                              "`cos chief --harness codex --resume 019a`"),
             "a Codex worker": ({"CODEX_THREAD_ID": "019a", "REX_AGENTS_RECORD": "/s/0123/lead-z.json"}, {},
                                "`rex-agents resume --name lead-z` (or `codex resume 019a` by hand)"),
-            "an agy chief": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "COS_ROLE": "chief"}, {},
-                             "agy cannot restart a session in place; exit, then run "
-                             "`cos chief --harness agy --resume a1`"),
             "an agy worker": ({"ANTIGRAVITY_CONVERSATION_ID": "a1", "REX_AGENTS_RECORD": "/s/0123/lead-z.json"}, {},
                               "have your chief or the human run `rex-agents resume --name lead-z`"),
             "an agy worker with no record": ({"ANTIGRAVITY_CONVERSATION_ID": "a1"}, {},
@@ -135,6 +129,16 @@ class Ask(Me):
                 code, _, err = self.ask(NOTE)
                 self.assertEqual(code, 2)
                 self.assertIn(want, err)
+                self.assertFalse(self.path().parent.exists())
+
+    def test_a_codex_or_agy_chief_is_refused_and_not_told_to_exit(self):
+        for harness, var in (("codex", "CODEX_THREAD_ID"), ("agy", "ANTIGRAVITY_CONVERSATION_ID")):
+            with self.subTest(harness):
+                self.env = {var: "t-1", "COS_ROLE": "chief"}
+                code, _, err = self.ask(NOTE)
+                self.assertEqual((code, err), (2, f"cos restart-me: cos cannot restart this {harness} chief: a chief "
+                                                  "runs on Claude Code only, and no cos command reopens this one; "
+                                                  "keep running\n"))
                 self.assertFalse(self.path().parent.exists())
 
     def test_the_restart_pass_off_in_machine_json_is_refused_whatever_the_callers_environment_says(self):

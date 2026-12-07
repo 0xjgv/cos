@@ -24,7 +24,7 @@ with `CLAUDE_CONFIG_DIR` for a transcript under `COS_LEAD_CONFIG` or a `~/.claud
 never one without it nor a copy such as `~/.claude-work.bak`,
 `.old`,
 `~` or `.2026-12-02`,
-on the account holding its newest copy when `cos failover` left one in each (and on the default with none when that copy is the newest),
+on the account holding its newest copy when more than one account holds one (and on the default with none when that copy is the newest),
 and none for one under `~/.claude` while `CLAUDE_CONFIG_DIR` is `~/.claude/`,
 failed with no transcript or `resume: false`;
 a live Reason session with no pane here `failed` (elsewhere);
@@ -64,32 +64,20 @@ an unreadable board with no task found `unknown`, and a close that is null or no
 and `cos machine --write --orchestrator <person>`,
 `--notify <person>`,
 `--stop-gate block|off`,
-`--auto-revive on|off`,
 `--auto-restart on|off`,
-`--auto-watchdog on|off`,
-`--auto-failover on|off`,
-`--auto-promises on|off`,
-`--auto-canary on|off`,
-`--auto-merge on|off`,
-`--auto-chief-revive on|off` and `--merge-repos <owner>/<repo>,...|off` (the one value that may hold a `/`; none or a leading `-` refused) recorded with this machine's Reason person (each null until set),
+`--auto-watchdog on|off` and `--auto-promises on|off` recorded with this machine's Reason person (each null until set),
 each kept by a later `--write` that names only another,
-bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`;
-`--auto-revive` with no value, `block`, `1`, `--auto_revive`;
-`--auto-restart OFF`;
-`--auto-watchdog` with no value or `0`;
-`--auto-failover no`;
-`--auto-promises` with no value or `1`;
-`--auto-canary` with no value or `1`;
-`--auto-merge yes`;
-`--auto-chief-revive` with no value or `yes`) refused with nothing changed;
+bad usage (`--stop-gate` with no value, `on`, `BLOCK`, `--stop_gate`; `--auto-restart` with no value, `block`, `1`, `OFF`, `--auto_restart`; `--auto-watchdog` with no value or `0`; `--auto-promises` with no value or `1`) refused with nothing changed;
 and a write while Reason names no machine keeping the recorded identity;
-a write that names a Corgea repo (owner or name corgea, in any case, beside another or not) refused, the human's too, with one stderr line naming it and nothing written;
-a write that adds a repo to the merge list (in any case, or after `off`) refused inside an agent (`CLAUDECODE`) with one stderr line naming the repo and the reason and nothing written,
-the other keys in the same write included,
-while naming a listed repo again,
-removing one and `off` go through for anyone and the human (no marker, the fixture `ps` showing a terminal) adds one.
+a `machine.json` that still holds the retired `auto_canary`,
+`auto_failover`,
+`auto_revive` and `auto_chief_revive` read with its other settings kept and those keys left out,
+`--auto-canary off`,
+`--auto-failover off`,
+`--auto-revive off` and `--auto-chief-revive off` refused (exit 2) with the file unchanged,
+and the next write dropping only those keys;
+a `machine.json` that also holds keys `cos machine` does not know (`auto_merge`, `merge_repos`) reads without them, and the next write drops them.
 A write holds the flock on `machine.lock` beside `machine.json` from its read to its replace, after its probe: one started while the test holds that lock waits past its probe, then lands once the lock is released.
-An agent's shrink of the merge list (`a/x,b/y` to `a/x`) is judged against the file it replaces: with the human's `off` written during its probe (the stub `reason-network who` writes it) it is refused as adding `a/x`, and `off` stays.
-With `LEDGER_DIR` a ledger linked into the state root from elsewhere, `cos machine` and `cos machine --write` read and write the state root's `machine.json`, the one `human.merge_repos` reads for that ledger, never the one beside the link's target.
+With `LEDGER_DIR` a ledger linked into the state root from elsewhere, `cos machine` and `cos machine --write` read and write the state root's `machine.json`, never the one beside the link's target.
 `effects.ledgers()` then finds that state root and the link in it.
 `transcript_home` skips a transcript the glob finds but stat does not (a dangling link) and returns the account whose copy exists.

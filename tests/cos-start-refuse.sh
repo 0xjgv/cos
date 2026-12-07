@@ -40,16 +40,12 @@ rm "$tmp/tasks/job.json"
 
 seed_ledgers
 
-# Two stalled PRs, as their PR objects last read them, and a third the human approved to merge when verified, its
-# repo o/g on the merge list: it waits on cos merge-verified, not on the human.
-jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
-  {tasks: [range(1; 4) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}]}' \
+# Two stalled PRs, as their PR objects last read them.
+jq -n 'def url: "https://github.com/o/r/pull/\(.)";
+  {tasks: [range(1; 3) as $n | {id: "w\($n)", lead: "w\($n)", state: "review", fields: {pr: ($n | url)}}]}' \
   >"$tmp/board"
-jq -n '{id: "w3", history: [{seq: 9, kind: "decision", verdict: "approve", item: "cos-chief:ready:w3",
-  sha: ("3" * 40), standing: true, pr: "https://github.com/o/g/pull/3", base: "main"}]}' >"$tmp/history.w3.json"
-echo '{"merge_repos": "o/g"}' >"$tmp/state/machine.json"
-jq -n 'def url: "https://github.com/o/\(if . == 3 then "g" else "r" end)/pull/\(.)";
-  {rows: [range(1; 4) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
+jq -n 'def url: "https://github.com/o/r/pull/\(.)";
+  {rows: [range(1; 3) as $n | {service_name: "PR", service_key: ($n | url), key: "last",
   value_utf8: ({state: "OPEN", number: $n, title: "PR \($n)", url: ($n | url),
   sha: ("\($n)" * 40), review: "REVIEW_REQUIRED", ready: false, flags: [], updated_at: "2026-01-01T00:00:00Z",
   checks: {rollup: "SUCCESS", pass: 1, failed: [], pending: []}, read_at: "2026-01-01T00:00:00Z"} | tojson)}]}' \
@@ -74,7 +70,7 @@ eval "set -- ${got##*then: }"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 ]] || fail "queue full: changed state"
 COS_QUEUE_MAX=0 refuses "bad cap" "cos-start: COS_QUEUE_MAX must be a whole number from 1: '0'" a "${ok_args[@]}"
 COS_QUEUE_MAX=3 "$root/bin/cos-start" a "${ok_args[@]}" --dry-run >/dev/null 2>"$tmp/err" || fail "under the cap: $(cat "$tmp/err")"
-rm "$tmp/query.json" "$tmp/board" "$tmp/history.w3.json" "$tmp/state/machine.json"
+rm "$tmp/query.json" "$tmp/board"
 
 # A start holds while the 1-minute load is at or over COS_LOAD_MAX (3 by default) a core, 12 on the stub's 4 cores,
 # with the promise whose load<N trigger fires below it; a dry run previews it whatever the load.

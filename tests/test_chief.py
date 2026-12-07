@@ -2,7 +2,6 @@ import http.server
 import json
 import os
 import shlex
-import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +12,7 @@ import unittest
 from unittest import mock
 for _key in ("LEDGER_DIR", "LEDGER_AS"):
     os.environ.pop(_key, None)
-from test_side import FAKE_REX  # noqa: E402  (the stateful fake Rex `cos side --open` meets)
+from test_asker import FAKE_REX  # noqa: E402  (the stateful fake Rex the asker's pane meets)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +38,7 @@ class ChiefTests(unittest.TestCase):
             self.env.pop(key, None)
         (self.root / "home").mkdir()
         self.stub_reason()
-        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:side.
+        # Rex: the chief's tab holds its pane alone; each call is logged, and a split opens block:asker.
         self.script("rex", f"""#!{sys.executable}
 import json, sys
 open({str(self.root / "rex.log")!r}, "a").write(json.dumps(sys.argv[1:]) + "\\n")
@@ -47,7 +46,7 @@ if "inspect" in sys.argv:
     print(json.dumps({{"session_id": "session:chief-tests", "windows": [{{"window_id": "window:1", "layers": [
         {{"blocks": [{{"block_id": "block:first", "label": "chief"}}]}}]}}]}}))
 elif "split" in sys.argv:
-    print(json.dumps({{"block_ids": ["block:side"]}}))
+    print(json.dumps({{"block_ids": ["block:asker"]}}))
 """)
         self.script("claude", f"""#!{sys.executable}
 import os
@@ -58,7 +57,7 @@ if "--report" in sys.argv:
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
     Path({str(self.root / "env.json")!r}).write_text(json.dumps(
-        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_REVIVE", "COS_CHIEF_PROMPT")}}))
+        {{k: os.environ.get(k) for k in ("CLAUDE_CONFIG_DIR", "COS_CHIEF_PROMPT")}}))
 if "--hold" not in sys.argv:
     raise SystemExit(0)
 conv = next(sys.argv[i + 1] for i, a in enumerate(sys.argv) if a in ("--session-id", "--resume"))
@@ -70,186 +69,37 @@ print("ready", flush=True)
 sys.stdin.readline()
 """)
 
-    def stub_agy(self):
-        """agy prints its argv, the identity and role variables it got, and the ledger; reason-network setup writes
-        the Antigravity MCP server and hooks under the HOME it runs with, as Reason's does."""
-        self.script("agy", f"""#!{sys.executable}
-import json, os, sys
-keys = ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID",
-        "REASON_NETWORK_AGENT", "REASON_NETWORK_SESSION", "COS_ROLE", "LEDGER_AS", "COS_PROFILE", "COS_TERMS")
-print(json.dumps([sys.argv[1:], {{k: os.environ.get(k) for k in keys}}, os.environ["LEDGER_DIR"]]))
-""")
-        self.script("reason-network", f"""#!{sys.executable}
-import json, os, sys
-from pathlib import Path
-open({str(self.root / "reason.log")!r}, "a").write(" ".join(sys.argv[1:]) + " HOME=" + os.environ["HOME"]
-    + "".join(f" {{k}}=" + os.environ[k] for k in ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "XDG_CONFIG_HOME") if k in os.environ)
-    + "\\n")
-if sys.argv[1:] == ["setup", "--no-service"]:
-    config = Path(os.environ["HOME"]) / ".gemini" / "config"
-    if config.is_dir():
-        (config / "mcp_config.json").write_text(json.dumps({{"mcpServers": {{"reason-network": {{
-            "command": "/r/reason-network", "args": ["mcp"], "env": {{"REASON_NETWORK_AGENT": "antigravity"}}}}}}}}))
-        (config / "hooks.json").write_text(json.dumps({{"reason-network": {{"enabled": True,
-            "Stop": [{{"type": "command", "command": "/r/reason-network hook antigravity stop", "timeout": 15}}]}}}}))
-""")
-        # No Rex pane, so no doorbell outlives a test; the doorbell's own test sets one.
-        self.env.update(REASON_NETWORK=str(self.bin / "reason-network"), REX_BLOCK="")
-
-    def agy_files(self):
-        base = self.root / "ledger" / "agy" / ".agents"
-        plugin = base / "plugins" / "cos-chief"
-        read = lambda f: json.loads((plugin / f).read_text()) if (plugin / f).exists() else None
-        return (base / "agents" / "cos-chief.md").read_text(), read("hooks.json"), read("mcp_config.json")
-
-    def test_an_agy_chief_runs_agy_with_its_agent_and_skips_permissions_with_no_inherited_identity(self):
-        self.stub_agy()
-        env = dict(self.env, CLAUDECODE="1", CLAUDE_CODE_SESSION_ID="outer", CODEX_THREAD_ID="t",
-                   ANTIGRAVITY_CONVERSATION_ID="g-0", REASON_NETWORK_AGENT="claude-code", REASON_NETWORK_SESSION="outer",
-                   COS_PROFILE="p", COS_TERMS="0123456789abcdef")
-        result = self.cli("chief", "--harness", "agy", "--report", env=env)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        args, got, ledger = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(args, ["--add-dir", str(Path(ledger) / "agy"), "--agent", "cos-chief",
-                                "--model", "gemini-4-neon-xhigh", "--dangerously-skip-permissions",
-                                "--settings", '{"verbosity": "low"}', "--report"])
-        self.assertEqual(got, {"CLAUDECODE": None, "CLAUDE_CODE_SESSION_ID": None, "CODEX_THREAD_ID": None,
-                               "ANTIGRAVITY_CONVERSATION_ID": None, "REASON_NETWORK_AGENT": None,
-                               "REASON_NETWORK_SESSION": None, "COS_ROLE": "chief", "LEDGER_AS": "driver",
-                               "COS_PROFILE": None, "COS_TERMS": None})
-        agent, hooks, mcp = self.agy_files()
-        self.assertTrue(agent.startswith("---\nname: cos-chief\n"), agent[:200])
-        self.assertIn("mainAgent: true", agent)
-        self.assertIn("# Chief of staff", agent)
-        self.assertIn("antigravity:$ANTIGRAVITY_CONVERSATION_ID", agent)
-        cos_hooks = hooks["cos"]
-        self.assertEqual({e: [h["command"] for g in cos_hooks[e] for h in g.get("hooks", [g])] for e in cos_hooks},
-                         {e: ["cos claim-hook --harness antigravity || true"]
-                          for e in ("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "Stop")})
-        self.assertEqual([g["matcher"] for e in ("PreToolUse", "PostToolUse") for g in cos_hooks[e]],
-                         ["run_command", "run_command"])
-        rec = self.recorded()
-        self.assertEqual((rec["harness"], rec["conv"], rec["config"]), ("agy", None, None))
-
-    def test_an_agy_chief_takes_reasons_antigravity_setup_from_reason_unless_the_user_has_it(self):
-        self.stub_agy()
-        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(
-            self.env, CODEX_HOME=str(self.root / "codex"), XDG_CONFIG_HOME=str(self.root / "xdg"))))
-        _, hooks, mcp = self.agy_files()
-        self.assertEqual(mcp, {"mcpServers": {"reason-network": {"command": "/r/reason-network", "args": ["mcp"],
-                                                                 "env": {"REASON_NETWORK_AGENT": "antigravity"}}}})
-        self.assertEqual(hooks["reason-network"]["Stop"][0]["command"], "/r/reason-network hook antigravity stop")
-        setup = (self.root / "reason.log").read_text().splitlines()
-        self.assertEqual(len(setup), 1)
-        self.assertTrue(setup[0].startswith("setup --no-service HOME=") and str(self.root / "home") not in setup[0], setup)
-        for var in ("CLAUDE_CONFIG_DIR=", "CODEX_HOME=", "XDG_CONFIG_HOME="):
-            self.assertNotIn(var, setup[0])
-        mine = self.root / "home" / ".gemini" / "config"
-        mine.mkdir(parents=True)
-        (mine / "mcp_config.json").write_text(json.dumps({"mcpServers": {"reason-network": {"command": "x"}}}))
-        (self.root / "reason.log").unlink()
-        self.launched(self.cli("chief", "--harness", "agy", "--report"))
-        _, hooks, mcp = self.agy_files()
-        self.assertEqual((mcp, sorted(hooks)), (None, ["cos"]))
-        self.assertFalse((self.root / "reason.log").exists())
-
-    def test_a_resumed_agy_chief_records_its_conversation_and_opens_with_a_turn_so_reason_lists_it(self):
-        self.stub_agy()
-        for flag in ("--resume", "--conversation", "-r"):
-            args = self.launched(self.cli("chief", "--harness", "agy", "--report", flag, "g-1"))
-            self.assertEqual(args[args.index(flag) + 1], "g-1")
-            self.assertEqual(self.recorded()["conv"], "g-1")
-            self.assertEqual(args[-2:], ["-i", "cos: this chief resumed; read the mail Reason hands you and your ledger "
-                                               "inbox."])
-        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--resume", "g-1", "-i", "mine"))
-        self.assertEqual(args.count("-i"), 1)
-        self.assertNotIn("-i", self.launched(self.cli("chief", "--harness", "agy", "--report")))
-
-    def test_a_live_agy_chief_refuses_another_and_names_its_resume(self):
-        self.stub_agy()
-        self.record(conv="g-1", harness="agy", config=None)
-        result = self.cli("chief", "--harness", "agy", "--report")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("conversation g-1", result.stderr)
-        self.assertIn("cos chief --harness agy --resume g-1", result.stderr)
-        self.assertIn("plain agy: cd ", result.stderr)
-        self.assertIn("agy --conversation g-1", result.stderr)
-        self.assertNotIn("CLAUDE_CONFIG_DIR", result.stderr)
-
-    def test_an_agy_chief_in_rex_rings_a_doorbell_that_ends_with_it(self):
-        self.stub_agy()
-        log = self.root / "ledger" / "agy" / "doorbell.log"
-        # The stub notes its pid, which the doorbell keeps through each exec, so the test can wait for its end: a pid
-        # whose command still names this ledger. One left running is killed before the temp dir goes, since it
-        # writes Python's bytecode cache into the temporary HOME.
-        pids, ledger = self.root / "doorbell.pids", os.path.realpath(self.root / "ledger")
-        command = lambda p: subprocess.run(["ps", "-ww", "-o", "command=", "-p", p], capture_output=True, text=True).stdout
-        found = lambda: [int(p) for p in (pids.read_text().split() if pids.exists() else []) if ledger in command(p)]
-        self.addCleanup(lambda: [subprocess.run(["kill", "-KILL", str(p)]) for p in found()])
-        self.script("cos", f"#!/bin/sh\necho $$ >>{shlex.quote(str(pids))}\n"
-                           f"echo \"cos from PATH: $* editor=$COS_AGY_EDITOR\"\nexec {sys.executable} -m cos.cli \"$@\"\n")
-        self.launched(self.cli("chief", "--harness", "agy", "--report", env=dict(self.env, REX_BLOCK="block:first")))
-        self.wait_for(lambda: log.is_file() and "watching pid" in log.read_text())
-        pid = self.recorded()["procs"][0]["pid"]
-        self.assertIn(f"doorbell: watching pid {pid} in block:first", log.read_text())
-        self.assertIn(f"cos from PATH: doorbell {ledger} {pid} block:first", log.read_text())
-        # The side and asker panes opened beside the chief are never the doorbell's: it rings the chief's own pane.
-        self.assertEqual([s[s.index("-b") + 1] for s in self.splits()], ["block:first"] * 2)
-        self.assertNotIn("block:side", log.read_text())
-        self.assertIn("editor=\n", log.read_text())
-        self.wait_for(lambda: not found())
-        log.unlink()
-        self.launched(self.cli("chief", "--harness", "agy", "--report"))
-        time.sleep(0.5)
-        self.assertFalse(log.exists())
-        # The editor mode a per-session --settings names reaches the doorbell, since it types vim keys by it.
-        self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"editorMode": "vim"}',
-                               env=dict(self.env, REX_BLOCK="block:first")))
-        self.wait_for(lambda: log.is_file() and "editor=vim" in log.read_text())
-        self.wait_for(lambda: not found())
-
     def splits(self):
         log = self.root / "rex.log"
         return [a for a in map(json.loads, log.read_text().splitlines() if log.exists() else []) if "split" in a]
 
-    def test_a_chief_in_rex_opens_its_side_pane_and_its_asker_beside_it(self):
+    def test_a_chief_in_rex_opens_its_asker_on_its_right(self):
         ledger = str((self.root / "ledger").resolve())
         env = dict(self.env, REX_BLOCK="block:chief")
         # The chief's state root, under its HOME: the asker reads the cos verify records there, whatever its pane's.
         state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
-        self.side_tab()
-        args = self.launched(self.cli("chief", "--report", env=env))
-        side, asker = self.rex_calls("split")
-        side_block, = [b for b, v in json.loads(self.rex_state.read_text())["blocks"].items()
-                       if v["label"] == "cos-side:ledger"]
-        # The chief keeps two thirds of its tab; the right third holds the side pane and, below it, the asker.
-        self.assertEqual(side[side.index("-b") + 1:side.index("--label")],
-                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.rex_tab()
+        self.launched(self.cli("chief", "--report", env=env))
+        asker, = self.rex_calls("split")
+        # The chief keeps two thirds of its tab; the right third holds the asker.
         self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
-                         [side_block, "--split=below", "--ratio", "50"])
-        self.assertEqual(side[-3:], ["cos", "side", ledger])
+                         ["block:chief", "--split=right", "--ratio", "33"])
         self.assertEqual(self.recorded()["pane"], "block:chief")
-        self.assertNotIn("--no-side", args)
         # The asker runs in the chief's directory, which Claude Code already trusts.
         self.assertEqual([asker[asker.index(f) + 1] for f in ("--cwd", "--label")],
                          [str(self.root.resolve()), "cos-asker:ledger"])
         # The chief's Claude Code config reaches the asker: the pane's login shell would start it on ~/.claude.
         self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
                                                      state, f"LEDGER_DIR={ledger}", "cos", "asker"])
-        # --no-side skips the side pane alone: the asker, how decisions reach the human, opens on the chief's right.
-        self.side_tab()
-        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
-        args = self.launched(self.cli("chief", "--no-side", "--report", "--", "--no-side", env=bare))
-        asker, = self.rex_calls("split")
-        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
-                         ["block:chief", "--split=right", "--ratio", "33"])
         # With none, the default account: one the pane's shell sets is unset.
+        self.rex_tab()
+        bare = {k: v for k, v in env.items() if k != "CLAUDE_CONFIG_DIR"}
+        self.launched(self.cli("chief", "--report", env=bare))
+        asker, = self.rex_calls("split")
         self.assertEqual(asker[asker.index("--"):], ["--", "env", "-u", "CLAUDE_CONFIG_DIR", state,
                                                      f"LEDGER_DIR={ledger}", "cos", "asker"])
-        # cos chief's own --no-side goes; the one after `--` is claude's, and stays.
-        self.assertEqual((args.count("--no-side"), args[args.index("--"):]), (1, ["--", "--no-side"]))
         # Outside Rex, or --help first: no pane.
-        self.side_tab()
+        self.rex_tab()
         self.launched(self.cli("chief", "--report", env=dict(env, REX_BLOCK="")))
         self.cli("chief", "--help", "--report", env=env)
         self.assertEqual(self.rex_calls("split"), [])
@@ -259,10 +109,10 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         (self.root / "ledger" / "asker.json").write_text(json.dumps(
             {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c", "pane": "block:x"}))
         self.launched(self.cli("chief", "--report"))
-        self.assertEqual([s[-1] for s in self.splits()], [str((self.root / "ledger").resolve())])
+        self.assertEqual(self.splits(), [])
 
     def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
-        # As cos revive --auto reopens it: the asker keeps its account, the default (null) included, whichever opens it.
+        # The asker keeps its account, the default (null) included, whichever opens it.
         ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
         state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
         (self.root / "ledger").mkdir()
@@ -276,170 +126,82 @@ if sys.argv[1:] == ["setup", "--no-service"]:
                 self.assertEqual(asker[asker.index("--"):],
                                  ["--", "env", *env, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
 
-    def test_a_side_pane_rex_cannot_open_warns_and_the_chief_starts(self):
+    def test_an_asker_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")
         result = self.cli("chief", "--report")
         self.launched(result)
-        self.assertIn("cos chief: warning: no side pane: ", result.stderr)
         self.assertIn("cos chief: warning: no asker pane: ", result.stderr)
         ledger = shlex.quote(str((self.root / "ledger").resolve()))
         self.assertIn(f"`LEDGER_DIR={ledger} cos asker` starts it", result.stderr)
 
-    def side_tab(self, blocks=None):
-        """tests/test_side.py's fake Rex: one tab holding the chief's pane, block:chief, and blocks
-        ({block: {"label": ..., "fg": its foreground program}}); each call is logged in its state."""
+    def rex_tab(self):
+        """tests/test_asker.py's fake Rex: one tab holding the chief's pane, block:chief; each call is logged in its
+        state."""
         self.rex_state = self.root / "rex.json"
-        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"},
-                                                         **(blocks or {})}, "log": []}))
+        self.rex_state.write_text(json.dumps({"blocks": {"block:chief": {"label": "chief", "fg": "claude"}}, "log": []}))
         self.script("rex", FAKE_REX.format(python=sys.executable, state=str(self.rex_state)))
 
     def rex_calls(self, *verb):
         return [a for a in json.loads(self.rex_state.read_text())["log"] if a[:len(verb)] == list(verb)]
 
-    def test_side_open_splits_beside_the_live_chief_of_a_named_given_or_default_ledger(self):
-        ledger = os.path.realpath(self.root / "ledger")
-        self.record(pane="block:chief")
-        repo = self.root / "my repo"
-        subprocess.run(["git", "init", "-q", repo], check=True)
-        bare = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
-        cases = (("by name", ["ledger"], dict(bare, COS_STATE=str(self.root)), self.root, ledger),
-                 ("by directory", [str(self.root / "ledger")], dict(self.env, LEDGER_DIR="/nonexistent"), self.root,
-                  ledger),
-                 ("by relative directory", ["./ledger"], bare, self.root, ledger),
-                 ("LEDGER_DIR", [], self.env, self.root, ledger),
-                 ("the repo's", [], dict(bare, COS_STATE=str(self.root / "state")), repo,
-                  os.path.realpath(self.root / "state/cos-myrepo")))
-        shutil.copytree(self.root / "ledger", self.root / "state/cos-myrepo")
-        for case, args, env, cwd, want in cases:
-            self.side_tab()
-            result = subprocess.run([*CLI, "side", "--open", *args], env=env, cwd=cwd, capture_output=True, text=True,
-                                    timeout=8)
-            self.assertEqual(result.returncode, 0, (case, result.stderr))
-            split, = self.rex_calls("split")
-            self.assertEqual(split[split.index("-b") + 1], "block:chief", case)
-            self.assertIn("--focus=false", split, case)
-            self.assertEqual(split[-3:], ["cos", "side", want], case)
-            block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
-            self.assertEqual(result.stdout, f"cos side: opened {block} beside {Path(want).name}'s chief (block:chief)\n",
-                             case)
-
-    def test_side_open_reuses_a_live_side_pane_and_replaces_a_husk(self):
-        self.record(pane="block:chief")
-        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "python3.9"}})
-        result = self.cli("side", "--open")
-        self.assertEqual((result.returncode, result.stdout),
-                         (0, "cos side: reused block:old beside ledger's chief (block:chief)\n"), result.stderr)
-        self.assertEqual((self.rex_calls("split"), self.rex_calls("block", "close")), ([], []))
-        self.side_tab({"block:old": {"label": "cos-side:ledger", "fg": "zsh"}})
-        result = self.cli("side", "--open")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.rex_calls("block", "close"), [["block", "close", "-s", "session:s", "block:old"]])
-        split, = self.rex_calls("split")
-        self.assertEqual(split[-3:], ["cos", "side", os.path.realpath(self.root / "ledger")])
-        block, = [b for b in json.loads(self.rex_state.read_text())["blocks"] if b != "block:chief"]
-        self.assertEqual(result.stdout, f"cos side: replaced {block} beside ledger's chief (block:chief)\n")
-
-    def test_side_open_refuses_without_a_live_chief_in_a_rex_pane_and_says_how_to_get_one(self):
-        self.side_tab()
-        ledger = shlex.quote(os.path.realpath(self.root / "ledger"))
-        resume = f"LEDGER_DIR={ledger} cos chief --resume old-chief"
-        for args, rc in ((["a", "b"], 2), (["--x"], 2)):
-            result = self.cli("side", "--open", *args)
-            self.assertEqual((result.returncode, result.stdout), (rc, ""))
-            self.assertIn("usage: cos side --open [<ledger>]", result.stderr)
-
-        def refused(*wants, args=()):
-            result = self.cli("side", "--open", *args)
-            self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
-            self.assertTrue(result.stderr.startswith("cos side: "), result.stderr)
-            for want in wants:
-                self.assertIn(want, result.stderr)
-        refused("no ledger", "`cos chief`", args=[str(self.root / "nowhere")])
-        (self.root / "ledger").mkdir()
-        refused("records no chief", "`cos chief`")
-        self.record(live=False, pane="block:chief", previous="older")
-        refused("has exited", resume, f"LEDGER_DIR={ledger} cos chief --resume older")
-        # A chief started outside Rex: no pane to split beside.
-        self.record(pane=None)
-        refused("outside Rex", f"`cos side {ledger}`", resume)
-        # Rex does not know the chief's pane.
-        self.record(pane="block:gone")
-        refused("Rex has no pane block:gone", "block:gone may be gone", f"`cos side {ledger}`", resume)
-        self.assertEqual(self.rex_calls("split"), [])
-        self.record(pane="block:chief")
-        self.script("ps", "#!/bin/sh\nexit 2\n")
-        refused("cannot read whether")
-        self.assertEqual(self.rex_calls("split"), [])
-
-    def test_an_agy_chiefs_low_verbosity_merges_into_the_callers_settings(self):
-        self.stub_agy()
-        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings",
-                                      '{"trustedWorkspaces": ["/x"], "editorMode": "vim"}'))
-        self.assertEqual(args.count("--settings"), 1)
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]),
-                         {"verbosity": "low", "trustedWorkspaces": ["/x"], "editorMode": "vim"})
-        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", '{"verbosity": "high"}'))
-        self.assertEqual(json.loads(args[args.index("--settings") + 1]), {"verbosity": "high"})
-        args = self.launched(self.cli("chief", "--harness", "agy", "--report", "--settings", "/s/settings.json"))
-        self.assertEqual(args[-2:], ["--settings", "/s/settings.json"])
-        self.assertEqual(args.count("--settings"), 2)
-
-    def test_an_exited_agy_chief_with_no_conversation_names_agys_list(self):
-        self.stub_agy()
-        self.record(live=False, conv=None, harness="agy", config=None)
-        result = self.cli("chief", "--harness", "agy", "--report")
+    def test_an_exited_chief_with_no_conversation_names_claudes_list(self):
+        self.record(live=False, conv=None)
+        result = self.cli("chief", "--report")
         self.launched(result)
-        self.assertIn("`agy conversations list` lists it", result.stderr)
+        self.assertIn("`claude --resume` lists it", result.stderr)
 
-    def test_a_chief_on_another_harness_keeps_its_own_ledger(self):
-        """With no LEDGER_DIR, cos-<repo> is the ledger of the harness that recorded it first, live or not; a chief on
-        another harness takes cos-<repo>.<harness>, and a second chief on the first's harness is refused."""
-        self.stub_agy()
+    def test_a_chief_keeps_its_own_ledger_where_a_codex_or_agy_chief_recorded_the_repos_first(self):
+        """With no LEDGER_DIR, cos-<repo> is the chief's unless a Codex or agy chief recorded it first, live or not;
+        then the chief takes cos-<repo>.claude, and the record it found stays as it was."""
         state = self.root / "state"
         env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
         env["COS_STATE"] = str(state)
-        for name in ("myrepo", "other"):
-            subprocess.run(["git", "init", "-q", self.root / name], check=True)
 
-        def chief(repo, *args):
-            done = subprocess.run([*CLI, "chief", *args, "--report"], env=env, cwd=self.root / repo,
-                                  capture_output=True, text=True, timeout=30)
-            got = json.loads(done.stdout.splitlines()[-1]) if done.returncode == 0 else None
-            return done, got and Path(got[2] if "--harness" in args else got[1])
-
-        first = subprocess.Popen([*CLI, "chief", "--hold", "--session-id", "held"], env=env, cwd=self.root / "myrepo",
-                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-        self.addCleanup(self.stop, first)
-        self.wait_for(lambda: (state / "cos-myrepo" / "ready").is_file() or first.poll() is not None)
-        self.assertIsNone(first.poll())
-        done, ledger = chief("myrepo", "--harness", "agy")
-        self.assertEqual((done.returncode, ledger), (0, state.resolve() / "cos-myrepo.agy"), done.stderr)
-        self.assertIn("cos-myrepo is the claude chief's ledger; this agy chief keeps its own, cos-myrepo.agy", done.stderr)
-        agy = json.loads((state / "cos-myrepo.agy" / "chief.json").read_text())
-        self.assertEqual(agy["harness"], "agy")
-        done, _ = chief("myrepo")
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("cos-myrepo already has a live chief", done.stderr)
-        first.communicate("\n", timeout=5)
-        # Its chief gone, cos-myrepo stays the first harness's: the tasks it holds wait for that chief.
-        self.assertEqual(chief("myrepo", "--harness", "agy")[1], state.resolve() / "cos-myrepo.agy")
-        self.assertEqual(chief("myrepo")[1], state.resolve() / "cos-myrepo")
-        self.assertEqual(chief("other", "--harness", "agy")[1], state.resolve() / "cos-other")
-        self.assertEqual(chief("other")[1], state.resolve() / "cos-other.claude")
-        # A ledger this build cannot read the chief of (cos 0.9's chief.json or chief.lock, or tasks alone) is a
-        # Claude chief's, since only Claude chiefs ran before the harness was recorded.
+        def chief(repo):
+            subprocess.run(["git", "init", "-q", self.root / repo], check=True)
+            done = subprocess.run([*CLI, "chief", "--report"], env=env, cwd=self.root / repo, capture_output=True,
+                                  text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done, Path(json.loads(done.stdout.splitlines()[-1])[1])
+        for harness in ("codex", "agy"):
+            with self.subTest(harness):
+                name = f"{harness}-first"
+                (state / f"cos-{name}").mkdir(parents=True)
+                found = json.dumps({"procs": [{"pid": 1, "start": "then"}], "conv": "c", "harness": harness})
+                (state / f"cos-{name}" / "chief.json").write_text(found)
+                done, ledger = chief(name)
+                self.assertEqual(ledger, state.resolve() / f"cos-{name}.claude")
+                self.assertIn(f"cos-{name} is the {harness} chief's ledger; this claude chief keeps its own, "
+                              f"cos-{name}.claude", done.stderr)
+                self.assertEqual((state / f"cos-{name}" / "chief.json").read_text(), found)
+        # A ledger whose chief this build cannot read (cos 0.9's chief.json or chief.lock, or tasks alone) is the
+        # chief's own.
         for name, f, text in (("old-json", "chief.json", '{"pid": 1, "start": "then"}'), ("old-lock", "chief.lock", ""),
                               ("old-tasks", "events.jsonl", "")):
-            subprocess.run(["git", "init", "-q", self.root / name], check=True)
             (state / f"cos-{name}").mkdir(parents=True)
             (state / f"cos-{name}" / f).write_text(text)
-            self.assertEqual(chief(name, "--harness", "agy")[1], state.resolve() / f"cos-{name}.agy", name)
+            self.assertEqual(chief(name)[1], state.resolve() / f"cos-{name}", name)
 
-    def test_an_unknown_harness_is_refused(self):
-        for args in (["--harness", "gemini"], ["--harness"]):
+    def test_harness_before_double_dash_is_refused_with_nothing_launched_or_recorded(self):
+        for args in (["--harness", "codex"], ["--harness=agy"], ["--harness", "claude"], ["--harness"],
+                     ["--fresh", "--harness", "codex"], ["--fresh", "--harness=agy"]):
+            result = self.cli("chief", *args, "--report")
+            self.assertEqual((result.returncode, result.stdout), (2, ""), args)
+            self.assertEqual(result.stderr, "cos chief: a chief runs on Claude Code only: --harness is refused\n")
+            self.assertFalse((self.root / "ledger").exists(), args)
+            self.assertEqual(self.splits(), [], args)
+        args = self.launched(self.cli("chief", "--report", "--", "--harness=codex"))
+        self.assertEqual(args[args.index("--"):], ["--", "--harness=codex"])
+
+    def test_no_side_before_double_dash_is_refused_and_after_it_goes_to_claude(self):
+        for args in (["--report", "--no-side"], ["--fresh", "--no-side", "--report"]):
             result = self.cli("chief", *args)
-            self.assertEqual(result.returncode, 2, args)
-            self.assertIn("--harness takes claude, codex or agy", result.stderr)
+            self.assertEqual((result.returncode, result.stdout), (2, ""), args)
+            self.assertEqual(result.stderr, "cos chief: the chief opens no side pane: --no-side is refused\n")
+            self.assertFalse((self.root / "ledger").exists(), args)
+            self.assertEqual(self.splits(), [], args)
+        args = self.launched(self.cli("chief", "--report", "--", "--no-side"))
+        self.assertEqual(args[args.index("--"):], ["--", "--no-side"])
 
     def script(self, name, source):
         path = self.bin / name
@@ -558,39 +320,14 @@ if sys.argv[1:] == ["setup", "--no-service"]:
         args = self.launched(done)
         self.assertNotIn("autoMemoryDirectory", json.loads(args[args.index("--settings") + 1]))
 
-    def test_a_codex_or_agy_chief_is_told_the_shared_memory_folder_and_its_index(self):
-        self.stub_agy()
-        self.script("codex", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:]]))\n")
-        repo = self.repo("repo", "git@github.com:o/r.git")
-        state = self.root / "state"
-        folder = state.resolve() / "memory" / "o-r"
-
-        def terms(harness):
-            done = subprocess.run([*CLI, "chief", "--harness", harness, "--report"], env=dict(self.env, COS_STATE=str(state)),
-                                  cwd=repo, capture_output=True, text=True, timeout=30)
-            args = self.launched(done)
-            if harness == "agy":
-                return self.agy_files()[0]
-            config = dict(args[i + 1].split("=", 1) for i, a in enumerate(args[:-1]) if a == "-c")
-            return json.loads(config["developer_instructions"])
-
-        for harness in ("codex", "agy"):
-            with self.subTest(harness):
-                (folder / "MEMORY.md").unlink(missing_ok=True)
-                text = terms(harness)
-                self.assertIn(str(folder), text)
-                self.assertIn("MEMORY.md is empty", text)
-                (folder / "MEMORY.md").write_text("- [Fact](fact.md) — the hook\n")
-                text = terms(harness)
-                self.assertIn("- [Fact](fact.md) — the hook", text)
-                self.assertNotIn("MEMORY.md is empty", text)
-
     def stub_reason(self, live_convs=()):
         """Reason's `who` lists each conversation in live_convs online."""
         self.script("reason", f"""#!{sys.executable}
 import json, os
-me = os.environ.get("CLAUDE_CODE_SESSION_ID")
-print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": "me/" + me + "@mini", "since": 1}}]
+# A Claude Code session's address is me/<id>@mini, a Codex or agy one's codex/<id>@mini or agy/<id>@mini.
+who, me = next(((w, os.environ[k]) for k, w in (("CLAUDE_CODE_SESSION_ID", "me"), ("CODEX_THREAD_ID", "codex"),
+                ("ANTIGRAVITY_CONVERSATION_ID", "agy")) if os.environ.get(k)), (None, None))
+print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": who + "/" + me + "@mini", "since": 1}}]
                   if me in {list(live_convs)!r} else []}}))
 """)
         self.env["REASON_NETWORK"] = str(self.bin / "reason")
@@ -675,10 +412,11 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
 
     def test_a_program_in_the_old_pane_does_not_block(self):
         self.script("rex", "#!/bin/sh\necho '{\"foreground\": {\"name\": \"vim\"}}'\n")
-        self.record(live=False)
+        self.record(live=False, previous="older")
         result = self.cli("chief", "--report", "--fresh")
         self.launched(result)
         self.assertIn("cos chief --resume old-chief", result.stderr)
+        self.assertIn("cos chief --resume older", result.stderr)
 
     def test_unreadable_liveness_warns_and_starts(self):
         self.record()
@@ -785,19 +523,37 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                 self.assertNotIn("old-chief", args)
                 self.assertEqual(self.recorded()["conv"], conv)
 
-    def test_a_codex_chief_that_exited_is_resumed_with_codex_resume(self):
-        self.script("codex", f"#!{sys.executable}\nimport json, sys\nprint(json.dumps([sys.argv[1:]]))\n")
-        self.record(live=False, conv="t-1", harness="codex", config=None)
-        self.ended("t-1", kind="codex")
-        args = self.launched(self.cli("chief", "--harness", "codex", "--report"))
-        self.assertEqual(args[:2], ["resume", "t-1"])
-
-    def test_an_agy_chief_that_exited_is_never_resumed_by_cos_chief(self):
-        self.stub_agy()
-        self.record(live=False, conv="g-1", harness="agy", config=None)
-        result = self.cli("chief", "--harness", "agy", "--report")
-        self.assertNotIn("g-1", self.launched(result))
-        self.assertIn("Starting a new chief", result.stderr)
+    def test_a_codex_or_agy_chiefs_record_is_never_resumed_nor_named_for_claude(self):
+        # As an earlier cos recorded them: their conversation is not claude's, though a transcript of that id exists.
+        self.stub_reason(live_convs=["t-1"])
+        for harness in ("codex", "agy"):
+            with self.subTest(harness):
+                self.record(live=True, conv="t-1", harness=harness, config=None)
+                result = self.cli("chief", "--report")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("ledger already has a live chief: ", result.stderr)
+                self.assertIn(f"Reason: {harness}/t-1@mini", result.stderr)
+                self.assertNotIn("--resume", result.stderr)
+                for live in (True, False):
+                    self.record(live=live, conv="t-1", harness=harness, config=None)
+                    found = (self.root / "ledger" / "chief.json").read_text()
+                    result = self.cli("chief", "--report", "--resume", "t-1")
+                    self.assertEqual((result.returncode, result.stdout), (2, ""), live)
+                    self.assertEqual(result.stderr, f"cos chief: t-1 is the {harness} chief's conversation, which claude "
+                                                    "cannot resume: --resume is refused\n", live)
+                    self.assertEqual((self.root / "ledger" / "chief.json").read_text(), found, live)
+                result = self.cli("chief", "--report")
+                args = self.launched(result)
+                self.assertNotIn("t-1", args)
+                self.assertNotIn("--resume", result.stderr)
+                self.assertIn("Starting a new chief", result.stderr)
+                rec = self.recorded()
+                self.assertEqual((rec["previous"], "harness" in rec), (None, False))
+                # A claude chief that took over the ledger resumes as before.
+                (self.root / "config" / "projects" / "p").mkdir(parents=True, exist_ok=True)
+                (self.root / "config" / "projects" / "p" / f"{rec['conv']}.jsonl").write_text("{}\n")
+                args = self.launched(self.cli("chief", "--report", "--resume", rec["conv"]))
+                self.assertEqual(args[args.index("--resume"):][:2], ["--resume", rec["conv"]])
 
     def test_a_record_from_before_cos_kept_its_flags_is_resumed(self):
         self.record(live=False)
@@ -837,20 +593,6 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         refused = self.cli("chief", "--report")
         self.assertIn("cos chief --resume old-chief", refused.stderr)
         self.assertNotIn("CLAUDE_CONFIG_DIR=", refused.stderr)
-
-    def test_cos_serves_reopen_never_joins_a_chief_that_came_back(self):
-        # COS_CHIEF_REVIVE=1 marks cos revive --auto's reopen, which saw the chief dead a moment before.
-        self.record()
-        self.session_record("old-chief")
-        before = (self.root / "ledger" / "chief.json").read_text()
-        revive = dict(self.env, COS_CHIEF_REVIVE="1")
-        result = self.cli("chief", "--report", "--resume", "old-chief", env=revive)
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertIn("ledger's chief is live again", result.stderr)
-        self.assertEqual((self.root / "ledger" / "chief.json").read_text(), before)
-        self.record(live=False)
-        self.launched(self.cli("chief", "--report", "--resume", "old-chief", env=revive))
-        self.assertIsNone(self.reported()["COS_CHIEF_REVIVE"])
 
     def test_a_reopen_prompt_from_the_environment_goes_last_to_claude_and_never_into_the_record(self):
         self.record(live=False)

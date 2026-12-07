@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cos verify: run a task's check on its worktree's HEAD merged onto the default branch's tip, in a clean worktree of
 cos's own, audit the units it ran by the default branch's test runner, and record the verdict at that HEAD: the record
-cos evidence, cos queue and cos merge-verified read.
+cos evidence and cos queue read.
 
 usage: cos verify [<task>]
        verify.py --judge <sha> <command>
@@ -53,9 +53,9 @@ It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the un
 skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no
 record, unless one was published right before the interrupt).
 
-read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py and standing.py
-import, and cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes
-before it writes one; else it reads the record once, holding a shared flock on the marker that no run can take
+read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports, and
+cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes before it
+writes one; else it reads the record once, holding a shared flock on the marker that no run can take
 meanwhile, and hands back the record a pass read, from which its notes (the units removed in diff and the tests
 skipped) and cos queue's verified_on (the base it was verified on) come.
 --judge exits 0 printing the record's path and its notes when no run holds the marker's lock at sha and the record at

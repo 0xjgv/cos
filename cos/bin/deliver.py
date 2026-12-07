@@ -231,7 +231,7 @@ def closing(url, conv, notice, pane):
 
 def transcript_home(native):
     """The Claude config directory holding the newest transcript of native, of actions.homes(), or None."""
-    # cos failover leaves a copy in each account a session moved from: the newest is the one it runs on.
+    # A session moved between accounts leaves a copy in each: the newest is the one it runs on.
     found = []
     for h in actions.homes():
         for p in Path(h).glob(f"projects/*/{native}.jsonl"):

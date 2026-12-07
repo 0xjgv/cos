@@ -26,8 +26,8 @@ ledger set a repo=$repo branch=feat-a worktree=$wt account=default brief=$tmp/br
 rex-agents launch --new-session cos-chief-leads --name a --cwd $wt --model claude-opus-5-5 --effort medium --permission-mode bypassPermissions --task-file $tmp/brief a.md --append-system-prompt-file $tmp/brief a.terms.md --env COS_TERMS=$(digest "$tmp/brief a.terms.md") --env LEDGER_DIR=$LEDGER_DIR --env LEDGER_AS=a --env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools Artifact Workflow ScheduleWakeup AskUserQuestion SendFeedback
 ledger set a state=active" ]] ||
   fail "rerun: ran '$(cat "$tmp/log")'"
-# The start makes the task active once the launch succeeded, so cos revive --auto resumes a lead that dies before its
-# own first ledger set.
+# The start makes the task active once the launch succeeded, so cos revive resumes a lead that dies before its own
+# first ledger set.
 [[ $(cat "$tmp/tasks/a") == active ]] || fail "start: task is $(cat "$tmp/tasks/a"), not active"
 # No playground yet: the lead opens a new one, cos-chief-leads, not the parent's tab.
 [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch --new-session cos-chief-leads --name a "*" SendFeedback" ]] ||

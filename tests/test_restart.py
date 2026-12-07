@@ -315,7 +315,7 @@ class Homes(Base):
         (work / ".claude.json").write_text("{}")
         (work / "sessions" / "101.json").write_text(json.dumps(self.c.registry()))
         live, left = (h / "projects" / "-p" / f"{self.c.sid}.jsonl" for h in (work, home / ".claude"))
-        for path in (left, live):  # cos failover leaves a copy in the account it moved the session from
+        for path in (left, live):  # a session moved between accounts leaves a copy in the one it left
             path.parent.mkdir(parents=True)
             path.write_text("{}\n")
         with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(restart, "registry", REAL_REGISTRY), \
@@ -648,7 +648,8 @@ class Chief(Base):
         self.assertEqual(self.c.typed, [])
 
     def test_a_chief_another_pass_is_reopening_gets_no_key(self):
-        # cos serve runs failover beside this pass: two reopens at once would each type a line into the other's
+        # A ledger linked into another state root is that root's restart pass's too: two reopens at once would each
+        # type a line into the other's
         with open(self.ledger / "chief.reopen.lock", "a") as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             _, out = self.run_main("--auto")

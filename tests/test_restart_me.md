@@ -5,8 +5,8 @@ Asking: a request is written with its whole shape (conversation, pid, the regist
 a chief is told it is exited and resumed in its pane with its note, its terms loaded anew;
 a second while one is pending keeps the first and its note, writes nothing else and says so, and one left from before the session's last restart is replaced;
 outside an agent session,
-on Codex (naming `cos chief --harness codex --resume <id>` for a chief, else `rex-agents resume --name <worker>` and `codex resume <id>`),
-on agy (naming `cos chief --harness agy --resume <id>` for a chief, `rex-agents resume --name <worker>` from its rex-agents record for a worker, and `<this worker>` with no record),
+on Codex (naming `rex-agents resume --name <worker>` and `codex resume <id>`),
+on agy (naming `rex-agents resume --name <worker>` from its rex-agents record, and `<this worker>` with no record),
 with `COS_AUTO_RESTART=0`,
 outside a Rex pane,
 with no Claude Code process above it whose registry names its conversation,

@@ -1,14 +1,15 @@
 # Row 4, WAKE handling: a WAKE reaches a lead as Reason mail (deliver.py act: `reason-network send <address>`), so a
 # harness needs Reason to hand mail to a live session, busy or idle. Read-only: the Reason hooks each harness's user
-# config runs, the doorbell's chief-only inputs, and the deliver and doorbell tests (stubs only).
+# config runs and the deliver tests (stubs only). Exits 1 when a check fails.
 here=$(cd "$(dirname "$0")" && pwd -P)
 repo=$(cd "$here/../../../.." && pwd -P)
 cd "$repo" || exit 1
 export LEDGER_AS=leaked-ledger-as LEDGER_DIR=/nonexistent/leaked-ledger-dir COS_ROLE=leaked-cos-role BUMP=leaked-bump
 export COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9
 export REASON_NETWORK=/nonexistent/leaked-reason-network
+rc=0
 printf '===== deliver.py: a live session gets the packet by reason-network send; a gone one resumes\n'
-grep -n 'effects.REASON, "send", address\|no resume here for a\|def act' cos/bin/deliver.py
+grep -n 'effects.REASON, "send", address\|no resume here for a\|def act' cos/bin/deliver.py || rc=1
 printf '\n===== Reason hooks in each harness user config (event and command only)\n'
 python3 - <<'PY'
 import json, os, re
@@ -26,11 +27,13 @@ a = json.load(open(f"{home}/.gemini/config/hooks.json"))
 show("agy ~/.gemini/config/hooks.json", [(e, h.get("command", "")) for grp, ev in a.items() if isinstance(ev, dict)
                                           for e, gs in ev.items() if isinstance(gs, list) for g in gs for h in g.get("hooks", [g])])
 PY
+[ $? -eq 0 ] || rc=1
 printf '\n===== agy-print.txt: PreInvocation fires per model call in a turn, and Reason injected text after the tool call\n'
-grep -o '"hookEventName":"PreInvocation","initialNumSteps":[0-9]*,"invocationNum":[0-9]*' docs/experiments/harness-conformance/agy-print.txt
-printf '\n===== doorbell.py: chief-only inputs (chief.json, the agy pid as parent)\n'
-grep -n 'chief.json\|def alive\|getppid\|def conversation' cos/bin/doorbell.py
-grep -n 'def doorbell\|doorbell(' cos/chief.py
-printf '\n===== tests: doorbell and deliver (stubs)\n'
-python3.13 -m unittest tests.test_doorbell tests.test_deliver 2>&1 | tail -n 4
-printf '[exit %s]\n' "${PIPESTATUS[0]}"
+grep -o '"hookEventName":"PreInvocation","initialNumSteps":[0-9]*,"invocationNum":[0-9]*' docs/experiments/harness-conformance/agy-print.txt || rc=1
+printf '\n===== tests: deliver (stubs)\n'
+out=$(python3.13 -m unittest tests.test_deliver 2>&1)
+status=$?
+printf '%s\n' "$out" | tail -n 4
+printf '[exit %s]\n' "$status"
+[ "$status" -eq 0 ] || rc=1
+exit "$rc"

@@ -1,6 +1,6 @@
-"""`cos watchdog` (cos/bin/watchdog.py): which no-PR leads it watches, when each kind of quiet opens an incident, and
-whom it tells: the lead, then its chief, then the human. The ledger is the package's own; Rex, rex-agents and Reason
-are stub commands, the Claude Code registry and transcripts are files in a temp config, and the clock is patched."""
+"""`cos watchdog` (cos/bin/watchdog.py): each open PR task's subscribe and the PR wakes it files and rings to the
+chief, and its record. The ledger is the package's own; Rex, rex-agents and Reason are stub commands, Restate's ingress
+is a local HTTP stub, the lead's transcript is a file in a temp config, and the clock is patched."""
 import hashlib
 import io
 import json
@@ -28,23 +28,16 @@ import watchdog  # noqa: E402
 CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"  # the task's owner, the chief that started the lead
 SID = "1ead1ead-2222-4333-8444-555555555555"
 LEAD = f"claude-code:{SID}"
-PID = 4242
-LEAD_AT, CHIEF_AT, HUMAN = "me/lead-a@m", "me/chief@m", "notify:the-human"
+LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
 MIN = 60
 # Reason: who answers per conversation (who-<native id>) and fails for a native id listed in who-fails; send logs
-# "<to>\t<text>", fails for an address listed in send-fails, and says queued for one listed in queued, else accepted;
-# --notify fails while popup-fails exists.
+# "<to>\t<text>", fails for an address listed in send-fails, and says queued for one listed in queued, else accepted.
 REASON = r"""#!/bin/sh
 case "$1" in
   who) grep -qxF "$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID" {t}/who-fails 2>/dev/null && exit 1
        f="{t}/who-$CLAUDE_CODE_SESSION_ID$CODEX_THREAD_ID"
        if [ -e "$f" ]; then cat "$f"; else echo '{{"person": "the-human", "sessions": []}}'; fi ;;
-  send) if [ "$2" = --notify ]; then
-          printf 'notify:%s\t%s\n' "$3" "$4" >>{t}/sent
-          [ -e {t}/popup-fails ] && exit 1
-          echo "→ $3: notified"; exit 0
-        fi
-        printf '%s\t%s\n' "$2" "$3" >>{t}/sent
+  send) printf '%s\t%s\n' "$2" "$3" >>{t}/sent
         grep -qxF "$2" {t}/send-fails 2>/dev/null && exit 1
         if grep -qxF "$2" {t}/queued 2>/dev/null; then
           echo "→ $2: queued: last seen 5s ago; unread mail is dropped after about 23h if it stays offline"
@@ -128,8 +121,6 @@ class Watchdog(unittest.TestCase):
         self.ledger(("a", {}))
         (t / "workers.json").write_text(json.dumps({"workers": [
             {"name": "a", "owner": identities.owner_hash(CHIEF), "session": "s", "block": "b-a"}]}))
-        (t / "b-a.process").write_text(json.dumps({"foreground": {
-            "pid": PID, "name": "claude", "path": str(t / "home/.local/share/claude/versions/2.1.333")}}))
         self.online(SID, LEAD_AT)
         self.online("chief-1", CHIEF_AT)
         # The ledger's live chief: a Codex session in this test's own process, as its SessionStart hook records it.
@@ -158,27 +149,6 @@ class Watchdog(unittest.TestCase):
     def online(self, native, address):
         (self.tmp / f"who-{native}").write_text(json.dumps({"person": "me", "sessions": [
             {"is_me": True, "status": "online", "address": address, "since": 1}]}))
-
-    def claude(self, status, quiet_s, waiting=None, wrote_s=None, agent_s=None, sid=SID):
-        """The lead's Claude Code session: its registry's status unchanged quiet_s, its transcript last written wrote_s
-        ago (quiet_s by default), and a background subagent's transcript agent_s ago (none by default)."""
-        reg = {"pid": PID, "sessionId": sid, "status": status, "statusUpdatedAt": int((self.t - quiet_s) * 1000),
-               "updatedAt": int((self.t - quiet_s) * 1000), "waitingFor": waiting, "kind": "interactive"}
-        (self.tmp / "claude/sessions").mkdir(parents=True, exist_ok=True)
-        (self.tmp / f"claude/sessions/{PID}.json").write_text(json.dumps(reg))
-        at = self.t - (quiet_s if wrote_s is None else wrote_s)
-        os.utime(self.log, (at, at))
-        if agent_s is not None:
-            agent = self.log.with_suffix("") / "subagents" / "agent-1.jsonl"
-            agent.parent.mkdir(parents=True, exist_ok=True)
-            agent.write_text("{}\n")
-            os.utime(agent, (self.t - agent_s, self.t - agent_s))
-
-    def rex(self, *records):
-        """The lead pane's Rex status records, as (state, seconds ago, msg), the root first."""
-        (self.tmp / "b-a.program_status").write_text(json.dumps({"records": [
-            dict({"state": state, "updated_at": iso(self.t - ago_s), "msg": msg}, **({"id": f"c{i}"} if i else {}))
-            for i, (state, ago_s, msg) in enumerate(records)]}))
 
     def tick(self, seconds=0, argv=("--auto",)):
         self.t += seconds
@@ -211,353 +181,6 @@ class Watchdog(unittest.TestCase):
         self.addCleanup(ask.kill)
         self.assertEqual(ask.stdout.readline(), "held\n")
         return ask
-
-    # Each class at its threshold, and nothing below it.
-
-    def test_an_idle_lead_is_nudged_once_idle_4_minutes(self):
-        self.claude("idle", 4 * MIN - 1)
-        self.tick()
-        self.assertEqual(self.sent(), [], "idle 3m59s")
-        self.tick(1)
-        self.assertEqual(self.to(), [LEAD_AT])
-        self.assertIn("idle 4m", self.sent()[0][1])
-
-    def test_an_idle_lead_counts_from_its_last_transcript_write(self):
-        self.claude("idle", 20 * MIN, wrote_s=MIN)
-        self.tick()
-        self.assertEqual(self.sent(), [])
-        self.tick(3 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT])
-
-    def test_a_lead_waiting_on_a_prompt_goes_to_its_chief_after_150_s(self):
-        self.claude("waiting", 149, waiting="permission prompt")
-        self.tick()
-        self.assertEqual(self.sent(), [], "waiting 149 s")
-        self.tick(1)
-        self.assertEqual(self.to(), [CHIEF_AT])
-        self.assertIn("cos-x/a", self.sent()[0][1])
-        self.assertIn("permission prompt", self.sent()[0][1])
-
-    def test_a_busy_lead_with_no_transcript_or_subagent_write_for_30_min_goes_to_its_chief_with_the_evidence(self):
-        self.claude("busy", 30 * MIN - 1)
-        self.tick()
-        self.assertEqual(self.sent(), [], "quiet 29m59s")
-        self.tick(1)
-        self.assertEqual(self.to(), [CHIEF_AT])
-        self.assertIn("cos-x/a", self.sent()[0][1])
-        self.assertIn("busy with no status change, transcript or subagent write for 30m", self.sent()[0][1])
-
-    def test_a_lead_with_a_background_shell_and_no_write_for_30_min_goes_to_its_chief(self):
-        self.claude("shell", 30 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [CHIEF_AT])
-        self.assertIn("shell with no status change, transcript or subagent write for 30m", self.sent()[0][1])
-
-    def test_a_recent_transcript_or_subagent_write_keeps_a_busy_lead_out(self):
-        for wrote_s, agent_s in ((29 * MIN, None), (2 * 3600, 29 * MIN)):
-            with self.subTest(wrote_s=wrote_s, agent_s=agent_s):
-                self.claude("busy", 2 * 3600, wrote_s=wrote_s, agent_s=agent_s)
-                self.tick()
-                self.assertEqual(self.sent(), [])
-
-    # One incident per task and generation.
-
-    def test_a_second_tick_sends_nothing_again(self):
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        for _ in range(14):
-            self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT])
-
-    def test_a_new_lead_conversation_starts_fresh(self):
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [LEAD_AT])
-        new = "2ead2ead-2222-4333-8444-555555555555"
-        self.ledger(("a", {"lead_conversation": f"claude-code:{new}"}))
-        self.online(new, "me/lead-a2@m")
-        self.claude("idle", 5 * MIN, sid=new)
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, "me/lead-a2@m"], "the new conversation gets its own nudge")
-
-    # The 15-minute timer starts on confirmed delivery.
-
-    def test_no_progress_15_minutes_after_a_delivery_goes_to_the_next_rung(self):
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.tick(14 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT], "delivered 14 minutes ago")
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
-        self.tick(14 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, HUMAN])
-        self.assertIn("cos-x/a", self.sent()[-1][1])
-        for _ in range(3):
-            self.tick(15 * MIN)
-        self.assertEqual(len(self.sent()), 3, "a delivered pop-up is the last word until the incident clears")
-
-    def test_a_queued_send_is_not_delivery_and_the_next_rung_gets_it_at_once(self):
-        (self.tmp / "queued").write_text(LEAD_AT + "\n")
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
-        self.tick(14 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "the timer started at the chief's delivery")
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, HUMAN])
-
-    def test_no_reason_address_is_not_delivery(self):
-        (self.tmp / f"who-{SID}").unlink()
-        (self.tmp / "who-chief-1").unlink()
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [HUMAN], "neither the lead nor its chief has an address: the pop-up goes at once")
-
-    def test_a_failed_pop_up_is_sent_again_next_tick(self):
-        (self.tmp / "popup-fails").touch()
-        self.claude("waiting", 10 * MIN, waiting="permission prompt")
-        (self.tmp / "queued").write_text(CHIEF_AT + "\n")
-        self.tick()
-        self.assertEqual(self.to(), [CHIEF_AT, HUMAN])
-        (self.tmp / "popup-fails").unlink()
-        self.tick(MIN)
-        self.assertEqual(self.to(), [CHIEF_AT, HUMAN, HUMAN])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [CHIEF_AT, HUMAN, HUMAN])
-
-    def test_a_reason_failure_keeps_its_rung_and_is_tried_again_next_tick(self):
-        self.claude("idle", 5 * MIN)
-        (self.tmp / "who-fails").write_text(SID + "\n")
-        self.tick()
-        self.assertEqual(self.sent(), [], "the lead's address cannot be read: its chief and the human are not told")
-        (self.tmp / "who-fails").unlink()
-        (self.tmp / "send-fails").write_text(LEAD_AT + "\n")
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT], "the send failed: the lead's still")
-        (self.tmp / "send-fails").unlink()
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT])
-        self.tick(14 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT], "the 15 minutes count from the delivery")
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, LEAD_AT, CHIEF_AT])
-
-    def test_a_chief_that_cannot_be_read_keeps_the_chief_rung(self):
-        (self.tmp / "queued").write_text(LEAD_AT + "\n")
-        (self.tmp / "who-fails").write_text("chief-1\n")
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [LEAD_AT], "the lead is queued and its chief cannot be read: no pop-up")
-        (self.tmp / "who-fails").unlink()
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT])
-
-    def test_a_chief_is_unreachable_only_when_each_of_its_conversations_is(self):
-        native = "c41ef000-2222-4333-8444-555555555555"  # a Claude Code chief in this process too, read first
-        (self.tmp / "claude/sessions").mkdir(parents=True)
-        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
-                                                                                  "sessionId": native}))
-        (self.tmp / "who-fails").write_text(native + "\n")
-        (self.tmp / "queued").write_text(f"{LEAD_AT}\n{CHIEF_AT}\n")
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "one chief conversation unknown, the other queued: no pop-up")
-        (self.tmp / "queued").write_text(LEAD_AT + "\n")
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT, CHIEF_AT], "the other delivered: the chief is told")
-        self.tick(14 * MIN)
-        self.assertEqual(len(self.sent()), 3)
-
-    # Cleared on progress.
-
-    def test_progress_clears_the_incident_and_an_idle_lead_after_its_nudge_goes_to_its_chief(self):
-        self.claude("idle", 5 * MIN)
-        self.tick()
-        self.claude("busy", 0)  # the nudge woke it
-        self.tick(MIN)
-        self.claude("idle", 0)
-        self.tick(3 * MIN)
-        self.assertEqual(self.to(), [LEAD_AT])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT, CHIEF_AT], "one nudge per conversation: the next idle spell is the chief's")
-
-    def test_progress_after_the_chief_is_told_sends_no_more(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        for _ in range(3):
-            self.claude("busy", 0)  # each write moves it on
-            self.tick(15 * MIN)
-        self.assertEqual(self.to(), [CHIEF_AT])
-
-    # Scope.
-
-    def test_an_open_ask_from_the_lead_suppresses_it(self):
-        self.ledger(("a", {}), asks=[{"actor": "a", "task": None, "to": "driver", "text": "a: QUESTION: which port?"}])
-        self.claude("idle", 30 * MIN)
-        self.tick()
-        self.tick(30 * MIN)
-        self.assertEqual(self.sent(), [])
-        self.ledger(("a", {}), asks=[{"actor": "b", "task": None, "to": "driver", "text": "b: QUESTION: why?"}])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT], "another lead's ask is not this one's")
-
-    def test_an_open_item_on_the_lead_task_or_to_the_lead_suppresses_it(self):
-        self.claude("idle", 30 * MIN)
-        for ask in ({"actor": "driver", "task": "a", "to": "human", "text": "a: which port?"},  # its chief passed it on
-                    {"actor": "human", "task": "a", "to": "a", "text": "approve"},  # a decision not yet delivered
-                    {"actor": "driver", "task": None, "to": "a", "text": "which port?"}):
-            with self.subTest(ask):
-                self.ledger(("a", {}), asks=[ask])
-                self.tick(MIN)
-                self.assertEqual(self.sent(), [])
-        self.ledger(("a", {}), ("b", {}), asks=[{"actor": "driver", "task": "b", "to": "human", "text": "b asks"}])
-        self.tick(MIN)
-        self.assertEqual(self.to(), [LEAD_AT], "another task's item is not this lead's")
-
-    def test_a_task_with_a_pr_a_wait_for_or_not_active_is_out_of_scope(self):
-        self.claude("idle", 30 * MIN)
-        for fields in ({"pr": "https://github.com/o/r/pull/7"}, {"wait_for": "b"}, {"state": "blocked", "wait_for": "b"},
-                       {"state": "review"}, {"state": "blocked"}, {"state": "done"}):
-            with self.subTest(fields):
-                self.ledger(("a", fields), ("b", {"state": "done"}))
-                self.tick(MIN)
-                self.assertEqual(self.sent(), [])
-
-    def test_a_lead_waiting_on_a_teammate_is_left_alone_for_an_hour(self):
-        self.claude("busy", 40 * MIN)  # a `cos teammate ask` in the foreground: no write while it waits
-        self.teammate_ask(self.t - 40 * MIN)
-        self.tick()
-        self.assertEqual(self.sent(), [])
-        self.assertIn("cos-x/a: waiting on reviewer since 13:06Z (queue 0)\n", self.tick(argv=()))
-        self.tick(20 * MIN - 1)
-        self.assertEqual(self.sent(), [])
-        self.tick(1)
-        self.assertEqual(self.to(), [CHIEF_AT], "an hour on, the wait silences nothing")
-
-    def test_a_lead_whose_teammate_ask_died_or_is_another_leads_is_watched(self):
-        self.claude("busy", 40 * MIN)
-        ask = self.teammate_ask(self.t - 10 * MIN)
-        self.teammate_ask(self.t - 10 * MIN, lead="b")
-        self.tick()
-        self.assertEqual(self.sent(), [])
-        ask.send_signal(signal.SIGKILL)
-        ask.wait()
-        self.tick(MIN)
-        self.assertEqual(self.to(), [CHIEF_AT])
-
-    def test_a_wait_silences_the_task_its_lead_runs_not_the_task_named_like_its_lead(self):
-        # login is led by a, whose pane this is; the task a is led by bea, which runs no pane here.
-        self.ledger(("login", {}), ("a", {}), leads={"login": "a", "a": "bea"})
-        self.claude("busy", 40 * MIN)
-        by_lead = self.teammate_ask(self.t - 10 * MIN)
-        self.teammate_ask(self.t - 10 * MIN, lead="login")  # login's id, which names no lead
-        self.tick()
-        self.assertEqual(self.sent(), [])
-        by_lead.send_signal(signal.SIGKILL)
-        by_lead.wait()
-        self.tick(MIN)
-        self.assertEqual(self.to(), [CHIEF_AT])
-
-    def test_a_lead_that_exited_cleanly_or_has_no_single_pane_is_out_of_scope(self):
-        self.claude("idle", 30 * MIN)
-        end = self.tmp / "state/.sessions/ended" / LEAD
-        end.parent.mkdir(parents=True)
-        end.write_text("prompt_input_exit")
-        self.tick()
-        end.unlink()
-        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
-        self.tick(MIN)
-        self.assertEqual(self.sent(), [])
-
-    def test_out_of_scope_clears_the_incident_and_an_ended_task_drops_its_record(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        self.ledger(("a", {"pr": "https://github.com/o/r/pull/7"}))
-        self.tick(MIN)
-        self.assertIsNone(self.record()["cos-x/a"]["incident"])
-        self.ledger(("a", {"state": "done"}))
-        self.tick(MIN)
-        self.assertNotIn("cos-x/a", self.record())
-
-    def test_a_ledger_that_is_gone_drops_its_records(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        self.assertIn("cos-x/a", self.record())
-        shutil.rmtree(self.dir)
-        self.tick(MIN)
-        self.assertEqual(self.record(), {})
-
-    def test_an_unreadable_pane_keeps_its_incident(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        (self.tmp / "b-a.process").unlink()
-        self.tick(MIN)
-        self.assertEqual(self.record()["cos-x/a"]["incident"]["rung"], "chief")
-        self.tick(14 * MIN)
-        self.assertEqual(self.to(), [CHIEF_AT], "no decision while it cannot be read")
-
-    def test_a_lead_that_raises_is_skipped_and_the_rest_of_its_ledger_runs(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        kept = self.record()["cos-x/a"]
-        reg = self.tmp / f"claude/sessions/{PID}.json"
-        reg.write_text(json.dumps(dict(json.loads(reg.read_text()), statusUpdatedAt="soon")))  # not a number
-        self.ledger(("a", {}), ("b", {"lead_conversation": "codex:lead-b"}))
-        (self.tmp / "workers.json").write_text(json.dumps({"workers": [
-            {"name": n, "owner": identities.owner_hash(CHIEF), "session": "s", "block": f"b-{n}"} for n in "ab"]}))
-        (self.tmp / "b-b.program_status").write_text(json.dumps({"records": [
-            {"state": "idle", "updated_at": iso(self.t - 5 * MIN), "msg": "done"}]}))
-        self.online("lead-b", "me/lead-b@m")
-        self.t += MIN
-        with redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(watchdog.main(["--auto"]), 0)
-        self.assertEqual(self.to(), [CHIEF_AT, "me/lead-b@m"], "b, after a, is still nudged")
-        self.assertRegex(out.getvalue(), r"(?m)^cos-x/a: .*TypeError")
-        self.assertEqual(self.record()["cos-x/a"], kept)
-
-    def test_another_session_in_the_lead_pane_decides_nothing(self):
-        self.claude("busy", 30 * MIN)
-        self.tick()
-        self.claude("idle", 30 * MIN, sid="c1ea2ed0-2222-4333-8444-555555555555")  # a /clear, or a fresh claude
-        self.tick(15 * MIN)
-        self.assertEqual(self.to(), [CHIEF_AT], "the task's lead is not the session in its pane")
-        self.assertEqual(self.record()["cos-x/a"]["incident"]["kind"], "quiet")
-
-    # Other harnesses, from Rex.
-
-    def test_a_codex_lead_is_read_from_its_rex_pane(self):
-        self.ledger(("a", {"lead_conversation": "codex:lead-x"}))
-        self.online("lead-x", "me/codex-lead@m")
-        (self.tmp / "b-a.process").unlink()
-        self.rex(("idle", 4 * MIN - 1, "done"))
-        self.tick()
-        self.assertEqual(self.sent(), [])
-        self.tick(1)
-        self.assertEqual(self.to(), ["me/codex-lead@m"])
-        self.rex(("blocked", 150, "approve Bash: touch x"))
-        self.tick(MIN)
-        self.assertEqual(self.to(), ["me/codex-lead@m", CHIEF_AT])
-        self.assertIn("approve Bash: touch x", self.sent()[-1][1])
-        self.rex(("working", 30 * MIN, "1 shell still running"), ("working", 30 * MIN, None))
-        self.tick(MIN)
-        self.assertEqual(self.to(), ["me/codex-lead@m", CHIEF_AT, CHIEF_AT])
-        for _ in range(16):
-            self.rex(("working", 40 * MIN, "1 shell still running"), ("working", 0, None))  # its shell reports
-            self.tick(MIN)
-        self.assertEqual(len(self.sent()), 3, "a child record's update is progress")
-
-    def test_a_rex_lead_in_error_goes_to_its_chief_after_150_s(self):
-        self.ledger(("a", {"lead_conversation": "codex:lead-x"}))
-        self.online("lead-x", "me/codex-lead@m")
-        (self.tmp / "b-a.process").unlink()
-        self.rex(("error", 149, "stream disconnected before completion"))
-        self.tick()
-        self.assertEqual(self.sent(), [], "error 149 s")
-        self.tick(1)
-        self.assertEqual(self.to(), [CHIEF_AT])
-        self.assertIn("error in its pane (stream disconnected before completion) for 2m", self.sent()[0][1])
 
     # Open tasks with a PR: each one's PR object lists its lead, and a wake no live session takes reaches the chief.
 
@@ -666,8 +289,7 @@ class Watchdog(unittest.TestCase):
                                          missed={"key": missed, "packet": "WAKE conflict"})
         self.teammate_ask(self.t - 10 * MIN)
         dry = self.tick(argv=())
-        self.assertIn("cos-x/login: waiting on reviewer", dry)
-        self.assertNotIn("cos-x/a: waiting", dry)
+        self.assertIn(f"cos-x/a: {self.PR} needs conflict and no session can take its wake: would file it", dry)
         self.tick()
         self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(missed), "open")], [CHIEF_AT]))
 
@@ -772,6 +394,22 @@ class Watchdog(unittest.TestCase):
         self.tick(MIN)
         self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT] * 3), "answered: not filed or rung again")
 
+    def test_a_ring_is_unreachable_only_when_each_chief_conversation_is(self):
+        native = "c41ef000-2222-4333-8444-555555555555"  # a Claude Code chief in this process too, read first
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
+                                                                                  "sessionId": native}))
+        (self.tmp / "who-fails").write_text(native + "\n")
+        (self.tmp / "queued").write_text(CHIEF_AT + "\n")
+        wake = self.missed()
+        self.assertIn("its chief unknown, tried again next pass", self.tick())
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(wake), "open")], [CHIEF_AT]))
+        self.assertNotIn("told", self.record().get("cos-x/a", {}), "one unknown, the other queued: rung again")
+        (self.tmp / "queued").unlink()
+        self.assertIn("told its chief", self.tick(MIN))
+        self.assertEqual((len(self.items()), self.to()), (1, [CHIEF_AT, CHIEF_AT]))
+        self.assertEqual(self.record()["cos-x/a"], {"told": self.orphan(wake)})
+
     def test_the_pr_pass_needs_only_the_ingress(self):
         # Every machine but the orchestrator: no admin API (COS_RESTATE_ADMIN is a closed port here), only the ingress.
         missed = "b" * 40 + "/conflict/"
@@ -797,14 +435,13 @@ class Watchdog(unittest.TestCase):
     def test_an_unreachable_restate_skips_each_pr_task_with_one_line(self):
         self.restate.shutdown()
         self.restate.server_close()
-        self.claude("idle", 5 * MIN)
         self.ledger(("a", {}), ("p", {"pr": self.PR}))
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(watchdog.main(["--auto"]), 0)
         lines = [line for line in out.getvalue().splitlines() if "failed" in line]
         self.assertEqual(len(lines), 1, out.getvalue())
         self.assertTrue(lines[0].startswith("cos-x/p: PR check failed: Error: POST "), lines[0])
-        self.assertEqual(self.to(), [LEAD_AT], "the no-PR lead is still watched")
+        self.assertEqual(self.to(), [], "a task with no PR gets nothing")
 
     def test_cos_watchdog_prints_the_pr_follow_up_and_writes_and_sends_nothing(self):
         self.pr_task()
@@ -817,30 +454,42 @@ class Watchdog(unittest.TestCase):
                       "would file it for its chief and ring it", out)
         self.assertEqual((self.restate.sent, self.sent(), self.items()), ([], [], []))
 
-    # Read-only.
+    # Its record: a told mark goes with its task or its ledger, and an older cos's entry loads.
 
-    def test_cos_watchdog_prints_what_auto_would_do_and_writes_and_sends_nothing(self):
-        self.claude("busy", 30 * MIN)
-        out = self.tick(argv=())
-        self.assertIn("cos-x/a: quiet", out)
-        self.assertIn("would tell its chief", out)
-        self.assertEqual(self.sent(), [])
-        self.assertFalse((self.tmp / "state/.sessions").exists(), "no record, no lock")
+    def missed(self):
+        """Task a's PR 7 holding a missed conflict wake, which the pass files and rings."""
+        wake = "b" * 40 + "/conflict/"
+        self.pr_task(last=self.read(flags=("conflict",), sha="b" * 40), subscribers=[{"conv": LEAD}],
+                     missed={"key": wake, "packet": "WAKE conflict"})
+        return wake
+
+    def test_an_ended_task_drops_its_record(self):
+        wake = self.missed()
         self.tick()
-        out = self.tick(MIN, argv=())
-        self.assertIn("told its chief 1m ago", out)
-        self.assertEqual(self.to(), [CHIEF_AT])
+        self.assertEqual(self.record()["cos-x/a"], {"told": self.orphan(wake)})
+        self.ledger(("a", {"pr": self.PR, "state": "done"}))
+        self.tick(MIN)
+        self.assertNotIn("cos-x/a", self.record())
 
-    def test_a_lead_on_an_account_no_variable_names_is_read(self):
-        # A lead on ~/.claude-work, which cos start --account work launches: watchdog's process names no such dir.
-        (self.tmp / "home").mkdir(exist_ok=True)
-        (self.tmp / "home/.claude-work").symlink_to(self.tmp / "claude")
-        (self.tmp / "claude/.claude.json").write_text("{}")
-        os.environ.pop("CLAUDE_CONFIG_DIR")
-        self.claude("busy", 30 * MIN)
-        out = self.tick(argv=())
-        self.assertIn("cos-x/a: quiet", out)
-        self.assertIn("would tell its chief", out)
+    def test_a_ledger_that_is_gone_drops_its_records(self):
+        self.missed()
+        self.tick()
+        self.assertIn("cos-x/a", self.record())
+        shutil.rmtree(self.dir)
+        self.tick(MIN)
+        self.assertEqual(self.record(), {})
+
+    def test_a_record_holding_an_older_cos_quiet_lead_entry_loads_and_its_told_mark_works(self):
+        old = {"gen": LEAD, "nudged": True, "incident": {"kind": "quiet", "rung": "chief", "opened": self.t - MIN,
+                                                         "delivered": self.t - MIN, "evidence": "has read busy"}}
+        (self.tmp / "state/.sessions").mkdir(parents=True)
+        (self.tmp / "state/.sessions/watchdog.json").write_text(json.dumps({"cos-x/a": old}))
+        wake = self.missed()
+        self.tick()
+        self.assertEqual(self.record()["cos-x/a"], dict(old, told=self.orphan(wake)))
+        self.assertEqual((self.items(), self.to()), ([("driver", self.orphan(wake), "open")], [CHIEF_AT]))
+        self.tick(MIN)
+        self.assertEqual(self.to(), [CHIEF_AT], "rung once per wake key")
 
     def test_bad_usage(self):
         for argv in (["--bogus"], ["--auto", "--auto"], ["x"]):

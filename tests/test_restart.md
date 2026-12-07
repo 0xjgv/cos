@@ -15,7 +15,7 @@ The prompt line is read between the screen's last two rules, and none shows whil
 A dim suggestion on the prompt (a real 2.1.332 VT capture) reads as an empty prompt and a truecolor rule is not dim; cursor-forward is spaces, and private-mode and OSC sequences are dropped.
 A process is alive by its pid and the start `cos chief` records (`identities.lstart`), not once it exited, and never for an empty start, which a chief that could not read `ps` at launch records.
 A lead's registry under `COS_LEAD_CONFIG` is found, and so are a `~/.claude-<name>` lead's (holding `.claude.json`) registry and transcript when no variable names that dir.
-A session registered under another account (`~/.claude-work` holding `.claude.json`) is found with no `CLAUDE_CONFIG_DIR` or `COS_LEAD_CONFIG`, and its transcript is that account's copy, not the older one `cos failover` left in `~/.claude`.
+A session registered under another account (`~/.claude-work` holding `.claude.json`) is found with no `CLAUDE_CONFIG_DIR` or `COS_LEAD_CONFIG`, and its transcript is that account's copy, not an older copy left in `~/.claude`.
 Typing: a dim suggestion is typed over;
 `/restart` is typed after one idle check and entered after a second;
 a busy session gets no key;
@@ -58,7 +58,7 @@ a chief waiting on the human (`AskUserQuestion`) or with a draft in its prompt g
 a suspended chief with another Claude Code in front of it in its pane gets no key, though its registry says idle and a prompt shows;
 a chief whose pane shows no shell after `/exit` gets nothing typed, and the human one pop-up naming it, both versions and the exact line to run;
 a chief whose status stays shell 3600 s waits and alerts nobody, since the hung-shell notice is a worker's;
-a chief another pass is reopening (its ledger's `chief.reopen.lock` held, as `cos failover` holds it) gets no key and no pop-up, and is reopened on the next pass;
+a chief another restart pass is reopening (its ledger's `chief.reopen.lock` held, as a pass under another state root the ledger is linked into holds it) gets no key and no pop-up, and is reopened on the next pass;
 a chief in no Rex pane is left alone.
 The alert: a stale worker cos cannot restart is reported in one line that names it, its conversation, both versions, its ledger and why, to the chief of the task it leads, once per kind, and again on a new installed version;
 a long shell is told once per installed version across 2.1.334 and 2.1.335 flipping back and forth;

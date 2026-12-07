@@ -35,8 +35,8 @@ END_S = 0.8
 STOP_S = 5
 PROMPT_S = 3
 # Prompts no human typed, told apart by their text since no payload field does: Claude Code's background-task and
-# Reason wakes, compaction and clearing, and the lines cos types into a chief itself (the doorbell's, a resumed agy
-# chief's first), which all start "cos: ".
+# Reason wakes, compaction and clearing, and the lines cos types into a chief itself (a reopen's first prompt), which
+# all start "cos: ".
 MACHINE = ("<task-notification>", "<reason-message", "<command-name>/compact", "<command-name>/clear", "cos: ")
 CONTROL = ("/compact", "/clear")
 REPO = re.compile(r"[\w-][\w.-]*/[\w.-]+")
@@ -153,8 +153,8 @@ End with one line: after this summary, run `cos board` and `ledger inbox` before
 
 
 def state_root():
-    """LEDGER_DIR's parent as named, never a link's target's (human.merge_repos reads the same machine.json), else
-    COS_STATE, else <XDG_STATE_HOME or ~/.local/state>/cos."""
+    """LEDGER_DIR's parent as named, never a link's target's, else COS_STATE, else <XDG_STATE_HOME or
+    ~/.local/state>/cos."""
     if os.environ.get("LEDGER_DIR"):
         return os.path.dirname(os.path.abspath(os.environ["LEDGER_DIR"]))
     return os.environ.get("COS_STATE") or str(Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "cos")
@@ -162,7 +162,7 @@ def state_root():
 
 def end_mark(conv):
     """The file a clean SessionEnd of conv leaves, holding its reason, and its next SessionStart removes: cos revive
-    --auto never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
+    never resumes a session that exited cleanly. A hangup (a closed or killed pane) ends with reason other,
     which is not clean."""
     return Path(state_root()) / ".sessions" / "ended" / quote(conv, safe=":")
 
@@ -779,6 +779,14 @@ def tags(given):
             and (m := TAG.search(q["question"]))] if isinstance(found, list) else []
 
 
+def labels(given, question):
+    """The option labels question offered in an AskUserQuestion input."""
+    found = given.get("questions") if isinstance(given, dict) else None
+    q = next((q for q in found if isinstance(q, dict) and q.get("question") == question), {}) \
+        if isinstance(found, list) else {}
+    return [o["label"] for o in q.get("options") or [] if isinstance(o, dict) and isinstance(o.get("label"), str)]
+
+
 def cleared(kind, conv, hook):
     """An AskUserQuestion that carries a tagged question goes to the human only from the asker asker.json records,
     with no answer the model filled in, and each of its questions exactly one of the decisions waiting now; the asker
@@ -860,7 +868,8 @@ def answered(kind, conv, hook):
                 lines.append(f"cos: {qid} is not this asker's ledger's; nothing recorded")
                 continue
             try:
-                code, said = review_queue.dialog(qid, answers.get(question), tid, question)
+                code, said = review_queue.dialog(qid, answers.get(question), tid, question,
+                                                 labels(hook.get("tool_input"), question))
             except Exception as exc:  # a ledger read or, past the record, a delivery failing
                 code, said = 1, f"cos: {qid}: {type(exc).__name__}: {exc}; asked again while it still waits"
             lines.append(said)
@@ -935,8 +944,9 @@ def main(kind=None):
         record_chief(kind, hook["session_id"])
     if event in ("SessionStart", "SessionEnd", "Stop"):
         # A stop the gate refused comes back with stop_hook_active: it stands. An unclean end (a SIGTERM, which a
-        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: cos revive --auto
-        # resumes the session, whose SessionStart gets the wake again, and else its ack timer hands it on.
+        # restart sends first, or a closed pane) hands no wake on, as a SIGKILL sends no SessionEnd: a resume (cos revive
+        # by hand, or deliver for its next wake) gets the wake again at its SessionStart, and else its ack timer hands
+        # it on.
         clean = hook.get("reason") not in harness["unclean_end"]
         wanted = {"SessionStart": hook.get("source") == "resume", "SessionEnd": clean,
                   "Stop": not hook.get("stop_hook_active")}[event]

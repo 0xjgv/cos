@@ -1,6 +1,6 @@
 #!/usr/bin/env python3.13
-"""Real Claude Code sessions (haiku) against a throwaway restate-server and `cos durable serve`: the stop gate,
-`cos ack` and `cos cost` end to end. Not part of make test, since it spends real tokens (a few cents a run).
+"""Real Claude Code sessions (haiku) against a throwaway restate-server and `cos durable serve`: the stop gate
+and `cos ack` end to end. Not part of make test, since it spends real tokens (a few cents a run).
 
   python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]
 
@@ -9,9 +9,8 @@ each scenario gets a fresh mock repository (a local bare remote under a github.c
 first turn is a one-line fix it commits and pushes, and its push hook subscribes it. The PR then gets the review the
 scenario names, the Owner delivers the WAKE through the stub Reason, and the session gets that exact packet as its
 next prompt (claude -p --resume), as a live session gets a Reason message. Then the ack timer fires (COS_ACK_S). A
-scenario the model's choice leaves inconclusive runs once more. Last, `cos cost --json` reads copies of the
-transcripts. One table on stdout; the JSON report at COS_LIVE_REPORT (default: beside the harness's temp dir), the
-transcripts and harness logs in a directory beside it.
+scenario the model's choice leaves inconclusive runs once more. One table on stdout; the JSON report at
+COS_LIVE_REPORT (default: beside the harness's temp dir), the transcripts and harness logs in a directory beside it.
 
 Rig choices: the sessions load no user settings (--setting-sources project,local), so the user's own hooks (cos
 claim-hook's SessionEnd among them), plugins and auto mode stay out, and only the hooks below run. SessionEnd is
@@ -403,7 +402,7 @@ def refusal(r):
 
 
 def calls(recs):
-    """{message id: usage} of the assistant records, the largest output kept, as cos cost reads them."""
+    """{message id: usage} of the assistant records, the largest output kept."""
     found = {}
     for r in recs:
         m = r.get("message") if r.get("type") == "assistant" else None
@@ -714,38 +713,9 @@ class Live:
             run["hook_log"] = [line for line in self.hook_log() if conv in line]
         return run
 
-    def cost(self, runs):
-        home = self.evidence / "claude-home"
-        for sid in self.sids:
-            src = self.transcript(sid)
-            if src.exists():
-                (home / "projects" / src.parent.name).mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, home / "projects" / src.parent.name / src.name)
-        env = dict(self.env(), CLAUDE_CONFIG_DIR=str(home))
-        done = subprocess.run([str(self.bin / "cos"), "cost", "--json"], cwd=ROOT, env=env, capture_output=True,
-                              text=True, timeout=120)
-        try:
-            got = json.loads(done.stdout)
-        except ValueError:
-            return {"rc": done.returncode, "stderr": done.stderr[-800:], "ok": False, "checks": {}}
-        rows, checks = {r["pr"]: r for r in got["rows"]}, {}
-        for run in runs:
-            if "observed" not in run:
-                continue
-            r, stops = rows.get(run["pr"]), run["observed"]["stops"]
-            want = {"wakes": 1, "nudges": sum(s["blocked"] for s in stops), "would_nudge": sum(not s["blocked"] for s in stops)}
-            seen = {k: r[k] for k in want} if r else None
-            run["cost_row"] = r and {k: r[k] for k in ("state", "tokens", "prompts", "wakes", "nudges", "would_nudge",
-                                                       "sessions")}
-            checks[f"{run['scenario']}#{run['attempt']} {run['pr']}: units > 0 and {want}"] = \
-                bool(r) and (r["tokens"]["before_open"]["units"] + r["tokens"]["after_open"]["units"]) > 0 and seen == want
-        return {"rc": done.returncode, "stderr": done.stderr[-800:], "summary": got.get("summary"),
-                "cohort": got.get("cohort"), "problems": got.get("problems"), "checks": checks,
-                "ok": bool(checks) and all(checks.values())}
-
     def keep(self):
         """The harness's logs and the sessions' transcripts into the evidence directory; the transcripts leave the
-        user's config home, so this machine's own cos cost does not count the mock sessions."""
+        user's config home."""
         for name in ("durable.log", "restate.log", "probe-env.jsonl", "agent-bin/cos"):
             if (self.h.dir / name).exists():
                 shutil.copy2(self.h.dir / name, self.evidence / name.replace("/", "-"))
@@ -796,9 +766,8 @@ def table(report):
     widths = [max(len(row[i]) for row in rows) for i in range(len(head))]
     lines = ["  ".join(c.ljust(w) for c, w in zip(row, widths)) for row in rows]
     lines += [f"{r['scenario']}#{r['attempt']}: {r['why']}" for r in report["runs"]]
-    probe, cost = report.get("probe") or {}, report.get("cost") or {}
-    lines.append(f"probe: {'ok' if probe.get('ok') else 'FAILED'}; cos cost: {'ok' if cost.get('ok') else 'FAILED'} "
-                 f"(rc {cost.get('rc')}); spent {report['spent_usd']:.4f} USD")
+    probe = report.get("probe") or {}
+    lines.append(f"probe: {'ok' if probe.get('ok') else 'FAILED'}; spent {report['spent_usd']:.4f} USD")
     return "\n".join(lines)
 
 
@@ -825,7 +794,6 @@ def main(argv):
                 report["runs"].append(run)
                 if run["verdict"] != "inconclusive" or attempt == 2:
                     break
-        report["cost"] = live.cost(report["runs"])
     except (Budget, Leak) as e:
         report["stopped"] = f"{type(e).__name__}: {e}"
     finally:
@@ -837,7 +805,7 @@ def main(argv):
             live.out.write_text(json.dumps(report, indent=2, default=str))
             print(table(report))
             print(f"report: {live.out}\nevidence: {live.evidence}")
-    ok = report.get("probe", {}).get("ok") and (report.get("cost") or {}).get("ok") and \
+    ok = "stopped" not in report and report.get("probe", {}).get("ok") and \
         all(r["verdict"] == "pass" for r in report["runs"])
     return 0 if ok else 1
 

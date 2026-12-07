@@ -43,13 +43,6 @@ def pr_state(url, timeout=30):
     return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
 
 
-def running(native):
-    """Whether a process on this machine runs the agent session native (its id in the command line: --resume or
-    --session-id); None when ps cannot be read."""
-    ok, out, _ = run("ps", "-axo", "args=", timeout=10)
-    return any(native in line.split() for line in out.splitlines()) if ok else None  # a whole argument, not a path
-
-
 def request_reviewers(pr, number, who, timeout=None):
     m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
@@ -146,8 +139,8 @@ def read_board(env=None):
 
 
 # rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A
-# reader someone waits on (cos board, cos side and cos queue, deliver, cos watch) gives up after REX_STATUS_S; the
-# per-minute supervisors cos serve runs in its own threads (revive, watchdog, failover and restart-stale --auto), whom
+# reader someone waits on (cos board and cos queue, deliver, cos watch) gives up after REX_STATUS_S; the
+# per-minute supervisors cos serve runs in its own threads (watchdog and restart-stale --auto), whom
 # no one waits on, after SUPERVISOR_S.
 REX_STATUS_S, SUPERVISOR_S = 10, 60
 

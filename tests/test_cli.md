@@ -1,5 +1,6 @@
 `tests/test_cli.py`: the dispatcher,
 `cos help` (the index by stage with every dispatched command and its tags, `cos help <command>` with its usage and at least two hints, a script's usage line matching the script's own, `cos help env`),
+an unknown command (`bogus` and the removed `distill`, `improve`, `cost` and `retro`) exiting 2 with the index,
 `cos` and `ledger` as the installed commands,
 `cos ledger` running ledger's `main`,
 `cos board` running `board.py`,
@@ -26,13 +27,9 @@ or without `pstack@cursor-plugins` in its `plugins/installed_plugins.json`,
 which the poteto lead needs,
 with its claim hooks checked too,
 and a line each once it has them;
-whether `cos serve` runs `cos revive --auto`,
-`cos restart-stale --auto`,
-`cos watchdog --auto`,
-`cos failover --auto`,
-`cos promises --auto` and,
-on the orchestrator alone,
-the canary and `cos merge-verified --auto` and why (on by default, off from `machine.json`'s `auto_revive`, `auto_watchdog`, `auto_failover`, `auto_promises`, `auto_canary` or `auto_merge`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_REVIVE=1` ignored),
+whether `cos serve` runs `cos restart-stale --auto`,
+`cos watchdog --auto` and `cos promises --auto`,
+and why (on by default, off from `machine.json`'s `auto_watchdog` or `auto_promises`, off from `COS_AUTO_RESTART=0` in the installed `com.0xjgv.cos` job, this shell's `COS_AUTO_WATCHDOG=1` ignored),
 never a problem;
 this role's launchd jobs loaded as LaunchAgents or as LaunchDaemons,
 `com.0xjgv.cos` and `com.0xjgv.cos-doctor` everywhere and `com.0xjgv.restate-server` on the orchestrator (the machine whose own person `machine.json` names as orchestrator),
@@ -78,17 +75,6 @@ not again when a third loop goes late,
 and printed by plain `cos doctor` too;
 a fresh stamp, one late by its mtime but not by the uptime (the machine asleep), one holding one number, three, or a deadline that is not one, or none, no problem;
 a stamp whose uptime is past the clock's (a boot since), `_sweep_problems` in process with `serve.uptime` patched, late only once the clock is past its deadline;
-on the orchestrator a failed distill day in `.distill-failed` one problem line naming its attempts and log, popped up once, and printed by plain `cos doctor` too, a last good run in `.distill-ran` 9 days ago a problem line under the same key, 8 days ago none, and neither on another machine;
-on the orchestrator the canary's failing record for the installed version one problem line naming main's SHA and the log,
-printed by plain `cos doctor` too,
-filed by `--alert` once (the real ledger on PATH) as an open `cos flag cos` item keyed `canary:<sha7>:unknown` in the inbox of the cos ledger,
-`cos-cos`,
-though its chief shares `COS_SRC` with `cos-a`'s,
-with no pop-up,
-a flag that finds no cos ledger one stderr line and no record so the next run files it,
-a passing one a plain line,
-and another version's or another machine's none,
-its key leaving the record;
 on the orchestrator,
 from the real ledger's open tasks and the PR objects in the admin stub's `state` rows,
 today's lag replayed: open tasks' PRs last read 22 and 12 minutes ago,
@@ -99,6 +85,7 @@ the stalest PR and its age and the load on the cores,
 filed once for the cos ledger and printed by plain `cos doctor` too,
 while a read 5 minutes ago,
 a PR never read and another machine are none;
+with no cos ledger yet, `--alert` prints the lag, writes one stderr line naming the flag's failure and no record, so the run after the cos ledger appears files the item once, with no pop-up;
 in process with the load patched, a load at or over the cores says the machine is overloaded, and one under it says the Poller is not reading;
 A #212-like PR flagged `conflict` for 33 minutes with no push since and a `cos verify` record of 1587 s at its head is within its bound (2 × 330 s + 1587 s), so no problem, and neither is one pushed 10 minutes ago, and one past it whose last read is 12 minutes old is only the Poller's lag;
 past the bound it is one `stuck:<hash of the PR and head>` problem naming the flags, the age, the bound and how it is made, the lead's pane (gone from Rex) and what to do, filed once in its task's ledger and printed by plain `cos doctor` too;

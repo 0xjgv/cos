@@ -7,19 +7,19 @@ import subprocess
 import sys
 from pathlib import Path
 
-# The asker's agent session: a nested claude refuses CLAUDECODE, and a headless claude (a teammate,
-# cos improve's miner) is no lead, chief or child session.
+# The asker's agent session: a nested claude refuses CLAUDECODE, and a headless claude (a teammate)
+# is no lead, chief or child session.
 SESSION_ENV = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_EXECPATH",
                "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_CODE_SESSION_ATTENDED",
                "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "CLAUDE_CODE_CHILD_SESSION",
                "CLAUDE_CODE_CHILD_NOTES_DIR", "COS_ROLE", "COS_PROFILE", "LEDGER_AS", "LEDGER_DIR",
                "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")
-# Each harness cos runs a chief or a lead on, keyed by its kind (the conversation's prefix, the agent name Reason and
+# Each harness cos's hooks and sessions read, keyed by its kind (the conversation's prefix, the agent name Reason and
 # rex-agents use), in the order a caller is found (a Codex or Claude Code session started from an Antigravity shell
 # inherits its id). env: the variable that carries its conversation id in the session's shell. cli: its command, the
-# name `cos chief --harness` takes and chief.json records. preset_id: cos names a new chief's conversation at launch;
-# without it the chief's SessionStart hook records it (on every harness the hook records a new one, as after a
-# /clear). stop: the decision a Stop hook answers to refuse a stop.
+# name a chief.json an earlier cos's Codex or agy chief wrote records. preset_id: cos names a new conversation at
+# launch; without it the session's SessionStart hook records it (on every harness the hook records a new one, as after
+# a /clear). stop: the decision a Stop hook answers to refuse a stop.
 # unclean_end: the SessionEnd reasons that are no clean exit (a closed Claude Code pane gives other; Codex fires
 # SessionEnd, with other, only on /quit and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane). README's Harnesses
 # has the rest of the contract; tests/test_harness_contract.py runs over this.
@@ -132,7 +132,7 @@ def task_worker(ledger, task):
 def remember_worker(ledger, task):
     fields = task["fields"]
     lead, profile, mode = task_worker(ledger, task)
-    # The task records the mode the worker launched with when it is not bypassPermissions, for cos retro.
+    # The task records the mode the worker launched with when it is not bypassPermissions.
     had = fields.get("permission") or ""
     want = had if mode is None else "" if mode == "bypassPermissions" else mode
     permission = [f"permission={want}"] if want != had else []

@@ -262,31 +262,6 @@ class Board(unittest.TestCase):
             f"  u - active {URL.format(5)} (not read yet) worker=chief next: -",
         ])
 
-    def test_a_pr_merging_when_verified_is_quiet_and_says_what_it_waits_on(self):
-        self.restate()
-        # The human approved b's PR, its repo on the merge list, to merge when verified; cos merge-verified noted
-        # what it waits on at its head.
-        (self.ledger.parent / "machine.json").write_text(json.dumps({"reason": "m", "merge_repos": "o/r"}))
-        path = self.ledger / "events.jsonl"
-        seq = len(path.read_text().splitlines()) + 1
-        with path.open("a") as f:
-            for e in ({"kind": "decision", "actor": "human", "by": "human", "via": "terminal", "task": "b",
-                       "item": "cos-x:ready:b", "item_kind": "ready", "verdict": "approve", "reason": "",
-                       "sha": "2" * 40, "standing": True, "pr": URL.format(2), "base": "main"},
-                      {"kind": "say", "actor": "merge-verified", "task": "b",
-                       "text": f"standing-waits:{seq}@2222222: GitHub reads it CONFLICTING"}):
-                f.write(json.dumps({"seq": seq, "v": 3, "at": iso(60), **e}) + "\n")
-                seq += 1
-        before = self.files()
-        got = self.cos("board", env={"LEDGER_DIR": str(self.ledger)})
-        self.assertEqual((got.returncode, got.stderr), (0, ""))
-        lines = got.stdout.splitlines()
-        self.assertEqual(lines[lines.index("quiet:") + 1],
-                         f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 worker=idle "
-                         "next: merging when verified: waits on GitHub reads it CONFLICTING")
-        self.assertNotIn("next: human merges", got.stdout)
-        self.assertEqual((len(self.admin.seen), self.gh_calls(), self.files()), (1, [], before))
-
     def test_the_restate_line_names_each_open_task_whose_pr_is_not_read(self):
         self.restate()
         self.admin.rows += rows("PR", URL.format(1), last=last(1, read_s=3 * 330))  # read 3 polls ago

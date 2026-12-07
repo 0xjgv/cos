@@ -4,12 +4,9 @@ import importlib.util
 import json
 import os
 import re
-import statistics
 import subprocess
 import sys
-import time
 from collections import Counter
-from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -33,9 +30,6 @@ VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
-# cos merge-verified's note that ends a standing approval (standing-lapsed:<seq>: why): a PR decided before it is the
-# human's to decide again.
-LAPSED = "standing-lapsed:"
 BAD_PR = "is not a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more"
 # A pasted log can be a request's text: its FIRED item carries this much of it, then points at `ledger show`.
 TEXT_MAX = 2000
@@ -198,7 +192,7 @@ def cmd_set(store, a):
             closed = s.tasks[req]["state"]
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
-        # The one form cos merge-verified, cos queue and cos decide judge a PR by (human.pr_ref).
+        # The one form cos queue and cos decide judge a PR by (human.pr_ref).
         need(not fields.get("pr") or human.pr_ref(fields["pr"]), "bad_pr", f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
@@ -325,12 +319,6 @@ def cleared(store, tid, item):
         and isinstance(asked, list) and item in asked
 
 
-def repo_of(url):
-    """<owner>/<repo>, lowercase, of a GitHub PR URL (human.pr_ref); "" for anything else."""
-    ref = human.pr_ref(url)
-    return f"{ref[0]}/{ref[1]}".lower() if ref else ""
-
-
 def under_asker(store):
     """Whether a process <ledger>/asker.json records runs this one: the asker's own hooks run under it, and the chief,
     a lead, another session or a pane does not."""
@@ -349,12 +337,7 @@ def cmd_decide(store, a):
         need(a.dialog and cleared(store, a.dialog, a.id) and under_asker(store), "not_human",
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
-    # The PR, its base and its whole head as the human saw them: a ref such as HEAD moves with the branch.
-    need(not a.standing or (a.verdict, a.kind) == ("approve", "ready") and re.fullmatch(r"[0-9a-f]{40}", a.sha or "")
-         and a.pr and a.base, "bad_standing", "--standing approves a ready PR at the head shown: approve --kind ready "
-                                              "--sha <its 40-hex head> --pr <its URL> --base <its base branch>.")
-    need((a.pr is None or a.kind in ("ready", "stalled")) and (a.base is None or a.standing), "bad_standing",
-         "--pr names a ready or stalled item's PR, and --base the base a --standing approval approves.")
+    need(a.pr is None or a.kind in ("ready", "stalled"), "bad_pr", "--pr names a ready or stalled item's PR.")
     need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
@@ -367,8 +350,7 @@ def cmd_decide(store, a):
         record = {"v": 3, "actor": a.actor, "kind": "decision", "by": "human",
                   "via": "terminal" if a.dialog is None else "dialog", "task": task, "item": a.id, "item_kind": a.kind,
                   "verdict": a.verdict, "reason": a.reason or "", "sha": a.sha or "",
-                  **({"n": a.answer} if a.answer is not None else {}), **({"pr": a.pr} if a.pr else {}),
-                  **({"standing": True, "base": a.base} if a.standing else {})}
+                  **({"n": a.answer} if a.answer is not None else {}), **({"pr": a.pr} if a.pr else {})}
         if a.answer is not None:
             item = item_of(s, a.answer)
             need(item["status"] == "open", "item_closed", f"#{a.answer} is {item['status']}: {item['answer']}")
@@ -381,16 +363,10 @@ def cmd_decide(store, a):
                 return {k: v for k, v in e.items() if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
             need(prior is None or what(prior) == what(record), "decided",
                  f"#{a.answer} was decided already; nothing recorded.")
-        # cos merges on its own only a PR of a repo the human listed beside this ledger, never a Corgea one; a decision
-        # already recorded keeps whatever approval it gave.
-        need(not a.standing or prior is not None or repo_of(a.pr) in human.merge_repos(store.root), "not_listed",
-             f"{repo_of(a.pr) or a.pr} is not on this machine's merge list (machine.json's merge_repos, which never "
-             "admits a Corgea repo), so cos merges none of its PRs when verified; nothing recorded.")
         if a.verdict != "note" and a.sha and prior is None:
             # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
-            # one (a decision that names no PR is of the task's). A standing approval decides no head, and its lapse
-            # (standing-lapsed:<its seq>:) reopens each head of its PR decided before that lapse: the human's to
-            # decide again (cos queue lists it).
+            # one (a decision that names no PR is of the task's). A decision event with standing true, which older
+            # ledgers hold, decides no head.
             pr = a.kind in ("ready", "stalled")
 
             def same(e):
@@ -398,11 +374,7 @@ def cmd_decide(store, a):
                     return e.get("item") == a.id
                 return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
                     and (not e.get("pr") or not a.pr or human.pr_id(e["pr"]) == human.pr_id(a.pr))
-            approvals = {str(e.get("seq")): e for e in events if e.get("kind") == "decision" and e.get("standing")}
-            since = max((e.get("seq", 0) for e in events if pr and e.get("kind") == "say" and e.get("task") == task
-                         and str(e.get("text")).startswith(LAPSED)
-                         and same(approvals.get(e["text"][len(LAPSED):].split(":", 1)[0]) or {})), default=0)
-            need(not any(e.get("kind") == "decision" and e.get("seq", 0) > since and same(e) and not e.get("standing")
+            need(not any(e.get("kind") == "decision" and same(e) and not e.get("standing")
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")
         if a.check:
@@ -478,57 +450,6 @@ def cmd_show(store, a):
     return {**t, "history": history}, "\n".join(head + [""] + [render_event(e) for e in history])
 
 
-def cmd_stats(store, a):
-    s, now = load(store)[0], time.time()
-    where = parse_pairs(a.where)
-
-    def secs(at):
-        return datetime.fromisoformat(at).timestamp()
-
-    def value(t, key):
-        return t[key] if key in ("lead", "state") else t["fields"].get(key)
-
-    tasks = []
-    for t in s.tasks.values():
-        if model.is_request(t) or any(value(t, k) != v for k, v in where):
-            continue
-        moves = s.moves[t["id"]]
-        ended = moves[-1][0] if t["state"] in model.ENDED else None
-        end = secs(ended) if ended else now
-        in_state = dict.fromkeys(model.STATES, 0)
-        for (at, state), (nxt, _) in zip(moves, moves[1:] + [(None, None)]):
-            if nxt or not ended:
-                in_state[state] += round((secs(nxt) if nxt else end) - secs(at))
-        pairs = list(zip(moves, moves[1:]))
-        tasks.append({"id": t["id"], "lead": t["lead"], "state": t["state"], "created": t["created"],
-                      "ended": ended, "cycle_s": round(end - secs(t["created"])), "in_state": in_state,
-                      "reworks": sum(1 for (_, x), (_, y) in pairs if (x, y) == ("review", "active")),
-                      "blocks": sum(1 for _, y in moves if y == "blocked")})
-    ids = {t["id"] for t in tasks}
-    waits = {}
-    for i in s.items.values():
-        if i["status"] == "answered" and (not where or i["task"] in ids):
-            waits.setdefault(i["to"], []).append({"n": i["n"], "task": i["task"], "from": i["from"],
-                                                  "wait_s": round(secs(i["answered"]) - secs(i["at"]))})
-    cycles = [t["cycle_s"] for t in tasks if t["ended"]]
-    summary = {"count": len(tasks), "ended": len(cycles),
-               "cycle_median_s": statistics.median(cycles) if cycles else None,
-               "cycle_max_s": max(cycles, default=None), "reworks": sum(t["reworks"] for t in tasks),
-               "wait_median_s": {to: statistics.median(w["wait_s"] for w in ws) for to, ws in waits.items()}}
-
-    lines = [f"{'TASK':<24} {'STATE':<8} {'LEAD':<16} {'CYCLE':>7} {'TODO':>7} {'ACTIVE':>7} {'BLOCKED':>7} "
-             f"{'REVIEW':>7} {'REWORKS':>7} {'BLOCKS':>6}"]
-    lines += [f"{t['id']:<24} {t['state']:<8} {t['lead'] or '-':<16} {duration(t['cycle_s']):>7} "
-              + " ".join(f"{duration(t['in_state'][k]):>7}" for k in ("todo", "active", "blocked", "review"))
-              + f" {t['reworks']:>7} {t['blocks']:>6}" for t in tasks]
-    lines.append(f"tasks {summary['count']}, ended {summary['ended']}, cycle median "
-                 f"{duration(summary['cycle_median_s'])} max {duration(summary['cycle_max_s'])}, "
-                 f"reworks {summary['reworks']}")
-    lines.append("wait median: " + (", ".join(f"{to or '-'} {duration(m)} ({len(waits[to])})"
-                                             for to, m in summary["wait_median_s"].items()) or "no answers"))
-    return {"tasks": tasks, "waits": waits, "summary": summary, "head": s.head}, "\n".join(lines)
-
-
 def cmd_recall(store, a):
     s, events, _ = load(store)
     tags, words = set(a.tag or model.RECALL_TAGS), (a.text or "").lower()
@@ -564,16 +485,6 @@ def render_item(i):
     if i["status"] != "open":
         lines.append(f"    {i['status']} by {i['by']}: {i['answer']}")
     return "\n".join(lines)
-
-
-def duration(seconds):
-    if seconds is None:
-        return "-"
-    seconds = round(seconds)
-    for unit, size, sub, subsize in (("d", 86400, "h", 3600), ("h", 3600, "m", 60), ("m", 60, "s", 1)):
-        if seconds >= size:
-            return f"{seconds // size}{unit}" + (f"{seconds % size // subsize}{sub}" if seconds % size >= subsize else "")
-    return f"{seconds}s"
 
 
 def render_event(e):
@@ -658,24 +569,15 @@ def parser():
         A("--text", help="the message --tell's item holds"),
         A("--dialog", metavar="TOOL_USE_ID", help="the asker's dialog hook only"),
         A("--check", action="store_true", help="refuse or pass as the record would, and write nothing"),
-        A("--standing", action="store_true",
-          help="approve a ready PR to merge when verified, at a later head that only merges its base too (cos "
-               "merge-verified): with its full --sha, --pr and --base, its repo on the merge list (machine.json's "
-               "merge_repos)"),
-        A("--pr", help="the PR URL of a ready or stalled item, which a --standing approval approves"),
-        A("--base", help="the base branch a --standing approval approves"))
+        A("--pr", help="the PR URL of a ready or stalled item, whose decisions are keyed by it"))
     add("inbox", cmd_inbox, "open items for you, and new answers to your asks", A("--for", dest="name"),
         A("--all", action="store_true"))
     add("board", cmd_board, "tasks and inbox counts", A("--all", action="store_true", help="include done and dropped"))
     add("show", cmd_show, "a task's history, or one item (#n)", A("ref"))
-    add("stats", cmd_stats, "cycle time, time in state, reworks, blocks, and answer waits from the log",
-        A("--where", action="append", default=[], metavar="KEY=VALUE",
-          help="only tasks whose field, lead, or state matches (repeat to AND)"))
     add("recall", cmd_recall, "decisions, lessons and assumptions from tagged notes, grouped by task",
         A("text", nargs="?", help="only notes whose text, task id or title contains this"),
         A("--tag", action="append", help=f"note tag to read, repeatable (default: {', '.join(model.RECALL_TAGS)})"))
     add("version", cmd_version, "print the version")
-    sub.add_parser("update", help="retired: ledger ships with cos; reinstall cos").add_argument("version", nargs="?")
     return p
 
 
@@ -684,9 +586,6 @@ def main(argv=None):
     if argv[:2] == ["_hook", "session-start"]:
         return hook_session_start()
     args = parser().parse_args(argv)
-    if args.command == "update":
-        print("ledger update: ledger ships with cos; reinstall cos", file=sys.stderr)
-        return 2
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
         need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")
