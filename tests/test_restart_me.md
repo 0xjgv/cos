@@ -47,6 +47,7 @@ with no Reason line or pop-up and nothing typed on the next pass;
 with its transcript gone from disk, the prompt names the old conversation and the handoff alone;
 a chief launched with `-r<id>` or `-r=<id>` beside `--model opus` gets a line that keeps `--model opus`, names no conversation and ends in `--fresh`;
 a `/restart` in place between the ask and the pass sends no handoff over Reason, and the pass still starts the chief on a new conversation;
+with a second live process on the chief's `chief.json`, a `--fresh` request gets no key, its chief stays running, and the request is given up with one pop-up naming that process's pid and pane, while a plain request is exited and resumed as before;
 a fresh chief back on its old conversation, on a conversation `chief.json` does not record, or not back at all, takes the failure path: exit 1 and one pop-up naming it, its conversation and the exact line to run by hand, `--fresh` and the handoff in it;
 a session launched with flags `/restart` cannot carry over gets one `/restart`, and its request is given up at once with one pop-up;
 when that pop-up reaches nobody, the passes after alert again and type nothing, and the request goes once one is reached;

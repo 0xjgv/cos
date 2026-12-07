@@ -28,7 +28,8 @@ REQUEST_TTL_S, and none after a FINAL refusal; then the chief of the task it lea
 leaves a session with a request alone. `cos restart-me --fresh "<handoff>"`, a chief's alone and asked whatever
 RECEIPTS shows, has the pass reopen it with `cos chief --fresh` instead, its first prompt naming the conversation it
 left, that one's transcript and the handoff; it is done once the pane's Claude Code runs the new conversation its
-chief.json records, and a /restart in place does not do it. A restart reloads the Claude Code binary, plugins, skills, settings files and
+chief.json records, and a /restart in place does not do it; while another process its chief.json records runs, it
+is given up with no key, since cos chief --fresh would refuse to start. A restart reloads the Claude Code binary, plugins, skills, settings files and
 hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
 terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
 terms anew."""
@@ -821,7 +822,8 @@ def due(req, reg, t, chief, head):
     """drop (its session is gone), deliver (it restarted), "cancel: <why>", "give up: <why>", "wait: <why>" or restart:
     the one place that says what a pass does with a restart-me request. chief: whether the requester is a chief; head:
     its session from a ledger's chief.json, which its reopen needs, else None. A fresh request is never delivered: a
-    /restart in place keeps its conversation, which only the reopen on a new one leaves."""
+    /restart in place keeps its conversation, which only the reopen on a new one leaves; and it is given up while
+    another process its chief.json records runs."""
     if not reg or f"claude-code:{reg['sessionId']}" != req["conv"]:
         return "drop"
     if started(reg) > req["started"] and not req.get("fresh"):
@@ -846,6 +848,13 @@ def due(req, reg, t, chief, head):
         return "wait: no ledger's chief.json names its process, so cos cannot reopen it"
     if chief and not head["pane"]:
         return "wait: its chief.json records no pane, so cos cannot reopen it"
+    # cos chief --fresh refuses to start while another process holds the ledger, so /exit would leave the chief down.
+    other = req.get("fresh") and next((p for p in running(chief_record(head["ledger"])) if p["pid"] != head["pid"]),
+                                      None)
+    if other:
+        return (f"give up: pid {other['pid']}" + (f", in pane {other['pane']}," if other.get("pane") else "")
+                + " holds its ledger too, and `cos chief --fresh` refuses to start while it runs, so cos typed nothing "
+                f"and left it running; exit pid {other['pid']}, then have it ask again")
     return "restart"
 
 

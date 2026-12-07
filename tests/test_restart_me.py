@@ -379,6 +379,39 @@ class Pass(Me):
         self.assertEqual(self.c.sid, FRESH)
         self.assertFalse(self.path().exists())
 
+    def another_process(self, stack, ledger):
+        """Record a second live process on the ledger's chief, as a `cos chief` that joined it in pane block:c does."""
+        rec = json.loads((ledger / "chief.json").read_text())
+        (ledger / "chief.json").write_text(json.dumps(dict(rec, procs=[*rec["procs"], {
+            "pid": 202, "start": "t", "pane": "block:c", "session": None, "config": str(self.home)}])))
+        stack.enter_context(mock.patch.object(restart, "alive", lambda pid, start: pid == 202 or self.up(pid)))
+
+    def test_a_fresh_request_while_another_process_holds_the_ledger_leaves_the_chief_running_and_names_it(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            self.another_process(stack, self.fresh(stack))
+            self.ask("--fresh", HANDOFF)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual((self.c.keys, self.c.state, self.told), ([], "claude", []))
+        (text,) = self.popped
+        self.assertEqual(text, f"cos restart-me: lead-a ({CONV}) asked to restart and cos could not: pid 202, in pane "
+                               "block:c, holds its ledger too, and `cos chief --fresh` refuses to start while it runs, "
+                               "so cos typed nothing and left it running; exit pid 202, then have it ask again.")
+        self.assertFalse(self.path().exists())
+
+    def test_a_plain_request_while_another_process_holds_the_ledger_resumes_it(self):
+        self.ask(NOTE)
+        with ExitStack() as stack:
+            ledger = self.as_chief(stack)
+            self.another_process(stack, ledger)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.c.typed, ["cd / && " + shlex.join([
+            "env", f"CLAUDE_CONFIG_DIR={self.home}", f"COS_CHIEF_PROMPT={LINE}", f"LEDGER_DIR={ledger}", "cos", "chief",
+            "--resume", self.c.sid])])
+        self.assertEqual((self.told, self.popped), ([], []))
+
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
         with ExitStack() as stack:

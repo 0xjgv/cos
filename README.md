@@ -1157,7 +1157,9 @@ It skips the receipt check, so it needs no `--force`, and it accepts one.
 The request is the same file with `"fresh": true` and the handoff as its note (one line, at most 500 characters), so the handoff is on disk before `/exit` is typed.
 A second `--fresh` while one is pending keeps the first and its handoff, and says so; a `--fresh` while a plain request is pending replaces it.
 An accepted plain request replaces a pending `--fresh` one, but while the receipt check refuses the plain call the `--fresh` request stays, and `cos restart-me --force "<note>"` replaces it then.
-The pass exits the chief as it exits any chief, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='<first prompt>' LEDGER_DIR=<ledger> cos chief <its flags> --fresh` in its pane's shell.
+A second live process on the chief's ledger (a `cos chief` that joined it, by its pid and start time in `chief.json`) makes `cos chief --fresh` refuse to start.
+Then the pass types nothing, leaves the chief running and gives the request up at once, popping you up with that process's pid and pane.
+Otherwise the pass exits the chief as it exits any chief, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='<first prompt>' LEDGER_DIR=<ledger> cos chief <its flags> --fresh` in its pane's shell.
 The first prompt is `cos: fresh start; the conversation before this one is <id>, transcript <path>: search it with grep for an id when you need its detail, never read it whole. Handoff: <handoff>`;
 the transcript is `projects/*/<id>.jsonl` under the chief's Claude config dir, and with none on disk the prompt names the old conversation and the handoff alone.
 It counts once a Claude Code process in that pane runs the conversation `chief.json` then records, and that is not the old one.

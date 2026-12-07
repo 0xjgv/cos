@@ -852,7 +852,8 @@ HELP = (
             "a project's .claude/settings",
             "`--fresh \"<handoff>\"`, a chief's alone (refused elsewhere, and with no handoff), skips it too: the pass "
             "exits the chief and runs `cos chief --fresh` in its pane, a new conversation whose first prompt names the "
-            "old one and its transcript, then the handoff; use it at a milestone, with no action in flight",
+            "old one and its transcript, then the handoff; use it at a milestone, with no action in flight; while "
+            "another process holds its ledger, the pass types nothing and pops you up naming it",
             "3 failed tries, a launch /restart cannot carry over, or 30 minutes, drop the request and tell the chief "
             "of the task the session leads, else you by pop-up",
             "a keystroke or WAKE landing between the last idle check and the Enter still meets the /restart: "
