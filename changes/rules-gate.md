@@ -3,12 +3,12 @@ Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <probl
 A task with no brief is held to no brief check, as before.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.
-An answer to a ready PR's question, a merge or a send-back, whose rules differ from those the brief check at the head lists now is refused, nothing recorded, and the question asked again.
+A merge answered on a ready PR's question that is no longer the one its item asks now (a brief check rewritten at the same head changed the rules it shows: the first 3, in order, and the count) is refused, nothing recorded, and the question asked again; a send-back keeps the human's words.
 The merge question no longer says `No brief check names this head's rules.` or `Its brief check is incomplete, so there may be more.`, since such a PR is stalled, not asked.
 `cos evidence` drops the old-terms exemption.
 A task with a brief is held to the file and the evidence's `rules` whatever its terms file says, and a task with no brief prints `unverified: rules: <task> has no brief` and does not fail.
 Its rules problems name the file relative to the worktree (`rules: .cos/brief-check/<head>.md is missing`), and a worktree that is gone prints `rules: worktree <worktree> is gone` when the evidence file is kept outside it (else `no evidence file` comes first).
-`briefcheck.py` takes `<brief> <worktree> <head>` in place of `<file> <head>`, prints `unheld` for a task with no brief, and gives an `unasked` event the mark as a fourth field.
+`briefcheck.py` takes `<brief> <worktree> <head>` in place of `<file> <head>`, the first two as the task's JSON values, prints `unheld` for a task with no brief, and gives an `unasked` event the mark as a fourth field.
 Its `head` event is now a `problem`.
 The brief check's prompt (`cos/agents/lead.md` step 3) asks for the `deletes data` mark, and limits an `asked by` line to the cases its quoted line names, a rule that goes further split with the rest UNASKED.
 

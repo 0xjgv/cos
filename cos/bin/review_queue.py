@@ -141,8 +141,6 @@ MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
 # Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
-# What a ready PR's question says before the UNASKED rules it names (unasked).
-RULES_SAID = " the ticket did not ask for: "
 
 
 def lead_pane(t, live, reads, env=None):
@@ -676,7 +674,7 @@ def unasked(item):
         return ""
     shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
     more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
-    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''}{RULES_SAID}"
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
             f"{'; '.join(shown)}{more}.")
 
 
@@ -708,9 +706,10 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, and anything else sends it back with the text, each refused unless
-    the PR, base and whole head its question's text shows, and the UNASKED rules it names, are the item's still; Hold
-    records nothing; a held PR is refused, as is a label the question offered that is neither (an option an earlier
-    cos offered, in a dialog cleared then). An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing.
+    the PR, base and whole head its question's text shows are the item's still, and a merge unless its question is the
+    one the item asks now (questions: its rules, say); Hold records nothing; a held PR is refused, as is a label the
+    question offered that is neither (an option an earlier cos offered, in a dialog cleared then). An item the asker no
+    longer asks (askable: an after= one, say) is refused. No answer records nothing.
     offered, the option labels the question showed. tid, the AskUserQuestion call its PreToolUse hook cleared: inside
     the asker, ledger decide records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""
@@ -727,10 +726,6 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     if not askable(item):
         return 1, f"cos: {qid} is no question the asker asks now ({item['ask']}); nothing recorded"
     if item["kind"] == "ready":
-        # The rules its question named must be the head's now: a brief check rewritten at the same head can add one.
-        said = unasked(item)
-        if said not in (question or "") or not said and RULES_SAID in (question or ""):
-            return 1, f"cos: {qid}: its brief check's rules changed since it was asked; nothing recorded"
         # The last: the PR's title, before it, may hold anything.
         saw = [m.groups() for m in SHOWN.finditer(question or "")]
         if not saw:
@@ -738,6 +733,11 @@ def dialog(qid, answer, tid=None, question="", offered=()):
         merge = MERGE.fullmatch(answer)
         if not merge and answer in (o.replace(RECOMMENDED, "") for o in offered):
             return 1, f"cos: {qid} is no question the asker asks now (it offered {answer}); nothing recorded"
+        # A merge only on the question the item asks now: a brief check rewritten at the same head can change the
+        # rules it names. A send-back keeps the human's words whatever changed, and a moved PR says so in as_human.
+        now = questions([item])[0]["question"]
+        if merge and saw[-1] == (item["pr"], item.get("base"), item["sha"]) and question != now:
+            return 1, f"cos: {qid}: its question changed since it was asked (its rules or title); nothing recorded"
         verdict, reason, shown = ("approve", "", merge[1]) if merge else ("reject", answer, None)
         return as_human(qid, verdict, reason, shown, found, tid, saw[-1])
     offered = choices(item)

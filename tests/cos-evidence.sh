@@ -478,6 +478,10 @@ rules "a task with no brief" "unverified: rules: a has no brief"
 # A brief is a non-empty string, as cos queue reads it: a stored number is none.
 retask '.fields.brief = 0'
 rules "a brief stored as a number" "unverified: rules: a has no brief"
+# The reader gets the task's fields as JSON, so a brief of one newline, which $(...) would strip to none, still holds.
+held=$(python3 "$root/bin/briefcheck.py" '"\n"' "$(jq -cn --arg w "$wt" '$w')" "$sha" | head -n 1)
+[[ $held != unheld ]] || fail "a brief of one newline: read as no brief"
+python3 "$root/bin/briefcheck.py" 'brief.md' '"x"' "$sha" 2>/dev/null && fail "a brief that is no JSON: exited 0"
 rm -r "${bcf%/*}"
 task
 evidence

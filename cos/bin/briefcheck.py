@@ -3,6 +3,8 @@
 
   briefcheck.py <brief> <worktree> <head>
 
+<brief> and <worktree> are the task's fields as JSON values (null when unset), so the CLI decides on what cos queue
+sees.
 A task with a brief (its brief field set) is held to that file at its PR head; one with none is not (at_head()).
 The file is a `# sha: <head>` line, then `## Rules`, `## Writers` and `## Deleting paths`, in that order. Rules holds
 `(none)` alone, or lines `- R<n>: <rule> | asked by: "<line>"`, `- R<n>: <rule> | UNASKED` and
@@ -18,10 +20,11 @@ It prints, in the file's order, one event a line, its fields split by \\x1f:
   asked <id>
   unasked <id> <rule> <deletes data, or nothing>
   end <how many events came before it>, always last, so a reader knows it read the whole report
-Exit 0, or 2 on a usage error. review_queue.py imports at_head().
+Exit 0, or 2 on a usage error (an argument that is no JSON included). review_queue.py imports at_head().
 
 Runs under the system python3 (3.9); stdlib only.
 """
+import json
 import os
 import re
 import stat
@@ -48,24 +51,29 @@ def at_head(brief, worktree, head):
     if not isinstance(worktree, str) or not worktree:
         return [("problem", "the task names no worktree")]
     try:
-        os.stat(worktree)
+        is_dir = stat.S_ISDIR(os.stat(worktree).st_mode)
     except FileNotFoundError:
         return [("problem", f"worktree {worktree} is gone")]
     except (OSError, ValueError) as e:  # a worktree there but unreadable is not gone
         return [("problem", f"worktree {worktree}: {getattr(e, 'strerror', None) or e}")]
+    if not is_dir:
+        return [("problem", f"worktree {worktree} is not a directory")]
     name = f".cos/brief-check/{head}.md"  # what a problem names: the lead knows its worktree, and an ask stays short
     path = os.path.join(worktree, name)
     try:  # opened once, never blocking: a FIFO put there would stop cos queue, so only a regular file is read
         fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
-            return [("problem", f"{name} is not a file")]
-        with os.fdopen(fd, "rb") as f:
-            data = f.read()
     except FileNotFoundError:
         return [("problem", f"{name} is missing")]
     except OSError as e:
         return [("problem", f"{name}: {e.strerror or e}")]
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return [("problem", f"{name} is not a file")]
+        data = b"".join(iter(lambda: os.read(fd, 1 << 16), b""))
+    except OSError as e:
+        return [("problem", f"{name}: {e.strerror or e}")]
+    finally:
+        os.close(fd)
     return [("problem", name + ev[1]) if ev[0] == "problem" else ev for ev in parse(data, head)]
 
 
@@ -123,7 +131,12 @@ def main(argv):
     if len(argv) != 3:
         print("usage: briefcheck.py <brief> <worktree> <head>", file=sys.stderr)
         return 2
-    events = at_head(*argv)
+    try:
+        brief, worktree = json.loads(argv[0]), json.loads(argv[1])
+    except ValueError:
+        print("briefcheck.py: <brief> and <worktree> are JSON values, as the task stores them", file=sys.stderr)
+        return 2
+    events = at_head(brief, worktree, argv[2])
     events = [("unheld",)] if events is None else events
     events.append(("end", str(len(events))))
     for event in events:  # UTF-8 bytes whatever the locale; a control character or a byte that is no UTF-8 shows
