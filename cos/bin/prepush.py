@@ -115,11 +115,14 @@ def main():
     # shortcut: of the hooks git runs in a push only pre-push is chained, so a repo's reference-transaction hook does
     # not run for a lead's push; chain it too when a repo needs it.
     # The hooks directory the repo uses without the shim's -c (git passes it in GIT_CONFIG_PARAMETERS), relative to the
-    # directory git runs hooks in, this hook's cwd.
+    # directory git runs hooks in, this hook's cwd; a name may end in a space, so only git's line end comes off.
+    # shortcut: all of GIT_CONFIG_PARAMETERS goes, so a hooks directory the caller's own -c (an include.path=) selects is
+    # not seen, and the repo's hook still sees cos's core.hooksPath in its config; carry the caller's -c over when a
+    # repo needs either.
     env = {k: v for k, v in os.environ.items() if k != "GIT_CONFIG_PARAMETERS"}
-    hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], env=env, capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, check=True).stdout.strip()
-    own = os.path.join(hooks, "pre-push")
+    hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], env=env, capture_output=True,
+                           stdin=subprocess.DEVNULL, check=True).stdout
+    own = os.path.join(os.fsdecode(hooks.removesuffix(b"\n")), "pre-push")
     if not (os.path.isfile(own) and os.access(own, os.X_OK)):
         return 0
     return subprocess.run([own, *sys.argv[1:]], input=data).returncode

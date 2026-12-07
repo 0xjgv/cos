@@ -44,6 +44,8 @@ own_hook() {  # own_hook <hooks dir>
   chmod +x "$1/pre-push"
 }
 own_hook "$wt/.git/hooks"
+# A hook git does not run for the repo: if cos ran it, it would fail the push.
+wrong_hook() { printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
 
 push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
   status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
@@ -262,7 +264,7 @@ push push origin feat
 # the hook left in .git/hooks, which git no longer reads, would fail it.
 git -C "$wt" config core.hooksPath .own-hooks
 own_hook "$wt/.own-hooks"
-printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$wt/.git/hooks/pre-push"
+wrong_hook "$wt/.git/hooks"
 : >"$tmp/ledger.log"
 rm -f "$tmp/own.log"
 as= push push origin feat
@@ -277,5 +279,14 @@ nine=$(commit nine)
 push push origin feat
 pushed "a lead's push, the repo's core.hooksPath set" feat "$nine"
 grep -qx "refs/heads/feat $nine refs/heads/feat $eight" "$tmp/own.log" || fail "the repo's core.hooksPath hook did not run"
+# A hooks dir whose name ends in a space is the repo's, not the one without that space.
+git -C "$wt" config core.hooksPath ".own-hooks "
+own_hook "$wt/.own-hooks "
+wrong_hook "$wt/.own-hooks"
+rm -f "$tmp/own.log"
+ten=$(commit ten)
+push push origin feat
+pushed "a lead's push, the repo's hooks dir ending in a space" feat "$ten"
+grep -qx "refs/heads/feat $ten refs/heads/feat $nine" "$tmp/own.log" || fail "the hook in the dir ending in a space did not run"
 
 echo "prepush: ok"

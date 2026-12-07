@@ -15,4 +15,5 @@ A delete (`:<branch>`, `-d`, `--delete`) is refused for a task readiness holds.
 A task with a check field and no brief is held to its record alone, its refusal naming only `cos verify`, a task with neither field pushes and deletes, an all-digit task id is read as that task, and a `LEDGER_AS` that names no task, a ledger with no `events.jsonl` and a ledger that cannot be read hold the push.
 A chief's push (`COS_ROLE=chief`) reads no ledger, and pushes and deletes.
 A push with `COS_ROLE` other than `lead` (a unit under `scripts/test.py`, whose `LEDGER_AS` and `LEDGER_DIR` are junk) and a lead's push from another repository than its task's worktree (a test's scratch repository) are not held, while the lead's unready head still is.
-With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`.
+With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`,
+and to one in a hooks dir whose name ends in a space, not the one without that space.
