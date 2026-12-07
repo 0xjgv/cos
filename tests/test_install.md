@@ -2,6 +2,7 @@
 `ledger version` the version alone,
 the git and gh shims,
 `cos-gh` and the pre-push hook (`bin/prepush.py`) ship executable,
+and the files the shims source ship too,
 the `teammates` skill linked into `CLAUDE_CONFIG_DIR/skills` and `COS_LEAD_CONFIG/skills` (a link into an older cos install or a dangling one renewed, the user's own link or directory left alone, a missing link put back by an up-to-date run, an unwritable dir a warning with the install going on),
 and a standalone `ledger` uv tool is uninstalled,
 a rerun included,
