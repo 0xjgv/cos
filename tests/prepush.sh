@@ -174,6 +174,8 @@ L set h-lead check=
 six=$(commit six)
 push push origin feat
 pushed "a task with neither field" feat "$six"
+push push origin :r1
+pushed "a delete by a task with neither field" r1 ""
 
 L new 123 "an all-digit task"
 L set 123 "check=make test" "worktree=$wt"
@@ -182,6 +184,8 @@ as=123 push push origin feat
 refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" check)"
 as=chief push push origin feat
 pushed "LEDGER_AS naming no task, as a chief's" feat "$seven"
+as=chief push push origin "$one:refs/heads/r1"
+pushed "a push by a LEDGER_AS naming no task" r1 "$one"
 as=chief push push origin :r1
 pushed "a delete by a LEDGER_AS naming no task" r1 ""
 

@@ -1533,8 +1533,8 @@ which names an all-digit task too,
 and refuses each commit sent whose task has a `check` field and no passing `cos verify` record at it,
 or a brief and no brief check at it that reads clean (Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
 then what to run.
-It refuses a delete (`git push origin :<branch>`, `-d`) with `ask your chief`, and a push while it cannot read the ledger.
-A `LEDGER_AS` that names no task (a chief's) and a task with neither field push.
+For such a task it refuses a delete (`git push origin :<branch>`, `-d`) with `ask your chief`, and it refuses any push while it cannot read the ledger.
+A `LEDGER_AS` that names no task (a chief's) and a task with neither field push and delete.
 Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`) with git's argv and stdin, and exits with that hook's status.
 The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes) and a caller's own `core.hooksPath`; there is no bypass.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too; with `--head` it pushes nothing and opens the PR at a tip already on the remote.

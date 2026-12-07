@@ -7,8 +7,8 @@ PR (review_queue.readiness), and then the repo's own pre-push hook decides.
 
 Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
 names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A name no task has (a chief's)
-pushes as the repo's own hook allows; a ledger it cannot read holds the push. For the task, a delete (a local sha of
-zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
+pushes as the repo's own hook allows; a ledger it cannot read holds the push. For a task readiness holds, a delete (a
+local sha of zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
 """
 import json
 import os
@@ -39,8 +39,11 @@ def held(t, refs):
     """One line per ref of refs (stdin's lines, split) that t's lead may not push."""
     found = []
     for local_ref, sha, remote_ref, _ in refs:
+        # A delete sends no commit: readiness holds its sha of zeros as it would any commit nothing checked, so a task
+        # with neither a check nor a brief deletes freely.
         if not sha.strip("0"):
-            found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
+            if review_queue.readiness(t["fields"], sha)[0]:
+                found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
             continue
         why = review_queue.readiness(t["fields"], sha)[0]
         if why:
