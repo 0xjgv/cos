@@ -27,6 +27,7 @@ the one rule for a later head keeping an earlier one's review,
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),
 `cos terms` runs `terms.py` (the one renderer of the terms, which imports `profiles.py` and `claim.py`; `cos chief` imports it and `cos start` runs it for a lead's terms file),
 `cos flag` runs `flag.py` (which imports `claim.py`, `effects.py` and `identities.py`, and `review_queue.py` when it rings a chief),
+`cos handoff` runs `handoff.py` (which imports `effects.py`, `flag.py` for the repo's ledgers and the sender, `overlap.py` and `spec.py`, and `review_queue.py` when it rings a chief),
 `cos tell` runs `tell.py` (which imports `effects.py`, and `flag.py` for its ring),
 `cos promises` runs `promises.py` (which imports `when.py`, the `when` grammar `cos/ledger/` also loads by its path, `board.py`, `claim.py`, `effects.py`, `flag.py` for its ring, `ingress.py`, `prstate.py` and `review_queue.py`),
 and `cos teammate host` imports `deliver.py` (its deliver action, which imports `actions.py`, `effects.py`, `machine.py` and `leadpane.py`).
@@ -62,8 +63,8 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
   since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
-- `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude make install`: a trial install that leaves PATH alone.
-  Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links `~/.claude/skills/teammates`.
+- `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH and your Claude Code configs alone.
+  Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG` and each `~/.claude-<account>`.
 
 ## Rules
 
