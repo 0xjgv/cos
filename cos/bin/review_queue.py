@@ -422,11 +422,11 @@ def held(fields, sha):
 
 
 def readiness(fields, sha):
-    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR and prepush.py of each commit a
-    lead's git push sends: (why, record, brief_check), why one reason per gate it fails (none: ready). With a check
-    field, no passing cos verify record of it at sha fails (`not verified at <sha7>: ...`); with a brief, a brief check
-    at sha that reads with a problem (`rules not checked at <sha7>: ...`). record is the pass verify.judge read (None
-    without one), and brief_check the brief check's events ([] with no brief)."""
+    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR: (why, record, brief_check),
+    why one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
+    (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads with a problem (`rules not checked
+    at <sha7>: ...`). record is the pass verify.judge read (None without one), and brief_check the brief check's events
+    ([] with no brief)."""
     unverified, record = verify.judge(sha, fields["check"]) if fields.get("check") else (None, None)
     brief_check = briefcheck.at_head(fields.get("brief"), fields.get("worktree"), sha) or []
     problem = next((ev[1] for ev in brief_check if ev[0] == "problem"), None)

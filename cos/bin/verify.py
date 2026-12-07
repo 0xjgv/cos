@@ -204,15 +204,11 @@ def git(*args, extra=None):
     return done.stdout.strip()
 
 
-def task(name, timeout=None):
-    """The open task called name, as ledger show --json gives it; Refused when the ledger names none (it reads an
-    all-digit name as an inbox item), it is done or dropped, or no answer comes in timeout seconds. prepush.py finds a
-    lead's task with it too."""
+def task(name):
     try:
-        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, env=env(),
-                              timeout=timeout)
+        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, env=env())
         t = json.loads(done.stdout) if done.returncode == 0 else None
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+    except (OSError, ValueError):
         t = None
     if not isinstance(t, dict) or t.get("id") != name or t.get("state") in ("done", "dropped"):
         raise Refused(f"{name}: no open task")

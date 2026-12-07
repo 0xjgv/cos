@@ -67,55 +67,7 @@ printf '#!/bin/sh\nruns=$((${runs:-0} + 1)); export runs\n[ "$runs" -lt 5 ] || {
 chmod +x "$tmp/fake-gh/gh"
 [[ $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z) == tok=owner-tok ]] ||
   fail "lead gh: a fake gh ahead of the shim: $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z)"
-# A caller's exported variable reaches gh's extension through cos-gh, and the shim's origin lookup, as the caller set it:
-# each name the gh shim and cos-gh assign (read from their source) carries a value of the caller's, its line in
-# caller.env, which the fake gh's env prints when its environment holds it, with the owner's token.
-names=$(sed '/^ *#/d' "$root/shims/gh" "$root/shims/gh-plan.sh" "$root/shims/next-path.sh" "$root/bin/cos-gh" |
-  grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' | sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
-[[ $names == *token* ]] || fail "lead gh: no variable read from the gh shim and cos-gh: $names"
-vars=()
-for v in $names; do vars+=("$v=the caller's $v"); done
-printf '%s\n' GH_TOKEN=owner-tok "${vars[@]}" >"$tmp/caller.env"
-out=$(cd "$wt" && env "${vars[@]}" PATH="$lead_path" gh -R o/z env 2>&1)
-grep -qx GH_TOKEN=owner-tok <<<"$out" || fail "lead gh -R o/z env: not run as the owner"
-for kv in "${vars[@]}"; do
-  grep -qxF -- "$kv" <<<"$out" || fail "lead gh: the extension did not get the caller's ${kv%%=*}"
-done
-# The git after the shim's directory on PATH, a dispatcher, answers git remote get-url only while each of those names
-# holds the caller's value: the lookup the shim runs sees them so, and gh runs as origin's owner, as git, run directly,
-# names origin.
-mkdir "$tmp/dispatch"
-printf '#!/bin/sh\nenv | grep -xFf "$STUB/dispatch.env" | sort | cmp -s - "$STUB/dispatch.env" || exit 1\nexec "%s" "$@"\n' \
-  "$(command -v git)" >"$tmp/dispatch/git"
-chmod +x "$tmp/dispatch/git"
-printf '%s\n' "${vars[@]}" | sort >"$tmp/dispatch.env"
-dispatch_path=${lead_path%%:*}:$tmp/dispatch:${lead_path#*:}
-[[ $(cd "$wt" && env "${vars[@]}" PATH="$tmp/dispatch:$PATH" git remote get-url origin) == git@github.com:o/r.git ]] ||
-  fail "lead gh: the dispatcher, run directly, did not name origin"
-[[ $(lead_tok env "${vars[@]}" PATH="$dispatch_path" gh) == tok=owner-tok ]] ||
-  fail "lead gh: the origin lookup saw a value of the shim's: $(lead_tok env "${vars[@]}" PATH="$dispatch_path" gh)"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
-
-# A git push in the environment cos start gave lead a: cos's pre-push hook holds a head with no passing cos verify record
-# of its task's check, and lets it through once one is there.
-launch_env=()
-while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
-jq -n --arg wt "$wt" '{id: "a", state: "todo", fields: {check: "make test", worktree: $wt}}' >"$tmp/tasks/a.json"
-git init -q --bare "$tmp/pushed.git"
-git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m e2e
-head=$(git -C "$wt" rev-parse HEAD)
-lead_push() { status=0; out=$(cd "$wt" && env "${launch_env[@]}" git push "$tmp/pushed.git" HEAD:refs/heads/e2e 2>&1) || status=$?; }
-lead_push
-[[ $status -ne 0 && $out == *"cos: HEAD at ${head:0:7} is not ready: not verified at ${head:0:7}: no record. Run cos verify at it"* ]] ||
-  fail "lead git push of an unverified head: exited $status: $out"
-records="$HOME/.local/state/cos/verify"
-mkdir -p "$records"
-touch "$records/$head.running"
-jq -n --arg s "$head" '{sha: $s, command: "make test", verdict: "pass", exit: 0, why: [], units: null}' >"$records/$head.json"
-lead_push
-[[ $status -eq 0 && $(git --git-dir="$tmp/pushed.git" rev-parse -q --verify refs/heads/e2e) == "$head" ]] ||
-  fail "lead git push of a verified head: exited $status: $out"
-rm "$tmp/tasks/a.json"
 
 echo "cos-start-shims: ok"

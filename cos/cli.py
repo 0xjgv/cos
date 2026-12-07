@@ -419,10 +419,7 @@ HELP = (
             "the lead's PATH starts with cos/shims: its git refuses a direct `git stash` but `git stash list`, since the "
             "stash is shared by every worktree of a repo, and says how to see a test fail before a fix instead, but "
             "does not see git by absolute path, git aliases, hooks, --autostash, "
-            "or a lead resumed from a record made before this shim; it runs a `git push` with cos's pre-push hook, "
-            "defined in git's config, which refuses it until each commit it sends is ready, and refuses --no-verify "
-            "and a git before 2.54 on a push it holds (README's Push hold); its "
-            "gh keeps cos/shims on gh's PATH and runs as the account that owns the "
+            "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
         ("overlap", "[--repo <dir>] --brief <file> | <path>...", "which open work of a repo touches a brief's files",
@@ -573,9 +570,7 @@ HELP = (
             "a ready PR is stalled while its task has a check field and no passing `cos verify` record at its head, "
             "`not verified at <sha7>: <why>`, or a brief and a brief check at its head that does not read clean, "
             "`rules not checked at <sha7>: <why>` (README's Rules list); both reasons joined by `; ` when both fail; "
-            "a lead's `git push` is held to the same check (README's Push hold), so a stalled head is one that does "
-            "not meet it now; a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` "
-            "first",
+            "a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -827,8 +822,8 @@ HELP = (
             "tip's touches, no unit run, or a tree it cannot list; one whose file the head's diff changes is "
             "removed in diff, which passes; a check that exits non-zero, moves HEAD, changes tracked files or leaves "
             "a HEAD git cannot read fails too",
-            "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict a lead's `git push` "
-            "(its pre-push hook), `cos evidence` and `cos queue` read at the head (README's Local check)",
+            "writes <state root>/verify/<sha>.json (and its log, <sha>.<attempt>.log): the verdict `cos evidence` and "
+            "`cos queue` read at the PR head (README's Local check)",
             "prints `verify: pass|fail at <sha7> in <n>s: <record>` and each reason; exits 0 on a pass, 1 on a "
             "fail, 2 when it refuses")),
         ("evidence", "<task>",

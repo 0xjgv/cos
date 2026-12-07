@@ -114,10 +114,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_shows, self.cos_version))
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)
-        for name in ("shims/git", "shims/gh", "bin/cos-gh", "bin/prepush.py"):
+        for name in ("shims/git", "shims/gh", "bin/cos-gh"):
             self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
-        for name in ("shims/next-path.sh", "shims/git-plan.sh", "shims/gh-plan.sh"):
-            self.assertTrue((pkg[0] / name).is_file(), name)
+        self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
 
     def test_links_each_packaged_skill_only_where_none_of_the_users_own_is(self):
         link = self.tmp / "claude/skills/teammates"

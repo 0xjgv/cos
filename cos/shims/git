@@ -2,11 +2,24 @@
 # shortcut: only a direct `git stash` is refused; git found by absolute path or
 # without this directory on PATH, git aliases, hooks and --autostash reach the
 # stash unchecked. Move this into a git hook if git ever gains a pre-command one.
-# shortcut: a lead's push is held only as a direct `git push` through this shim
-# (gh pr create's push included, through the gh shim): git by absolute path or
-# without this directory on PATH, a git alias or a gh alias of gh pr create, and
-# git send-pack push unchecked, and cos queue still holds the PR.
-# git-plan.sh works in a subshell and prints the commands this shell runs, so this shell sets no variable but PATH: a
-# caller's exported variable reaches git, its hooks, cos's hook and the probes this shell runs as the caller set it,
-# whatever its name.
-eval "$( (. "${0%/*}/git-plan.sh") || echo "exit $?")"
+skip=0 stash=
+for a in "$@"; do
+  if [ -n "$stash" ]; then stash=$a; break; fi
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
+  case $a in
+    -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--shallow-file) skip=1 ;;
+    --help) break ;;
+    -*) ;;
+    stash) stash=push ;;
+    *) break ;;
+  esac
+done
+# `git stash list` only reads the shared stash.
+case $stash in
+  ''|list) ;;
+  *)
+    echo "git: cos leads may not run git stash: the stash is shared by every worktree of this repository. Commit your work on your branch instead. To see a test fail before your fix, commit, swap the old file in with git show <commit before the fix>:<path> >\"<path>\", run the test, and restore it with git checkout HEAD -- <path>." >&2
+    exit 1 ;;
+esac
+. "${0%/*}/next-path.sh"
+exec "$bin" "$@"
