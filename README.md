@@ -278,7 +278,8 @@ the `PostToolUse` hook records only a call its `PreToolUse` let through, so a fa
 A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you, while that session's own untagged questions go through; a chief started by this build cannot call `AskUserQuestion` at all.
 The asker's hook also denies a tagged question unless it runs in the process `<ledger>/asker.json` records (not in a Claude Code session started inside it) and `ps` can read the process table: an answer from anywhere else could not record.
 Such a refusal also files one open inbox item for the chief per refused conversation (`ledger ask --as asker`, keyed `asker-unowned:<conversation>`), since no decision reaches you meanwhile.
-The item names that conversation, why cos refused it (not the recorded process, or `asker.json` or the process table unreadable) and the pid and conversation `asker.json` records, and rings the chief when it is new, saying how to close it; the refusal's reason then ends `told the chief (inbox #<n>)`.
+The item names that conversation, why cos refused it (not the recorded process, or `asker.json` or the process table unreadable) and the pid and conversation `asker.json` records, and rings the chief when it is new, saying how to close it;
+the refusal's reason then ends `told the chief (inbox #<n>)`.
 A failure to file, or a ring that reaches no chief, changes no refusal and appends one line to `.sessions/hook.log`.
 It denies one it cannot check too (an error reading the queue, taking `asker.json.lock` or writing its state), naming the error, since that answer could not record either.
 A `/clear` in the asker starts a new conversation in that process: its next question moves `asker.json` to it, so its answers record.
