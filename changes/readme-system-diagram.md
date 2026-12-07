@@ -1,0 +1,1 @@
+The README opens with a diagram of how work reaches a merge (`docs/system.png`): you, the chief, its leads, the board, the ledger, the asker, the Poller, Restate's `PR` and `Owner` objects and GitHub.

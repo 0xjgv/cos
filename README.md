@@ -4,6 +4,8 @@ The chief of staff's tools, as one installed package with two commands, `cos` an
 A chief (`cos chief`, also used by `ses cos` in `~/.utils`) drives leads, each a Claude session in its own worktree with one PR, and keeps their state in a [ledger](#ledger) under `${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
 Moved out of `~/.utils` at 5cda6bf so chiefs and leads run a versioned, checksummed release instead of a live dotfiles checkout, like `s1r`.
 
+![How work reaches a merge in cos: you prompt the chief, it starts one lead per PR, Restate wakes the lead its PR needs, leads report through the ledger, and only your approval merges](docs/system.png)
+
 ## Install
 
 cos is a private repo, so anonymous downloads fail.
