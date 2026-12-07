@@ -412,6 +412,24 @@ class Pass(Me):
             "--resume", self.c.sid])])
         self.assertEqual((self.told, self.popped), ([], []))
 
+    def test_a_fresh_chief_that_outlives_its_exit_pops_up_the_line_to_run_once_its_shell_shows(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid, log = self.c.sid, self.c.log
+            self.c.on_exit = "claude"  # /exit entered, and its process runs on
+            self.ask("--fresh", HANDOFF)
+            code, out = self.run_main()
+        self.assertEqual(code, 1, out)
+        self.assertEqual((self.c.keys, self.c.typed), ([("send", "/exit"), ("key", "enter")], []))
+        line = self.fresh_line(ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript "
+                                       f"{log}: search it with grep for an id when you need its detail, never read "
+                                       f"it whole. Handoff: {HANDOFF}")
+        (text,) = self.popped
+        self.assertEqual(text, f"cos restart-me --fresh: lead-a ({CONV}) asked to start on a new conversation; cos "
+                               f"typed /exit to start it anew, but it has not exited after {restart.EXIT_S} s; once its "
+                               f"pane shows its shell, run by hand: {line}")
+
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
         with ExitStack() as stack:

@@ -581,7 +581,8 @@ def reopen_chief(s, text, stuck, to=None, fresh=False):
     pane shows its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once
     a Claude Code process in its pane runs that conversation, or with fresh the one chief.json then records, once that
     is not the old one; why names its version when to is given and it runs another. entered: whether /exit was; each
-    failure after it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand."""
+    failure after it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand; for a
+    chief that has not exited, to run once its pane shows its shell with fresh, else to look at its pane."""
     pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
     # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
     default = not config or Path(config) == Path.home() / ".claude"
@@ -604,11 +605,13 @@ def reopen_chief(s, text, stuck, to=None, fresh=False):
         if not ok:
             return False, why, False
 
-        def down(why, by_hand=True):
-            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+        def down(why, then=f". By hand: {line}"):
+            popup(f"{stuck}, but {why}{then}")
             return False, why, True
         if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+            # A pass that finds it gone drops the request, so the pop-up is where a fresh start's handoff stays.
+            return down(f"it has not exited after {EXIT_S} s",
+                        f"; once its pane shows its shell, run by hand: {line}" if fresh else "; look at its pane.")
         if not until(lambda: effects.husk(pane), EXIT_S):
             return down("its pane shows no shell to reopen it in")
         rex_send(pane, line)
