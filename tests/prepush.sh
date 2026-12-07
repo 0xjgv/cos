@@ -148,7 +148,7 @@ for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-su
   push push "${o[@]}" origin feat
   refused "git push $opts" "$(unready refs/heads/feat "$one")"
 done
-# The task's worktree gone, or never named, a push from its repo is not one cos knows for the lead's, so it passes (cos
+# The task's worktree gone, or never named, cos cannot identify a push from its repo as the lead's, so it passes (cos
 # queue stalls the PR).
 L set h-lead "worktree=$tmp/gone"
 push push origin feat:refs/heads/gone
