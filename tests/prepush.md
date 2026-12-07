@@ -14,7 +14,7 @@ a tag of a tree is refused, as pointing at no commit.
 A refspec push checks its source's commit, not HEAD's, both ways; a matching push (`git push origin :`, `push.default=matching`) checks every branch it sends, and one unready branch holds them all.
 A delete (`:<branch>`, `-d`, `--delete`) is refused for a task readiness holds.
 `gh pr create`'s own push, through the gh shim and a fake gh that pushes with the git on its PATH, is held until the head is ready.
-A task with a check field and no brief is held to its record alone, its refusal naming only `cos verify`, a task with neither field pushes and deletes, an all-digit task id is read as that task, and a `LEDGER_AS` that names no task, a ledger with no `events.jsonl` and a ledger that cannot be read hold the push.
+A task with a check field and no brief is held to its record alone, its refusal naming only `cos verify`, a task with neither field pushes and deletes, an all-digit task id is read as that task, and a `LEDGER_AS` that names no task, a ledger with no `events.jsonl`, a ledger that cannot be read and one that gives no answer in 30 s (a fake that sleeps, its push run beside the rest) hold the push.
 A chief's push (`COS_ROLE=chief`) reads no ledger, and pushes and deletes.
 A push with `COS_ROLE` other than `lead` (a unit under `scripts/test.py`, whose `LEDGER_AS` and `LEDGER_DIR` are junk) and a lead's push from another repository than its task's worktree (a test's scratch repository) are not held, while the lead's unready head still is.
 With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`,

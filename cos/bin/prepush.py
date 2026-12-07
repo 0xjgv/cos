@@ -26,10 +26,13 @@ RUNS = (("not verified", "cos verify"), ("rules not checked", "the brief check (
 
 
 def task(name):
-    """The task called name, None when the ledger has none; raises ValueError when the ledger cannot be read."""
+    """The task called name, None when the ledger has none; raises ValueError when the ledger cannot be read, or gives
+    no answer in 30 s."""
     try:
         done = subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True,
-                              stdin=subprocess.DEVNULL)
+                              stdin=subprocess.DEVNULL, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise ValueError("no answer in 30 s") from None
     except OSError as e:
         raise ValueError(e) from None
     try:

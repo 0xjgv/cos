@@ -32,6 +32,16 @@ lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
 L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt"
+# A ledger that never answers holds the push once 30 s are up: that push runs beside the rest, and the end waits for it.
+mkdir -p "$tmp/slow"
+printf '#!/bin/sh\nexec sleep 60\n' >"$tmp/slow/ledger"
+chmod +x "$tmp/slow/ledger"
+git init -q --bare "$tmp/slow-remote.git"
+git init -q -b main "$tmp/slow-wt"
+git -C "$tmp/slow-wt" commit -q --allow-empty -m slow
+(cd "$tmp/slow-wt" && LEDGER_AS=h-lead COS_ROLE=lead PATH=$tmp/slow:$lead_path git push "$tmp/slow-remote.git" main ||
+  echo "exit $?") >"$tmp/slow.out" 2>&1 &
+slow=$!
 
 wt=$tmp/wt
 git init -q --bare "$tmp/remote.git"
@@ -315,5 +325,10 @@ git -C "$wt" config core.hooksPath "$root/hooks"
 twelve=$(commit twelve)
 first=$tmp/guard push push origin feat
 pushed "a lead's push, the repo's hooks dir cos's own" feat "$twelve"
+
+wait "$slow"
+grep -qxF "cos: cannot read task h-lead from the ledger (ledger board --all --json: no answer in 30 s), so cos holds this push; there is no bypass" "$tmp/slow.out" &&
+  grep -qx "exit 1" "$tmp/slow.out" && [[ -z $(git --git-dir="$tmp/slow-remote.git" rev-parse -q --verify refs/heads/main) ]] ||
+  fail "a ledger that never answers: $(cat "$tmp/slow.out")"
 
 echo "prepush: ok"
