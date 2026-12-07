@@ -24,20 +24,24 @@ and one beside a running check `PENDING`;
 `Guards`,
 against a stub `gh`,
 a real repo and temp rex-agents records and state: `lead_pr` reads the recorded PR,
-else the branch's: none for a branch never pushed,
+else the branch's,
+read with the GraphQL query `gh pr list --head <branch> --state all` sends (`prstate.branch_prs`: open, closed and merged, its first 30, newest first),
+of two ended PRs at heads the worktree holds the first GitHub returns: none for a branch never pushed,
 a merged one when its tracking ref was pruned,
 or below a newer local commit,
-an open PR from its repository (its owner's login in any case) or an ended one at a commit the worktree holds,
+an open PR from its repository (owner and repo in any case) or an ended one at a commit the worktree holds,
 never an older one at another commit,
 one whose head is already on the default branch (unless it is HEAD itself: the lead's own, merged),
 or a fork's;
-unknown for an unreadable worktree or a failed `gh`;
+unknown for an unreadable worktree, a failed `gh` or a reply that does not parse;
 a found PR's state the one its listing read,
 with no second read,
 and unknown,
 with no PR named,
-for a row of its repository listing a state that is none of open,
+for a row of its repository that is not `prstate.known`: a state that is none of open,
 merged and closed (empty, null, `DRAFT`) at a head the worktree holds or not,
+or an open or merged row with no head (empty or null),
+alone or beside the lead's own merged PR,
 so `pr_refusal` refuses the resume as unknown,
 while a fork's such row is none;
 none for a repository with no GitHub origin or a task with no worktree or branch;

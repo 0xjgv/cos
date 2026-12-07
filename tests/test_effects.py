@@ -327,12 +327,14 @@ class Guards(unittest.TestCase):
         (self.tmp / "bin").mkdir()
         gh = self.tmp / "bin" / "gh"
         gh.write_text('#!/bin/sh\necho "$*" >>"$BOX/gh.log"\n[ "$1 $2" = "auth token" ] && exit 1\n'
-                      # A PR's read (change.read) answers the state in $BOX/state; any other call lists prs.json.
+                      # A branch's read (prstate.branch_prs) answers $BOX/prs.json; a PR's read (change.read) the
+                      # state in $BOX/state.
+                      'case "$*" in *"pullRequests(headRefName:"*) exec cat "$BOX/prs.json" ;; esac\n'
                       'if [ "$1 $2" = "api graphql" ]; then\n'
                       '  s=$(cat "$BOX/state") || exit 1\n'
                       '  printf \'{"data": {"p0": {"pullRequest": {"state": "%s", "headRefOid": "a1"}}}}\' "$s"; exit\n'
                       'fi\n'
-                      '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1\n')
+                      'exit 1\n')
         gh.chmod(0o755)
         env = mock.patch.dict(os.environ, {"PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "BOX": str(self.tmp),
                                            "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
@@ -363,8 +365,9 @@ class Guards(unittest.TestCase):
                 "fields": {"owner": OWNER, "worktree": str(self.wt), "branch": "feat", **fields}}
 
     def prs(self, *prs):
-        (self.tmp / "prs.json").write_text(json.dumps([{"headRepository": {"name": "r"},
-                                                        "headRepositoryOwner": {"login": "o"}, **p} for p in prs]))
+        """GitHub's reply to the branch's read: each PR a node from o/r unless it names its headRepository."""
+        (self.tmp / "prs.json").write_text(json.dumps({"data": {"repository": {"pullRequests": {"nodes": [
+            {"headRepository": {"nameWithOwner": "o/r"}, **p} for p in prs]}}}}))
 
     def test_lead_pr_reads_the_recorded_pr_else_the_branchs_once_pushed(self):
         (self.tmp / "state").write_text("MERGED")
@@ -377,35 +380,64 @@ class Guards(unittest.TestCase):
         self.assertEqual(effects.lead_pr({"id": "a", "fields": {}}), (None, "NONE"), "no worktree or branch recorded")
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "y")
         self.git("update-ref", "refs/remotes/origin/feat", self.pushed)
-        fork = {"headRepositoryOwner": {"login": "someone"}}
+        fork = {"headRepository": {"nameWithOwner": "someone/r"}}
         for prs, want in (([], (None, "NONE")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": "0" * 40}], (None, "NONE")),
                           ([dict(fork, url=PR, state="OPEN", headRefOid="0" * 40)], (None, "NONE")),
                           ([{"url": PR, "state": "OPEN", "headRefOid": "0" * 40,
-                             "headRepositoryOwner": {"login": "O"}}], (PR, "OPEN")),
+                             "headRepository": {"nameWithOwner": "O/R"}}], (PR, "OPEN")),
                           ([{"url": PR, "state": "MERGED", "headRefOid": self.pushed}], (PR, "MERGED")),
                           ([{"url": PR + "0", "state": "OPEN", "headRefOid": "0" * 40}], (PR + "0", "OPEN"))):
             self.prs(*prs)
             self.assertEqual(effects.lead_pr(self.task()), want, prs)
+        for reply in ("", "not json", '{"data": {"repository": null}}', '{"data": {"repository": {}}}'):
+            (self.tmp / "prs.json").write_text(reply)
+            self.assertEqual(effects.lead_pr(self.task()), (None, None), f"a reply that does not parse: {reply!r}")
         (self.tmp / "prs.json").unlink()
         self.assertEqual(effects.lead_pr(self.task()), (None, None))
+
+    def test_lead_pr_reads_its_branchs_prs_newest_first_as_gh_pr_list_does(self):
+        # Two ended PRs at heads the worktree holds: the first GitHub returns, the newest, is the lead's.
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "y")
+        head = self.git("rev-parse", "HEAD")
+        newer = {"url": PR, "state": "CLOSED", "headRefOid": head}
+        older = {"url": PR + "0", "state": "MERGED", "headRefOid": self.pushed}
+        for prs, want in (((newer, older), (PR, "CLOSED")), ((older, newer), (PR + "0", "MERGED"))):
+            self.prs(*prs)
+            self.assertEqual(effects.lead_pr(self.task()), want, prs)
+        # The order and the rows are gh pr list --head <branch> --state all's: the query it sends (gh 2.106.1).
+        read = [line for line in (self.tmp / "gh.log").read_text().splitlines() if "pullRequests(headRefName:" in line]
+        self.assertEqual(len(read), 2, "one read per call")
+        self.assertIn("-f h=feat ", read[0])
+        self.assertIn("pullRequests(headRefName:$h,states:[OPEN,CLOSED,MERGED],first:30,"
+                      "orderBy:{field:CREATED_AT,direction:DESC})", read[0])
 
     def test_lead_pr_takes_a_found_prs_state_from_the_listing_that_found_it(self):
         # Its head made it the lead's in that listing: a second read could find another state, MERGED here.
         (self.tmp / "state").write_text("MERGED")
         self.prs({"url": PR, "state": "OPEN", "headRefOid": "0" * 40})
         self.assertEqual(effects.lead_pr(self.task()), (PR, "OPEN"))
-        # A row of its repository listing a state that is none of GitHub's three could be its open PR, at a head its
-        # worktree holds or not: whose PR it is stays unknown, so the lead is not resumed. A fork's such row is not one.
+        # A row of its repository listing a state that is none of GitHub's three, or no head, could be its open PR, at
+        # a head its worktree holds or not: whose PR it is stays unknown, so the lead is not resumed, even beside the
+        # lead's own merged PR. A fork's such row is not one.
+        merged = {"url": PR + "0", "state": "MERGED", "headRefOid": self.pushed}
         for state in ("", None, "DRAFT"):
             for head in (self.pushed, "0" * 40):
                 self.prs({"url": PR, "state": state, "headRefOid": head})
                 self.assertEqual(effects.lead_pr(self.task()), (None, None), (state, head))
                 self.assertEqual(effects.pr_refusal(self.task()),
                                  ("unknown", "a's PR state cannot be read, so it is not resumed"))
-        self.prs({"url": PR, "state": "", "headRefOid": "0" * 40, "headRepositoryOwner": {"login": "someone"}})
+        for state in ("OPEN", "MERGED"):
+            for head in ("", None):
+                for prs in (({"url": PR, "state": state, "headRefOid": head},),
+                            (merged, {"url": PR, "state": state, "headRefOid": head})):
+                    self.prs(*prs)
+                    self.assertEqual(effects.lead_pr(self.task()), (None, None), prs)
+        self.prs({"url": PR, "state": "", "headRefOid": "0" * 40, "headRepository": {"nameWithOwner": "someone/r"}})
         self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
-        self.assertNotIn("api graphql", (self.tmp / "gh.log").read_text(), "no second read")
+        self.prs({"url": PR, "state": "OPEN", "headRefOid": "", "headRepository": {"nameWithOwner": "someone/r"}})
+        self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
+        self.assertNotIn("pullRequest(number:", (self.tmp / "gh.log").read_text(), "no second read")
 
     def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):
         self.assertEqual(effects.lead_conversation(self.task()), LEAD)

@@ -155,14 +155,19 @@ def github_facts(pr):
             "diff": diff(pr), "comments": unanswered(pr, author, commit.get("committedDate"))})
 
 
+def known(row):
+    """Whether row, a PR's facts or its head (own's row), reads a lifecycle (state one of PR_STATES) and a head (sha a
+    non-empty string): a row that does not could be any PR, an open one included."""
+    return row["state"] in PR_STATES and isinstance(row["sha"], str) and bool(row["sha"])
+
+
 def check_facts(facts):
-    """facts as FACTS alone, when they are a change's: an object holding every FACTS key, with a lifecycle (state one
-    of PR_STATES) and a head (sha a non-empty string); else ValueError. Every source of facts, PR.observe and
-    change.read ask it, so derive trusts its input and no derived field an envelope carries (ready, no_checks_since,
-    flags_since) reaches it."""
+    """facts as FACTS alone, when they are a change's: an object holding every FACTS key, known (a lifecycle and a
+    head); else ValueError. Every source of facts, PR.observe and change.read ask it, so derive trusts its input and
+    no derived field an envelope carries (ready, no_checks_since, flags_since) reaches it."""
     if not isinstance(facts, dict) or any(k not in facts for k in FACTS):
         raise ValueError(f"no change's facts in {facts!r}")
-    if facts["state"] not in PR_STATES or not isinstance(facts["sha"], str) or not facts["sha"]:
+    if not known(facts):
         raise ValueError(f"no state of facts with state {facts['state']!r} and sha {facts['sha']!r}")
     return {k: facts[k] for k in FACTS}
 
@@ -268,10 +273,25 @@ def first_line(text):
 
 
 def own(nodes, repo):
-    """The PRs of a `pullRequests(headRefName:)` read whose head is in repo: a fork's PR from a branch of the same
-    name (or a deleted fork's) is not one."""
-    return [n for n in nodes if isinstance(n, dict) and
+    """The row (head) of each PR of a `pullRequests(headRefName:)` read, in its order, whose head is in repo: a fork's
+    PR from a branch of the same name (or a deleted fork's) is not one."""
+    return [head(n) for n in nodes if isinstance(n, dict) and
             str((n.get("headRepository") or {}).get("nameWithOwner")).lower() == repo.lower()]
+
+
+def branch_prs(repo, branch, timeout=60):
+    """The row (own's) of each PR from branch whose head is in repo ("owner/name"), newest first, of those `gh pr list
+    --head <branch> --state all` lists, read with the query it sends (open, closed and merged, the first 30); [] for
+    none, None when the read fails or does not parse."""
+    owner, _, name = repo.partition("/")
+    query = ("query($o:String!,$r:String!,$h:String!){repository(owner:$o,name:$r){pullRequests(headRefName:$h,"
+             f"states:[OPEN,CLOSED,MERGED],first:30,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{{HEAD}}}}}}}}}")
+    out = gh(f"https://github.com/{repo}", "api", "graphql", "-f", f"o={owner}", "-f", f"r={name}", "-f", f"h={branch}",
+             "-f", f"query={query}", timeout=timeout)
+    try:
+        return own(json.loads(out)["data"]["repository"]["pullRequests"]["nodes"], repo)
+    except (TypeError, ValueError, KeyError, AttributeError):
+        return None
 
 
 def states(urls, timeout=60):
@@ -320,21 +340,23 @@ def states(urls, timeout=60):
                 try:
                     got = data[f"p{i}"]
                     if kind == "tree":
-                        # The query asks for open PRs: a node that does not read open at a head answers nothing, and
+                        # The query asks for open PRs: a row that does not read open at a head answers nothing, and
                         # the next may.
-                        pr = next((n for n in own(got["pullRequests"]["nodes"], f"{owner}/{repo}")
-                                   if n.get("state") == "OPEN" and n.get("headRefOid")
-                                   and isinstance(n["headRefOid"], str)), None)
+                        s = next((r for r in own(got["pullRequests"]["nodes"], f"{owner}/{repo}")
+                                  if r["state"] == "OPEN" and known(r)), None)
                     else:
                         pr = got["pullRequest"]
                 except (TypeError, KeyError):
                     continue
-                if not isinstance(pr, dict) or not pr.get("headRefOid"):
-                    continue
-                try:
-                    s = head(pr) if kind == "tree" else github_facts(pr)
-                except Exception as exc:
-                    print(f"prstate: {url}: {exc!r}", file=sys.stderr)
+                if kind == "pr":
+                    if not isinstance(pr, dict) or not pr.get("headRefOid"):
+                        continue
+                    try:
+                        s = github_facts(pr)
+                    except Exception as exc:
+                        print(f"prstate: {url}: {exc!r}", file=sys.stderr)
+                        continue
+                if s is None:
                     continue
                 s["url"] = s["url"] or url
                 s["viewer"] = viewer

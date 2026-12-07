@@ -370,6 +370,28 @@ class PRWakeTests(Wakes, unittest.TestCase):
         after = self.state(124)
         self.assertEqual({k: after.get(k) for k in ("last", "no_checks")}, {k: before[k] for k in ("last", "no_checks")})
 
+    def test_an_old_queue_pages_read_after_a_merge_fails_in_restate_and_writes_nothing(self):
+        # A cos queue --serve page started before this release sends its read right after a merge as main fa4ae273's
+        # review_queue.read_now does: an earlier build's derived state, fire and forget. Restate records the
+        # invocation as failed, naming the shape PR.observe takes; the object keeps its last read, its read_at and the
+        # head's no-checks wait, so the end notice waits for the Poller's next read.
+        key, sha = URL.format(127), "aaaaaaa1"
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        self.observe(127, flags=(), review="APPROVED", checks={"rollup": "NONE"})
+        # Read an hour ago: a write now, even of the same read, stamps another read_at.
+        self.put(127, lambda st: (st["last"].update(read_at=hour_ago), st["no_checks"].update(no_checks_since=hour_ago)))
+        before = self.state(127)
+        self.assertEqual((before["last"]["state"], before["last"]["read_at"], before["no_checks"]),
+                         ("OPEN", hour_ago, {"sha": sha, "no_checks_since": hour_ago}))
+        old = {"s": pr_state(127, state="MERGED", flags=(), review="APPROVED"), "cycle": f"queue:{sha}"}
+        sent = ingress.send("PR", key, "observe", old, idem=f"observe:{key}:queue:{sha}")
+        done = self.h.wait_completed(sent)
+        self.assertEqual(done["completion_result"], "failure")
+        self.assertIn(f"PR.observe: {key}: ", done["completion_failure"])
+        self.assertIn(" is not {facts, cycle} with a change's facts", done["completion_failure"])
+        self.wait_undelayed(127)
+        self.assertEqual(self.state(127), before)
+
     def test_a_subscriber_its_machine_cannot_reach_or_resume_is_offline(self):
         self.subscribe(110, 1)
         self.live(110, 1, live=False)

@@ -1,7 +1,9 @@
 A change's state has one derivation, `prstate.derive(facts, prior, now)`, on the facts `prstate.github_facts` reads from GitHub.
 `PR.observe` derives from the facts the poller sends it, and those `cos decide` sends right after a merge, and `cos/bin/change.py`'s `read` derives for `cos pr`, `cos board --live`, `cos evidence`, `cos close`, `cos start --recover` and the resume checks.
-`PR.observe` takes `{facts, cycle}` and fails an earlier build's `{s, cycle}` terminally, so update `cos serve` with `cos install-launchd --refresh`, which drains Restate first.
-Restart a running `cos queue --serve` after installing this release, since its immediate post-merge read is refused until then.
+`PR.observe` takes `{facts, cycle}` and fails an earlier build's `{s, cycle}` terminally, so after installing this release on each machine, run `cos install-launchd --refresh` there for `cos serve` (it drains Restate first) and restart every `cos queue --serve` running there.
+A merge made from a `cos queue --serve` page that was not restarted still happens,
+but the read it sends right after is refused: Restate records that `PR.observe` as a failed invocation that writes nothing,
+and the PR's end notice waits for the Poller's next read (within `COS_POLL_S`, 330 s by default).
 `PR.observe` derives from the facts alone, so a derived field an envelope carries (`no_checks_since`, `ready`) seeds nothing, and refuses facts with an empty head, leaving its stored state as it was.
 A head's no-checks wait stays in the PR object's `no_checks` key, as before; `cos board --live` reads that key beside `last`, so it derives each PR as `PR.observe` does, and a PR reopened at the head its wait began on resumes that wait on the board too.
 `cos board --live` shows a PR's merged `last` over a later read that is not merged, as `PR.observe` keeps it, no longer that read.
@@ -14,7 +16,7 @@ the ledger and `when.py` load it by its path, so a malformed `COS_NO_CHECKS_S`, 
 so a compare key is no PR, even when its branch spells a PR's URL, nor is a URL the parser refuses (`.../pull/2/../3`, `http://`, `ftp://`, a compare URL with no fragment, `www.github.com/...`), and no PR URL is found inside other text any more (`see https://github.com/o/r/pull/3` names no PR).
 Readers refuse a URL holding a backslash, which a browser reads as `/`, and a compare key whose base or branch is `HEAD` or has a `/`-separated part starting with `-`.
 Of the PRs GitHub's listing of a pushed branch returns, the poller takes only one open at a head, past one that is not.
-A resume check that lists a PR of the lead's repository and branch with a state other than open, merged or closed reads the lead's PR as unknown, whatever that PR's head, so the lead is not resumed.
+A resume check that lists a PR of the lead's repository and branch with no head, or with a state other than open, merged or closed whatever its head, reads the lead's PR as unknown, so the lead is not resumed.
 A `when` PR term is kept as its key, a PR URL holding a backslash is refused as such, and `cos watches` labels show owner and repo in lowercase.
 A task PR that is no PR URL (an old ledger's bare number) reads as unread: `cos evidence` and `cos close` refuse it.
 `cos close`, `cos evidence` and `cos start --recover` give `change.py read`'s reason when a PR cannot be read (`change: no read of <PR>`, `change: <key> is a compare key; nothing reads one yet`, `change: <value> is no change key`), no longer gh's own error.

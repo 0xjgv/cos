@@ -55,6 +55,8 @@ facts `prstate.check_facts` refuses (no lifecycle: state None or `DRAFT`; no hea
 and the next good read observed,
 a read with an empty head after a good one leaving `last`,
 its `read_at` and the `no_checks` wait as they were,
+an old `cos queue --serve` page's read after a merge (an earlier build's `{s, cycle}` sent fire and forget with `ingress.send` and the idempotency key `observe:<key>:queue:<sha>`) to a PR with a stored `last` and `no_checks` from an hour ago,
+which Restate records as a failed invocation (`completion_result` `failure`, its `completion_failure` naming `PR.observe`, the PR and `{facts, cycle}`) and which leaves the PR object's state as it was,
 a declined owner staying declined when its timeout fires,
 nobody left setting `missed` with one pop-up per head listing the resume lines,
 a session its machine can neither reach nor resume marked `deliver failed`,
