@@ -107,7 +107,10 @@ def main(argv):
         overlap.git(repo, "rev-parse", "--git-dir")
     except overlap.GitError:
         return refuse(f"not a git repo: {a.repo}")
-    found = flag.repo_ledgers(repo, registered=True)
+    try:
+        found = flag.repo_ledgers(repo, registered=True)
+    except OSError as e:
+        return refuse(f"cannot read the state root, so whether a chief works in {repo} is unknown: {e}")
     if found is None:
         return refuse(f"cannot read the main checkout of {a.repo}")
     if not found:

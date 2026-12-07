@@ -211,6 +211,18 @@ class HandoffTests(unittest.TestCase):
                 self.assertEqual((got.returncode, got.stdout, got.stderr), (3, line, ""))
         self.assertEqual((self.events(), self.sends()), (before, []))
 
+    def test_a_ledger_folder_the_scan_cannot_read_refuses_rather_than_reads_as_no_ledger(self):
+        brief = self.brief()
+        self.cos_x.chmod(0o600)
+        self.addCleanup(self.cos_x.chmod, 0o755)
+        got = self.handoff("--where", "fresh")
+        self.cos_x.chmod(0o755)
+        self.assertEqual((got.returncode, got.stdout), (2, ""))
+        self.assertIn(f"cos handoff: cannot read the state root, so whether a chief works in {self.thread} is unknown: ",
+                      got.stderr)
+        self.assertIn(str(self.cos_x), got.stderr)
+        self.assertEqual(brief.read_text(), BRIEF)
+
     def test_a_repo_two_ledgers_share_or_a_folder_git_cannot_read_is_refused_and_writes_nothing(self):
         plain = self.tmp / "plain"
         plain.mkdir()

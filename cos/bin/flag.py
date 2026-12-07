@@ -42,22 +42,35 @@ def chief_cwd(ledger):
 def repo_ledgers(directory, registered=False):
     """Each ledger whose chief.json cwd shares directory's main checkout; with registered, also a folder of the state
     root holding chief.json but no events.jsonl yet, since `cos chief` registers its chief before the ledger's first
-    write (`cos handoff`, which must not tell a thread to build where a chief works). None when directory is no folder
-    git reads."""
+    write (`cos handoff`, which must not tell a thread to build where a chief works); there, an OSError naming the first
+    entry it could not read when none matches, since that entry may be the repo's. None when directory is no folder git
+    reads."""
     main = effects.main_checkout(directory) if os.path.isdir(directory) else None
     if not main:
         return None
     root = effects.state_root()
     if not registered:
         dirs = effects.ledgers()[1]
-    else:
-        # Each name on its own, so one entry the scan cannot read hides no other.
+        return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
+    try:
+        names = sorted(n for n in os.listdir(root) if not n.startswith("."))
+    except FileNotFoundError:
+        names = []
+    # Each name on its own, so one entry the scan cannot read hides no other.
+    found, unread = [], []
+    for n in names:
         try:
-            names = os.listdir(root)
-        except OSError:
-            names = []
-        dirs = [f"{root}/{n}" for n in sorted(names) if not n.startswith(".") and os.path.isfile(f"{root}/{n}/chief.json")]
-    return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
+            os.stat(f"{root}/{n}/chief.json")
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as e:
+            unread.append(e)
+            continue
+        if (cwd := chief_cwd(f"{root}/{n}")) and effects.main_checkout(cwd) == main:
+            found.append(f"{root}/{n}")
+    if not found and unread:
+        raise unread[0]
+    return found
 
 
 def several(target, found):
