@@ -137,18 +137,24 @@ def names(where, *args):
 Good:
 
 ```python
-    touched = set()
-    for x in (h, sha):
-        out = git(v, "diff-tree", "-r", "-z", "--name-only", "--no-renames", x, base, raw=True)[1]
-        touched.update(p for p in out.split(b"\0") if p)
+def entries(v, tree):
+    """{path, its bytes as git stores them: (mode, blob or commit id)} for each file and submodule in tree, a tree or
+    commit, read in the verifier's repo v."""
+    found = {}
+    for line in git(v, "ls-tree", "-r", "-z", "--full-tree", tree, raw=True)[1].split(b"\0"):
+        if line:
+            meta, path = line.split(b"\t", 1)
+            mode, _, oid = meta.split()
+            found[path] = (mode, oid)
+    return found
 ```
 
-Check: run the code on a repo that tracks `$'a\nb'` and `$'c\xff'`, and see both paths come back as git stores them.
+Check: commit `$'a\nb'` and `$'c\xff'` to a scratch repo, run the code on it, and see both paths come back as the bytes git stores.
 
 ### escape-text: escape text from outside before you print it
 
-A title, a post, an actor or a path written by another session can hold a control or bidirectional format character, which moves the cursor, clears the screen or starts a line that reads as a row of its own.
-Escape every field that came from outside, not only the one you thought of.
+A title, a post, an actor or a path written by another session can hold a control or bidirectional format character, which moves the cursor, clears the screen, reorders the line or starts a line that reads as a row of its own.
+Escape every field that came from outside, and decide by what can be shown (`str.isprintable`), not by a list of the characters you thought of.
 
 Bad:
 
@@ -162,29 +168,19 @@ def render_post(e):
 Good:
 
 ```python
-def unsafe(c):
-    """A character that may not reach a terminal or a session's context raw: a control, line or paragraph
-    separator, bidirectional format character, or lone surrogate (bytes argv held that were not UTF-8)."""
-    return (unicodedata.category(c) in ("Cc", "Cs") or c in "\u2028\u2029\u200e\u200f"
-            or "\u202a" <= c <= "\u202e" or "\u2066" <= c <= "\u2069")
-
-
-def escaped(text):
-    return "".join(ascii(c)[1:-1] if unsafe(c) else c for c in text)
-
-
-# cos/ledger/cli.py, further down
-def render_post(e):
-    return f"{e['at'][:10]} {escaped(e.get('actor') or '-')}: {escaped(e['text'])}"
+def shown(path):
+    """path, bytes, on one line: quoted and escaped, as git quotes a path, when it holds a character not printable."""
+    text = path.decode(errors="backslashreplace")
+    return text if text.isprintable() else json.dumps(text)
 ```
 
-Check: pass each outside field a value holding `$'x\n\e[2J'`, and see `x\n\x1b[2J` printed on one line.
+Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed on one line as `"x\n\u001b[2J\u061c"`.
 
-### torn-tail: a reader of an append-only log sets a torn tail aside, and the writer cuts it under the lock
+### torn-tail: a reader of an append-only log sets a torn tail aside, and the next append cuts it under the lock
 
-A writer can die between two bytes, so the bytes after the last newline are a torn write, never a record.
-A malformed line before the tail is corruption, and it raises.
-The next append cuts the torn bytes off under the same lock as the read, so its record starts its own line.
+A writer can die between two bytes, so in a log whose writer ends each record with a newline the bytes after the last newline are a torn write, never a record.
+The next append cuts them off under the lock it holds across the read, so its record starts its own line.
+A malformed line before the tail is the format's own case and never vanishes in silence: the ledger's `events.jsonl` raises `Corrupt` on a line that is not JSON, and the teammate log counts it as skipped.
 
 Bad:
 
@@ -196,7 +192,14 @@ def entries(log):
 Good:
 
 ```python
-# cos/ledger/store.py, Store
+# cos/ledger/cli.py
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+
+# cos/ledger/store.py, class Store
     def read(self):
         if not self.log.exists():
             return [], 0
@@ -227,22 +230,14 @@ Good:
             fh.flush()
             os.fsync(fh.fileno())
         return event
-
-# cos/ledger/cli.py
-def write(store, actor, build):
-    with store.lock():
-        s, events, torn = load(store)
-        fields = build(s)
-        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
 ```
 
-Check: end the log with half a JSON object and no newline; the reader returns the complete records, and the next append is read back.
-Then put a malformed line before the last record and see the reader raise.
+Check: end a scratch log with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; a line that is not JSON before the last record raises in the ledger and counts as skipped in the teammate log.
 
 ### check-under-lock: a check and the write it guards run under one lock
 
-A value read before the lock is taken can be stale by the time the write lands, and a lock held around the check but not the write guards nothing.
-Run the check inside the lock that the write takes.
+A value read before the lock is taken can be stale by the time the write lands, and a lock that no other writer of the file takes guards nothing.
+Check the condition again inside the lock every writer of that file takes.
 
 Bad:
 
@@ -277,12 +272,12 @@ def cmd_answer(store, a):
     return {"item": a.item}, f"#{a.item} answered"
 ```
 
-Check: for each write you add, name the read it depends on and find both inside one `with store.lock():`, or inside the `build` that `write` runs; a `ledger show` or `cos board` call before a `ledger` write is this defect.
+Check: for each write you add, name the condition it depends on, and find that condition checked inside the lock every writer of the file takes (for the ledger, in the `build` that `write` runs).
 
 ### one-reader: one reader per file format
 
 Two parsers of one file drift apart, and a file one of them accepts the other refuses.
-Import the reader that exists, and when there is none, write one module that every caller imports.
+Call the reader that exists and handle every result it returns; when there is none, write one module that every caller uses, Python by import and shell through its command line.
 
 Bad:
 
@@ -298,18 +293,25 @@ Bad:
 Good:
 
 ```python
+# cos/bin/review_queue.py, in unasked
     try:
         events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
     except (OSError, ValueError):
         return missing
+    rules = {}
+    for kind, *ev in events:
+        if kind == "unasked":
+            rule = prstate.one_line(ev[1])
+            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
+    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
 ```
 
-Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file call the one reader.
+Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`cos-evidence` runs `briefcheck.py <file> <head>`).
 
 ### distinct-fixtures: give each input a test must tell apart its own value
 
 A test passes for the wrong reason when two inputs the code must tell apart carry the same value, or when another rule already gives the answer the test expects.
-Here the case meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway.
+Here the row meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway.
 
 Bad:
 
@@ -320,7 +322,11 @@ Bad:
 Good:
 
 ```python
+# tests/test_teammate.py: the row
                              (".codex/hooks/x/.codex/hooks/y/run.py", True),
+# tests/test_teammate.py: what the loop asserts for each row
+                with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / path))}"):
+                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
 ```
 
 Check: break the code so it reads the other input, or revert the rule under test, and see the test fail.
@@ -328,7 +334,7 @@ Check: break the code so it reads the other input, or revert the rule under test
 ### docs-match-code: docs and help text say what the code does
 
 README, `AGENTS.md`, `tests/*.md`, `cos help` and a script's usage line are read as the contract, and a reader trusts them over the code.
-Change them in the commit that changes the behaviour, and let a test compare a text with its source where one can.
+Change them in the commit that changes the behaviour, and let a test compare the whole text with what the code prints.
 
 Bad:
 
@@ -340,18 +346,19 @@ Bad:
 Good:
 
 ```python
-    def test_script_usage_matches_the_scripts_own(self):
-        for name, script in cli.SCRIPTS.items():
-            source = (cli.PKG / "bin" / script).read_text()
-            first = cli.usage(name).splitlines()[0]
-            self.assertIn(first, source, name)
+    def test_bad_usage(self):
+        for argv in (["--bogus"], ["--auto", "--auto"], ["x"]):
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(watchdog.main(argv), 2, argv)
+            self.assertEqual(err.getvalue(), "usage: cos watchdog [--auto]\n")
+        self.assertEqual(self.sent(), [])
 ```
 
-Check: `git grep -n -- '<each flag, command or field you changed>' -- README.md AGENTS.md cos tests/*.md`, and see every line still say what the code does.
+Check: for each usage or doc line you touch, run what it describes and compare the whole output with the text, every flag included.
 
 ### path-identity: compare paths by the file they name, not as typed
 
-One folder has many spellings: `/var` and `/private/var`, a symlink, another case on a case-insensitive disk, a worktree's `.git` file.
+One folder has many spellings: `/var` and `/private/var`, a symlink, another case on a case-insensitive disk.
 String equality, even of two `realpath` results, calls one folder two.
 
 Bad:
@@ -365,14 +372,6 @@ Bad:
 Good:
 
 ```python
-def itself(where, mine):
-    """Whether git in where reads that worktree of the repository whose common directory is mine, not a repository
-    put in its folder."""
-    top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
-        .partition("\n")
-    return same(top, where) and same(gitdir.rstrip("\n"), mine)
-
-
 def same(a, b):
     """Whether paths a and b name one file, whatever their case or links."""
     try:
@@ -381,12 +380,12 @@ def same(a, b):
         return False
 ```
 
-Check: pass the code the same folder through a symlink (`/var/folders/...` against `/private/var/folders/...`) and in another case, and see it named one folder.
+Check: see a symlink and its target (`/var` and `/private/var` on macOS) count as one folder, two distinct folders as two, and on a case-insensitive disk one folder in two cases as one.
 
 ### report-failure: a failure is reported as a failure
 
-A call that fails and returns what an empty result returns lets its caller report success: no units to run, no files touched, nothing to do.
-Return or raise the failure with its cause, and let the caller say it.
+A call that fails and returns what an empty result returns, or drops its cause, lets its caller report success or a failure nobody can act on.
+Return or raise the failure with its cause; a case the caller lets pass on purpose, as `verify` lets a runner that predates `--list`, gets a named result of its own.
 
 Bad:
 
@@ -414,4 +413,4 @@ def listed(runner, tree, whose):
     return done.stdout.split(), None
 ```
 
-Check: make each call you added fail (a missing repo, a nonzero exit, a timeout), and see the caller report the failure and its cause, not an empty result or success.
+Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause, then run each case it lets pass on purpose and see that case named.
