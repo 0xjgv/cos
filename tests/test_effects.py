@@ -16,6 +16,8 @@ import effects  # noqa: E402
 import prstate  # noqa: E402
 
 AT = 1767225600  # 2026-01-01T00:00:00Z
+# What would point git at another checkout than the test's.
+GIT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
 
 def derive(pr, prior=None, now=AT):
@@ -340,7 +342,8 @@ class Guards(unittest.TestCase):
                                            "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
         env.start()
         self.addCleanup(env.stop)
-        os.environ.pop("LEDGER_DIR", None)
+        for var in ("LEDGER_DIR", *GIT):
+            os.environ.pop(var, None)
         self.wt = self.tmp / "wt"
         git = lambda *a: subprocess.run(["git", "-C", str(self.wt), *a], check=True, capture_output=True,
                                         text=True).stdout.strip()
@@ -393,6 +396,12 @@ class Guards(unittest.TestCase):
         for reply in ("", "not json", '{"data": {"repository": null}}', '{"data": {"repository": {}}}'):
             (self.tmp / "prs.json").write_text(reply)
             self.assertEqual(effects.lead_pr(self.task()), (None, None), f"a reply that does not parse: {reply!r}")
+        # A listing whose nodes are no list of objects is unread, even beside the lead's held merged PR, which alone
+        # reads (PR, "MERGED") above: a null row could be its open PR.
+        merged = {"url": PR, "state": "MERGED", "headRefOid": self.pushed, "headRepository": {"nameWithOwner": "o/r"}}
+        for nodes in ({}, [None], [merged, None]):
+            (self.tmp / "prs.json").write_text(json.dumps({"data": {"repository": {"pullRequests": {"nodes": nodes}}}}))
+            self.assertEqual(effects.lead_pr(self.task()), (None, None), f"nodes that are no list of objects: {nodes!r}")
         (self.tmp / "prs.json").unlink()
         self.assertEqual(effects.lead_pr(self.task()), (None, None))
 

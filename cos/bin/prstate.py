@@ -282,14 +282,16 @@ def own(nodes, repo):
 def branch_prs(repo, branch, timeout=60):
     """The row (own's) of each PR from branch whose head is in repo ("owner/name"), newest first, of those `gh pr list
     --head <branch> --state all` lists, read with the query it sends (open, closed and merged, the first 30); [] for
-    none, None when the read fails or does not parse."""
+    none, None when the read fails or does not parse, or its nodes are not a list of objects (a null row could be its
+    open PR)."""
     owner, _, name = repo.partition("/")
     query = ("query($o:String!,$r:String!,$h:String!){repository(owner:$o,name:$r){pullRequests(headRefName:$h,"
              f"states:[OPEN,CLOSED,MERGED],first:30,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{{HEAD}}}}}}}}}")
     out = gh(f"https://github.com/{repo}", "api", "graphql", "-f", f"o={owner}", "-f", f"r={name}", "-f", f"h={branch}",
              "-f", f"query={query}", timeout=timeout)
     try:
-        return own(json.loads(out)["data"]["repository"]["pullRequests"]["nodes"], repo)
+        nodes = json.loads(out)["data"]["repository"]["pullRequests"]["nodes"]
+        return own(nodes, repo) if isinstance(nodes, list) and all(isinstance(n, dict) for n in nodes) else None
     except (TypeError, ValueError, KeyError, AttributeError):
         return None
 

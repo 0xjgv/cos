@@ -3,7 +3,8 @@ A change's state has one derivation, `prstate.derive(facts, prior, now)`, on the
 `PR.observe` takes `{facts, cycle}` and fails an earlier build's `{s, cycle}` terminally, so after installing this release on each machine, run `cos install-launchd --refresh` there for `cos serve` (it drains Restate first) and restart every `cos queue --serve` running there.
 A merge made from a `cos queue --serve` page that was not restarted still happens,
 but the read it sends right after is refused: Restate records that `PR.observe` as a failed invocation that writes nothing,
-and the PR's end notice waits for the Poller's next read (within `COS_POLL_S`, 330 s by default).
+and the PR's end notice waits for the Poller's next successful read of that PR,
+with no deadline.
 `PR.observe` derives from the facts alone, so a derived field an envelope carries (`no_checks_since`, `ready`) seeds nothing, and refuses facts with an empty head, leaving its stored state as it was.
 A head's no-checks wait stays in the PR object's `no_checks` key, as before; `cos board --live` reads that key beside `last`, so it derives each PR as `PR.observe` does, and a PR reopened at the head its wait began on resumes that wait on the board too.
 `cos board --live` shows a PR's merged `last` over a later read that is not merged, as `PR.observe` keeps it, no longer that read.
