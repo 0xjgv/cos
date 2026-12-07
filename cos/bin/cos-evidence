@@ -79,10 +79,11 @@ fi
 # never its text, which a later brief check may reword. A task with a brief is held to that file and to its evidence's
 # rules, one entry per id; briefcheck.py decides which and reads the file, as cos queue does.
 rules=
-# Its stderr stays out of the report, so a warning cannot turn a task with no brief into one held.
+# Its stderr stays out of the report, so a warning cannot turn a task with no brief into one held. The brief goes as
+# the task stores it, as cos queue reads it; the worktree as $wt, where the evidence was read.
 rerr=$(mktemp) || die "mktemp failed"
 read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" \
-  "$(jq -c .fields.brief <<<"$t")" "$(jq -c .fields.worktree <<<"$t")" "$head" 2>"$rerr")
+  "$(jq -c .fields.brief <<<"$t")" "$(jq -cn --arg w "$wt" '$w')" "$head" 2>"$rerr")
 read_status=$? read_err=$(tail -n 1 "$rerr")
 rm -f "$rerr"
 if [[ $read_status == 0 && $read_rules == $'unheld\nend\x1f1' ]]; then

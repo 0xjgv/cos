@@ -24,6 +24,7 @@ Exit 0, or 2 on a usage error (an argument that is no JSON included). review_que
 
 Runs under the system python3 (3.9); stdlib only.
 """
+import contextlib
 import json
 import os
 import re
@@ -73,7 +74,8 @@ def at_head(brief, worktree, head):
     except OSError as e:
         return [("problem", f"{name}: {e.strerror or e}")]
     finally:
-        os.close(fd)
+        with contextlib.suppress(OSError):  # a failed close of a file only read loses nothing
+            os.close(fd)
     return [("problem", name + ev[1]) if ev[0] == "problem" else ev for ev in parse(data, head)]
 
 
@@ -127,12 +129,17 @@ def parse(data, head):
     return events
 
 
+def no_constant(name):
+    """json.loads' parse_constant: NaN and Infinity are no JSON, so no brief either."""
+    raise ValueError(name)
+
+
 def main(argv):
     if len(argv) != 3:
         print("usage: briefcheck.py <brief> <worktree> <head>", file=sys.stderr)
         return 2
     try:
-        brief, worktree = json.loads(argv[0]), json.loads(argv[1])
+        brief, worktree = (json.loads(a, parse_constant=no_constant) for a in argv[:2])
     except ValueError:
         print("briefcheck.py: <brief> and <worktree> are JSON values, as the task stores them", file=sys.stderr)
         return 2

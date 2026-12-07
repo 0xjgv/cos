@@ -1879,6 +1879,15 @@ class BriefCheck(unittest.TestCase):
         with mock.patch.object(briefcheck.os, "fstat", side_effect=OSError(5, "Input/output error")):
             self.assertEqual(self.at_head(), [("problem", f"{self.bcn}: Input/output error")])
         self.assertEqual(len(os.listdir("/dev/fd")), before)
+        # A close that fails after the read costs nothing: the file still reads, and no error stops the queue.
+        self.read("(none)")
+        real_close = os.close
+
+        def failing_close(fd):
+            real_close(fd)
+            raise OSError(5, "Input/output error")
+        with mock.patch.object(briefcheck.os, "close", side_effect=failing_close):
+            self.assertEqual(self.at_head(), [])
         self.bcf.unlink()
         self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is missing")])
         # Only a regular file is read: a directory, or a FIFO that would block open() and every cos queue read, is not.

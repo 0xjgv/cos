@@ -247,7 +247,7 @@ Each question's text ends with its queue id, `[cos <id>]`, since the dialog's he
 The dialog's "Type something" is yours too: on an ask it approves with your text as the answer, so whoever asked gets your words (a note would reach no one); on a ready PR it sends the PR back with your text as the reason.
 The asker's `PostToolUse` hook (`cos claim-hook`) reads your answers from Claude Code's record of the dialog (`tool_response.answers`) and decides each through `cos decide`'s code, as you, so whoever asked gets it exactly as from `cos decide`, the chief over Reason for its own task-less asks;
 each answer to a ready PR (a merge or a send-back) records nothing once the question's `<PR URL> into <base> at <head>.` no longer matches the task's PR (a new PR at the same head included),
-and a merge records nothing once its question is no longer the one the item asks now (a brief check rewritten at the same head changed its rules),
+and a merge records nothing once its question is no longer the one the item asks now (its rules, title or notes changed at the same head, a brief check rewritten, say),
 the question then asked again,
 and a merge merges only at that head (`--match-head-commit`) and is refused when the chief held the PR meanwhile or when GitHub,
 read right before the merge,
