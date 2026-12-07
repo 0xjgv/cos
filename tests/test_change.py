@@ -1,4 +1,6 @@
+import io
 import json
+import subprocess
 import sys
 import time
 import unittest
@@ -195,12 +197,25 @@ class Read(unittest.TestCase):
                              {k: durable[k] for k in ("flags", "ready", "next", "wake_key")})
             self.assertEqual(self.timeouts, [30, 60])
 
+    def test_a_partial_reply_keeps_each_pr_that_parsed(self):
+        # GitHub's reply to a batch with errors: null for PR 2, and a node for PR 3 that github_facts cannot parse.
+        urls = [f"https://github.com/o/r/pull/{n}" for n in (1, 2, 3)]
+        with self.gh([node(), None, node(commits="bad")]), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            got = change.read(urls, now=T)
+        self.assertEqual([s and s["sha"] for s in got.values()], ["s1", None, None])
+        self.assertIn(f"prstate: {urls[2]}: AttributeError", err.getvalue())
+
     def test_a_key_with_no_source_and_a_failed_read_are_none(self):
         with self.gh([]):
             self.assertEqual(change.read([COMPARE]), {COMPARE: None})
         self.assertEqual(self.timeouts, [], "a compare key has no source in PR 1: nothing is asked of GitHub")
         with mock.patch.object(prstate, "gh", lambda *a, **k: None):
             self.assertEqual(change.read([PR]), {PR: None})
+
+    def test_the_cli_fails_an_unread_key_with_one_stderr_line(self):
+        # A read state prints as JSON: cos-close.sh and cos-evidence.sh run it against a stub gh.
+        got = subprocess.run(["python3", change.__file__, "read", COMPARE], capture_output=True, text=True, timeout=60)
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", f"change: no read of {COMPARE}\n"))
 
 
 if __name__ == "__main__":

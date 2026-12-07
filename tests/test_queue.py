@@ -98,11 +98,13 @@ class Queue(unittest.TestCase):
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        # A PR's state read (prstate.states, alias p0 for PR n0): MERGED once pr-merged exists, else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
+        state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") n=; for a; do case $a in n=*) n=${{a#n=}} ;; esac; done; '
-                         f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
-                         f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
+                         f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=1 ;; esac; done; '
+                         f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
+                         f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '

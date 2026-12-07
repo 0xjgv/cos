@@ -480,7 +480,8 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
   fi
   if [[ -z $pr ]]; then
     pr_line="PR: none recorded."
-  elif pr_state=$(cd "$wt" && "$pkg/bin/cos-gh" "$pr" pr view "$pr" --json state --jq .state 2>&1); then
+  elif pr_state=$(cd "$wt" && python3 "$pkg/bin/change.py" read "$pr" 2>&1) && pr_state=$(jq -r .state <<<"$pr_state" 2>&1)
+  then
     pr_line="PR: $pr ($pr_state)"
   else
     pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"

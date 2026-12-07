@@ -15,4 +15,7 @@ the grace is an open change's alone (merged and closed: `close`, no wait);
 the grace changes no `wake_key`, of a clean, a conflicting and a threaded head;
 `flags_since` is kept while one head stays flagged, more flags included, and starts over at a new head, at flags new on a clean head and for an earlier build's read with none;
 none with no flags.
-`change.read` derives as the PR object's observe does from the same facts, prior and clock (flags, `ready`, `next`, `wake_key`), for a green, a no-checks, a conflicting and a merged PR, passing its `timeout` to `gh`; a compare key reads None with nothing asked of GitHub, and a failed read None.
+`change.read` derives as the PR object's observe does from the same facts, prior and clock (flags, `ready`, `next`, `wake_key`), for a green, a no-checks, a conflicting and a merged PR, passing its `timeout` to `gh`;
+a partial reply keeps each PR that parsed, None for a null one and for one `github_facts` cannot parse, which stderr names;
+a compare key reads None with nothing asked of GitHub, and a failed read None;
+`python3 change.py read` of an unread key exits 1 with one stderr line and prints nothing.

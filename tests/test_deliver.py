@@ -99,8 +99,12 @@ if cmd == "rex-agents" and args[:1] == ["resume"]:
 if cmd == "rex-agents":
     sys.exit(world.get("rex_agents_rc", 0))
 if cmd == "gh":
-    state = world.get("pr_states", {}).get(args[2]) if args[:2] == ["pr", "view"] else None
-    sys.exit(1) if state is None else print(state)
+    # A PR's state read (prstate.states): owner, repo and number n0 of PR alias p0.
+    got = dict(a.split("=", 1) for a in args if a[:3] in ("o0=", "r0=", "n0="))
+    url = "https://github.com/{}/{}/pull/{}".format(got.get("o0"), got.get("r0"), got.get("n0"))
+    state = world.get("pr_states", {}).get(url) if args[:2] == ["api", "graphql"] else None
+    sys.exit(1) if state is None else print(json.dumps({"data": {"p0": {"pullRequest": {"state": state,
+                                                                                       "headRefOid": "a1"}}}}))
 sys.exit(0)
 """
 

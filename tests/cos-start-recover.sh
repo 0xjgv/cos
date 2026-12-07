@@ -100,7 +100,7 @@ dry=$(recover --dry-run) || fail "recover dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $new1 ]] || fail "recover dry run: changed state"
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the task"
 touch "$tmp/owner-only"
-grep -qF 'pull/7 (state unknown: GraphQL: Could not resolve to a Repository)' <<<"$(recover --dry-run)" ||
+grep -qF 'pull/7 (state unknown: change: no read of https://github.com/o/r/pull/7)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
 refuses "recover unread PR" "cos-start: r's PR state cannot be read, so it is not resumed" --recover r
 touch "$tmp/owner-login"

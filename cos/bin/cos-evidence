@@ -25,9 +25,9 @@ jq -e 'def s: type == "string";
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
 ev_pr=$(jq -r .pr <<<"$doc") sha=$(jq -r .sha <<<"$doc")
-gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefOid \
-  -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
-  die "$id: gh pr view $pr failed"
+gh=$(python3 "$(dirname "$(realpath "$0")")/change.py" read "$pr" 2>/dev/null |
+  jq -r '.sha + " " + .url + " " + .base_oid' 2>/dev/null) && [[ -n $gh ]] ||
+  die "$id: gh read of $pr failed"
 read -r head url base <<<"$gh"
 [[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
 

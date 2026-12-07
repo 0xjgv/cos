@@ -1,4 +1,12 @@
-`tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head, printing its review places and open risks one line each, and refuses a stale SHA, a failing criterion, no review place (none, missing, four, an empty `why`), a missing file, malformed JSON, a schema gap and another PR.
+`tests/cos-evidence.sh`: `cos evidence` accepts a valid file at the PR head,
+printing its review places and open risks one line each,
+and refuses a stale SHA,
+a failing criterion,
+no review place (none, missing, four, an empty `why`),
+a missing file,
+malformed JSON,
+a schema gap,
+another PR and a task PR that is no PR URL (an old ledger's bare number).
 For the brief check it refuses a lead transcript with no fresh-context `Agent` call after the evidence SHA's commit time: none at all, one only before it, one within the commit's second, a `fork` after it, or one only in a subagent's transcript (a review skill's reviewer);
 it passes one after it in the lead's transcript and names it;
 and it passes with an `unverified: brief check` line when the SHA is not a commit in the worktree, the lead's transcript is not on this machine (another conversation, or a Codex lead), the lead runs Code Mode, or `cos audit` fails.
@@ -28,7 +36,7 @@ a base commit the worktree lacks fails git, so it is refused as `could not judge
 and an answer whose base merge predates the base commit GitHub names, which edits the changed line, is refused.
 The chief's `review_waived` passes with a `review waived by driver: <reason>` line (the fixture's task carries one, so the other cases pass on it);
 one the lead set last, after the chief's, one an actor that names no task set, and the chief's with a blank reason (a space or one newline) are refused with the missing review.
-The evidence file is read once, before GitHub: one at another head whose criteria pass, copied into its place while `gh pr view` runs (the `gh` stub runs the shell in `on-view` once), lends it no field, so the failing criterion of the file it read fails it;
+The evidence file is read once, before GitHub: one at another head whose criteria pass, copied into its place while GitHub is read (the `gh` stub runs the shell in `on-view` once), lends it no field, so the failing criterion of the file it read fails it;
 and evidence at a 7-character SHA of the head passes.
 The `gh` stub answers the `-q` query over the PR's head, URL and base, as `gh` does.
 No task, two tasks, or a flag before the task prints the usage line, `cos evidence <task>`.

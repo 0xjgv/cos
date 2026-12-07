@@ -325,7 +325,14 @@ class Guards(unittest.TestCase):
         (self.tmp / "bin").mkdir()
         gh = self.tmp / "bin" / "gh"
         gh.write_text('#!/bin/sh\necho "$*" >>"$BOX/gh.log"\n[ "$1 $2" = "auth token" ] && exit 1\n'
-                      '[ "$1 $2" = "pr view" ] && { [ -e "$BOX/state" ] && cat "$BOX/state" || exit 1; exit; }\n'
+                      # A PR read answers the state prs.json lists for PR n, else the one in $BOX/state.
+                      'if [ "$1 $2" = "api graphql" ]; then\n'
+                      '  for a; do case $a in n0=*) n=${a#n0=} ;; esac; done\n'
+                      '  s=$(jq -r --arg u "/pull/$n" \'map(select(.url | endswith($u)))[0].state // empty\' '
+                      '"$BOX/prs.json" 2>/dev/null)\n'
+                      '  [ -n "$s" ] || s=$(cat "$BOX/state") || exit 1\n'
+                      '  printf \'{"data": {"p0": {"pullRequest": {"state": "%s", "headRefOid": "a1"}}}}\' "$s"; exit\n'
+                      'fi\n'
                       '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1\n')
         gh.chmod(0o755)
         env = mock.patch.dict(os.environ, {"PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "BOX": str(self.tmp),
