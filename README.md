@@ -170,7 +170,6 @@ The chief gets `cos/agents/cos.md`, and a lead `cos/agents/lead.md`, after its h
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see.
 The hooks cos passes run `cos claim-hook --harness <kind> || true`.
 On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and a chief or lead runs `ledger _hook session-start --channel-only || true` for channel context.
-An older `rex-agents` without `--settings` cannot register the channel hook for a Claude lead; the lead can read it with `ledger channel`.
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
