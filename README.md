@@ -83,7 +83,7 @@ Two dirty builds of one commit read as the same build.
 
 One install gives two commands from one wheel, `cos` and `ledger`, at one version.
 It also uninstalls a standalone `ledger` uv tool if one is left: that tool's record still claims the `ledger` command, so uninstalling it later would delete cos's `ledger`.
-It links the `teammates` skill it ships into `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/teammates`, and into `$COS_LEAD_CONFIG`'s when that is set, so Claude Code sessions and leads can load it, an up-to-date rerun included.
+It links each skill it ships (`teammates`, `evidence-gate`) into `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/<name>`, and into `$COS_LEAD_CONFIG`'s when that is set, so Claude Code sessions and leads can load them, an up-to-date rerun included.
 It renews a link into a cos install or a dangling one, leaves your own directory or link there alone, and only warns when it cannot link.
 
 `make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME` and `CLAUDE_CONFIG_DIR`, so a trial install can go to a throwaway directory.
@@ -1365,6 +1365,10 @@ any local process can write the teammate log, which is cos's record, not the lea
 a reviewer that declines to review is still logged `answered`;
 the logged `head` is the asker's checkout, not the copy or diff the reviewer read;
 and a PR retargeted to another base keeps a review of its exact head.
+
+**Orca workers.** An Orca coordinator can hold its workers to the same gate as a lead: it mirrors each Orca Task into a task of a ledger of its own, and accepts a worker's PR only once `cos evidence <task>` exits 0.
+The skill `cos/skills/evidence-gate/` gives the coordinator's and the worker's steps.
+It is a convention: Orca settles a Task on the worker's `worker_done`, whatever `cos evidence` says.
 
 **Local check.** A task's `check` field, set by `cos start --check "<cmd>"`, holds the repo's one CI check, such as `make test` in cos.
 The lead commits, then runs `cos verify` before every push, so CI need not run on each one: GitHub Actions minutes on a private repo run out.

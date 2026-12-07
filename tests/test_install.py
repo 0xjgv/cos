@@ -155,6 +155,22 @@ class InstallTests(unittest.TestCase):
         self.assertIn(f"cos install: could not link the teammates skill at {blocked}/skills/teammates", r.stderr)
         self.assertEqual(self.version("ledger"), self.cos_version)
 
+    def test_links_every_shipped_skill(self):
+        skills = self.tmp / "claude/skills"
+        self.install()
+        pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        for name in ("teammates", "evidence-gate"):
+            self.assertEqual(os.readlink(skills / name), str(pkg / "skills" / name))
+            self.assertTrue((skills / name / "SKILL.md").is_file(), name)
+        # The user's own evidence-gate directory is left alone; teammates is still linked.
+        os.unlink(skills / "evidence-gate")
+        (skills / "evidence-gate").mkdir()
+        (skills / "evidence-gate/SKILL.md").write_text("mine")
+        (self.bin / "ledger").unlink()  # not up to date, so it installs again
+        self.install()
+        self.assertEqual((skills / "evidence-gate/SKILL.md").read_text(), "mine")
+        self.assertEqual(os.readlink(skills / "teammates"), str(pkg / "skills/teammates"))
+
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
         wheel = f"cos-{self.cos_version}-py3-none-any.whl"
