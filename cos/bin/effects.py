@@ -133,9 +133,12 @@ def ledgers():
     return root, [f"{root}/{d.name}" for d in dirs if (d / "events.jsonl").exists()]
 
 
-def read_board(env=None):
+BOARD_S = 20
+
+
+def read_board(env=None, timeout=BOARD_S):
     return read_json(lambda b: isinstance(b, dict) and isinstance(b.get("tasks"), list),
-                     "ledger", "board", "--all", "--json", env=env, timeout=20)
+                     "ledger", "board", "--all", "--json", env=env, timeout=timeout)
 
 
 # rex-agents status --all reads every Rex session: 2.5-3.4 s at load 62-154, and 10 s was not enough at 136-206. A

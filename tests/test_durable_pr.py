@@ -1286,8 +1286,10 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.call(411, "subscribe", {"sub": sub(411, 2, address="", via="push")})
         self.flag("resume-c411-2")
         self.observe(411, state="MERGED", flags=())
-        got = {r["request"]["conv"]: (r["request"]["resume"], r["reply"]["result"]) for r in self.deliveries(411)}
-        self.assertEqual(got, {conv(411, 1): (False, "delivered"), conv(411, 2): (False, "failed")})
+        got = {r["request"]["conv"]: (r["request"]["resume"], r["request"].get("fyi"), r["reply"]["result"])
+               for r in self.deliveries(411)}
+        self.assertEqual(got, {conv(411, 1): (False, URL.format(411), "delivered"),
+                               conv(411, 2): (False, URL.format(411), "failed")})
         self.assertEqual([e.split()[1] for e in self.sends(411)], ["a411/s1"])
         self.assertIn("ended", self.state(411))
         self.observe(411, "c2", state="MERGED", flags=())

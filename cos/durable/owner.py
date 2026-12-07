@@ -44,12 +44,13 @@ def with_round(packet, ci):
     return "\n".join([head, prstate.round_line(ci["round"]), *([rest] if rest else [])])
 
 
-async def to_session(ctx, arg, packet, resume):
+async def to_session(ctx, arg, packet, resume, fyi=None):
     """(person, reply): deliver's reply from the cos-actions session of the session's machine (arg's person) for
-    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true."""
+    packet, sent to the session in arg's pane and resumed in arg's cwd when it is gone and resume is true. With fyi,
+    a PR, the host sends it as an FYI, which starts no turn, when the session leads an open task on that PR."""
     person = arg.get("person") or await ctx.run_typed("me", my_person, RUN)
     request = {"id": ctx.request().id, "conv": ctx.key(), "pane": arg.get("pane") or None, "cwd": arg.get("cwd") or "",
-               "packet": packet, "resume": resume}
+               "packet": packet, "resume": resume, **({"fyi": fyi} if fyi else {})}
     if not person:
         return person, {"id": request["id"], "result": "unknown", "why": "reason-network who named no person here"}
     return person, await deliver(ctx, person, request)
@@ -57,9 +58,10 @@ async def to_session(ctx, arg, packet, resume):
 
 async def session_read(ctx, arg):
     """A read of the PR, from PR.observe. A merged or closed PR's end notice ({s, cycle, pr, end, person, pane, cwd})
-    goes to the session through its machine's cos-actions, never resuming it. Its report is ok unless that machine
-    replied unknown or not at all, which PR tells again at the next read; failed (gone or elsewhere) is given up.
-    Else, for the PR's duty Owner, its reviewers re-requested and its ready pop-up."""
+    goes to the session through its machine's cos-actions, never resuming it, as an FYI when the session leads the PR's
+    open task there. Its report is ok unless that machine replied unknown or not at all, which PR tells again at the
+    next read; failed (gone or elsewhere) is given up. Else, for the PR's duty Owner, its reviewers re-requested and
+    its ready pop-up."""
     s, cycle = read_arg(arg)
     duty, watched, legacy, end = (arg.get(k) for k in ("duty", "watched", "legacy", "end"))
     if not isinstance(watched or False, bool) or not isinstance(legacy or {}, dict) or not isinstance(end or "", str) \
@@ -70,7 +72,7 @@ async def session_read(ctx, arg):
     if s["state"] in ("MERGED", "CLOSED"):
         text = (f"cos: {pr_label(url)} {url} {s['state'].lower()}; nothing more comes for it. "
                 "Carry on with what waited on it, if anything.")
-        _, reply = await to_session(ctx, arg, text, resume=False)
+        _, reply = await to_session(ctx, arg, text, resume=False, fyi=url)
         told: EndReport = {"owner": me, "end": end, "ok": reply["result"] != "unknown",
                            "notice": "delivered" if reply["result"] == "delivered" else
                            "gone" if reply.get("gone") is True else "missed"}

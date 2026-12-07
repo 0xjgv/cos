@@ -371,7 +371,8 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd", "PreCompact")},
-            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]},
+                             {"hooks": [{"type": "command", "command": "ledger _hook session-start --channel-only || true"}]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")
@@ -650,6 +651,16 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.record(live=False, args=["--model", "opus"])
         args = self.launched(self.cli("chief", "--report", "--resume", "old-chief", "--", "--session-id"))
         self.assertEqual(args[6:8], ["--model", "opus"])
+
+    def test_a_fresh_reopen_records_its_new_conversation_and_gives_its_prompt_last(self):
+        # The line `cos restart-me --fresh` has typed: the chief's flags, then --fresh, its first prompt in the env.
+        self.record(live=False)
+        env = dict(self.env, COS_CHIEF_PROMPT="cos: fresh start; the conversation before this one is old-chief.")
+        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--fresh", env=env))
+        self.assertEqual(args[-1], "cos: fresh start; the conversation before this one is old-chief.")
+        rec = self.recorded()
+        self.assertEqual((rec["conv"], rec["previous"]), (args[args.index("--session-id") + 1], "old-chief"))
+        self.assertEqual(rec["args"], ["--session-id", rec["conv"], "--report", "--model", "opus"])
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()

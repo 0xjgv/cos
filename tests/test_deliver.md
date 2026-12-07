@@ -6,6 +6,13 @@ against stub `rex`,
 `claude` and `reason-network` reading one world file: each liveness row (a pane running a program,
 found through `session inspect` and read scoped to its session,
 with a live Reason session `delivered` with one send to its address looked up as its own conversation,
+that send `--fyi` (`sent to <address> as an FYI`) when the request's `fyi` names a PR on which the session leads an open task,
+and plain with no `fyi` (an earlier orchestrator's request),
+for a watcher,
+the lead of a done task or of another PR,
+or a ledger that cannot be read,
+plain too once the lookup's 20 s deadline passes (slow board reads on a patched clock, each read bounded by the time left, the ledger holding the lead never read, the send starting at 20 s),
+and a close request after the FYI running `cos close`,
 and failed with no Reason session or a failed send;
 the pane's session off Reason sent nothing,
 its packet one `ledger ask <task> ... --to <lead> --key wake:<conv>:<id>` on the open task it leads (`LEDGER_DIR` its ledger, no `LEDGER_AS`),
@@ -45,6 +52,13 @@ a failed resolve one stderr line, the host going on;
 a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
 a bad request `failed` with nothing done;
 a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
+a close that ran filing one `ledger ask - ... --to driver --as heartbeat --json --key auto-close:<task>:<end>` in that ledger naming the PR,
+the lead,
+the task and `cos close`'s line,
+none again for the same request by its id or a new one for that end,
+`unknown` when that item cannot be written and its retry writing only the item,
+and a refusal filing only its own item on the task;
+an open task on the board that `cos close` then reports already ended (`<task> is already done; ...`) `delivered` with no item;
 a watcher, a todo task, a done or dropped one whose worktree is gone, or another PR closing nothing, `delivered`;
 a done or dropped task whose worktree is still there `failed`, one `ledger ask - ... --to driver` naming how to reopen and close it;
 an unreadable ledger skipped when a later one holds the task;

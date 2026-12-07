@@ -115,7 +115,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
-| `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
+| `cos restart-me ["<note>"] \| --fresh "<handoff>"` | Has your own Claude Code session restarted in place, then continues from the note; `--fresh` starts a chief on a new conversation with the handoff |
 | `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
@@ -171,7 +171,8 @@ Every launch argument is per session: a chief writes nothing under `~/.claude`.
 until then `cos decide` leaves the answer in the chief's inbox, where a later run delivers it, never to the conversation before it (`previous`).
 The chief gets `cos/agents/cos.md`, and a lead `cos/agents/lead.md`, after its harness's preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see.
-Every hook cos passes runs `cos claim-hook --harness <kind> || true`, but for a Claude Code chief's or lead's second `SessionStart` hook, `cos terms --hook || true` (see Terms reload);
+The hooks cos passes run `cos claim-hook --harness <kind> || true`.
+On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
@@ -562,6 +563,8 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`.
   Nothing checks them.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
+  cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
+  It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
   It never fails a session.
 - States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`.
   `ledger set` refuses other moves; setting the current state again is allowed.
@@ -575,6 +578,8 @@ ledger request --promise --when "login" -- "Docs"   # held until login ends, the
 ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
+ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
+ledger channel [--last N] [text] [--json]           # recent posts, optionally filtered
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any
@@ -676,6 +681,11 @@ A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
 A lead is for work that ends in a PR.
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
+`cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
+`## Goal` and `## Scope` hold text;
+`## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
+`## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
+A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
 `cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
 While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos check` starts to flake from about 4 a core.
@@ -874,11 +884,18 @@ the default, `http://127.0.0.1:18080`, is right on the orchestrator itself);
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
+Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
 
 **Auto-close.** An ack delay (`COS_ACK_MIN`, 15 minutes) after a subscriber was told its PR ended (its end notice delivered, or its session gone),
 `PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
-The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
+A close that ran files one open item for the task's driver in that task's ledger,
+on no task so it outlives the task,
+with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `<pr> ended and cos closed its lead <lead> (<task>): <cos close's line>`,
+which names the PR `MERGED` or `CLOSED`.
+A `cos close` that finds the task already ended, a chief having closed it since the host read the board, prints `<task> is already <state>` and files no item.
+A lead sends nothing when its PR ends and records its lessons before the merge; one mid-turn then works on until the close, which a dirty worktree refuses as below.
 A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
 a task that reads done or dropped with its worktree still there (its lead set the state itself) goes to its driver with the lines that reopen and close it.
 The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live again now in its recorded Rex pane, its worker's current one or Reason),
@@ -886,7 +903,8 @@ or when a rex-agents worker `cos close` would stop by name,
 live or recorded,
 is not verified as that subscriber on this task (`identities.task_worker`: its record names this ledger, task, worktree and conversation).
 That, or a refused close (a dirty worktree, say), leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>:<end>`), naming why.
-A refusal whose item cannot be written reads `unknown`, and its retry writes only that item, then pops you up as below.
+A close whose item, either one, cannot be written reads `unknown`, and its retry writes only that item, then pops you up as below.
+A `cos close` the chief runs by hand files no item.
 Nothing runs when the PR reads open again by then,
 nor for a reap left from an earlier end of a reopened PR,
 nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,
@@ -895,6 +913,7 @@ so a retry after a lost reply gets it again without acting.
 A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does an entry that names no machine or a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
+The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).
 When the poller reads a subscribed PR ready to merge,
 you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (review <decision>, checks green|no checks); cos queue lists it``, `no checks` once a head has had none for 2 minutes) while a `cos watch` subscriber has not declined it,
 and `cos queue` lists it as `watch:ready:`;
@@ -1153,6 +1172,24 @@ A request whose session is gone, or whose registry names another conversation (a
 The stale pass leaves a session with a request alone.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.
+
+**Fresh start.** A chief leaves a long conversation at a milestone with `cos restart-me --fresh "<handoff>"`, the handoff naming the action in flight, its ids and what to do next, so its next conversation starts small.
+It is refused with exit 2, and nothing written, with no handoff, in a session whose `COS_ROLE` is not `chief` (a lead's or worker's context is its task, which a new conversation would lose), and on Codex or agy, as plain `cos restart-me` is.
+It skips the receipt check, so it needs no `--force`, and it accepts one.
+The request is the same file with `"fresh": true` and the handoff as its note (one line, at most 500 characters), so the handoff is on disk before `/exit` is typed.
+A second `--fresh` while one is pending keeps the first and its handoff, and says so; a `--fresh` while a plain request is pending replaces it.
+An accepted plain request replaces a pending `--fresh` one, but while the receipt check refuses the plain call the `--fresh` request stays, and `cos restart-me --force "<note>"` replaces it then.
+A second live process on the chief's ledger (a `cos chief` that joined it, by its pid and start time in `chief.json`) makes `cos chief --fresh` refuse to start.
+Then the pass types nothing, leaves the chief running and gives the request up at once, popping you up with that process's pid and pane.
+Otherwise the pass exits the chief as it exits any chief, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='<first prompt>' LEDGER_DIR=<ledger> cos chief <its flags> --fresh` in its pane's shell.
+The first prompt is `cos: fresh start; the conversation before this one is <id>, transcript <path>: search it with grep for an id when you need its detail, never read it whole. Handoff: <handoff>`;
+the transcript is `projects/*/<id>.jsonl` under the chief's Claude config dir, and with none on disk the prompt names the old conversation and the handoff alone.
+It counts once a Claude Code process in that pane runs the conversation `chief.json` then records, and that is not the old one.
+A `/restart` in place while it is pending keeps the old conversation, so it does not count and sends nothing over Reason: the pass still drops the request on a newer prompt, gives it up after 30 minutes and waits for an idle chief, then starts it on a new conversation.
+A chief back on the old conversation, on one `chief.json` does not record, or not back within 30 seconds pops you up with the line to run by hand, which carries `--fresh` and the handoff.
+So does a chief that has not exited 30 seconds after `/exit`, the pop-up saying to run the line once its pane shows its shell.
+The receipt of a fresh start is filed under the new conversation, so a plain `cos restart-me` from there is refused while nothing it reloads changed, and `--force` asks anyway.
+The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and the first prompt names it.
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.

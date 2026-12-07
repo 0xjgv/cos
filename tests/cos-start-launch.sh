@@ -37,7 +37,7 @@ ledger set a state=active" ]] ||
 no_sentinel "lessons: another task's lesson in a fresh lead's terms or brief" "$tmp/brief a.md" "$tmp/brief a.terms.md"
 cmp -s "$tmp/brief a.terms.md" <(lead_terms me/cos-chief-home) ||
   fail "rerun: terms file $(cat "$tmp/brief a.terms.md")"
-cmp -s "$tmp/brief a.md" <(printf 'Do the thing.\n') || fail "rerun: brief $(cat "$tmp/brief a.md")"
+cmp -s "$tmp/brief a.md" <(spec 'Do the thing.') || fail "rerun: brief $(cat "$tmp/brief a.md")"
 [[ ! -e $LEDGER_DIR/chief-address.json && ! -e $LEDGER_DIR/chief.lock ]] || fail "start: wrote a chief record"
 
 rm -f "$tmp/log"
@@ -56,7 +56,7 @@ rm -f "$tmp/log" "$tmp/rex-log"
 : >"$tmp/ingress.log"
 dry=$(CLAUDE_CODE_SESSION_ID=sid-b REX_BLOCK=block:gone start b --dry-run) || fail "dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/rex-log && ! -e $tmp/tasks/b && $(worktrees) == 2 ]] || fail "dry run: changed state"
-cmp -s "$tmp/brief b.md" <(printf 'Do the other thing.\n') || fail "dry run: changed the brief"
+cmp -s "$tmp/brief b.md" <(spec 'Do the other thing.') || fail "dry run: changed the brief"
 [[ ! -e "$tmp/brief b.terms.md" ]] || fail "dry run: wrote the terms file"
 [[ ! -s $tmp/ingress.log ]] || fail "dry run: sent $(cat "$tmp/ingress.log")"
 out=$(CLAUDE_CODE_SESSION_ID=sid-b REX_BLOCK=block:gone start b) || fail "start b: exited $?"
@@ -84,7 +84,7 @@ grep -qF -- "worktree=$repo/.worktrees/feat-b account=$tmp/work config brief=" "
 # --account <name> runs the lead on ~/.claude-<name>, an account while its .claude.json exists, over COS_LEAD_CONFIG and
 # the caller's CLAUDE_CONFIG_DIR; --account default on no config dir at all; with neither, the caller's. The task records it.
 accounts
-printf 'Use an account.\n' >"$tmp/brief acct.md"
+spec 'Use an account.' >"$tmp/brief acct.md"
 acct_args=(acct --repo "$repo" --branch feat-acct --title "Lead acct" --brief "$tmp/brief acct.md" --done D)
 for bad in nope spare; do
   refuses "account $bad" "cos-start: no account '$bad': no $HOME/.claude-$bad/.claude.json; accounts: default, work" \
@@ -99,14 +99,14 @@ grep -qF -- "worktree=$repo/.worktrees/feat-acct account=$HOME/.claude-work brie
   fail "--account work: not recorded: $(cat "$tmp/log")"
 grep -qF -- "--env COS_PROFILE=lead --env CLAUDE_CONFIG_DIR=$HOME/.claude-work --settings $psettings --disallowed-tools" "$tmp/log" ||
   fail "--account work: launch $(cat "$tmp/log")"
-printf 'Use the default account.\n' >"$tmp/brief acct2.md"
+spec 'Use the default account.' >"$tmp/brief acct2.md"
 rm -f "$tmp/log" "$tmp/config"
 CLAUDE_CONFIG_DIR="$tmp/chief config" start acct2 --account default >/dev/null || fail "--account default: exited $?"
 grep -qF -- "worktree=$repo/.worktrees/feat-acct2 account=default brief=" "$tmp/log" ||
   fail "--account default: not recorded: $(cat "$tmp/log")"
 ! grep -q CLAUDE_CONFIG_DIR "$tmp/log" && [[ $(cat "$tmp/config") == none ]] ||
   fail "--account default: launched with a config dir: $(cat "$tmp/log" "$tmp/config")"
-printf "Use the caller's account.\n" >"$tmp/brief acct3.md"
+spec "Use the caller's account." >"$tmp/brief acct3.md"
 rm -f "$tmp/log"
 (unset COS_LEAD_CONFIG; CLAUDE_CONFIG_DIR="$tmp/chief config" start acct3 >/dev/null) || fail "caller's account: exited $?"
 grep -qF -- "worktree=$repo/.worktrees/feat-acct3 account=$tmp/chief config brief=" "$tmp/log" &&
@@ -114,7 +114,7 @@ grep -qF -- "worktree=$repo/.worktrees/feat-acct3 account=$tmp/chief config brie
   fail "caller's account: $(cat "$tmp/log")"
 
 # An agy chief: its conversation is the owner, and Reason finds its address as an antigravity session.
-printf 'Do g.\n' >"$tmp/brief g.md"
+spec 'Do g.' >"$tmp/brief g.md"
 rm -f "$tmp/log"
 env -u CLAUDE_CODE_SESSION_ID ANTIGRAVITY_CONVERSATION_ID=agy-1 "$root/bin/cos-start" g --repo "$repo" --branch feat-g \
   --title "Lead g" --brief "$tmp/brief g.md" --done "PR green, 0 threads" >/dev/null || fail "agy chief: exited $?"
@@ -122,7 +122,7 @@ grep -qF -- "owner=antigravity:agy-1 parent=me/agy-chief" "$tmp/log" || fail "ag
 cmp -s "$tmp/brief g.terms.md" <(lead_terms me/agy-chief) ||
   fail "agy chief: CHIEF is not its address: $(head -c 300 "$tmp/brief g.terms.md")"
 
-printf 'Do s2.\n' >"$tmp/brief s2.md"
+spec 'Do s2.' >"$tmp/brief s2.md"
 touch "$tmp/launch-down"
 start s2 >/dev/null 2>&1 && fail "rerun parent: the launch did not fail"
 rm "$tmp/launch-down"
@@ -130,7 +130,10 @@ CLAUDE_CODE_SESSION_ID=sid-b start s2 >/dev/null || fail "rerun parent: exited $
 cmp -s "$tmp/brief s2.terms.md" <(lead_terms me/second) ||
   fail "rerun parent: CHIEF is not the new parent's: $(head -c 300 "$tmp/brief s2.terms.md")"
 touch "$STUB/old-rex" "$tmp/launch-down"
-printf 'Do s3.\n' >"$tmp/brief s3.md"
+# A brief that ends in its (none) with no newline: the terms appended to it start on a line of their own, so the rerun
+# reads the same brief.
+{ printf 'Do s3.\n\n'; brief_of "Ship it." "- It works. proof: a test." - "This repo."; printf '## Open choices\n(none)'; } \
+  >"$tmp/brief s3.md"
 start s3 >/dev/null 2>&1 && fail "old rex rerun parent: the launch did not fail"
 rm "$tmp/launch-down"
 CLAUDE_CODE_SESSION_ID=sid-b start s3 >/dev/null 2>&1 || fail "old rex rerun parent: exited $?"
@@ -139,10 +142,11 @@ grep -qF '`me/second`' "$tmp/brief s3.md" && ! grep -qF '`me/cos-chief-home`' "$
   fail "old rex rerun parent: the brief's terms keep the old parent: $(grep -F 'Reason address' "$tmp/brief s3.md")"
 [[ $(grep -cF -- "${marker:-Your parent, the session}" "$tmp/brief s3.md") == 1 ]] ||
   fail "old rex rerun parent: the terms are in the brief more than once"
+grep -qx '(none)' "$tmp/brief s3.md" || fail "old rex rerun parent: the terms joined the brief's last line: $(grep -F '(none)' "$tmp/brief s3.md")"
 # Leads open in the playground, cos-chief-leads, never the parent's tab: --with a lead in the first of its tabs
 # with room, else a new tab of it. tests/test_leadpane.py has the rule itself: sizes, unsized tabs, other panes, resizes.
 placed() { # lead, then the placement its launch must get
-  printf 'Do %s.\n' "$1" >"$tmp/brief $1.md"
+  spec "Do $1." >"$tmp/brief $1.md"
   start "$1" >/dev/null || fail "placement $1: exited $?"
   [[ $(tail -n 1 "$tmp/argv") == "rex-agents launch $2 --name $1 "* ]] || fail "placement $1: $(tail -n 1 "$tmp/argv")"
 }
@@ -154,7 +158,7 @@ placed p4 "--with l0"
 rm "$tmp/size"
 chief_tab
 touch "$tmp/no-reason"
-printf 'Do p10.\n' >"$tmp/brief p10.md"
+spec 'Do p10.' >"$tmp/brief p10.md"
 rm -f "$tmp/log"
 err=$(REX_BLOCK= start p10 2>&1 >/dev/null) || fail "no parent: exited $?: $err"
 rm "$tmp/no-reason"
@@ -175,7 +179,7 @@ unset COS_LEAD_CONFIG
 grep -qxF -- "$codemode_heading" "$tmp/brief a.terms.md" "$tmp/brief b.terms.md" && fail "default start appended the code-mode terms"
 grep -q 'mode=' "$tmp/log" && fail "default start set a mode: $(cat "$tmp/log")"
 grep -q CLAUDE_CODE_EXPERIMENTAL_CODE_MODE "$tmp/log" && fail "default start set Code Mode"
-printf 'Try code mode.\n' >"$tmp/brief c.md"
+spec 'Try code mode.' >"$tmp/brief c.md"
 rm -f "$tmp/log"
 dry=$(start c --code-mode --dry-run) || fail "code mode dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $tmp/tasks/c ]] || fail "code mode dry run: changed state"
@@ -194,9 +198,9 @@ grep -qxF "ledger set c repo=$repo branch=feat-c worktree=$repo/.worktrees/feat-
   fail "code mode: launch $(cat "$tmp/log")"
 ends_with_addendum "$tmp/brief c.terms.md" || fail "code mode: terms $(cat "$tmp/brief c.terms.md")"
 [[ $(grep -c 'the Reason address `me/cos-chief-home`' "$tmp/brief c.terms.md") == 1 ]] || fail "code mode: lead terms not once"
-cmp -s "$tmp/brief c.md" <(printf 'Try code mode.\n') || fail "code mode: brief $(cat "$tmp/brief c.md")"
+cmp -s "$tmp/brief c.md" <(spec 'Try code mode.') || fail "code mode: brief $(cat "$tmp/brief c.md")"
 # A rerun without --code-mode clears the mode an earlier, failed run recorded: cos terms --hook reads it.
-printf 'Try code mode, then not.\n' >"$tmp/brief e.md"
+spec 'Try code mode, then not.' >"$tmp/brief e.md"
 touch "$tmp/launch-down"
 start e --code-mode >/dev/null 2>&1 && fail "code mode then not: launch down exited 0"
 rm "$tmp/launch-down" "$tmp/log"
@@ -209,7 +213,7 @@ for bad in "a, b" A "" "a,,b"; do
   refuses "requires '$bad'" "cos-start: --requires takes skill names joined by commas, each [a-z0-9][a-z0-9:-]*, with no spaces: '$bad'" \
     s "${ok_args[@]}" --requires "$bad"
 done
-printf 'Run the skills.\n' >"$tmp/brief s.md"
+spec 'Run the skills.' >"$tmp/brief s.md"
 rm -f "$tmp/log"
 start s --requires no-comments,blast-radius >/dev/null || fail "requires: exited $?"
 grep -qxF "ledger set s repo=$repo branch=feat-s worktree=$repo/.worktrees/feat-s account=default brief=$tmp/brief s.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium requires=no-comments,blast-radius owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
@@ -220,14 +224,14 @@ for bad in "" "  " $'make lint\nmake test'; do
   refuses "--check '$bad'" "cos-start: --check takes the command CI runs on one line, such as 'make test': '$bad'" \
     k "${ok_args[@]}" --check "$bad"
 done
-printf 'Prove it locally.\n' >"$tmp/brief k.md"
+spec 'Prove it locally.' >"$tmp/brief k.md"
 rm -f "$tmp/log"
 start k --check "make test" >/dev/null || fail "check: exited $?"
 grep -qxF "ledger set k repo=$repo branch=feat-k worktree=$repo/.worktrees/feat-k account=default brief=$tmp/brief k.md done=PR green, 0 threads sha=$sha harness=claude:opus:medium model=claude-opus-5-5 effort=medium check=make test owner=claude-code:chief-conv parent=me/cos-chief-home" "$tmp/log" ||
   fail "check: no check field: $(cat "$tmp/log")"
 
 needs_plugin="cos-start: the lead needs the Claude Code plugin pstack@cursor-plugins: claude plugin install pstack@cursor-plugins"
-printf 'Settle the design.\n' >"$tmp/brief p.md"
+spec 'Settle the design.' >"$tmp/brief p.md"
 p_args=(p --repo "$repo" --branch feat-p --title "Lead p" --brief "$tmp/brief p.md" --done D)
 COS_LEAD_CONFIG="$tmp/bare config" refuses "lead, no plugin in the lead's config" "$needs_plugin" "${p_args[@]}"
 rm -rf "$memory"
@@ -255,12 +259,12 @@ grep -qF -- "is \`$pstack/skills/poteto-mode/SKILL.md\`" "$tmp/brief p.terms.md"
 [[ $(grep -nxF -- "$skill_line" "$tmp/brief p.terms.md" | cut -d: -f1) -lt $(grep -nxF -- "$adapter_line" "$tmp/brief p.terms.md" | cut -d: -f1) ]] ||
   fail "lead: inlined files out of order"
 grep -q -e PLUGIN -e CHIEF -e '^use_when:' "$tmp/brief p.terms.md" && fail "lead: a placeholder or the frontmatter is in the terms"
-cmp -s "$tmp/brief p.md" <(printf 'Settle the design.\n') || fail "lead: brief $(cat "$tmp/brief p.md")"
+cmp -s "$tmp/brief p.md" <(spec 'Settle the design.') || fail "lead: brief $(cat "$tmp/brief p.md")"
 [[ ! -e $memory && ! -e $HOME/.local/state/cos/memory ]] || fail "lead: a start made a memory folder"
 [[ $(grep -cF -- "--env PATH=$root/shims:$PATH --env COS_ROLE=lead --env COS_PROFILE=lead --settings $psettings --disallowed-tools" "$tmp/log") == 2 ]] ||
   fail "lead: launch without the lead's settings: $(cat "$tmp/log")"
 touch "$tmp/no-settings"
-printf 'Old rex, no settings.\n' >"$tmp/brief q.md"
+spec 'Old rex, no settings.' >"$tmp/brief q.md"
 rm -f "$tmp/log"
 err=$(start q 2>&1 >/dev/null) || fail "lead, no --settings: exited $?"
 [[ $err == "cos-start: rex-agents launch lacks --settings: the lead keeps its own skills and plugins, not the poteto lead's
@@ -271,7 +275,7 @@ rm "$tmp/no-settings"
 
 # A task the chief made itself (ledger new with no --lead) gets the lead a start launches on it: cos watchdog, board
 # and revive follow a lead only when its task names it. A rerun on a task that names it (a above) sets no lead.
-printf 'Take it over.\n' >"$tmp/brief o.md"
+spec 'Take it over.' >"$tmp/brief o.md"
 jq -n '{id: "o", state: "todo", lead: null, fields: {}, history: []}' >"$tmp/tasks/o.json"
 rm -f "$tmp/log"
 start o >/dev/null || fail "a task with no lead: exited $?"
@@ -280,14 +284,14 @@ grep -q '^ledger set o repo=.* parent=me/cos-chief-home lead=o mode=$' "$tmp/log
 
 # wt-impl links a root target/ into every worktree; outside a Cargo repo the link stays.
 mkdir "$repo/target"
-printf 'Build it.\n' >"$tmp/brief n.md"
+spec 'Build it.' >"$tmp/brief n.md"
 start n >/dev/null || fail "no cargo: exited $?"
 [[ -L $repo/.worktrees/feat-n/target ]] || fail "no cargo: the target link: $(ls -ld "$repo/.worktrees/feat-n/target")"
 # In a Cargo repo, the lead gets a target/ of its own instead.
 printf '[workspace]\n' >"$repo/Cargo.toml"
 git -C "$repo" add Cargo.toml
 git -C "$repo" -c user.name=t -c user.email=t@t commit -qm cargo
-printf 'Build it.\n' >"$tmp/brief t.md"
+spec 'Build it.' >"$tmp/brief t.md"
 start t >/dev/null || fail "cargo: exited $?"
 t_target="$repo/.worktrees/feat-t/target"
 [[ -d $t_target && ! -L $t_target && -d $repo/target ]] || fail "cargo: the lead's target: $(ls -ld "$t_target")"

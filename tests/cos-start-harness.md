@@ -6,6 +6,8 @@ a todo task whose ask to the human names `limit_override=claude-fable-*:xhigh` s
 A codex harness launches with no Claude flags, its terms the Codex preface (`cos/agents/harness/codex.md`), `lead.md`, the lead's Codex overlay, `LEAD.md` and the Codex plugin's files, and no `COS_TERMS`;
 it gets cos's hook on each event as `--config hooks.<Event>=`,
 its command `PATH=<the lead's PATH> cos claim-hook --harness codex || true`,
+with the ledger session-start hook alongside the Codex SessionStart hook,
+whose pinned ledger and actor survive a shell startup file that sets different values,
 and `--config memories.generate_memories=false`,
 so it writes none of Codex's shared memories,
 which keeps that PATH under a startup file (`BASH_ENV`) that puts a decoy first,

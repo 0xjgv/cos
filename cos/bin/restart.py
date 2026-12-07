@@ -25,10 +25,14 @@ reopened as the stale pass reopens it, with that line as its first prompt, and i
 chief.json names, or names with no pane, waits. A prompt that reaches the session after it asked drops the request. A
 worker with Remote Control or no folder has its request given up at once; any request gets CAP tries within
 REQUEST_TTL_S, and none after a FINAL refusal; then the chief of the task it leads or the human is told. The stale pass
-leaves a session with a request alone. A restart reloads the Claude Code binary, plugins, skills, settings files and
-hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
-terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
-terms anew."""
+leaves a session with a request alone. `cos restart-me --fresh "<handoff>"`, a chief's alone and asked whatever
+RECEIPTS shows, has the pass reopen it with `cos chief --fresh` instead, its first prompt naming the conversation it
+left, that one's transcript and the handoff; it is done once the pane's Claude Code runs the new conversation its
+chief.json records, and a /restart in place does not do it; while another process its chief.json records runs, it
+is given up with no key, since cos chief --fresh would refuse to start. A restart reloads the Claude Code binary,
+plugins, skills, settings files and hook code; /restart keeps the appended system prompt (a lead's terms) as launched,
+and a session cos launched with `cos terms --hook` is pointed at its current terms on restart and compaction when they
+changed; a chief's reopen renders its terms anew."""
 import fcntl
 import json
 import os
@@ -52,7 +56,7 @@ from deliver import popup
 from revive import now, records
 
 USAGE = "usage: cos restart-stale [--dry-run] [--name <worker>] | cos restart-stale --auto"
-ME_USAGE = 'usage: cos restart-me [--force] ["<note>"]'
+ME_USAGE = 'usage: cos restart-me [--force] ["<note>"] | cos restart-me --fresh "<handoff>"'
 CLAUDE = Path.home() / ".local/bin/claude"
 # The safe point: Claude Code's registry status idle, unchanged this long. Every other status waits, with its why.
 IDLE_S = 120
@@ -76,7 +80,8 @@ REMOTE = ("Remote Control is connected, which /restart refuses; disconnect it wi
 # A restart-me request, one file per conversation: its Claude Code pid, the registry's startedAt (ms) when it asked,
 # its pane {session, block}, the note to send after, when it asked (epoch s), its transcript's size then, its tries and
 # the last failed one's why. Read with a default, since a request from before them has none: config, its Claude Code
-# config dir; chief, whether its COS_ROLE is chief; and final, a FINAL refusal's why, once one came.
+# config dir; chief, whether its COS_ROLE is chief; final, a FINAL refusal's why, once one came; and fresh, true in a
+# chief's --fresh request, whose note is its handoff.
 REQUEST = ("conv", "pid", "started", "pane", "note", "at", "offset", "tries", "why")
 REQUEST_IDLE_S = 5  # a requester ended its turn after asking: this short an idle is its safe point
 REQUEST_TTL_S = 1800  # a request not done in this long is dropped, and its chief or the human told
@@ -560,22 +565,29 @@ def restart(s, landed, goal):
     return False, f"still not {goal} after {RESTART_S} s" + (f": {line}" if line else ""), True
 
 
-def reopen_chief(s, text, stuck, to=None):
-    """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, as /restart cannot
-    while Remote Control is connected, which a chief's is the human's to keep: /exit typed at a safe point
-    (type_command) while its own process is its pane's foreground, then, once its process ended and its pane shows
-    its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once a Claude
-    Code process in its pane runs that conversation, with why naming its version when to is given and it runs another.
-    entered: whether /exit was; each failure after it leaves the chief down, so it pops up the human: stuck, then why
-    and the line to run by hand."""
-    pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
+def chief_record(ledger):
+    """The ledger's chief.json, or {} when it holds no record."""
     try:
-        rec = json.loads((Path(s["ledger"]) / "chief.json").read_text())
+        rec = json.loads((Path(ledger) / "chief.json").read_text())
     except (OSError, ValueError):
-        rec = {}
+        return {}
+    return rec if isinstance(rec, dict) else {}
+
+
+def reopen_chief(s, text, stuck, to=None, fresh=False):
+    """(ok, why, entered): the chief s (chief_sessions') exits and comes back on its conversation, or with fresh on a
+    new one, as /restart cannot while Remote Control is connected, which a chief's is the human's to keep: /exit typed
+    at a safe point (type_command) while its own process is its pane's foreground, then, once its process ended and its
+    pane shows its shell, revive.chief_line, with text as its first prompt, typed there, under its own config. ok once
+    a Claude Code process in its pane runs that conversation, or with fresh the one chief.json then records, once that
+    is not the old one; why names its version when to is given and it runs another. entered: whether /exit was; each
+    failure after it leaves the chief down, so it pops up the human: stuck, then why and the line to run by hand; for a
+    chief that has not exited, to run once its pane shows its shell with fresh, else to look at its pane."""
+    pane, pid, sid, config = s["pane"], s["pid"], s["conv"].split(":", 1)[1], s["config"]
     # The default account is no CLAUDE_CONFIG_DIR: CLAUDE_CONFIG_DIR=~/.claude is another, unconfigured one.
     default = not config or Path(config) == Path.home() / ".claude"
-    line = revive.chief_line(s["ledger"], rec if isinstance(rec, dict) else {}, sid, text, "" if default else config)
+    line = revive.chief_line(s["ledger"], chief_record(s["ledger"]), None if fresh else sid, text,
+                             "" if default else config)
 
     # Two restart passes can reach one ledger, linked into another state root: two reopens at once would type each
     # one's line into the Claude Code the other's started, so the second waits for its next pass.
@@ -593,23 +605,31 @@ def reopen_chief(s, text, stuck, to=None):
         if not ok:
             return False, why, False
 
-        def down(why, by_hand=True):
-            popup(f"{stuck}, but {why}" + (f". By hand: {line}" if by_hand else "; look at its pane."))
+        def down(why, then=f". By hand: {line}"):
+            popup(f"{stuck}, but {why}{then}")
             return False, why, True
         if not until(lambda: not alive(pid, s["start"]), EXIT_S):
-            return down(f"it has not exited after {EXIT_S} s", by_hand=False)
+            # A pass that finds it gone drops the request, so the pop-up is where a fresh start's handoff stays.
+            return down(f"it has not exited after {EXIT_S} s",
+                        f"; once its pane shows its shell, run by hand: {line}" if fresh else "; look at its pane.")
         if not until(lambda: effects.husk(pane), EXIT_S):
             return down("its pane shows no shell to reopen it in")
         rex_send(pane, line)
         rex_key(pane, "enter")
 
-        def back():  # its registry, once a Claude Code in its pane runs its conversation
+        def back():  # its registry, once a Claude Code in its pane runs the conversation it comes back on
             fg = foreground(pane)
             reg = registry(fg, config) if fg else None
-            return reg if reg and reg["sessionId"] == sid else None
+            if not reg:
+                return None
+            if fresh:  # cos chief --fresh records the conversation it starts in chief.json
+                new = reg["sessionId"] != sid and reg["sessionId"] == chief_record(s["ledger"]).get("conv")
+                return reg if new else None
+            return reg if reg["sessionId"] == sid else None
         reg = until(back, START_S)
         if not reg:
-            return down(f"cos chief did not bring it back in {START_S} s")
+            return down(("cos chief --fresh did not bring it back on a new conversation" if fresh else
+                         "cos chief did not bring it back") + f" in {START_S} s")
         version = reg.get("version")
         return True, "" if not to or version == to else f"it came back on Claude Code {version}, not {to}", True
 
@@ -625,25 +645,27 @@ def chiefs():
     return [s for ledger in effects.ledgers()[1] for s in chief_sessions(ledger)]
 
 
+def running(rec):
+    """The processes the chief.json record rec holds that still run, each by its pid and the start it had."""
+    return [p for p in rec.get("procs") or [] if isinstance(p, dict) and isinstance(p.get("pid"), int)
+            and alive(p["pid"], str(p.get("start")))]
+
+
 def chief_sessions(ledger):
     """The ledger's live chief processes, from <ledger>/chief.json, as sessions with their ledger and start. A chief
     from cos 0.9.0 holds chief.lock instead, which carries its token, so it is not read: such a chief is not
     restarted."""
-    try:
-        rec = json.loads((Path(ledger) / "chief.json").read_text())
-    except (OSError, ValueError):
-        return []
+    rec = chief_record(ledger)
     found = []
-    for proc in (rec.get("procs") or []) if isinstance(rec, dict) else []:
-        if isinstance(proc, dict) and isinstance(proc.get("pid"), int) and alive(proc["pid"], str(proc.get("start"))):
-            # Its registry names the conversation it runs now; chief.json's can predate a /clear.
-            config = proc.get("config") or rec.get("config")
-            reg = registry(proc["pid"], config)
-            # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
-            # block ID wherever a session goes.
-            pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
-            if reg:
-                found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
+    for proc in running(rec):
+        # Its registry names the conversation it runs now; chief.json's can predate a /clear.
+        config = proc.get("config") or rec.get("config")
+        reg = registry(proc["pid"], config)
+        # Rex sets REX_BLOCK in a pane but not REX_SESSION, so chief.json's session is mostly null; Rex takes a
+        # block ID wherever a session goes.
+        pane = {"session": proc.get("session") or proc["pane"], "block": proc["pane"]} if proc.get("pane") else None
+        if reg:
+            found.append(dict(session(reg, pane, "chief", config), ledger=str(ledger), start=str(proc["start"])))
     return found
 
 
@@ -753,14 +775,16 @@ def receipts():
 
 
 def receipt(s):
-    """Record that the session s restarted onto its registry's version, with what it loaded then; once per restart
-    (its registry's startedAt). Entries a day old go: by then a restart-me finds something changed anyway."""
+    """Record that the session s restarted onto its registry's version, with what it loaded then, under the
+    conversation that registry names (a fresh reopen's new one); once per restart (its registry's startedAt). Entries
+    a day old go: by then a restart-me finds something changed anyway."""
     reg, got = registry(s["pid"], s["config"]) or {}, receipts()
-    if (got.get(s["conv"]) or {}).get("started") == started(reg):
+    conv = f"claude-code:{reg['sessionId']}" if reg else s["conv"]
+    if (got.get(conv) or {}).get("started") == started(reg):
         return
     got = {c: r for c, r in got.items() if isinstance(r, dict) and now() - r.get("at", 0) < FORGET_S}
-    got[s["conv"]] = {"started": started(reg), "version": reg.get("version"), "at": now(),
-                      "reloads": reloads(s["pid"], s["config"])}
+    got[conv] = {"started": started(reg), "version": reg.get("version"), "at": now(),
+                 "reloads": reloads(s["pid"], s["config"])}
     store(requests_dir() / RECEIPTS, got)
 
 
@@ -802,10 +826,12 @@ def overtaken(req):
 def due(req, reg, t, chief, head):
     """drop (its session is gone), deliver (it restarted), "cancel: <why>", "give up: <why>", "wait: <why>" or restart:
     the one place that says what a pass does with a restart-me request. chief: whether the requester is a chief; head:
-    its session from a ledger's chief.json, which its reopen needs, else None."""
+    its session from a ledger's chief.json, which its reopen needs, else None. A fresh request is never delivered: a
+    /restart in place keeps its conversation, which only the reopen on a new one leaves; and it is given up while
+    another process its chief.json records runs."""
     if not reg or f"claude-code:{reg['sessionId']}" != req["conv"]:
         return "drop"
-    if started(reg) > req["started"]:
+    if started(reg) > req["started"] and not req.get("fresh"):
         return "deliver"
     prompt = overtaken(req)
     if prompt:
@@ -827,6 +853,13 @@ def due(req, reg, t, chief, head):
         return "wait: no ledger's chief.json names its process, so cos cannot reopen it"
     if chief and not head["pane"]:
         return "wait: its chief.json records no pane, so cos cannot reopen it"
+    # cos chief --fresh refuses to start while another process holds the ledger, so /exit would leave the chief down.
+    other = req.get("fresh") and next((p for p in running(chief_record(head["ledger"])) if p["pid"] != head["pid"]),
+                                      None)
+    if other:
+        return (f"give up: pid {other['pid']}" + (f", in pane {other['pane']}," if other.get("pane") else "")
+                + " holds its ledger too, and `cos chief --fresh` refuses to start while it runs, so cos typed nothing "
+                f"and left it running; exit pid {other['pid']}, then have it ask again")
     return "restart"
 
 
@@ -840,11 +873,20 @@ def give_up(path, req, s, why):
           + (f"alerted {who}" if who else "nobody reached, so the next pass tries again"))
 
 
+def fresh_start(sid, log, handoff):
+    """The first prompt of a chief that restart-me --fresh starts on a new conversation: the conversation sid it
+    leaves, its transcript log when one is on disk, and the handoff."""
+    where = (f", transcript {log}: search it with grep for an id when you need its detail, never read it whole"
+             if log else "")
+    return f"cos: fresh start; the conversation before this one is {sid}{where}. Handoff: {handoff}"
+
+
 def answer(name, dry, heads):
     """(the conversations that have one, how many failed): act on each restart-me request, only that of --name's
     worker when given (by its registry's name or its rex-agents pane); heads: the ledgers' chief sessions by pid. A
-    chief's request is done once reopen_chief brings it back with its note as the first prompt; a worker's once
-    /restart landed and the pass after sent its note over Reason."""
+    chief's request is done once reopen_chief brings it back with its note as the first prompt, a fresh one's (its
+    request's fresh) on a new conversation with fresh_start's; a worker's once /restart landed and the pass after sent
+    its note over Reason."""
     asked, failed = set(), 0
     blocks = {w["block"] for w in effects.live_workers() or [] if w["name"] == name} if name else set()
     for path in sorted(p for p in requests_dir().glob("*.json") if p.name != RECEIPTS):
@@ -881,7 +923,13 @@ def answer(name, dry, heads):
             req["tries"].append(now())
             if not put(path, req):  # the try is on disk before any key is typed
                 continue
-            if head:
+            if head and req.get("fresh"):
+                ok, why, keyed = reopen_chief(
+                    head, fresh_start(s["conv"].split(":", 1)[1], transcript(s["pid"], s["config"]), req["note"]),
+                    f"cos restart-me --fresh: {s['name']} ({s['conv']}) asked to start on a new conversation; cos "
+                    "typed /exit to start it anew", installed(), fresh=True)
+                done = "restarted on request on a new conversation"
+            elif head:
                 to = installed()
                 version = to or s["version"]
                 ok, why, keyed = reopen_chief(
@@ -950,16 +998,26 @@ def sweep_off():
 
 
 def me(argv):
-    """cos restart-me: ask the next pass to /restart the Claude Code session this runs under, then send it the note.
-    Refused, and nothing written, anywhere a pass could not restart it: outside a Claude Code session in a Rex pane,
-    or with this machine's pass off; and, unless --force, when its last restart loaded what a new one would."""
-    force = argv[:1] == ["--force"]
-    argv = argv[1:] if force else argv
+    """cos restart-me: ask the next pass to /restart the Claude Code session this runs under, then send it the note;
+    with --fresh, a chief alone, to exit it and start it on a new conversation with the note, its handoff, in its first
+    prompt. Refused, and nothing written, anywhere a pass could not restart it: outside a Claude Code session in a Rex
+    pane, or with this machine's pass off; and, unless --force or --fresh, when its last restart loaded what a new one
+    would."""
+    opts = []
+    while argv[:1] in (["--force"], ["--fresh"]) and argv[0] not in opts:
+        opts, argv = opts + argv[:1], argv[1:]
+    force, fresh = "--force" in opts, "--fresh" in opts
     if len(argv) > 1 or argv[:1] and argv[0].startswith("-"):
         return refuse(ME_USAGE)
     note = " ".join(argv[0].split()) if argv else ""  # one line: it is sent as one
     if len(note) > NOTE_MAX:
         return refuse(f"the note has {len(note)} characters, over {NOTE_MAX}; put the rest in a file and name it")
+    if fresh and not note:
+        return refuse('--fresh needs a handoff, the first prompt of the new conversation: cos restart-me --fresh '
+                      '"<the action in flight, its ids, what to do next>"')
+    if fresh and os.environ.get("COS_ROLE") != "chief":
+        return refuse("--fresh is a chief's alone: a lead's or worker's context is its task, which a new conversation "
+                      'would lose; `cos restart-me "<note>"` restarts it in place')
     conv = identities.current()
     kind, _, sid = conv.partition(":")
     if not conv:
@@ -985,7 +1043,7 @@ def me(argv):
         return refuse(f"the registry of Claude Code pid {reg['pid']} has no startedAt, so no restart could be seen")
     config = home_of(reg["pid"])
     last = receipts().get(conv)
-    if (not force and isinstance(last, dict) and last.get("version") == installed()
+    if (not force and not fresh and isinstance(last, dict) and last.get("version") == installed()
             and last.get("reloads") == reloads(reg["pid"], config)):
         return refuse(f"already restarted onto {last['version']} at "
                       f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(last['at']))}; nothing it reloads changed "
@@ -1002,14 +1060,21 @@ def me(argv):
     path.parent.mkdir(parents=True, exist_ok=True)
     req = {"conv": conv, "pid": reg["pid"], "started": reg["startedAt"], "pane": pane, "note": note, "at": now(),
            "offset": log.stat().st_size if log else 0, "tries": [], "why": "",
-           "config": str(config) if config else None, "chief": os.environ.get("COS_ROLE") == "chief"}
+           "config": str(config) if config else None, "chief": os.environ.get("COS_ROLE") == "chief",
+           **({"fresh": True} if fresh else {})}
     if not create(path, req):
         old = read(path)
-        if old and (old["pid"], old["started"]) == (reg["pid"], reg["startedAt"]):
-            print(f"cos restart-me: one is already pending, and its note stands: {old['note']!r}. End your turn now.")
+        if old and (old["pid"], old["started"], bool(old.get("fresh"))) == (reg["pid"], reg["startedAt"], fresh):
+            print(f"cos restart-me: one is already pending, and its {'handoff' if fresh else 'note'} stands: "
+                  f"{old['note']!r}. End your turn now.")
             return 0
-        store(path, req)  # one left from before this session's last restart, or from another process
-    if req["chief"]:
+        # One left from before this session's last restart, from another process, or of the other kind (--fresh or
+        # not): the kind asked last is the one meant.
+        store(path, req)
+    if fresh:
+        what = ("types /exit here, then `cos chief --fresh` in this pane: a new conversation, whose first prompt "
+                "names this one and its transcript, then gives your handoff")
+    elif req["chief"]:
         what = "types /exit here, then `cos chief --resume` in this pane" + (
             " with your note as its first prompt" if note else "")
     else:
