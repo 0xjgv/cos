@@ -11,7 +11,7 @@ A task with a check field and a brief refuses a head with no passing `cos verify
 so do the same head with cos under a path with a space and a quote, a `HEAD:refs/heads/<branch>` refspec and `-n --no-dry-run`.
 A dry run of it (`--dry-run`, `-nv`) passes, leaves the remote unchanged and runs the repo's own pre-push hook, not cos's.
 So does a push with `--recurse-submodules=only`, `--recurse-submodules only` or `--recurse-submodules=check --recu=only`, while a later `--recurse-submodules=check` or `--no-recurse-submodules` meets the refusal.
-With the task's worktree gone, a push from the repo its `repo` field names passes and the remote moves, and an unready commit named with a newline is refused in one line, the newline escaped.
+With the task's worktree gone, or none named, a push from the repo its `repo` field names passes and the remote moves, and an unready commit named with a newline is refused in one line, the newline escaped.
 `--no-verify` and its prefix `--no-veri` are refused by the shim, a later `--verify` or `--no-no-v` undoes them (cos's hook refuses the head), and a push option that starts `--no-veri` (`-o --no-verification-note`) on a ready head pushes.
 No config of the caller's turns cos's hook off or replaces it,
 from a caller that execs git so it knows the hook's name (the shim's pid is its own): `-c core.hooksPath=<dir>` or `/dev/null`,
