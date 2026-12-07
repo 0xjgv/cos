@@ -1540,7 +1540,7 @@ then which of `cos verify` and the brief check to run.
 Each refused ref is one line, a character that does not print (a newline in a worktree path) escaped.
 For such a task it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), each with `ask your chief`.
 It refuses any push while it cannot read the ledger, while the ledger gives no answer in 30 s, and when `$LEDGER_AS` names no task, since in a lead's session that is a lost or wrong ledger.
-A chief's push (`COS_ROLE=chief`) reads no ledger, a task with neither field pushes and deletes, and so does a push from another repository than the task's worktree (a test's scratch one).
+A chief's push (`COS_ROLE=chief`) is not held and reads no ledger; a task with neither field pushes and deletes, and so does a push from another repository than the task's worktree (a test's scratch one).
 Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`; never cos's own again) with git's argv and stdin, as git runs a hook (a script with no `#!` line with `/bin/sh`), and exits with that hook's status.
 The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes, but not as an option's operand such as `-o <value>`) and a caller's own `core.hooksPath`; there is no bypass.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too.
