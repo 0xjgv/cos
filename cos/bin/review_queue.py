@@ -347,12 +347,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
             updated = prstate.epoch(s.get("updated_at") or "")
             # A ready PR reaches the human only once cos verify reproduced its check at that head, and, on a task with a
             # brief, once a brief check at that head lists the rules its diff adds.
-            ready, sha7 = s.get("ready"), s["sha"][:7]
-            unverified, r = verify.judge(s["sha"], f["check"]) if ready and f.get("check") else (None, None)
-            brief_check = (briefcheck.at_head(f.get("brief"), f.get("worktree"), s["sha"]) if ready else None) or []
-            problem = next((ev[1] for ev in brief_check if ev[0] == "problem"), None)
-            why = [f"not verified at {sha7}: {unverified}"] if unverified is not None else []
-            why += [f"rules not checked at {sha7}: {problem}"] if problem is not None else []
+            ready = s.get("ready")
+            why, r, brief_check = readiness(f, s["sha"]) if ready else ([], None, [])
             if ready and not why:
                 # What its record passed with that weakens a test, of the read that passed it, ends its ask and its
                 # title, which the merge question shows; the base it was verified on ends its ask alone, since how far
@@ -423,6 +419,20 @@ def at_head(h, sha):
 def held(fields, sha):
     """Whether the chief sent the task's PR back at head sha: the task's held field is that head (at_head)."""
     return at_head(fields.get("held") or "", sha)
+
+
+def readiness(fields, sha):
+    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR and cos claim-hook of a lead's
+    push: (why, record, brief_check), why one reason per gate it fails (none: ready). With a check field, no passing
+    cos verify record of it at sha fails (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads
+    with a problem (`rules not checked at <sha7>: ...`). record is the pass verify.judge read (None without one), and
+    brief_check the brief check's events ([] with no brief)."""
+    unverified, record = verify.judge(sha, fields["check"]) if fields.get("check") else (None, None)
+    brief_check = briefcheck.at_head(fields.get("brief"), fields.get("worktree"), sha) or []
+    problem = next((ev[1] for ev in brief_check if ev[0] == "problem"), None)
+    why = [f"not verified at {sha[:7]}: {unverified}"] if unverified is not None else []
+    why += [f"rules not checked at {sha[:7]}: {problem}"] if problem is not None else []
+    return why, record, brief_check
 
 
 def read_regular(p, limit, follow=False):
