@@ -35,20 +35,24 @@ esac
 # lines, so the repo's own run before cos's, and the file-backed pre-push hook runs last.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
   # The push's options: help (-h, in a short cluster too, or --help) is git's, before any check of cos's; the last of
-  # --dry-run (-n, in a short cluster too) and --no-dry-run wins, and so does the last of --no-verify and --verify
+  # --dry-run (-n, in a short cluster too) and --no-dry-run wins, so does the last of --recurse-submodules=<value> (its
+  # value in the next argument too) and --no-recurse-submodules, and so does the last of --no-verify and --verify
   # (--no-no-verify too): git takes any unambiguous prefix of a long one (--no-verify from --no-veri). An option's
   # operand (-o <value>, as the last of a short cluster too) and each argument after -- are no options.
-  i=0 skip= stop= dry= no_verify=
+  i=0 skip= stop= dry= recurse= no_verify=
   for a in "$@"; do
     i=$((i + 1))
     if [ "$i" -le "$n" ] || [ -n "$stop" ]; then continue; fi
-    if [ -n "$skip" ]; then skip=; continue; fi
+    if [ -n "$skip" ]; then [ "$skip" = 1 ] || recurse=$a; skip=; continue; fi
     case $a in
       --|--end-of-options) stop=1 ;;
       --help) exec "$bin" "$@" ;;
+      --recu*=*) recurse=${a#*=} ;;
       --*=*) ;;
       --dr*) dry=1 ;;
       --no-dr*) dry= ;;
+      --recu*) skip=recurse ;;
+      --no-recu*) recurse= ;;
       --no-veri*) no_verify=$a ;;
       --veri*|--no-no-*) no_verify= ;;
       --pu*|--rep*|--rece*|--e*) skip=1 ;;  # --push-option, --repo, --receive-pack, --exec
@@ -58,8 +62,9 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
         [ "$a" != "${a%%o*}o" ] || skip=1 ;;
     esac
   done
-  # A dry run publishes nothing: git runs it with the repo's own hooks, as it runs anyone's.
-  [ -z "$dry" ] || exec "$bin" "$@"
+  # A dry run publishes nothing, and --recurse-submodules=only no commit of this repository: git runs either with the
+  # repo's own hooks, as it runs anyone's.
+  [ -z "$dry" ] && [ "$recurse" != only ] || exec "$bin" "$@"
   hook=${0%/*}/../bin/prepush.py
   # git runs a hook defined in its config from 2.54 on (its release notes); an older git would push without cos's.
   v=$("$bin" version 2>/dev/null) v=${v#git version }

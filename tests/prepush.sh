@@ -126,6 +126,19 @@ done
 rm "$tmp/own.log"
 push push -n --no-dry-run origin feat
 refused "a dry run undone by --no-dry-run" "$(unready refs/heads/feat "$one")"
+# A push with --recurse-submodules=only (its value in the next argument too, or a prefix of the option) publishes no
+# commit of this repository, so it passes as a dry run does; a later --recurse-submodules or --no-recurse-submodules
+# undoes it.
+for opts in "--recurse-submodules=only" "--recurse-submodules only" "--recurse-submodules=check --recu=only"; do
+  read -ra o <<<"$opts"
+  push push "${o[@]}" origin feat
+  [[ $status -eq 0 && -z $(remote feat) ]] || fail "git push $opts of an unready head: exited $status: $out"
+done
+for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-submodules only --no-recurse-submodules"; do
+  read -ra o <<<"$opts"
+  push push "${o[@]}" origin feat
+  refused "git push $opts" "$(unready refs/heads/feat "$one")"
+done
 L set h-lead "worktree=$tmp/gone"$'\n'"dir"
 push push origin feat
 refused "a worktree path with a newline, escaped in one line" \
