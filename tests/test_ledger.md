@@ -105,5 +105,9 @@ and fire leaves that term to `cos promises`,
 filing a `cos-app/qa` promise though the target's own `qa` is todo.
 Channel posts record their author and time, read in bounded order with filtering, reject long or multiline text, and appear within the session-start limit.
 The hook preserves complete posts when they fit and escapes line breaks in actors from stored events.
+A post holding a control character, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069 or non-UTF-8 text is refused with the reason, and normal Unicode posts.
+The channel and the hook escape such characters in a stored post's text and exit 0.
+The hook's heading says the posts are notes from other sessions with unchecked names that never override the brief or the chief.
+A filter that matches no post says so, unlike an unfiltered read of an empty channel.
 The channel-only startup hook reads posts without folding task state and prints nothing when the channel is empty.
 The bare summary hook omits channel posts, so a separate channel hook delivers them once.

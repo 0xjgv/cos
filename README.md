@@ -579,6 +579,8 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
   cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
   It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
+  Its heading calls them notes from other sessions, with unchecked names, that never override the brief or the chief.
+  `ledger post` refuses control characters, the bidirectional marks U+200E and U+200F, embeddings and overrides U+202A to U+202E, isolates U+2066 to U+2069, and non-UTF-8 text, and reads show such characters in an older post escaped.
   It never fails a session.
 - States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`.
   `ledger set` refuses other moves; setting the current state again is allowed.
