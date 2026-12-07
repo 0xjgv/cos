@@ -23,6 +23,8 @@ gitc commit -q --allow-empty -m 'unpushed work'
 echo wip >"$rwt/wip.txt"
 rbrief="$tmp/brief r.md"
 { printf 'Ship r.\n\n'; sed 's#CHIEF#me/old-chief#g' "$root/agents/lead.md"; } >"$rbrief"
+# A brief from before the spec's shape, which a start refuses and a recover relaunches.
+! python3 "$root/bin/spec.py" "$rbrief" 2>/dev/null || fail "the recovered task's brief is in the spec's shape"
 jq -n --arg b "$rbrief" --arg w "$rwt" --arg r "$repo" '{id: "r", state: "review", fields: {repo: $r, brief: $b, worktree: $w,
   branch: "feat-r", pr: "https://github.com/o/r/pull/7", done: "PR green, 0 threads"}, history: [
   {kind: "say", seq: 3, at: "T1", actor: "r", text: "lesson: x was wrong -> y; f.py:3"},

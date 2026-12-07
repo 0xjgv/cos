@@ -262,8 +262,19 @@ memory_terms >"$tmp/memory.md"
 repo="$tmp/my repo"
 git init -q -b main "$repo"
 git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
-printf 'Do the thing.\n' >"$tmp/brief a.md"
-printf 'Do the other thing.\n' >"$tmp/brief b.md"
+# brief_of <goal> <done> <choices> <scope>: the four sections cos start reads in a brief (cos/bin/spec.py), "-"
+# leaving one out.
+brief_of() {
+  local names=(Goal "Done criteria" "Open choices" Scope) i=0 body
+  for body in "$@"; do
+    [[ $body == - ]] || printf '## %s\n%s\n\n' "${names[i]}" "$body"
+    i=$((i + 1))
+  done
+}
+# spec <line>: a brief in that shape, <line> first.
+spec() { printf '%s\n\n' "$1"; brief_of "Ship it." "- It works. proof: a test." "(none)" "This repo."; }
+spec 'Do the thing.' >"$tmp/brief a.md"
+spec 'Do the other thing.' >"$tmp/brief b.md"
 sha=cos-$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$root/__init__.py")
 [[ $sha =~ ^cos-[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "no cos version: $sha"
 

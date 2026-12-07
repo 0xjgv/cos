@@ -195,7 +195,8 @@ print(dest)
         subprocess.run(["git", "-C", str(repo), "-c", "user.name=Fixture", "-c", "user.email=f@example.com",
                         "commit", "-q", "--allow-empty", "-m", "start"], env=self.env, check=True)
         brief = self.root / "brief.md"
-        brief.write_text("Fixture task\n")
+        brief.write_text("## Goal\nFixture task\n\n## Done criteria\n- It runs. proof: this test.\n\n"
+                         "## Open choices\n(none)\n\n## Scope\nThe fixture repo.\n")
         # A cap no load reaches, so this machine's load never holds the start.
         start_env = dict(self.env, CLAUDE_CODE_SESSION_ID="starter", COS_LOAD_MAX="999999")
         self.run_cos("start", "same", "--repo", str(repo), "--branch", "fixture",
