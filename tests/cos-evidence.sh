@@ -491,8 +491,14 @@ done
 # holds the head's brief check here (the evidence kept outside both).
 jq --arg w "$wt"$'\n' --arg e "$ev" '.fields.worktree = $w | .fields.evidence = $e' "$tmp/task.json" >"$tmp/t" &&
   mv "$tmp/t" "$tmp/task.json"
-"$root/bin/cos-evidence" a >/dev/null 2>"$tmp/err" && fail "a worktree ending in a newline: read the sibling"
-grep -qF " is gone" "$tmp/err" || fail "a worktree ending in a newline: $(cat "$tmp/err")"
+refuses "a worktree ending in a newline" "cos-evidence: a: rules: worktree $wt\\x0a is gone"
+# A jq that fails while it reads the worktree is no worktree: never the path its output names with a dot cut off.
+real_jq=$(command -v jq)
+printf '#!/bin/sh\n[ "$1 $2" = "-j .fields.worktree | strings" ] && { printf "%%s." "$WT_SEEN"; exit 5; }\nexec "%s" "$@"\n' \
+  "$real_jq" >"$tmp/bin/jq"
+chmod +x "$tmp/bin/jq"
+WT_SEEN="$wt." refuses "a jq that fails on the worktree" "cos-evidence: a: its worktree could not be read"
+rm "$tmp/bin/jq"
 # A worktree stored as no string is none, as cos queue reads it: never a directory named after it.
 retask '.fields.worktree = 7'
 out=$("$root/bin/cos-evidence" a 2>&1) && fail "a worktree stored as a number: passed"
