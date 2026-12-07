@@ -49,7 +49,7 @@ class ChangeKey(unittest.TestCase):
             with self.subTest(url):
                 self.assertEqual(keys.change_key(url), PR)
                 self.assertEqual(keys.change_ref(url), ("pr", ("o", "r.js", 12)))
-        # What prstate.pr_key took before keys.py, a key a delayed Owner.reap or a stored when term still carries.
+        # Keys an earlier build's parser took, which a delayed Owner.reap or a stored when term may still carry.
         for url, key in (("https://github.com/Some_Org-1/R/pull/9999999999", "https://github.com/some_org-1/r/pull/9999999999"),
                          ("https://github.com/o.x/r/pull/1", "https://github.com/o.x/r/pull/1"),
                          ("https://github.com/o/r/pull/" + "9" * 20, "https://github.com/o/r/pull/" + "9" * 20),
@@ -175,9 +175,10 @@ class Derive(unittest.TestCase):
 
     def test_a_change_reopened_at_its_head_resumes_its_wait(self):
         waiting = derive(node(**NO_CHECKS))
-        closed = derive(node(state="CLOSED", **NO_CHECKS), waiting, T + 60)
+        ready = derive(node(**NO_CHECKS), waiting, T + prstate.NO_CHECKS_S)
+        closed = derive(node(state="CLOSED", **NO_CHECKS), ready, T + prstate.NO_CHECKS_S + 60)
         self.assertEqual((closed["no_checks_since"], closed["ready"]), (at(T), False), "kept, unsettled")
-        reopened = derive(node(**NO_CHECKS), closed, T + prstate.NO_CHECKS_S)
+        reopened = derive(node(**NO_CHECKS), closed, T + prstate.NO_CHECKS_S + 120)
         self.assertEqual((reopened["no_checks_since"], reopened["ready"]), (at(T), True), "ready, as before it closed")
         moved = derive(node(state="CLOSED", headRefOid="s2", **NO_CHECKS), waiting, T + 60)
         self.assertNotIn("no_checks_since", moved, "a closed read of a new head keeps no wait")
