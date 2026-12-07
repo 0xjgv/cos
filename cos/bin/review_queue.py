@@ -865,20 +865,20 @@ def merge(item):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
                        timeout=120)
-    if ok:
-        read_now(prstate.pr_key(item["pr"]), item["sha"])
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
 
 
-def read_now(key, sha):
-    """PR.observe, as the poller sends it, with a read of the PR merged at sha made now, so its end notice need not
-    wait for the next poll. With no read, or no Restate, the poller reads it as before."""
-    s = prstate.state(key)
-    if s:
-        try:
+def read_now(item):
+    """PR.observe, as the poller sends it, with a read of item's PR, merged at its head, made now, so its end notice
+    need not wait for the next poll: sent once the decision is recorded and told, since that notice may close the
+    lead. With no read, one that does not parse, or no Restate, the poller reads it as before."""
+    key, sha = prstate.pr_key(item["pr"]), item["sha"]
+    try:
+        s = prstate.state(key)
+        if s:
             ingress.send("PR", key, "observe", {"s": s, "cycle": f"queue:{sha}"}, idem=f"observe:{key}:queue:{sha}")
-        except ingress.Error:
-            pass
+    except (ValueError, KeyError, TypeError, AttributeError, ingress.Error):
+        pass
 
 
 def picked(item, verdict, reason):
@@ -960,6 +960,8 @@ def act(item, qid, verdict, reason, live, tid=None):
         if state == "waiting":
             return 1, "\n".join(lines + [f"cos decide: {who} was not reached ({how}); tell it yourself: {short}"])
         lines.append(f"told {who}: {how}" if state == "sent" else f"did not tell {who}: {how}")
+    if merged:
+        read_now(item)
     return 0, "\n".join(lines)
 
 
@@ -981,6 +983,7 @@ def act_watch(item, qid, verdict, reason):
         return 1, f"cos decide: {done}{qid} was decided at {item['sha'][:7]} already; nothing recorded"
     lines = [f"recorded in {item['pr']}'s PR object: {verdict} {qid}"]
     if merged:
+        read_now(item)
         lines.append(f"merged {item['pr']} at {item['sha'][:7]} ({merged})")
     elif verdict == "reject" and not got.get("told"):
         return 1, "\n".join(lines + [f"cos decide: no subscriber of {item['pr']} was reached; tell it yourself: {reason}"])

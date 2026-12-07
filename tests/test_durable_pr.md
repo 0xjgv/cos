@@ -48,7 +48,9 @@ the last leaving it no state,
 a session packet's `round <k>` line from 2 (no chief told at 3) and a green read starting the rounds over,
 an earlier build's state (entries with no `owner`, a `pending` with no `phase` and its scheduled ack timer, the PR's `popped` and `rerequested` marks) read as before,
 the marks moved to the duty `Owner` and the entries rewritten by the next write,
-a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` to or never answered retried for that subscriber only,
+a merged or closed PR telling each non-declined subscriber once through its `Owner` (a notice its machine replied `unknown` or `busy` to,
+or never answered,
+retried for that subscriber only,
 the PR leaving the poller once every one is told and a `prune` scheduled,
 and an open read landing after a merged one changing nothing),
 `prune` clearing only an ended PR,
@@ -114,7 +116,7 @@ the stub host resolving the `reply` awakeable,
 the `Owner` keeping the reply as `delivery` and a later read past the wait sending nothing again;
 a gone one `resumed`, owning the wake with no Reason send, its resume's hook printing nothing more;
 `failed` going to the next candidate;
-`unknown`, no reply and a reply naming another id or no JSON holding the wake (no owner, pending or missed) and the next read offering it again with a new `id` and awakeable;
+`unknown`, no reply, `busy` (which answers a `close_idle` only) and a reply naming another id or no JSON holding the wake (no owner, pending or missed) and the next read offering it again with a new `id` and awakeable;
 a session on another machine is `tests/test_durable_two_machines.py`'s, against that machine's real host, but for an earlier build's entry with no `person`, woken through its address's machine, and told there when its PR merges;
 with `COS_POLL_S` at an hour,
 so no tick carries a push,

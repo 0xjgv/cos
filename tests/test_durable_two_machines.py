@@ -264,16 +264,38 @@ class FarLeads(Wakes):
         return [k for r in sent if r["conv"] == conv(n, 1) for k in ("close", "close_idle") if k in r]
 
     def reaps(self, n):
-        """Each Owner.reap of PR n's lead: its idempotency key, its status and the seconds it was sent to wait."""
+        """Each Owner.reap of PR n's lead: its idempotency key, its status, when it was sent (epoch seconds) and the
+        seconds it was sent to wait."""
         # Restate 1.8 fills scheduled_start_at in a SELECT * only, not when the column is named.
         rows = ingress.query(f"SELECT * FROM sys_invocation WHERE target = {lit(f'Owner/{conv(n, 1)}/reap')} "
                              "ORDER BY created_at")
-        return [{"key": r["idempotency_key"], "status": r["status"],
+        return [{"key": r["idempotency_key"], "status": r["status"], "at": prstate.epoch(r["created_at"]),
                  "wait": prstate.epoch(r["scheduled_start_at"]) - prstate.epoch(r["created_at"])
                  if r.get("scheduled_start_at") else 0} for r in rows]
 
     def told(self, n, k=1):
         return self.state(n)["told"][conv(n, k)]
+
+    def answered(self, n):
+        """(kind, result, the time it came) of each close request for PR n's lead the stub answered on me."""
+        return [(next(k for k in ("close", "close_idle") if k in r["request"]), r["reply"]["result"], r["at"])
+                for r in self.deliveries(n, close=True)]
+
+    def busy_on_me(self, n):
+        """PR n merged, its lead's machine me, the stub, whose close_idle answer is busy (the file that holds it), and
+        its first busy retry scheduled."""
+        answer = self.h.stubs / f"close_idle-c{n}-1"
+        answer.write_text("busy: its pane reads working")
+        self.addCleanup(answer.unlink, missing_ok=True)
+        self.subscribe(n, 1)
+        self.observe(n, state="MERGED", flags=())
+        wait_until(lambda: [r for r in self.reaps(n) if r["status"] == "scheduled"], timeout=60)
+        return answer
+
+    def reap(self, n, **arg):
+        """An Owner.reap of PR n's lead, as a retry, or an earlier build's reap, sends it."""
+        return self.h.wait_completed(self.h.send("Owner", conv(n, 1), "reap",
+                                                 {"pr": URL.format(n), "notice": "delivered", **arg}))
 
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
@@ -372,6 +394,41 @@ class CloseAtOnceTests(FarLeads, unittest.TestCase):
         self.assertEqual(self.asked(813), ["close_idle"])
         self.assertNotIn("close", self.owner(813, 1) or {})
 
+    def test_a_retry_closes_at_the_bound_it_carries_not_one_rebuilt_from_told(self):
+        self.busy_on_me(817)
+        # A busy retry late in its chain: its bound is 2 s off, while told and the ack delay put one 600 s off.
+        by = time.time() + 2
+        self.reap(817, told=self.told(817), busy=1, by=by)
+        got = self.closes(817, 1)
+        self.assertEqual((got["to"], got["result"]), ("me", "delivered"))
+        self.assertEqual([(k, result) for k, result, _ in self.answered(817)],
+                         [("close_idle", "busy"), ("close_idle", "busy"), ("close", "delivered")])
+        self.assertGreaterEqual(self.answered(817)[-1][2], by, "no close before the bound")
+        # A reap an earlier build scheduled an ack delay after told carries no bound: it is past it and closes.
+        self.busy_on_me(818)
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 601))
+        self.put(818, lambda st: st["told"].update({conv(818, 1): old}))
+        self.reap(818, told=old)
+        self.assertEqual([(k, result) for k, result, _ in self.answered(818)],
+                         [("close_idle", "busy"), ("close", "delivered")])
+        self.assertEqual((self.owner(818, 1)["close"]["told"], self.owner(818, 1)["close"]["result"]),
+                         (old, "delivered"))
+
+    def test_an_unknown_answer_before_the_bound_is_asked_again_at_the_bound_not_an_ack_delay_on(self):
+        answer = self.busy_on_me(819)
+        answer.write_text("unknown: no ledger here")
+        by = time.time() + 3
+        self.reap(819, told=self.told(819), busy=1, by=by)
+        got = self.closes(819, 1)
+        self.assertEqual((got["result"], got["try"]), ("delivered", 2))
+        key = f"reap:{URL.format(819)}:{conv(819, 1)}:{self.told(819)}"
+        [retry] = [r for r in self.reaps(819) if r["key"] == f"{key}:2"]
+        self.assertLessEqual(retry["wait"], 4, "at the bound, not an ack delay (600 s) on")
+        self.assertEqual([(k, result) for k, result, _ in self.answered(819)],
+                         [("close_idle", "busy"), ("close_idle", "unknown"), ("close", "delivered")])
+        self.assertGreaterEqual(self.answered(819)[-1][2], by, "no close before the bound")
+        self.assertEqual(self.popups(819), [])
+
 
 @unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
 class AutoCloseTests(FarLeads, unittest.TestCase):
@@ -388,6 +445,9 @@ class AutoCloseTests(FarLeads, unittest.TestCase):
         self.assertEqual((got["result"], got["why"]),
                          ("delivered", f"closed t814: {URL.format(814)} MERGED, state=done"))
         self.assertGreaterEqual(got["at"], prstate.epoch(self.told(814)) + 4)
+        first, *_, last = self.reaps(814)
+        self.assertGreaterEqual(last["at"] + last["wait"], first["at"] + 4,
+                                "the plain close's reap starts an ack delay after the first reap was sent, or later")
         self.assertEqual(self.asked(814), ["close_idle", "close"])
         self.assertIn(f"{conv(814, 1)}: busy: lead-814's pane reads working", self.h.log("host-far"))
         self.assertEqual((self.show(814)["state"], self.panes(814), wt.exists()), ("done", [], False))
@@ -400,26 +460,26 @@ class AutoCloseTests(FarLeads, unittest.TestCase):
         self.observe(815, state="MERGED", flags=())
         got = self.closes(815, 1)
         self.assertEqual((got["result"], got["why"]), ("delivered", "the stub closes nothing"))
-        asked = [(next(k for k in ("close", "close_idle") if k in r["request"]), r["at"], r["reply"]["result"])
-                 for r in self.deliveries(815, close=True)]
-        self.assertEqual([(k, result) for k, _, result in asked], [("close_idle", "failed"), ("close", "delivered")])
-        self.assertGreaterEqual(asked[1][1], prstate.epoch(self.told(815)) + 4, "no close before the bound")
-        self.assertEqual([e for e in self.sends(815) if e.startswith("send --notify me ")], [])
+        asked = self.answered(815)
+        self.assertEqual([(k, result) for k, result, _ in asked], [("close_idle", "failed"), ("close", "delivered")])
+        self.assertGreaterEqual(asked[1][2], prstate.epoch(self.told(815)) + 4, "no close before the bound")
+        self.assertEqual(self.popups(815), [])
 
-    def test_busy_answers_use_up_no_try_of_a_close_its_machine_cannot_answer(self):
-        for kind, reply in (("close_idle", "busy: its pane reads working"), ("close", "unknown: no ledger here")):
-            (self.h.stubs / f"{kind}-c816-1").write_text(reply)
+    def test_busy_answers_close_idle_only_and_use_up_no_try(self):
+        # busy to a plain close is no deliver reply, which the Owner reads as unknown.
+        for kind in ("close_idle", "close"):
+            (self.h.stubs / f"{kind}-c816-1").write_text("busy: its pane reads working")
             self.addCleanup((self.h.stubs / f"{kind}-c816-1").unlink)
         self.subscribe(816, 1)
         self.observe(816, state="MERGED", flags=())
         wait_until(lambda: [r["status"] for r in self.reaps(816)] == ["completed"] * 4, timeout=60)
         key = f"reap:{URL.format(816)}:{conv(816, 1)}:{self.told(816)}"
         self.assertEqual([r["key"] for r in self.reaps(816)], [key, f"{key}:1:busy1", f"{key}:2", f"{key}:3"])
-        self.assertEqual([next(k for k in ("close", "close_idle") if k in r["request"])
-                          for r in self.deliveries(816, close=True)], ["close_idle", "close", "close", "close"])
-        [popup] = [e for e in self.sends(816) if e.startswith("send --notify me ")]
+        self.assertEqual([k for k, _, _ in self.answered(816)], ["close_idle", "close", "close", "close"])
+        self.assertEqual((self.owner(816, 1)["close"]["result"], self.owner(816, 1)["close"]["try"]), ("unknown", 3))
+        [popup] = self.popups(816)
         self.assertIn(f"{URL.format(816)} ended, and the task {conv(816, 1)} leads on it was not closed on me: "
-                      "no ledger here", popup)
+                      "me/cos-actions sent no deliver reply", popup)
 
     def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
         wt = self.task(802, state="blocked")
@@ -485,16 +545,30 @@ class AutoCloseTests(FarLeads, unittest.TestCase):
         [item] = self.items(805)
         self.assertIn(why, item["text"])
 
-    def test_an_entry_that_names_no_machine_pops_up_the_human_instead_of_closing_on_the_orchestrator(self):
+    def test_an_entry_that_names_no_machine_at_the_bound_pops_up_the_human_instead_of_closing_on_the_orchestrator(self):
         self.call(806, "subscribe", {"sub": {"conv": conv(806, 1), "worktree": "/w", "via": "push"}})
         self.observe(806, state="MERGED", flags=())
-        reaps = lambda: [r["status"] for r in self.h.invocations(f"Owner/{conv(806, 1)}/reap")]
-        wait_until(lambda: reaps() == ["completed"], timeout=30)
+        wait_until(lambda: [r["status"] for r in self.reaps(806)] == ["completed"] * 2, timeout=30)
+        key = f"reap:{URL.format(806)}:{conv(806, 1)}:{self.told(806)}"
+        self.assertEqual([r["key"] for r in self.reaps(806)], [key, f"{key}:1:busy1"])
+        self.assertAlmostEqual(self.reaps(806)[1]["wait"], 4, delta=1, msg="the first waits for the bound")
         self.assertEqual(self.owner(806, 1)["close"]["why"], "its subscriber entry names no machine")
         self.assertEqual(self.deliveries(806, close=True), [])
-        [popup] = [e for e in self.sends(806) if e.startswith("send --notify me ")]
+        [popup] = self.popups(806)
         self.assertIn(f"{URL.format(806)} ended, and the task {conv(806, 1)} leads on it was not closed on its machine",
                       popup)
+
+    def test_a_machine_a_subscribe_names_before_the_bound_gets_the_close(self):
+        self.call(820, "subscribe", {"sub": {"conv": conv(820, 1), "worktree": "/w", "via": "push"}})
+        self.observe(820, state="MERGED", flags=())
+        wait_until(lambda: [r["status"] for r in self.reaps(820)] == ["completed", "scheduled"], timeout=30)
+        self.assertEqual(((self.owner(820, 1) or {}).get("close"), self.popups(820)), (None, []),
+                         "before the bound, no machine keeps nothing and pops up no one")
+        self.subscribe(820, 1)
+        got = self.closes(820, 1)
+        self.assertEqual((got["to"], got["result"]), ("me", "delivered"))
+        self.assertEqual([k for k, _, _ in self.answered(820)], ["close"])
+        self.assertEqual(self.popups(820), [])
 
 
 if __name__ == "__main__":

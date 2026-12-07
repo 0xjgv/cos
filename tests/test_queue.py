@@ -51,7 +51,8 @@ class Restate(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
-        reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
+        self.server.arrived(self.path)
+        reply ={"rows": self.server.rows} if self.path == "/query" else self.server.answer
         data = json.dumps(reply).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
@@ -83,6 +84,7 @@ class Queue(unittest.TestCase):
         self.tmp = Path(tempfile.mkdtemp())
         self.restate = ThreadingHTTPServer(("127.0.0.1", 0), Restate)
         self.restate.rows, self.restate.seen, self.restate.answer = [], [], {"recorded": True, "told": None}
+        self.restate.arrived = lambda path: None  # a test's look at what cos decide did before each request came
         threading.Thread(target=self.restate.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(self.restate.server_close)
         self.addCleanup(self.restate.shutdown)
@@ -683,24 +685,51 @@ class Queue(unittest.TestCase):
                                         "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
                                         "reason: nice tests"])
 
-    def test_a_merge_cos_queue_makes_is_read_at_once_through_the_pr_object_the_poller_feeds(self):
-        def read(n):
-            url = f"https://github.com/o/r/pull/{n}"
-            node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
-                    "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
-            (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
-                                                                          "p0": {"pullRequest": node}}}))
-            return url, f"{n}" * 40
-        url, sha = read(1)
-        self.restate.seen.clear()
-        self.assertIn(f"merged {url} at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
-        [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen
-                          if path == f"/restate/send/PR/{quote(url, safe='')}/observe"]
+    def read_after_merge(self, n):
+        """(url, head) of PR n, which the read right after its merge finds MERGED at that head."""
+        url = f"https://github.com/o/r/pull/{n}"
+        node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
+                "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
+        (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+                                                                      "p0": {"pullRequest": node}}}))
+        return url, f"{n}" * 40
+
+    def test_a_merge_cos_queue_makes_is_read_at_once_once_its_decision_is_recorded_and_told(self):
+        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
+        # The decisions recorded and the lines sent as each read arrives: the end notice it brings may close the lead.
+        before = []
+        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
+            (path, [e.get("item") for e in self.log() if e["kind"] == "decision"], self.sends()))
+        url, sha = self.read_after_merge(2)
+        self.assertIn(f"merged {url} at 2222222 (squash)", self.decide("cos-x:ready:g", "approve"))
+        [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen if path == observe(url)]
         self.assertEqual((idem, body["cycle"]), (f"observe:{url}:queue:{sha}", f"queue:{sha}"))
         self.assertEqual({k: body["s"][k] for k in ("state", "number", "sha", "url")},
-                         {"state": "MERGED", "number": 1, "sha": sha, "url": url})
-        # With no Restate to send it to, the merge stands and is recorded: the poller reads the PR as before.
-        url, sha = read(2)
+                         {"state": "MERGED", "number": 2, "sha": sha, "url": url})
+        self.assertEqual(before, [(observe(url), ["cos-x:ready:g"], [])])
+        # An approve with a reason: the lead has the reason first.
+        url, _ = self.read_after_merge(1)
+        self.assertIn("told r: sent to its session", self.decide("cos-x:ready:r", "approve", "--reason", "nice tests"))
+        self.assertEqual(before[1:], [(observe(url), ["cos-x:ready:g", "cos-x:ready:r"], [
+            "me/r@m cos decide: the human decided cos-x:ready:r (your PR https://github.com/o/r/pull/1 @ 1111111): "
+            "approve, merged it (squash), reason: nice tests"])])
+        # A cos watch PR: once its PR object recorded the decision.
+        self.watch(watched(7))
+        self.read_after_merge(7)
+        self.restate.seen.clear()
+        self.assertIn("merged https://github.com/o/r/pull/7 at 7777777 (squash)",
+                      self.decide("watch:ready:o/r#7", "approve"))
+        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
+                         ["decide", "observe"])
+
+    def test_a_merge_whose_read_fails_is_recorded_and_left_to_the_poller(self):
+        # GitHub's answer does not parse (prstate.state raises on a list for data): no read is sent.
+        (self.tmp / "read-1.json").write_text(json.dumps({"data": ["not an object"]}))
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
+        self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:r", "approve"))
+        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
+        # No Restate to send the read to.
+        url, _ = self.read_after_merge(2)
         r = self.cos("decide", "cos-x:ready:g", "approve", env=dict(self.env, COS_RESTATE_INGRESS="http://127.0.0.1:9"))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(f"merged {url} at 2222222 (squash)", r.stdout)

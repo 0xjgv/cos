@@ -33,11 +33,12 @@ naming the lead, the PR and cos close's line (`closed <task>: ...`; none when co
 ended), with no ring (unknown when that item cannot be written, so the
 orchestrator tries again, for that item only). A delivered or failed result is kept for a week by PR, conversation
 and end, and a later request for the same end gets it again without acting.
-A close_idle request, the same with "close_idle" in place of "close", which the orchestrator sends until an ack delay
-after end, runs `cos close` only on a lead told gone and still gone, or whose one rex-agents worker pane, as
-`cos board` reads it, is idle, waiting on a prompt or in error: any other pane (working, hung, a state cos board does
-not know, one Rex cannot read) or a lead in no worker pane or more than one is busy, which closes nothing, files no
-item and is not kept for its end.
+A close_idle request, the same with "close_idle" in place of "close", which the orchestrator sends until its bound,
+an ack delay after end, runs `cos close` only on a lead told gone and still gone, or whose one rex-agents worker
+pane, as `cos board` reads it, is idle, waiting on a prompt or in error: any other pane (working, hung, a state
+cos board does not know, one Rex cannot read), a lead in no worker pane or more than one, or a read that fails
+(rex-agents status, or Rex and Reason for a gone lead) is busy, which closes nothing, files no item and is not kept
+for its end. Only a close_idle request is answered busy.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, its husk
@@ -233,14 +234,16 @@ def closing(url, conv, notice, pane, idle):
                f"ledger set {t['id']} {reopen}, then cos close {t['id']}")
         return "failed", why, [ledger, t["id"], f"{url} ended: {why}", "-"]
     owner, name = t["fields"].get("owner") or "", t.get("lead") or t["id"]
+    # A lead whose pane cannot be read may be mid-turn: busy for close_idle.
+    no_read = "busy" if idle else "unknown"
     workers = effects.live_workers()
     if workers is None:
-        return "unknown", "rex-agents status could not be read here", None
+        return no_read, "rex-agents status could not be read here", None
     mine = [w for w in workers if w["name"] == name and w["owner"] == identities.owner_hash(owner)]
     # A gone lead stays gone only while neither its recorded pane, its worker's current one nor Reason has it.
     at = {where(conv, p)[0] for p in {pane, *(w["block"] for w in mine if w["block"])}} if notice == "gone" else set()
     if "unknown" in at:
-        return "unknown", "Rex or Reason could not be read here", None
+        return no_read, "Rex or Reason could not be read here", None
     if notice not in ("delivered", "gone") or at - {"gone"}:
         why = (f"{conv} did not get the end notice of {url}; look at what it is doing, then run cos close {t['id']} "
                "when it is safe")

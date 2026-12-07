@@ -1254,7 +1254,8 @@ class DeliverTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(403)["owner"], conv(403, 2))
 
     def test_an_unknown_missing_or_foreign_reply_holds_the_wake_and_retries_it_with_a_new_id(self):
-        for n, result in ((404, "unknown"), (405, "none"), (407, "other-id"), (408, "not-json")):
+        # busy answers a close_idle request only: to a wake it is no deliver reply.
+        for n, result in ((404, "unknown"), (405, "none"), (407, "other-id"), (408, "not-json"), (409, "busy")):
             with self.subTest(result=result):
                 self.subscribe(n, 1, 2)
                 self.reply(n, 1, result)
@@ -1273,19 +1274,21 @@ class DeliverTests(Wakes, unittest.TestCase):
                 self.assertEqual((self.state(n)["owner"], len(self.sends(n))), (conv(n, 1), 1))
 
     def test_an_end_notice_its_machine_cannot_read_or_never_answers_is_retried_for_that_subscriber_only(self):
-        self.subscribe(410, 1, 2, 3)
+        self.subscribe(410, 1, 2, 3, 4)
         self.reply(410, 2, "unknown")
         self.reply(410, 3, "none")
+        self.reply(410, 4, "busy")  # no deliver reply to an end notice
         self.observe(410, state="CLOSED", flags=())
         self.assertEqual(list(self.state(410)["told"]), [conv(410, 1)])
         self.assertNotIn("ended", self.state(410))
-        self.reply(410, 2, None)
-        self.reply(410, 3, None)
+        for k in (2, 3, 4):
+            self.reply(410, k, None)
         self.observe(410, "c2", state="CLOSED", flags=())
         got = [(r["request"]["conv"][-1], r["reply"]["result"]) for r in self.deliveries(410)]
-        self.assertEqual((sorted(got[:3]), sorted(got[3:])),
-                         ([("1", "delivered"), ("2", "unknown"), ("3", "none")], [("2", "delivered"), ("3", "delivered")]))
-        self.assertEqual(sorted(self.state(410)["told"]), [conv(410, k) for k in (1, 2, 3)])
+        self.assertEqual((sorted(got[:4]), sorted(got[4:])),
+                         ([("1", "delivered"), ("2", "unknown"), ("3", "none"), ("4", "busy")],
+                          [("2", "delivered"), ("3", "delivered"), ("4", "delivered")]))
+        self.assertEqual(sorted(self.state(410)["told"]), [conv(410, k) for k in (1, 2, 3, 4)])
         self.assertIn("ended", self.state(410))
 
     def test_an_end_notice_to_a_gone_session_resumes_nothing_and_is_given_up(self):
