@@ -70,4 +70,25 @@ chmod +x "$tmp/fake-gh/gh"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 
+# A git push in the environment cos start gave lead a: cos's pre-push hook holds a head with no passing cos verify record
+# of its task's check, and lets it through once one is there.
+launch_env=()
+while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
+jq -n --arg wt "$wt" '{tasks: [{id: "a", fields: {check: "make test", worktree: $wt}}]}' >"$tmp/board"
+git init -q --bare "$tmp/pushed.git"
+git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m e2e
+head=$(git -C "$wt" rev-parse HEAD)
+lead_push() { status=0; out=$(cd "$wt" && env "${launch_env[@]}" git push "$tmp/pushed.git" HEAD:refs/heads/e2e 2>&1) || status=$?; }
+lead_push
+[[ $status -ne 0 && $out == *"cos: HEAD at ${head:0:7} is not ready: not verified at ${head:0:7}: no record. Run cos verify at it"* ]] ||
+  fail "lead git push of an unverified head: exited $status: $out"
+records="$HOME/.local/state/cos/verify"
+mkdir -p "$records"
+touch "$records/$head.running"
+jq -n --arg s "$head" '{sha: $s, command: "make test", verdict: "pass", exit: 0, why: [], units: null}' >"$records/$head.json"
+lead_push
+[[ $status -eq 0 && $(git --git-dir="$tmp/pushed.git" rev-parse -q --verify refs/heads/e2e) == "$head" ]] ||
+  fail "lead git push of a verified head: exited $status: $out"
+rm "$tmp/board"
+
 echo "cos-start-shims: ok"

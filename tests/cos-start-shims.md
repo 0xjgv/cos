@@ -13,3 +13,4 @@ and as before for a bare `gh`,
 a caller's `GH_TOKEN` or `GITHUB_TOKEN`,
 and `cos-gh`'s own gh when the URL's owner has no login,
 and reaches the gh after its own directory through `cos-gh` when a fake gh ahead of it execs the shim.
+In the environment the launch passed, a `git push` of a head with no passing `cos verify` record of the task's check is refused by cos's pre-push hook, and pushes once the record is there.
