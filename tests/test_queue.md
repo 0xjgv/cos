@@ -48,6 +48,19 @@ found from `chief.json` and Claude Code's registry,
 or for a Codex or agy chief from the conversation `chief.json` names;
 with no live chief the driver's inbox item and exit 1;
 a ready PR's approve with no reason merged and recorded with no send and no delivery item, one with a reason told to the lead with the merge, and a stalled PR's approve told to the lead, an unreachable lead's item open with exit 1;
+a merge followed by one `PR.observe` send for that PR to the Restate ingress,
+keyed `observe:<url>:queue:<sha>` with cycle `queue:<sha>` and the PR read again right after the merge (`MERGED` at that head),
+sent only once the ledger holds the decision and,
+for an approve with a reason,
+the lead's line went out (the fake Restate reads the ledger and the sends as the request arrives),
+and for a `cos watch` PR only after `PR.decide`;
+that read sent on every exit after a merge,
+the exit 1 kept,
+after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
+a reason for a lead no session of its reaches,
+recorded and left waiting as an inbox item,
+and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
+with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 and an earlier build's heartbeat `decision:` item left alone,

@@ -931,11 +931,18 @@ the default, `http://127.0.0.1:18080`, is right on the orchestrator itself);
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) hands the PR object a read of the PR at once, so that line does not wait for the poller.
+That read goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when that read fails, the merge stands and the poller's next read finds it.
 The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
 Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
 
-**Auto-close.** An ack delay (`COS_ACK_MIN`, 15 minutes) after a subscriber was told its PR ended (its end notice delivered, or its session gone),
-`PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
+**Auto-close.** Right after a subscriber is told its PR ended (its end notice delivered, or its session gone),
+`PR.report`'s `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
+Until the bound, an ack delay (`COS_ACK_MIN`, 15 minutes) after `PR.report` took the end notice, the host closes only a lead whose pane, as `cos board` reads it, does not read working: idle, waiting on a prompt or errored, or a lead gone at its notice and still gone, closes at once;
+for a pane reading working or hung, an unreadable pane, a Rex or Reason read that fails, or a lead in no worker pane, in more than one, or whose entry names a pane other than its worker's, the host answers `busy`, and the `Owner` asks again every 60 seconds, the last time at the bound.
+From the bound on, the close runs whatever the pane reads.
+Each ask carries that bound, so a changed `COS_ACK_MIN` moves none already set, and a reap with none, which an earlier build scheduled an ack delay after the notice, closes at once.
+A host too old to know that early request refuses it, so its lead closes at the bound; an entry that names no machine waits for the bound too, so a subscribe that names one by then gets the close.
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 A close that ran files one open item for the task's driver in that task's ledger,
 on no task so it outlives the task,
@@ -957,7 +964,11 @@ nor for a reap left from an earlier end of a reopened PR,
 nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,
 conversation and end,
 so a retry after a lost reply gets it again without acting.
-A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does an entry that names no machine or a host too old to know a close request.
+A close that machine cannot answer (`unknown`: no reply, an unreadable ledger, a reply a close does not take) goes again at the bound,
+or from the bound on an ack delay later,
+three times in all (a `busy` answer counts toward none),
+then pops you up,
+as does an entry that names no machine at the bound or a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
 The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).

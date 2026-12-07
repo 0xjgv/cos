@@ -27,6 +27,8 @@ BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
 REPLIES = ("delivered", "resumed", "failed", "unknown")
+# A close request's replies, by its key: a close_idle's host answers busy while the lead's pane may be mid-turn.
+CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
 # Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane and its cwd.
 WHERE = ("person", "pane", "cwd")
 VERDICTS = ("approve", "reject", "note")
@@ -206,8 +208,9 @@ async def deliver(ctx, person: str, request: dict) -> dict:
         reply = json.loads(body)
     except ValueError:
         reply = None
-    if not isinstance(reply, dict) or reply.get("id") != request["id"] or reply.get("result") not in REPLIES \
-            or not isinstance(reply.get("why"), str):
+    kind = next((k for k in CLOSE_REPLIES if k in request), None)
+    if not isinstance(reply, dict) or reply.get("id") != request["id"] \
+            or reply.get("result") not in CLOSE_REPLIES.get(kind, REPLIES) or not isinstance(reply.get("why"), str):
         return unknown(f"{person}/cos-actions sent no deliver reply")
     gone = {"gone": True} if reply.get("gone") is True else {}
     return {"id": reply["id"], "result": reply["result"], "why": reply["why"], **gone}
@@ -415,15 +418,16 @@ async def end(ctx, s, cycle):
     await close(ctx, subs, told, telling, now)
 
 
-def reap_later(ctx, who, told, notice):
-    """An ack delay after who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it,
-    if any, on who's machine: the delay lets a lead that was mid-turn when its PR ended finish that turn and leave its
-    worktree clean before cos close stops it. notice is how the notice went
-    (delivered, gone, or missed: a failed send, a session elsewhere, or a report from before notice was kept); the
-    host leaves a missed one, or a gone lead back by then, to the task's driver."""
+def reap_later(ctx, who, told, notice, by):
+    """Once who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it, if any, on
+    who's machine as soon as its turn is over: while its pane may be mid-turn that machine answers busy and the Owner
+    asks again each minute, until by, the bound (epoch seconds, an ack delay after PR.report took the notice), when
+    the close runs whatever the pane reads. notice is how the notice went (delivered, gone, or missed: a failed send,
+    a session elsewhere, or a report from before notice was kept); the host leaves a missed one, or a gone lead back
+    by then, to the task's driver."""
     from .owner import reap as owner_reap
-    ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "notice": notice},
-                    send_delay=ack_delay(), idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
+    ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "notice": notice, "by": by},
+                    idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
 
 
 async def close(ctx, subs, told, telling, now):
@@ -553,10 +557,14 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
             or not isinstance(s.get("wake_key"), str) or len(s["wake_key"].split("/")) < 3 \
             or not isinstance(s.get("sha"), str):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{s, cycle}} with a derived state")
+    last = await ctx.get("last", type_hint=dict) or {}
+    # A merged PR never reopens: a read taken before its merge that lands after a later one (cos queue's) is stale.
+    if last.get("state") == "MERGED" and s["state"] != "MERGED":
+        return
     if s["state"] == "OPEN":
         s = await grace(ctx, s)
     now = await ctx.time()
-    since = flags_since(s, await ctx.get("last", type_hint=dict) or {}, now)
+    since = flags_since(s, last, now)
     ctx.set("last", dict(s, read_at=iso(now), **({"flags_since": since} if since else {})))
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
@@ -621,11 +629,12 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
             ctx.set("telling", telling)
         else:
             ctx.clear("telling")
-        told, now, subs = await ctx.get("told", type_hint=dict) or {}, iso(await ctx.time()), await entries_of(ctx)
+        told, at, subs = await ctx.get("told", type_hint=dict) or {}, await ctx.time(), await entries_of(ctx)
+        now = iso(at)
         if arg["ok"]:
             told = {**told, who: now}
             ctx.set("told", told)
-            reap_later(ctx, who, now, arg.get("notice", "missed"))
+            reap_later(ctx, who, now, arg.get("notice", "missed"), at + ack_delay().total_seconds())
         await close(ctx, subs, told, telling, now)
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))

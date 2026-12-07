@@ -686,10 +686,14 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, saw=None):
         if was != now:
             return 1, (f"cos decide: {qid}: its {what} is {now or 'none'} now, not {was or 'none'} as shown; nothing "
                        "recorded")
-    if item["dir"] is None:
-        return act_watch(item, qid, verdict, reason)
-    with in_ledger(item["dir"]):
-        return act(item, qid, verdict, reason, live, tid)
+    try:
+        if item["dir"] is None:
+            return act_watch(item, qid, verdict, reason)
+        with in_ledger(item["dir"]):
+            return act(item, qid, verdict, reason, live, tid)
+    finally:
+        if item.get("merged"):
+            read_now(item)
 
 
 def restate():
@@ -839,7 +843,7 @@ def in_ledger(ledger):
 def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since Restate's read may predate
-    a retarget or a push. Returns (merged, method or why not)."""
+    a retarget or a push. Returns (merged, method or why not); a merge marks the item merged (its method)."""
     m, gh = human.pr_ref(item["pr"]), str(prstate.HERE / "cos-gh")
     if not m or not item["sha"]:
         return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
@@ -862,7 +866,23 @@ def merge(item):
         return False, f"unknown merge method {method!r}"
     ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
                        timeout=120)
+    if ok:
+        item["merged"] = method
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
+
+
+def read_now(item):
+    """PR.observe, as the poller sends it, with a read of item's PR, merged at its head, made now, so its end notice
+    need not wait for the next poll. as_human sends it once act or act_watch returns or raises, on every exit after a merge:
+    after the decision's record and any delivery of its reason were tried, since that notice may close the lead. With
+    no read, one that does not parse, or no Restate, the poller reads it as before."""
+    key, sha = prstate.pr_key(item["pr"]), item["sha"]
+    try:
+        s = prstate.state(key)
+        if s:
+            ingress.send("PR", key, "observe", {"s": s, "cycle": f"queue:{sha}"}, idem=f"observe:{key}:queue:{sha}")
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ingress.Error):
+        pass
 
 
 def picked(item, verdict, reason):
