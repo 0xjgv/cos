@@ -187,5 +187,5 @@ Once HEAD moves past them it denies the push and `gh pr create`, and a push of t
 It lets a delete (`:old`, `-d`) and a heredoc's body that names a push run.
 It denies, with the plain forms to use, a push it cannot name a commit for: `--all`, `--mirror`, `--tags`, a variable or a command substitution as the refspec, a `cd` to a variable, `tag v1`, and `gh pr create --head` of a variable or a branch that does not exist here.
 A task with a check and no brief is held to the record alone.
-A task with neither, and a `LEDGER_AS` the ledger names no task for (a chief's), are let through, `git push --all` too; a ledger that cannot be read denies (`cannot read task h-lead`), and so does a push the hold cannot read (1000 nested `$(`), with the error.
+A task with neither is let through, `git push --all` too, and so is a `LEDGER_AS` the ledger names no task for (a chief's); a ledger that cannot be read denies (`cannot read task h-lead`), and so does a push the hold cannot read (1000 nested `$(`), with the error.
 A command that sends nothing, a session with no `LEDGER_AS` and one with no `LEDGER_DIR` run without a ledger read.
