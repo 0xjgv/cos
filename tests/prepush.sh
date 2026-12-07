@@ -24,21 +24,34 @@ trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export COS_STATE=$tmp/state LEDGER_DIR=$tmp/ledger
+# Each script this test writes reads the fixture's directory and tree from these, quoted inside a body of its own, so a
+# quote in TMPDIR reads as no shell source.
+export FIXTURE_DIR=$tmp FIXTURE_TREE=${root%/cos}
 # Each repository starts from an empty template: a caller's could link a fixture hook to a file of the caller's.
 export GIT_TEMPLATE_DIR=$tmp/template
 mkdir -p "$tmp/bin" "$tmp/ghbin" "$COS_STATE" "$GIT_TEMPLATE_DIR"
 # This tree's ledger, each call logged.
-cat >"$tmp/bin/ledger" <<SH
+cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
-echo "\$*" >>"$tmp/ledger.log"
-exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "${root%/cos}" "\$@"
+echo "$*" >>"$FIXTURE_DIR/ledger.log"
+exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "$FIXTURE_TREE" "$@"
 SH
 # gh pr create with no --head pushes the branch with the git on its PATH, as this fake does; its stash command, as an
-# extension might, stashes in a scratch repository of its own, and its env command prints the environment it got.
-printf '#!/bin/sh\n[ "$1" != env ] || exec env\n[ "$1" != stash ] || exec git -C "%s/ext" stash push -q -m ext
-exec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' "$tmp" >"$tmp/ghbin/gh"
-chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
+# extension might, stashes in a scratch repository of its own, and its env command prints each line of caller.env (a
+# variable and the caller's value) that its environment holds, and nothing else.
+cat >"$tmp/ghbin/gh" <<'SH'
+#!/bin/sh
+[ "$1" != env ] || { env | grep -xFf "$FIXTURE_DIR/caller.env"; exit 0; }
+[ "$1" != stash ] || exec git -C "$FIXTURE_DIR/ext" stash push -q -m ext
+exec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"
+SH
+# A git that says it is 2.53, which runs no hook defined in config, or what FIXTURE_GIT_VERSION says.
+mkdir "$tmp/oldgit"
+printf '#!/bin/sh\n[ "$1" != version ] || { echo "${FIXTURE_GIT_VERSION-git version 2.53.0}"; exit 0; }\nexec "%s" "$@"\n' \
+  "$(command -v git)" >"$tmp/oldgit/git"
+chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh" "$tmp/oldgit/git"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
+old_path=$root/shims:$tmp/oldgit:${lead_path#*:}
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
 L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt" "repo=$tmp/wt"
@@ -75,7 +88,7 @@ one=$(commit one)
 own_hook() {  # own_hook <hooks dir>
   mkdir -p "$1"
   rm -f "$1/pre-push"
-  printf '#!/bin/sh\necho "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp" \
+  printf '#!/bin/sh\necho "argv: $*" >>"$FIXTURE_DIR/own.log"\ncat >>"$FIXTURE_DIR/own.log"\n[ ! -e "$FIXTURE_DIR/own.fail" ]\n' \
     >"$1/pre-push"
   chmod +x "$1/pre-push"
 }
@@ -148,11 +161,21 @@ for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-su
   push push "${o[@]}" origin feat
   refused "git push $opts" "$(unready refs/heads/feat "$one")"
 done
-# So does push.recurseSubmodules=only in config: the hook reads git's effective setting (a command-line flag that
-# overrides it is not seen, and such a push passes).
+# So does push.recurseSubmodules=only in config: cos reads git's effective setting (a command-line flag that overrides
+# it is not seen, and such a push passes), as git push reads it, so GIT_CONFIG, a file only git config reads, naming an
+# empty one hides nothing; and the shim refuses neither --no-verify nor a git before 2.54 on such a push.
 git -C "$wt" config push.recurseSubmodules only
-push push origin feat
-[[ $status -eq 0 && -z $(remote feat) ]] || fail "push.recurseSubmodules=only of an unready head: exited $status: $out"
+: >"$tmp/empty.cfg"
+for label in "" "GIT_CONFIG an empty file" --no-verify "git 2.53"; do
+  case $label in
+    "") push push origin feat ;;
+    GIT_CONFIG*) GIT_CONFIG=$tmp/empty.cfg push push origin feat ;;
+    --no-verify) push push --no-verify origin feat ;;
+    *) lead_path=$old_path push push origin feat ;;
+  esac
+  [[ $status -eq 0 && -z $(remote feat) ]] ||
+    fail "push.recurseSubmodules=only of an unready head${label:+, $label}: exited $status: $out"
+done
 git -C "$wt" config --unset push.recurseSubmodules
 # The task's worktree gone, or never named, cos cannot identify a push from its repo as the lead's, so it passes (cos
 # queue stalls the PR).
@@ -162,6 +185,13 @@ pushed "a push from the task's repo, its worktree gone" gone "$one"
 L set h-lead worktree=
 push push origin feat:refs/heads/unnamed
 pushed "a push from the task's repo, no worktree named" unnamed "$one"
+# A worktree that is a plain directory inside a checkout (left behind once its own worktree went) is neither a
+# worktree's root nor a bare repository, so it names no repository: the checkout's push passes.
+mkdir "$wt/leftover"
+L set h-lead "worktree=$wt/leftover"
+push push origin feat:refs/heads/leftover
+pushed "a push from the checkout that holds the plain directory named as the task's worktree" leftover "$one"
+rmdir "$wt/leftover"
 L set h-lead "worktree=$wt"
 # Each refused ref is one line, a character that does not print (a newline in the name the caller gave) escaped.
 push push origin "HEAD@{0 seconds"$'\n'"ago}:refs/heads/feat"
@@ -204,11 +234,18 @@ not_off -c "include.path=$tmp/inc.cfg"
 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.@H@.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.@H@.event \
   GIT_CONFIG_VALUE_1= git=$tmp/named-git push push origin feat
 refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
-# The repo's own config hooks named cos-push-hold and cos (cos's earlier names), each for pre-push and another event,
-# stay the repo's: cos still refuses, and on a ready push below both run for each event.
-printf '#!/bin/sh\necho "$*" >>"%s/named.log"\ncat >/dev/null\n' "$tmp" >"$tmp/named"
+printf '#!/bin/sh\necho "$*" >>"$FIXTURE_DIR/named.log"\ncat >/dev/null\n' >"$tmp/named"
 chmod +x "$tmp/named"
 sq() { local q="'" e="'\\''"; printf "'%s'" "${1//$q/$e}"; }  # sq <word>: the word quoted for the shell git runs it in
+# A hook of the caller's named cos-push-hold-<the shim's pid>, all of the name a caller can know, keeps its command and
+# runs, since cos's name ends in random digits too.
+git=$tmp/named-git push -c "hook.@H@.command=$(sq "$tmp/named") pid" -c hook.@H@.event=pre-push push origin feat
+refused "a caller's hook named cos-push-hold-<pid>" "$(unready refs/heads/feat "$one")"
+grep -qxF "pid origin $tmp/remote.git" "$tmp/named.log" ||
+  fail "a caller's hook named cos-push-hold-<pid> did not run: $(cat "$tmp/named.log" 2>/dev/null)"
+rm "$tmp/named.log"
+# The repo's own config hooks named cos-push-hold and cos (cos's earlier names), each for pre-push and another event,
+# stay the repo's: cos still refuses, and on a ready push below both run for each event.
 for h in cos-push-hold cos; do
   git -C "$wt" config "hook.$h.command" "$(sq "$tmp/named") $h"
   git -C "$wt" config --add "hook.$h.event" pre-push
@@ -217,27 +254,6 @@ done
 push push origin feat
 refused "the repo's config hooks named cos-push-hold and cos" "$(unready refs/heads/feat "$one")"
 [[ -z $(remote feat) ]] || fail "a refused push reached the remote: $out"
-# A caller's exported variable reaches git, its hooks and gh's extensions as the caller set it, whatever its name: each
-# name the shims assign (read from their source) carries a value of the caller's, and a config hook of the repo's and
-# the fake's env print what they get.
-names=$(sed '/^ *#/d' "$root"/shims/* | grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' |
-  sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
-[[ $names == *bin* ]] || fail "no variable read from the shims: $names"
-vars=()
-for v in $names; do vars+=("$v=the caller's $v"); done
-printf '#!/bin/sh\nenv >"%s/hook.env"\ncat >/dev/null\n' "$tmp" >"$tmp/env-hook"
-chmod +x "$tmp/env-hook"
-git -C "$wt" config hook.env.command "$(sq "$tmp/env-hook")"
-git -C "$wt" config hook.env.event pre-push
-out=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead PATH="$lead_path" git push origin feat 2>&1) || true
-gh_env=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH="$lead_path" gh env 2>&1) || true
-for kv in "${vars[@]}"; do
-  grep -qxF -- "$kv" "$tmp/hook.env" ||
-    fail "the repo's hook got $(grep "^${kv%%=*}=" "$tmp/hook.env" || echo "no ${kv%%=*}"), not $kv: $out"
-  grep -qxF -- "$kv" <<<"$gh_env" || fail "gh's extension got $(grep "^${kv%%=*}=" <<<"$gh_env" || echo "no ${kv%%=*}"), not $kv"
-done
-git -C "$wt" config --remove-section hook.env
-
 verified "$one"
 push push origin feat
 refused "a verified head with no brief check" "$(unready refs/heads/feat "$one" brief)"
@@ -257,14 +273,65 @@ for h in cos-push-hold cos; do
     fail "the repo's config hook $h did not run for pre-push and reference-transaction: $(cat "$tmp/named.log")"
   git -C "$wt" config --remove-section "hook.$h"
 done
-# A remote named --exempt, which git takes, reaches cos's hook as git's argument, not as a mode of its own: an unready
+# A caller's exported variable reaches git, its hooks, gh's extensions and the probes the shims run as the caller set
+# it, whatever its name: each name the shims assign (read from their source) carries a value of the caller's, its line
+# in caller.env. A config hook of the repo's and the fake gh's env print each such line their environment holds, and
+# nothing else. The git after the shim on PATH, a dispatcher, runs git only while each holds the caller's value, else
+# fails: a probe that saw a value of the shim's would refuse a ready push (git version) or pass an unready one
+# (prepush.py scope).
+names=$(sed '/^ *#/d' "$root"/shims/* | grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' |
+  sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
+[[ $names == *bin* ]] || fail "no variable read from the shims: $names"
+vars=()
+for v in $names; do vars+=("$v=the caller's $v"); done
+printf '%s\n' "${vars[@]}" | sort >"$tmp/caller.env"
+mkdir "$tmp/dispatch"
+printf '#!/bin/sh\nenv | grep -xFf "$FIXTURE_DIR/caller.env" | sort | cmp -s - "$FIXTURE_DIR/caller.env" || exit 1\nexec "%s" "$@"\n' \
+  "$(command -v git)" >"$tmp/dispatch/git"
+printf '#!/bin/sh\nenv | grep -xFf "$FIXTURE_DIR/caller.env" >"$FIXTURE_DIR/hook.env"\ncat >/dev/null\n' >"$tmp/env-hook"
+chmod +x "$tmp/env-hook" "$tmp/dispatch/git"
+git -C "$wt" config hook.env.command "$(sq "$tmp/env-hook")"
+git -C "$wt" config hook.env.event pre-push
+dispatched() {  # dispatched <git args...>: a lead's git from the worktree, each name exported and the dispatcher after the shim
+  status=0
+  out=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead PATH="$root/shims:$tmp/dispatch:${lead_path#*:}" \
+    git "$@" 2>&1) || status=$?
+}
+dispatched push origin feat:refs/heads/dispatched
+pushed "a ready head, each name the shims assign exported" dispatched "$one"
+for kv in "${vars[@]}"; do
+  grep -qxF -- "$kv" "$tmp/hook.env" || fail "the repo's hook did not get the caller's ${kv%%=*}"
+done
+dispatch=$(git -C "$wt" commit-tree -p "$one" -m dispatch "$one^{tree}")
+dispatched push origin "$dispatch:refs/heads/dispatched"
+refused "an unready commit, each name the shims assign exported" "$(unready "$dispatch" "$dispatch")"
+gh_env=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH="$lead_path" gh env 2>&1) || true
+for kv in "${vars[@]}"; do
+  grep -qxF -- "$kv" <<<"$gh_env" || fail "gh's extension did not get the caller's ${kv%%=*}"
+done
+git -C "$wt" config --remove-section hook.env
+# The shim reads git's version as numbers: 2.54 and later push a ready head, and an earlier one, or none, is refused.
+k=0
+for v in 2.54 2.54.0 2.59.9 2.60.1 2.100.0 3.0.0 10.1; do
+  k=$((k + 1))
+  FIXTURE_GIT_VERSION="git version $v" lead_path=$old_path push push origin "$one:refs/heads/v$k"
+  pushed "a ready head, git $v" "v$k" "$one"
+done
+for v in 2.53.0 2.6.0 2.10.0 2.5.4 1.99.0 x; do
+  FIXTURE_GIT_VERSION="git version $v" lead_path=$old_path push push origin "$one:refs/heads/vx"
+  refused "a ready head, git $v" "git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $tmp/oldgit/git is $v."
+done
+FIXTURE_GIT_VERSION= lead_path=$old_path push push origin "$one:refs/heads/vx"
+refused "a ready head, a git that prints no version" "git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $tmp/oldgit/git is a git that does not say its version."
+[[ -z $(remote vx) ]] || fail "a git before 2.54 pushed: $out"
+# A remote named scope, which git takes, reaches cos's hook as git's argument, not as a mode of its own: an unready
 # commit pushed there is refused.
-git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
+git -C "$wt" config remote.scope.url "$tmp/remote.git"
 odd=$(git -C "$wt" commit-tree -p "$one" -m odd "$one^{tree}")
-push push -- --exempt "$odd:refs/heads/dash"
-refused "an unready commit to a remote named --exempt" "$(unready "$odd" "$odd")"
-[[ -z $(remote dash) ]] || fail "an unready commit reached a remote named --exempt: $out"
-git -C "$wt" config --remove-section remote.--exempt
+push push scope "$odd:refs/heads/odd"
+refused "an unready commit to a remote named scope" "$(unready "$odd" "$odd")"
+[[ -z $(remote odd) ]] || fail "an unready commit reached a remote named scope: $out"
+git -C "$wt" config --remove-section remote.scope
 # A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
 nbsp=nb$'\xc2\xa0'sp
 git -C "$wt" branch -q "$nbsp" "$one"
@@ -288,14 +355,11 @@ git -C "$wt" replace "$(git -C "$wt" rev-parse v2)" "$(git -C "$wt" rev-parse v1
 push push origin v2
 refused "a tag of an unready commit, replaced by a tag of a ready one" "$(unready refs/tags/v2 "$side")"
 git -C "$wt" replace -d "$(git -C "$wt" rev-parse v2)" >/dev/null
+# A tag of a tree gives the hook no commit to judge, so it passes.
 git -C "$wt" tag -a tree1 -m tree1 "$one^{tree}"
-tree1=$(git -C "$wt" rev-parse tree1)
 push push origin tree1
-refused "a tag of a tree" "cos: refs/tags/tree1 at ${tree1:0:7} points at no commit, so no check can make it ready; ask your chief"
-verified "$tree1"
-checked "$tree1"
-push push origin tree1
-refused "a tag of a tree, with receipts at its sha" "cos: refs/tags/tree1 at ${tree1:0:7} points at no commit, so no check can make it ready; ask your chief"
+[[ $status -eq 0 && $(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/tags/tree1) == $(git -C "$wt" rev-parse tree1) ]] ||
+  fail "a tag of a tree: exited $status: $out"
 
 git -C "$wt" branch -q ready "$one"
 two=$(commit two)
@@ -330,14 +394,23 @@ push push origin :
 pushed "a matching push of ready heads" main "$m1"
 [[ $(remote feat) == "$two" ]] || fail "the matching push left feat at $(remote feat)"
 
-no_delete() {  # no_delete <git args...>: a delete of r1 is refused
+# A delete gives the hook no commit to judge, so it passes, and so does a tag of a tree, while the rest of the same push
+# is judged: one unready commit among them holds them all.
+git -C "$wt" tag -a tree2 -m tree2 "$one^{tree}"
+mixed=$(git -C "$wt" commit-tree -p "$one" -m mixed "$one^{tree}")
+push push origin :r1 tree2 "$mixed:refs/heads/mixed"
+refused "a delete and a tag of a tree beside an unready commit" "$(unready "$mixed" "$mixed")"
+[[ $(grep -c '^cos: ' <<<"$out") == 1 && $(remote r1) == "$one" ]] ||
+  fail "a delete and a tag of a tree beside an unready commit: refused other than the commit, or r1 moved: $out"
+deleted() {  # deleted <git args...>: a delete of r1 passes; r1 is pushed again after
   push "$@"
-  refused "git $*" "cos: a lead does not delete a remote branch (refs/heads/r1); ask your chief"
-  [[ $(remote r1) == "$one" ]] || fail "git $* deleted r1"
+  pushed "git $*" r1 ""
+  push push origin "$one:refs/heads/r1"
+  pushed "a ready commit to r1" r1 "$one"
 }
-no_delete push origin :r1
-no_delete push -d origin r1
-no_delete push --delete origin r1
+deleted push origin :r1
+deleted push -d origin r1
+deleted push --delete origin r1
 
 # gh pr create's own push, through the gh shim.
 push_gh() {  # push_gh <gh args...>
@@ -386,18 +459,17 @@ in=$tmp/scratch push push --no-verify "$tmp/scratch-remote.git" main:refs/heads/
 scratch_pushed "--no-verify on a push from another repository" no-verify
 in=$tmp/scratch push -C "$wt" push --no-verify origin feat
 refused "--no-verify, from another repository with -C the task's worktree" "git: cos holds a lead's push to its pre-push hook, which --no-verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
-mkdir "$tmp/oldgit"
-printf '#!/bin/sh\n[ "$1" != version ] || { echo "git version 2.53.0"; exit 0; }\nexec "%s" "$@"\n' "$(command -v git)" \
-  >"$tmp/oldgit/git"
-chmod +x "$tmp/oldgit/git"
-old_path=$root/shims:$tmp/oldgit:${lead_path#*:}
 lead_path=$old_path push push origin feat
 refused "git 2.53" "git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $tmp/oldgit/git is 2.53.0."
-# Help for git push (-h, alone or in a short cluster, and --help, here through a man viewer that echoes the page) is
-# git's, before any check of cos's.
-for opt in -h -vh; do
+# Help for git push (-h, alone or in a short cluster, --help-all, and --help, here through a man viewer that echoes the
+# page) and git's completion queries are git's, before any check of cos's.
+for opt in -h -vh --help-all; do
   lead_path=$old_path push push "$opt" origin feat
   [[ $out == "usage: git push "* ]] || fail "git push $opt, git 2.53: exited $status: $out"
+done
+for opt in --git-completion-helper --git-completion-helper-all; do
+  lead_path=$old_path push push "$opt"
+  [[ $status -eq 0 && " $out " == *" --dry-run "* ]] || fail "git push $opt, git 2.53: exited $status: $out"
 done
 lead_path=$old_path push -c man.viewer=t -c man.t.cmd=echo push --help
 [[ $status -eq 0 && $out == git-push ]] || fail "git push --help, git 2.53: exited $status: $out"
@@ -418,32 +490,95 @@ L set h-lead "worktree=$tmp/bare"
 in="$tmp/bare " push push "$tmp/scratch-remote.git" "$notyet:refs/heads/spaced"
 [[ $status -eq 0 && $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify refs/heads/spaced) == "$notyet" ]] ||
   fail "a push from a bare repository whose name ends in a space, the task's without it: exited $status: $out"
+# A bare repository named as the task's worktree is its repository, and a directory inside it names none.
+in=$tmp/bare push push "$tmp/scratch-remote.git" "$notyet:refs/heads/bare"
+refused "a push from the task's bare repository" "$(unready "$notyet" "$notyet")"
+L set h-lead "worktree=$tmp/bare/refs"
+in=$tmp/bare push push "$tmp/scratch-remote.git" "$notyet:refs/heads/bare-refs"
+scratch_pushed "a push from the bare repository that holds the directory named as the task's worktree" bare-refs
 L set h-lead "worktree=$wt"
+# With no python3 on PATH, prepush.py cannot say a push is the lead's, so it passes as git would.
+mkdir "$tmp/nopy"
+for c in git cat od tr; do ln -s "$(command -v "$c")" "$tmp/nopy/$c"; done
+nopy=$(commit nopy)
+lead_path=$root/shims:$tmp/nopy push push origin feat
+pushed "a lead's unready head, no python3 on PATH" feat "$nopy"
+# Scope never fails on what the ledger shows: a task whose fields are no dict, or whose worktree is no string, holds a
+# NUL or a lone surrogate, names no repository, so prepush.py scope prints nothing, not even an error, cos's hook passes
+# what git hands it, and the push passes.
+mkdir "$tmp/odd"
+printf '#!/bin/sh\ncat "$FIXTURE_DIR/odd/show.json"\n' >"$tmp/odd/ledger"
+chmod +x "$tmp/odd/ledger"
+k=0
+for show in '{"id": "h-lead", "state": "todo", "fields": []}' \
+  '{"id": "h-lead", "state": "todo", "fields": {"check": "make test", "worktree": "x\u0000y"}}' \
+  '{"id": "h-lead", "state": "todo", "fields": {"check": "make test", "worktree": 5}}' \
+  '{"id": "h-lead", "state": "todo", "fields": {"check": "make test", "worktree": "\ud800"}}'; do
+  printf '%s\n' "$show" >"$tmp/odd/show.json"
+  got=$(cd "$wt" && LEDGER_AS=h-lead PATH=$tmp/odd:$PATH "$root/bin/prepush.py" scope 2>&1) || got="exit $?: $got"
+  [[ -z $got ]] || fail "prepush.py scope, the ledger showing $show: $got"
+  got=$(cd "$wt" && printf 'refs/heads/feat %s refs/heads/feat %040d\n' "$nopy" 0 |
+    LEDGER_AS=h-lead PATH=$tmp/odd:$PATH "$root/bin/prepush.py" hook origin "$tmp/remote.git" 2>&1) || got="exit $?: $got"
+  [[ -z $got ]] || fail "prepush.py hook, the ledger showing $show: $got"
+  k=$((k + 1))
+  lead_path=$root/shims:$tmp/odd:${lead_path#*:} push push origin "feat:refs/heads/odd-$k"
+  pushed "a lead's unready head, the ledger showing $show" "odd-$k" "$nopy"
+done
+got=$(cd "$wt" && printf 'refs/heads/feat %s refs/heads/feat %040d\n' "$nopy" 0 |
+  LEDGER_AS=h-lead PATH=$tmp/bin:$PATH "$root/bin/prepush.py" hook origin "$tmp/remote.git" 2>&1) &&
+  fail "prepush.py hook, the task's own ledger: passed: $got"
+grep -qxF -- "$(unready refs/heads/feat "$nopy")" <<<"$got" || fail "prepush.py hook, the task's own ledger: $got"
 
 L set h-lead brief=
 five=$(commit five)
 push push origin feat
 refused "a check-only task's unverified head" "$(unready refs/heads/feat "$five" verify)"
+# The task is found as cos verify finds it, so the hold asks only for a receipt cos verify can write: a dropped task,
+# which cos verify refuses, is not held.
+L set h-lead state=dropped
+push push origin feat:refs/heads/dropped
+pushed "a dropped task's unverified head" dropped "$five"
+L set h-lead state=todo
 verified "$five"
 push push origin feat
 pushed "a check-only task's verified head, no brief check" feat "$five"
+# git pushes a submodule's commits first (--recurse-submodules=on-demand), with the push's -c, cos's hook among them:
+# a submodule is no repository of the task's, so cos's hook passes its push, and holds the superproject's.
+git init -q --bare -b main "$tmp/sub-remote.git"
+git init -q -b main "$tmp/sub"
+git -C "$tmp/sub" commit -q --allow-empty -m sub
+git -C "$tmp/sub" push -q "$tmp/sub-remote.git" main
+git init -q --bare -b main "$tmp/super-remote.git"
+git init -q -b main "$tmp/super"
+git -C "$tmp/super" -c protocol.file.allow=always submodule add -q "$tmp/sub-remote.git" sub
+git -C "$tmp/super" commit -q -m super
+git -C "$tmp/super/sub" commit -q --allow-empty -m sub-unready
+git -C "$tmp/super" commit -q -am bump
+L set h-lead "worktree=$tmp/super"
+in=$tmp/super push push --recurse-submodules=on-demand "$tmp/super-remote.git" main
+refused "a superproject's unready head, its submodule's commit pushed first" "$(unready refs/heads/main "$(git -C "$tmp/super" rev-parse HEAD)" verify)"
+verified "$(git -C "$tmp/super" rev-parse HEAD)"
+in=$tmp/super push push --recurse-submodules=on-demand "$tmp/super-remote.git" main
+[[ $status -eq 0 && $(git --git-dir="$tmp/super-remote.git" rev-parse main) == $(git -C "$tmp/super" rev-parse HEAD) &&
+  $(git --git-dir="$tmp/sub-remote.git" rev-parse main) == $(git -C "$tmp/super/sub" rev-parse HEAD) ]] ||
+  fail "a superproject's ready head with --recurse-submodules=on-demand, its submodule's commit unchecked: exited $status: $out"
+L set h-lead "worktree=$wt"
 L set h-lead check=
 six=$(commit six)
 push push origin feat
 pushed "a task with neither field" feat "$six"
-push push origin :r1
-pushed "a delete by a task with neither field" r1 ""
 no_verify=$(commit no-verify)
 push push --no-verify origin feat
 pushed "--no-verify by a task with neither field" feat "$no_verify"
 
+# Nor is an all-digit task, which ledger show reads as an inbox item.
 L new 123 "an all-digit task"
 L set 123 "check=make test" "worktree=$wt"
 seven=$(commit seven)
 as=123 push push origin feat
-refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" verify)"
-as=nobody push push origin feat
-pushed "a lead whose LEDGER_AS names no task, in a ledger with tasks (a test's own)" feat "$seven"
+pushed "an all-digit task's unverified head" feat "$seven"
+as=nobody push push origin feat:refs/heads/nobody
+pushed "a lead whose LEDGER_AS names no task, in a ledger with tasks (a test's own)" nobody "$seven"
 # A chief's push (COS_ROLE=chief) reads no ledger, and pushes and deletes as git would.
 : >"$tmp/ledger.log"
 as=chief role=chief push push origin feat
@@ -461,11 +596,6 @@ mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
 missing=$(commit missing)
 push push origin feat
 pushed "a ledger with no events.jsonl" feat "$missing"
-# A push for which git gives no ref update (of what the remote has already) reads no ledger.
-: >"$tmp/ledger.log"
-push push origin feat
-[[ $status -eq 0 && ! -s $tmp/ledger.log ]] ||
-  fail "a push of what the remote has: exited $status, ledger calls: $(cat "$tmp/ledger.log"): $out"
 mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
 echo garbage >>"$LEDGER_DIR/events.jsonl"
 garbled=$(commit garbled)

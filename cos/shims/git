@@ -7,5 +7,6 @@
 # without this directory on PATH, a git alias or a gh alias of gh pr create, and
 # git send-pack push unchecked, and cos queue still holds the PR.
 # git-plan.sh works in a subshell and prints the commands this shell runs, so this shell sets no variable but PATH: a
-# caller's exported variable reaches git, its hooks and cos's hook as the caller set it, whatever its name.
+# caller's exported variable reaches git, its hooks, cos's hook and the probes this shell runs as the caller set it,
+# whatever its name.
 eval "$( (. "${0%/*}/git-plan.sh") || echo "exit $?")"
