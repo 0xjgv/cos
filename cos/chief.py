@@ -192,32 +192,22 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
-def split_pins(args):
-    """(the last valid value of each of --model and --effort before `--`, args less those occurrences). An
-    occurrence with no value stays in args, for claude to refuse."""
-    end, pins, rest, i = args.index("--") if "--" in args else len(args), {}, [], 0
-    while i < len(args):
-        key, eq, value = args[i].partition("=")
-        if i < end and key in ("--model", "--effort"):
-            if not eq:
-                value = args[i + 1] if i + 1 < end else ""
-            if value and not value.startswith("-"):
-                pins[key] = value
-                i += 1 if eq else 2
-                continue
-        rest.append(args[i])
-        i += 1
-    return pins, rest
-
-
 def pinned(rec, args):
-    """args with the chief's --model and --effort first: rec's (chief.json, a record cos chief wrote), then the
-    caller's, which win, so a reopen keeps the model and effort its chief ran on and records each once. Each takes
-    one value; other recorded flags are not replayed, since a reopen cannot tell an option's value from a prompt."""
-    saved = rec.get("args")
-    old = split_pins(saved)[0] if isinstance(saved, list) and all(isinstance(a, str) for a in saved) else {}
-    new, rest = split_pins(args)
-    return [x for key, value in {**old, **new}.items() for x in (key, value)] + rest
+    """args, with the --model and --effort rec's args (chief.json, a record cos chief wrote) give first, each the one
+    the caller does not give before `--`: a reopen keeps the model and effort its chief ran on, the caller's own win,
+    and args reach claude as given. Each takes one value; other recorded flags are not replayed, since a reopen
+    cannot tell an option's value from a prompt."""
+    saved, opts = rec.get("args"), args[:args.index("--")] if "--" in args else args
+    if not isinstance(saved, list) or not all(isinstance(a, str) for a in saved):
+        return args
+    saved, pins = saved[:saved.index("--")] if "--" in saved else saved, {}
+    for i, a in enumerate(saved):
+        key, eq, value = a.partition("=")
+        value = value if eq else saved[i + 1] if i + 1 < len(saved) else ""
+        if key in ("--model", "--effort") and value and not value.startswith("-"):
+            pins[key] = value
+    return [x for key, value in pins.items() if not any(a == key or a.startswith(key + "=") for a in opts)
+            for x in (key, value)] + args
 
 
 def resumed(ledger, args):
@@ -363,7 +353,8 @@ def launch(args):
             # A resume of the recorded chief's conversation, which check may have just repaired, or another process
             # of the live one keeps its model and effort; a new conversation, --fresh or --session-id, keeps none.
             rec = recorded(ledger)
-            new = "--fresh" in own or any(a.startswith("--session-id") for a in args)
+            opts = args[:args.index("--")] if "--" in args else args
+            new = "--fresh" in own or any(a == "--session-id" or a.startswith("--session-id=") for a in opts)
             if not new and rec and harness(rec) == "claude" and conv and (conv == rec.get("conv") or verdict == "join"):
                 args = pinned(rec, args)
             if verdict not in (None, "join", "unrecorded"):

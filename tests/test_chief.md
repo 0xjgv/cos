@@ -31,7 +31,9 @@ and no other recorded flag nor its first prompt,
 a caller's `--effort` replaces the recorded one and keeps its model,
 each is recorded once across reopens,
 a `--resume` of another conversation or `--fresh` keeps none,
-and a malformed record or override reaches claude as it is;
+a record whose `args` hold a non-string keeps none,
+and the caller's flags reach claude as given,
+in their order;
 with no conversation named,
 a chief that exited is resumed with `--resume <conv>`,
 saying so and not that a new chief starts,
