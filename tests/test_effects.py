@@ -340,10 +340,12 @@ class Guards(unittest.TestCase):
                                            "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
         env.start()
         self.addCleanup(env.stop)
-        # Every git variable but the config ones the runner sets (commit.gpgsign=false): GIT_DIR, GIT_WORK_TREE,
-        # GIT_ALTERNATE_OBJECT_DIRECTORIES and the rest could point git at another checkout than the test's.
-        for var in ["LEDGER_DIR", *(k for k in os.environ if k.startswith("GIT_") and not k.startswith("GIT_CONFIG"))]:
+        # Git gets the fixture's environment, not the caller's: a caller's GIT_DIR, GIT_ALTERNATE_OBJECT_DIRECTORIES or
+        # config (an init.templateDir, say) could point it at another checkout than the test's.
+        for var in ["LEDGER_DIR", *(k for k in os.environ if k.startswith("GIT_"))]:
             os.environ.pop(var, None)
+        os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1",
+                          GIT_CONFIG_KEY_0="commit.gpgsign", GIT_CONFIG_VALUE_0="false")
         self.wt = self.tmp / "wt"
         git = lambda *a: subprocess.run(["git", "-C", str(self.wt), *a], check=True, capture_output=True,
                                         text=True).stdout.strip()
