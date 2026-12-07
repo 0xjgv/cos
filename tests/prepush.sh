@@ -322,6 +322,14 @@ chmod +x "$tmp/oldgit/git"
 old_path=$root/shims:$tmp/oldgit:${lead_path#*:}
 lead_path=$old_path push push origin feat
 refused "git 2.53" "git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $tmp/oldgit/git is 2.53.0."
+# Help for git push (-h, alone or in a short cluster, and --help, here through a man viewer that echoes the page) is
+# git's, before any check of cos's.
+for opt in -h -vh; do
+  lead_path=$old_path push push "$opt" origin feat
+  [[ $out == "usage: git push "* ]] || fail "git push $opt, git 2.53: exited $status: $out"
+done
+lead_path=$old_path push -c man.viewer=t -c man.t.cmd=echo push --help
+[[ $status -eq 0 && $out == git-push ]] || fail "git push --help, git 2.53: exited $status: $out"
 in=$tmp/scratch lead_path=$old_path push push "$tmp/scratch-remote.git" main:refs/heads/old-git
 scratch_pushed "git 2.53 on a push from another repository" old-git
 notyet=$(commit notyet)

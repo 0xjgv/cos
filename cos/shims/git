@@ -34,10 +34,10 @@ esac
 # config file that would turn it off or replace it. git runs config-defined hooks in the order it meets their event
 # lines, so the repo's own run before cos's, and the file-backed pre-push hook runs last.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
-  # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning, and the last of
-  # --no-verify and --verify (--no-no-verify too): git takes any unambiguous prefix of a long one (--no-verify from
-  # --no-veri). An option's operand (-o <value>, as the last of a short cluster too) and each argument after -- are no
-  # options.
+  # The push's options: help (-h, in a short cluster too, or --help) is git's, before any check of cos's; the last of
+  # --dry-run (-n, in a short cluster too) and --no-dry-run wins, and so does the last of --no-verify and --verify
+  # (--no-no-verify too): git takes any unambiguous prefix of a long one (--no-verify from --no-veri). An option's
+  # operand (-o <value>, as the last of a short cluster too) and each argument after -- are no options.
   i=0 skip= stop= dry= no_verify=
   for a in "$@"; do
     i=$((i + 1))
@@ -45,6 +45,7 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
     if [ -n "$skip" ]; then skip=; continue; fi
     case $a in
       --|--end-of-options) stop=1 ;;
+      --help) exec "$bin" "$@" ;;
       --*=*) ;;
       --dr*) dry=1 ;;
       --no-dr*) dry= ;;
@@ -53,7 +54,7 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
       --pu*|--rep*|--rece*|--e*) skip=1 ;;  # --push-option, --repo, --receive-pack, --exec
       --*) ;;
       -*)
-        case ${a%%o*} in *n*) dry=1 ;; esac
+        case ${a%%o*} in *h*) exec "$bin" "$@" ;; *n*) dry=1 ;; esac
         [ "$a" != "${a%%o*}o" ] || skip=1 ;;
     esac
   done
