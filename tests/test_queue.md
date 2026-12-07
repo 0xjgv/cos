@@ -16,6 +16,14 @@ in this process, with the record read first as such a pass and then as a failure
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
 a ready PR whose task has no check field ready as before;
+a ready PR's `media`, the captures its task's evidence file (its `evidence` field under its worktree, else `.cos/evidence.json` there) lists at its head (all of it or 7 characters, not 6, not an older head), as resolved paths in listed order, the first clip and the first 4 stills;
+none once its head moves, nor for a task with no worktree;
+none for a path outside `<worktree>/.cos/captures/` (named outright, by `..` or by a symlink in that folder),
+a `.cos/captures` that is a symlink out of its worktree,
+an extension its kind does not take,
+a kind of neither,
+a file over 32 MB,
+an evidence file that is no JSON or an entry of the wrong types;
 a PR whose only red check GitHub never started for billing (`prstate.derive` of the node, past its `no_checks` grace) listed ready, its status ok with `checks BLOCKED`;
 no prompt item and exit 1 when Rex fails;
 with an unreachable admin API, the prompts and asks alone and exit 1) and its ids;
@@ -64,6 +72,13 @@ a ready PR merged only after `y`,
 a held one's approve refused before its `y`,
 and refusing inside an agent;
 `cos queue --serve` refusing a request with no or a wrong token, a foreign Host, Origin or content type, or inside an agent, or a head of 6 characters, and recording a good one, its option's answer sent to the lead;
+its `/media` sending a capture's bytes with its content type and a CSP that lets the page show it,
+only for a path the last `/items` reply listed: 403 with no or a wrong token,
+404 before any `/items`,
+for another file in the captures folder,
+a `..` path out of it,
+the listed path with a trailing `/`,
+and the listed path once a symlink replaces it;
 its board's card for a task with no lead (the chief's own) has worker `chief`, never `gone`, and `cos queue` lists no prompt of a pane named after such a task.
 A decision on a task with no lead reaches the chief over Reason, as a task-less ask's does, never a lead named after the task; one left waiting while no chief is live reaches the chief on a later run, even once its task has a lead.
 A reject of a PR tells whoever gets it, lead or chief, on first delivery or a retry, to say the lesson on the task by its id, not `"$LEDGER_AS"` (the chief's is `driver`).

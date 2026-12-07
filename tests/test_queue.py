@@ -14,6 +14,7 @@ from unittest import mock
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import urlencode
 
 import reaper
 from cos.bin import prstate
@@ -379,6 +380,67 @@ class Queue(unittest.TestCase):
         # A record that names no default branch, from before cos verify merged a head onto its base, names none.
         (verify / f"{sha}.json").write_text(json.dumps({k: v for k, v in passed.items() if k != "default_branch"}))
         self.assertEqual(ready()["ask"], f"merge {line} (removed in diff: c.sh; 2 tests skipped)")
+
+    def media(self):
+        """Each ready item's media, as cos queue --json prints it."""
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return {i["id"]: i.get("media") for i in json.loads(r.stdout) if i["kind"] == "ready"}
+
+    def test_a_ready_prs_captures_at_its_head_are_its_media(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        (wt / ".cos/captures").mkdir(parents=True)
+        for name in ("row.png", "old.png", "short.png", "run.mp4"):
+            (wt / ".cos/captures" / name).write_bytes(name.encode())
+        (wt / "ev.json").write_text(json.dumps({"captures": [
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": head},
+            {"path": ".cos/captures/old.png", "kind": "still", "sha": "9" * 40},
+            {"path": ".cos/captures/short.png", "kind": "still", "sha": head[:6]},
+            {"path": str(wt / ".cos/captures/run.mp4"), "kind": "clip", "sha": head[:7]}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "evidence": "ev.json"})
+        caps = wt.resolve() / ".cos/captures"
+        got = self.media()
+        self.assertEqual(got["cos-x:ready:r"], [{"kind": "still", "path": str(caps / "row.png")},
+                                                 {"kind": "clip", "path": str(caps / "run.mp4")}])
+        self.assertEqual(got["cos-x:ready:g"], [])  # a task with no worktree
+        # A new head: the captures of the old one are not its.
+        self.prs["r"]["sha"] = "7" * 40
+        self.sync()
+        self.assertEqual(self.media()["cos-x:ready:r"], [])
+
+    def test_a_capture_outside_its_worktrees_captures_or_past_its_kinds_limit_is_no_media(self):
+        wt, head = self.tmp / "wt", "1" * 40
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        (wt / "secret.png").write_bytes(b"secret")
+        (caps / "out.png").symlink_to(wt / "secret.png")
+        for name in [f"s{n}.png" for n in range(5)] + ["a.mp4", "b.webm", "notes.txt"]:
+            (caps / name).write_bytes(b"x")
+        with open(caps / "big.png", "wb") as f:
+            f.truncate(32 * 2**20 + 1)
+        listed = [("secret.png", "still"), (".cos/captures/../../secret.png", "still"), (".cos/captures/out.png", "still"),
+                  (".cos/captures/notes.txt", "still"), (".cos/captures/big.png", "still"),
+                  (".cos/captures/a.mp4", "still"), (".cos/captures/s0.png", "clip"), (".cos/captures/s0.png", "movie"),
+                  (".cos/captures/a.mp4", "clip")] + [(f".cos/captures/s{n}.png", "still") for n in range(5)] + \
+            [(".cos/captures/b.webm", "clip")]
+        evidence = wt / ".cos/evidence.json"
+        evidence.write_text(json.dumps({"captures": [{"path": p, "kind": k, "sha": head} for p, k in listed]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        shown = [("clip", "a.mp4")] + [("still", f"s{n}.png") for n in range(4)]
+        self.assertEqual(self.media()["cos-x:ready:r"],
+                         [{"kind": k, "path": str(caps.resolve() / name)} for k, name in shown])
+        # A captures folder that is a symlink out of its worktree.
+        other = self.tmp / "other"
+        (other / ".cos").mkdir(parents=True)
+        (other / ".cos/captures").symlink_to(caps)
+        (other / ".cos/evidence.json").write_text(evidence.read_text())
+        self.append(kind="set", task="r", fields={"worktree": str(other)})
+        self.assertEqual(self.media()["cos-x:ready:r"], [])
+        # An evidence file that is no JSON, or an entry of the wrong types.
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        for bad in ("{", json.dumps({"captures": [{"path": 5, "kind": "still", "sha": head}]})):
+            evidence.write_text(bad)
+            self.assertEqual(self.media()["cos-x:ready:r"], [], bad)
 
     def test_a_cos_watch_pr_an_open_task_holds_is_left_to_its_ledger_item(self):
         # h's PR 4 (after r) and g's PR 2 are listed once each, as the ledger's items.
@@ -1104,6 +1166,42 @@ class Queue(unittest.TestCase):
         plain = json.dumps({"id": "cos-x:ready:r", "verdict": "approve", "reason": "", "sha": "1" * 40,
                             "standing": False})
         self.assertEqual(call("POST", "/decide", good, plain)[0], 200)
+
+    def test_serve_sends_only_a_capture_its_last_items_reply_listed(self):
+        wt = self.tmp / "wt"
+        caps = wt / ".cos/captures"
+        caps.mkdir(parents=True)
+        png = bytes(range(256))
+        (caps / "row.png").write_bytes(png)
+        (caps / "other.png").write_bytes(b"other")
+        (wt / "secret.png").write_bytes(b"secret")
+        (wt / ".cos/evidence.json").write_text(json.dumps({"captures": [
+            {"path": ".cos/captures/row.png", "kind": "still", "sha": "1" * 40}]}))
+        self.append(kind="set", task="r", fields={"worktree": str(wt)})
+        call, host, port, token, _ = self.serve()
+        listed = str(caps.resolve() / "row.png")
+
+        def get(p, t=token):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+            c.request("GET", "/media?" + urlencode({"t": t, "p": p}), headers={"Host": host})
+            r = c.getresponse()
+            return r.status, r.getheader("Content-Type"), r.getheader("Content-Security-Policy"), r.read()
+
+        self.assertEqual(get(listed)[0], 404)  # nothing is listed before the page reads /items
+        status, items = call("GET", "/items", {"Host": host, "X-Cos-Token": token})
+        self.assertEqual(next(i for i in json.loads(items)["items"] if i["id"] == "cos-x:ready:r")["media"],
+                         [{"kind": "still", "path": listed}])
+        self.assertEqual(get(listed, t="")[0], 403)
+        self.assertEqual(get(listed, t=token + "x")[0], 403)
+        status, ctype, csp, body = get(listed)
+        self.assertEqual((status, ctype, body), (200, "image/png", png))
+        self.assertIn("img-src 'self'; media-src 'self'", csp)
+        for p in (str(caps.resolve() / "other.png"), str(caps.resolve() / "../../secret.png"), listed + "/", ""):
+            self.assertEqual(get(p)[0], 404, p)
+        # A listed path that no longer resolves to itself.
+        (caps / "row.png").unlink()
+        (caps / "row.png").symlink_to(wt / "secret.png")
+        self.assertEqual(get(listed)[0], 404)
 
     def asker_env(self):
         """The environment the asker's hooks run in, under claude with no terminal, this test's process standing for
