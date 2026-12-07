@@ -1139,11 +1139,11 @@ def _conv():
 
 
 def _pr(target):
-    """target's PR key: target whole as keys.change_ref reads it (None for a compare key), else the PR URL inside it
-    (github.com/o/r/pull/3 with no scheme, say); None for none."""
+    """target's PR key: target whole as keys.change_ref reads it (None for a compare key, and for a URL with a scheme
+    it refuses), else, for a target with no scheme, the PR URL inside it (github.com/o/r/pull/3, say); None for none."""
     ref = keys.change_ref(target)
-    if ref:
-        return keys.change_key(target) if ref[0] == "pr" else None
+    if ref or target.lower().startswith(("http://", "https://")):
+        return keys.change_key(target) if ref and ref[0] == "pr" else None
     m = prstate.URL.search(target)
     return m and keys.change_key("https://github.com/{}/{}/pull/{}".format(*m.groups()))
 

@@ -1,7 +1,9 @@
 import io
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -30,8 +32,14 @@ def node(**more):
     return {**pr, **more}
 
 
-def derive(pr, prior=None, now=T):
-    return prstate.derive(prstate.github_facts(pr), prior or {}, now)
+def derive(pr, last=None, now=T, wait=None):
+    """pr's state at now, from its PR object's last and no-checks wait as stored."""
+    return prstate.derive(prstate.github_facts(pr), prstate.prior(last, wait), now)
+
+
+def wait(since, sha="s1"):
+    """A PR object's no-checks wait: since when head sha has read with none."""
+    return {"sha": sha, "no_checks_since": since}
 
 
 def at(t):
@@ -75,7 +83,7 @@ class ChangeKey(unittest.TestCase):
         self.assertEqual(keys.change_ref(branchy),
                          ("compare", ("o", "r", "release/1.2", "Feat_X/a.b-c", "cos-app.codex", "t-1")),
                          "base and branch keep their case; a ledger name may hold a dot")
-        for ref in ("topic/sub.lockx", "a/b.c/d", "x/github.com/a/b/pull/3", "v1.2/rc_1-x"):
+        for ref in ("topic/sub.lockx", "a/b.c/d", "x/github.com/a/b/pull/3", "v1.2/rc_1-x", "feat/HEAD", "HEADx"):
             with self.subTest(ref):
                 self.assertEqual(keys.change_ref(COMPARE.replace("feat/direct-land", ref))[1][3], ref,
                                  "a nested ref git takes")
@@ -100,11 +108,19 @@ class ChangeKey(unittest.TestCase):
                     COMPARE.replace("...feat", "...feat+x"), COMPARE.replace("...feat", "...feat@x"),
                     COMPARE.replace("main...", ""), COMPARE.replace("https://", "http://"),
                     "https://github.com/o/../compare/main...b#l/t", "https://github.com/o.x/r/compare/main...b#l/t",
-                    # a ref git refuses: a part that is empty, starts with a dot or ends in .lock.
+                    # a ref git refuses: a part that is empty, starts with a dot or ends in .lock, and the branch HEAD.
                     COMPARE.replace("feat/direct-land", "topic/./sub"), COMPARE.replace("feat/direct-land", "topic/.draft/sub"),
-                    COMPARE.replace("feat/direct-land", "topic/archive.lock"), COMPARE.replace("main...", "main.lock...")):
+                    COMPARE.replace("feat/direct-land", "topic/archive.lock"), COMPARE.replace("main...", "main.lock..."),
+                    COMPARE.replace("feat/direct-land", "HEAD"), COMPARE.replace("main...", "HEAD..."),
+                    # a part starting with -, which git refuses at the front and a command line reads as an option.
+                    COMPARE.replace("feat/direct-land", "-topic"), COMPARE.replace("main...", "-main..."),
+                    COMPARE.replace("feat/direct-land", "feat/-x"),
+                    # a backslash, which a browser reads as /, so /pull/12\..\13 opens #13.
+                    PR + "\\..\\13", PR + "/files\\..\\..\\13", "https://github.com/o/r.js\\../pull/12", PR + "?a=\\",
+                    COMPARE.replace("feat/direct-land", "feat\\x")):
             with self.subTest(url):
                 self.assertIsNone(keys.change_ref(url))
+                self.assertIsNone(keys.change_ref(url, strict=True))
                 self.assertIsNone(keys.change_key(url))
 
 
@@ -112,12 +128,25 @@ class Facts(unittest.TestCase):
     """prstate.github_facts, the GitHub source of a change's facts: exactly FACTS, which PR 2's land source reuses."""
 
     def test_github_facts_returns_exactly_the_facts_contract(self):
-        for pr in (node(), node(state="MERGED", **NO_CHECKS), {"headRefOid": "s1"}):
+        bare = {"state": "OPEN", "headRefOid": "s1"}
+        for pr in (node(), node(state="MERGED", **NO_CHECKS), bare):
             with self.subTest(pr):
                 self.assertEqual(sorted(prstate.github_facts(pr)), sorted(prstate.FACTS))
-        self.assertIsNone(prstate.github_facts({"headRefOid": "s1"})["number"], "number may be None")
+        self.assertIsNone(prstate.github_facts(bare)["number"], "number may be None")
         facts = prstate.github_facts(node())
         self.assertEqual({k: derive(node())[k] for k in prstate.FACTS}, facts, "the state holds its facts by name")
+
+    def test_facts_with_no_lifecycle_or_head_are_refused(self):
+        # One check for every source of facts and PR.observe: derive trusts what it passes.
+        good = prstate.github_facts(node())
+        self.assertIs(prstate.check_facts(good), good)
+        for pr in ({"headRefOid": "s9"}, node(state=None), node(state="DRAFT")):
+            with self.subTest(pr), self.assertRaises(ValueError):
+                prstate.github_facts(pr)
+        for facts in (dict(good, state=None), dict(good, state="DRAFT"), dict(good, sha=None),
+                      {k: v for k, v in good.items() if k != "checks"}, None, [good]):
+            with self.subTest(facts=facts), self.assertRaises(ValueError):
+                prstate.check_facts(facts)
 
     def test_base_oid_is_githubs_base_ref_oid_and_base_sha_the_bases_head(self):
         facts = prstate.github_facts(node(baseRef={"target": {"oid": "b2"}}))
@@ -142,18 +171,29 @@ class Derive(unittest.TestCase):
     def test_no_checks_count_as_green_once_the_head_was_first_read_so_its_grace_ago(self):
         first = derive(node(**NO_CHECKS))
         self.assertEqual((first["no_checks_since"], first["ready"], first["next"]), (at(T), False, "no checks yet"))
-        before = derive(node(**NO_CHECKS), first, T + prstate.NO_CHECKS_S - 1)
+        before = derive(node(**NO_CHECKS), first, T + prstate.NO_CHECKS_S - 1, wait(at(T)))
         self.assertEqual((before["no_checks_since"], before["ready"], before["next"]), (at(T), False, "no checks yet"))
-        after = derive(node(**NO_CHECKS), before, T + prstate.NO_CHECKS_S)
+        after = derive(node(**NO_CHECKS), before, T + prstate.NO_CHECKS_S, wait(at(T)))
         self.assertEqual((after["no_checks_since"], after["ready"], after["next"]), (at(T), True, "human merges"))
-        pushed = derive(node(headRefOid="s2", **NO_CHECKS), after, T + 1000)
+        pushed = derive(node(headRefOid="s2", **NO_CHECKS), after, T + 1000, wait(at(T)))
         self.assertEqual((pushed["no_checks_since"], pushed["ready"]), (at(T + 1000), False), "a new head waits again")
-        checked = derive(node(), after, T + 1000)
-        self.assertNotIn("no_checks_since", checked)
-        self.assertEqual(derive(node(**NO_CHECKS), checked, T + 2000)["no_checks_since"], at(T + 2000),
-                         "a read with checks between starts the wait over")
+        self.assertNotIn("no_checks_since", derive(node(), after, T + 1000, wait(at(T))), "a head with checks waits not")
 
-    def test_a_lifecycle_only_prior_with_no_sha_carries_nothing(self):
+    def test_the_wait_is_the_objects_own_whatever_its_last_read(self):
+        # Its last read may be a closed read of another head, or an earlier build's with no sha: the wait at the open
+        # head resumes. A last read's no_checks_since is no wait.
+        hour_ago = wait(at(T - 3600))
+        for last in ({}, {"state": "OPEN", "read_at": at(T)}, derive(node(state="CLOSED", headRefOid="s2", **NO_CHECKS)),
+                     derive(node(state="MERGED", **NO_CHECKS))):
+            with self.subTest(last=last):
+                s = derive(node(**NO_CHECKS), last, T, hour_ago)
+                self.assertEqual((s["no_checks_since"], s["ready"]), (at(T - 3600), True))
+        s = derive(node(**NO_CHECKS), dict(derive(node(**NO_CHECKS)), no_checks_since=at(T - 3600)), T)
+        self.assertEqual((s["no_checks_since"], s["ready"]), (at(T), False))
+        s = derive(node(**NO_CHECKS), {}, T, wait(at(T - 3600), sha="s0"))
+        self.assertEqual((s["no_checks_since"], s["ready"]), (at(T), False), "a wait on another head")
+
+    def test_a_lifecycle_only_prior_with_no_sha_carries_no_flags_since(self):
         prior = {"state": "OPEN", "read_at": at(T), "no_checks_since": at(T), "flags": ["conflict"],
                  "flags_since": at(T)}
         s = derive(node(mergeable="CONFLICTING", **NO_CHECKS), prior, T + 1000)
@@ -162,42 +202,24 @@ class Derive(unittest.TestCase):
     def test_only_checks_github_never_started_count_as_none(self):
         first = derive(node(**BILLING))
         self.assertEqual((first["checks"]["rollup"], first["flags"], first["next"]), ("BLOCKED", [], "CI blocked: billing"))
-        self.assertTrue(derive(node(**BILLING), first, T + prstate.NO_CHECKS_S)["ready"])
+        self.assertTrue(derive(node(**BILLING), first, T + prstate.NO_CHECKS_S, wait(at(T)))["ready"])
 
     def test_the_grace_is_an_open_changes_alone(self):
-        graced = derive(node(**NO_CHECKS), {"sha": "s1", "no_checks_since": at(T - 3600)})
+        hour_ago = wait(at(T - 3600))
+        graced = derive(node(**NO_CHECKS), None, T, hour_ago)
         self.assertTrue(graced["ready"])
         for state in ("MERGED", "CLOSED"):
             with self.subTest(state):
-                s = derive(node(state=state, **NO_CHECKS), graced)
+                s = derive(node(state=state, **NO_CHECKS), graced, T, hour_ago)
                 self.assertEqual((s["next"], s["ready"]), ("close", False))
-                self.assertNotIn("no_checks_since", derive(node(state=state, **NO_CHECKS)), "no wait starts")
-
-    def test_a_change_reopened_at_its_head_resumes_its_wait(self):
-        waiting = derive(node(**NO_CHECKS))
-        ready = derive(node(**NO_CHECKS), waiting, T + prstate.NO_CHECKS_S)
-        closed = derive(node(state="CLOSED", **NO_CHECKS), ready, T + prstate.NO_CHECKS_S + 60)
-        self.assertEqual((closed["no_checks_since"], closed["ready"]), (at(T), False), "kept, unsettled")
-        reopened = derive(node(**NO_CHECKS), closed, T + prstate.NO_CHECKS_S + 120)
-        self.assertEqual((reopened["no_checks_since"], reopened["ready"]), (at(T), True), "ready, as before it closed")
-        moved = derive(node(state="CLOSED", headRefOid="s2", **NO_CHECKS), waiting, T + 60)
-        self.assertNotIn("no_checks_since", moved, "a closed read of a new head keeps no wait")
-        self.assertEqual(derive(node(**NO_CHECKS), moved, T + 200)["no_checks_since"], at(T + 200))
-        checked = derive(node(), closed, T + 200)
-        self.assertNotIn("no_checks_since", checked, "an open read with checks resets it")
-
-    def test_facts_with_no_lifecycle_or_head_derive_no_state(self):
-        for facts in (dict(prstate.github_facts(node()), state=None), dict(prstate.github_facts(node()), state="DRAFT"),
-                      dict(prstate.github_facts(node()), sha=None)):
-            with self.subTest(facts["state"]), self.assertRaises(ValueError):
-                prstate.derive(facts, {}, T)
+                self.assertNotIn("no_checks_since", s, "no wait read, none started")
 
     def test_the_grace_changes_no_wake_key(self):
         for more, ready in (({}, True), ({"mergeable": "CONFLICTING"}, False),
                             ({"reviewThreads": {"nodes": [{"id": "T1", "path": "a.py"}]}}, False)):
             with self.subTest(more):
                 waiting = derive(node(**NO_CHECKS, **more))
-                graced = derive(node(**NO_CHECKS, **more), waiting, T + prstate.NO_CHECKS_S)
+                graced = derive(node(**NO_CHECKS, **more), waiting, T + prstate.NO_CHECKS_S, wait(at(T)))
                 self.assertEqual((waiting["ready"], graced["ready"]), (False, ready))
                 self.assertEqual(graced["wake_key"], waiting["wake_key"])
                 self.assertEqual(graced["wake_key"], prstate.wake_key(graced))
@@ -233,7 +255,7 @@ class Read(unittest.TestCase):
     def test_a_live_read_derives_as_the_pr_object_does_from_the_same_facts_prior_and_clock(self):
         url = "https://github.com/o/r/pull/1"
         for pr in (node(), node(**NO_CHECKS), node(mergeable="CONFLICTING", **NO_CHECKS), node(state="MERGED")):
-            prior = derive(pr, {}, T)
+            prior = prstate.prior(derive(pr, None, T), wait(at(T)))
             with self.subTest(pr), self.gh([pr]):
                 live = change.read([url], {url: prior}, T + prstate.NO_CHECKS_S, timeout=30)[url]
                 facts = prstate.states([url])[url]
@@ -272,12 +294,41 @@ class Read(unittest.TestCase):
         self.assertEqual(asked, [{"o0": "o", "r0": "r", "n0": "1"}, {"o0": "o", "r0": "r", "h0": "x/github.com/a/b/pull/3"}],
                          "a PR URL in any case is read; a tree URL is its branch's, whatever the branch holds")
 
-    def test_facts_that_derive_no_state_read_none_and_keep_the_others(self):
+    def test_a_node_with_a_head_but_no_lifecycle_is_unread_and_the_others_kept(self):
+        # Its facts are no change's: the poller counts it unread, so it neither passes as a read nor promotes a branch.
         urls = [f"https://github.com/o/r/pull/{n}" for n in (1, 2)]
-        with self.gh([{"headRefOid": "s9"}, node()]), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
-            got = change.read(urls, now=T)
-        self.assertEqual([s and s["sha"] for s in got.values()], [None, "s1"])
-        self.assertIn(f"change: {urls[0]}: ValueError", err.getvalue())
+        for read in (prstate.states, lambda keys: change.read(keys, now=T)):
+            with self.subTest(read), self.gh([{"headRefOid": "s9", "headRefName": "feat"}, node()]), \
+                    mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+                got = read(urls)
+            self.assertEqual([s and s["sha"] for s in got.values()], [None, "s1"])
+            self.assertIn(f"prstate: {urls[0]}: ValueError", err.getvalue())
+
+    def test_cos_gh_reads_a_pr_in_any_spelling_with_its_owners_account(self):
+        # cos-gh picks the account from the URL it is given, matching github.com in lowercase: a PR in capitals goes
+        # as its key, and its state stays under the spelling asked.
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(tmp)])
+        (tmp / "reply.json").write_text(json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequest": node()}}}))
+        stub = tmp / "gh"
+        stub.write_text(f'#!/bin/sh\necho "$*" >>{tmp}/log\ncase "$1 $2" in\n  "auth token") echo t ;;\n'
+                        f'  "api graphql") cat {tmp}/reply.json ;;\nesac\n')
+        stub.chmod(0o755)
+        upper = "HTTPS://GITHUB.COM/O/R/PULL/1"
+        with mock.patch.dict(os.environ, {"COS_GH_BIN": str(stub)}):
+            got = prstate.states([upper])
+        self.assertEqual((list(got), got[upper]["sha"]), ([upper], "s1"))
+        self.assertEqual((tmp / "log").read_text().splitlines()[0], "auth token --user o")
+
+    def test_the_package_reader_loads_its_own_keys_module(self):
+        # As cos.bin.prstate (the durable endpoint's), its keys is its sibling, whatever top-level keys is loaded.
+        code = ("import json, sys, types; sys.modules['keys'] = types.ModuleType('keys'); sys.path.insert(0, sys.argv[1]);"
+                "from cos.bin import prstate; prstate.gh = lambda *a, **k: sys.argv[2];"
+                "print(prstate.states(['https://github.com/o/r/pull/1'])['https://github.com/o/r/pull/1']['sha'])")
+        reply = json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequest": node()}}})
+        got = subprocess.run([sys.executable, "-c", code, str(Path(__file__).resolve().parents[1]), reply],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "s1\n", ""))
 
     def test_the_default_clock_is_read_once_the_facts_are(self):
         clock = [T]
@@ -285,7 +336,7 @@ class Read(unittest.TestCase):
         def gh(url, *args, **kwargs):
             clock[0] = T + prstate.NO_CHECKS_S  # the read took until the wait was over
             return json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequest": node(**NO_CHECKS)}}})
-        prior = derive(node(**NO_CHECKS), {}, T - 1)
+        prior = prstate.prior(derive(node(**NO_CHECKS), None, T - 1), wait(at(T - 1)))
         with mock.patch.object(prstate, "gh", gh), mock.patch.object(change.time, "time", lambda: clock[0]):
             self.assertTrue(change.read([PR], {PR: prior})[PR]["ready"])
         with mock.patch.object(prstate, "gh", gh):
@@ -299,10 +350,14 @@ class Read(unittest.TestCase):
             self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", why + "\n"))
 
     def test_the_cli_prints_a_urls_change_key(self):
+        # A malformed poller setting is no key's concern: key never loads prstate, whose import reads it.
+        bad = dict(os.environ, COS_NO_CHECKS_S="invalid", COS_POLL_S="x", COS_SETTLE_MAX_MIN="y")
         for url, out in (("https://github.com/O/R/pull/7/files", (0, "https://github.com/o/r/pull/7\n", "")),
                          (COMPARE, (0, COMPARE + "\n", "")), ("7", (1, "", "change: 7 is no change key\n"))):
-            got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True, timeout=60)
-            self.assertEqual((got.returncode, got.stdout, got.stderr), out)
+            for env in (None, bad):
+                got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True,
+                                     timeout=60, env=env)
+                self.assertEqual((got.returncode, got.stdout, got.stderr), out, env and "bad settings")
 
 
 if __name__ == "__main__":

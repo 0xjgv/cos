@@ -236,8 +236,9 @@ class Queue(unittest.TestCase):
                 "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
                 "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
                     "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
-        # As PR.observe derives it from a last read that found the head with no checks 10 minutes ago: past its grace.
-        s = dict(prstate.derive(prstate.github_facts(node), {"sha": "3" * 40, "no_checks_since": iso(600)}, time.time()),
+        # As PR.observe derives it from a wait that found the head with no checks 10 minutes ago: past its grace.
+        s = dict(prstate.derive(prstate.github_facts(node),
+                                prstate.prior(None, {"sha": "3" * 40, "no_checks_since": iso(600)}), time.time()),
                  task_url=url)
         self.prs["s"] = s
         self.sync()

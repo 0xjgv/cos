@@ -223,31 +223,58 @@ class PRWakeTests(Wakes, unittest.TestCase):
         self.assertEqual(self.state(103)["owner"], conv(103, 2))
         self.assertIn("Next if you don't answer: none.", self.sends(103)[1])
 
-    def test_observe_derives_as_a_live_read_does_from_the_same_facts_and_last_read(self):
-        # A head first read with no checks an hour ago: past its grace, ready, as cos board --live derives it from the
-        # same last read (change.read is prstate.derive on prstate.states' facts).
+    def test_observe_derives_as_a_live_read_does_from_the_same_facts_last_read_and_wait(self):
+        # A head first read with no checks an hour ago, then closed at another head: past its grace, ready, as cos
+        # board --live derives it from the same last read and wait (change.read is prstate.derive on prstate.states'
+        # facts, from prstate.prior of the two).
         facts = pr_facts(191, flags=(), review="APPROVED", checks={"rollup": "NONE"})
-        prior = dict(prstate.derive(facts, {}, time.time() - 3600), read_at="2026-01-01T00:00:00Z")
-        self.put(191, lambda st: st.update(last=prior))
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        last = dict(prstate.derive(dict(facts, state="CLOSED", sha="bbbbbbb2"), {}, time.time() - 60), read_at=since)
+        wait = {"sha": facts["sha"], "no_checks_since": since}
+        self.put(191, lambda st: st.update(last=last, no_checks=wait))
         self.h.wait_completed(self.h.send("PR", URL.format(191), "observe", {"facts": facts, "cycle": "c1"},
                                           f"observe:{URL.format(191)}:c1"))
-        stored, live = self.state(191)["last"], prstate.derive(facts, prior, time.time())
+        stored, live = self.state(191)["last"], prstate.derive(facts, prstate.prior(last, wait), time.time())
         self.assertEqual({k: stored[k] for k in ("flags", "ready", "next", "wake_key", "no_checks_since")},
                          {k: live[k] for k in ("flags", "ready", "next", "wake_key", "no_checks_since")})
-        self.assertEqual((stored["ready"], stored["no_checks_since"]), (True, prior["no_checks_since"]))
+        self.assertEqual((stored["ready"], stored["no_checks_since"]), (True, since))
 
-    def test_a_pr_reopened_at_the_head_an_earlier_builds_no_checks_key_waited_on_resumes_its_wait(self):
-        # An earlier build kept a head's wait in its no_checks key, which a closed read left alone: closed at that head
-        # an hour into its wait, reopened there, it is ready, and the key is gone.
-        facts = pr_facts(194, flags=(), review="APPROVED", checks={"rollup": "NONE"})
-        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
-        closed = dict(prstate.derive(dict(facts, state="CLOSED"), {}, time.time() - 60), read_at=since)
-        self.put(194, lambda st: st.update(last=closed, no_checks={"sha": facts["sha"], "no_checks_since": since}))
-        self.h.wait_completed(self.h.send("PR", URL.format(194), "observe", {"facts": facts, "cycle": "c1"},
-                                          f"observe:{URL.format(194)}:c1"))
-        st = self.state(194)
-        self.assertEqual((st["last"]["ready"], st["last"]["no_checks_since"]), (True, since))
-        self.assertNotIn("no_checks", st)
+    def test_a_heads_no_checks_wait_lives_in_its_own_key_across_merged_and_closed_reads(self):
+        # The key holds the open head's wait: a closed read of any head leaves it, an open read of that head resumes
+        # it, one with checks ends it and a new head starts its own.
+        none = {"flags": (), "review": "APPROVED", "checks": {"rollup": "NONE"}}
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        self.observe(195, "c1", **none)
+        self.assertEqual(self.state(195)["no_checks"]["sha"], "aaaaaaa1")
+        self.put(195, lambda st: st["no_checks"].update(no_checks_since=hour_ago))
+        self.observe(195, "c2", state="CLOSED", sha="bbbbbbb2", **none)
+        st = self.state(195)
+        self.assertEqual((st["no_checks"], st["last"]["state"]), ({"sha": "aaaaaaa1", "no_checks_since": hour_ago}, "CLOSED"))
+        self.assertNotIn("no_checks_since", st["last"])
+        self.observe(195, "c3", **none)
+        st = self.state(195)
+        self.assertEqual((st["last"]["ready"], st["last"]["no_checks_since"], st["no_checks"]["no_checks_since"]),
+                         (True, hour_ago, hour_ago), "reopened at its head: the wait resumes")
+        self.observe(195, "c4", flags=(), review="APPROVED")
+        self.assertNotIn("no_checks", self.state(195), "an open read with checks ends it")
+        self.observe(195, "c5", **none)
+        self.assertNotEqual(self.state(195)["no_checks"]["no_checks_since"], hour_ago, "a wait starts over")
+        self.put(195, lambda st: st.update(no_checks={"sha": "aaaaaaa1", "no_checks_since": hour_ago}))
+        self.observe(195, "c6", sha="ccccccc3", **none)
+        st = self.state(195)
+        self.assertEqual((st["no_checks"]["sha"], st["last"]["ready"]), ("ccccccc3", False), "a new head waits anew")
+        self.assertNotEqual(st["no_checks"]["no_checks_since"], hour_ago)
+
+    def test_a_wait_resumes_whatever_the_last_read_holds(self):
+        # An earlier build's lifecycle-only last read (no sha), or none: the key's wait at the open head is its own.
+        none = {"flags": (), "review": "APPROVED", "checks": {"rollup": "NONE"}}
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        for n, last in ((196, {"url": URL.format(196), "state": "OPEN", "read_at": hour_ago}), (197, None)):
+            wait = {"sha": "aaaaaaa1", "no_checks_since": hour_ago}
+            self.put(n, lambda st: st.update(no_checks=wait, **({"last": last} if last else {})))
+            self.observe(n, "c1", **none)
+            st = self.state(n)
+            self.assertEqual((st["last"]["ready"], st["last"]["no_checks_since"], st["no_checks"]), (True, hour_ago, wait))
 
     def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
         self.observe(190)
@@ -293,6 +320,8 @@ class PRWakeTests(Wakes, unittest.TestCase):
         facts = pr_facts(124)
         for arg in ({"facts": {k: v for k, v in facts.items() if k != "checks"}, "cycle": "c1"},
                     {"facts": dict(facts, checks="none"), "cycle": "c1"},
+                    {"facts": dict(facts, state=None), "cycle": "c1"}, {"facts": dict(facts, state="DRAFT"), "cycle": "c1"},
+                    {"facts": dict(facts, sha=None), "cycle": "c1"},
                     {"s": pr_state(124), "cycle": "c1"}):  # an earlier build's derived state: the next tick resends
             with self.subTest(arg=arg), self.assertRaises(durable_harness.ingress.Error):
                 self.call(124, "observe", arg)

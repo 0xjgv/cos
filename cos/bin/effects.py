@@ -386,7 +386,7 @@ def lead_pr(t, timeout=30):
     and a commit made since change neither), which a lead opens before it records it; (None, "NONE") when it has
     none, its repository has no GitHub origin, or its task names no worktree and branch; state None when it cannot be
     read: a recorded pr's from pr_state, a found one's from the listing that found it, so whose PR it is and its
-    state come from one read."""
+    state come from one read, and a listed state that is none of PR_STATES is unknown."""
     f = t.get("fields") or {}
     if f.get("pr"):
         return f["pr"], pr_state(f["pr"], timeout)
@@ -420,7 +420,9 @@ def lead_pr(t, timeout=30):
             f"{(p.get('headRepository') or {}).get('name')}".lower() == repo
             and (p.get("state") == "OPEN" or held(p.get("headRefOid")))]
     found = next((p for p in ours if p.get("state") == "OPEN"), ours[0] if ours else None)
-    return (found.get("url"), found.get("state")) if found else (None, "NONE")
+    if not found:
+        return None, "NONE"
+    return found.get("url"), (found["state"] if found.get("state") in prstate.PR_STATES else None)
 
 
 def lead_conversation(t):

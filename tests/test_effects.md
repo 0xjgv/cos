@@ -32,7 +32,7 @@ never an older one at another commit,
 one whose head is already on the default branch (unless it is HEAD itself: the lead's own, merged),
 or a fork's;
 unknown for an unreadable worktree or a failed `gh`;
-a found PR's state the one its listing read, with no second read;
+a found PR's state the one its listing read, with no second read, and unknown for a listed state that is none of open, merged and closed (empty, null, `DRAFT`), so `pr_refusal` refuses the resume as unknown;
 none for a repository with no GitHub origin or a task with no worktree or branch;
 `lead_conversation` refuses a malformed or disputed one;
 `refusal` names each reason a lead stays down (another conversation, Reason unread or elsewhere, an ended PR, named before a clean exit with its `ledger set` line when unrecorded, a clean exit unless `clean=False`);

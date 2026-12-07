@@ -19,7 +19,8 @@ AT = 1767225600  # 2026-01-01T00:00:00Z
 
 
 def derive(pr, prior=None, now=AT):
-    """The state PR.observe derives from the GraphQL node pr's facts, with prior as its last read, at now."""
+    """The state PR.observe derives from the GraphQL node pr's facts, with prior as what it keeps (prstate.prior), at
+    now."""
     return prstate.derive(prstate.github_facts(pr), prior or {}, now)
 
 
@@ -233,7 +234,8 @@ class PrState(unittest.TestCase):
         self.assertEqual((blocked["flags"], blocked["checks"]["rollup"], blocked["checks"]["failed"], blocked["ready"]),
                          ([], "BLOCKED", [], False), "no ci-failed, so no WAKE")
         self.assertEqual(blocked["next"], "CI blocked: billing", "in its grace")
-        graced = derive(node(**rollup(scan)), {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}, time.time())
+        graced = derive(node(**rollup(scan)), prstate.prior(None, {"sha": "s1", "no_checks_since": "2026-01-01T00:00:00Z"}),
+                        time.time())
         self.assertTrue(graced["ready"], "ready as a PR with no checks is, once its grace passes")
         self.assertEqual(blocked["checks"]["blocked"], [{"name": "scan", "url": "https://x/job/1", "why": "billing"}])
         self.assertIn("checks: 0 pass, 0 fail, 0 pending · CI blocked: billing (scan)", prstate.show(blocked, None))
@@ -393,6 +395,11 @@ class Guards(unittest.TestCase):
         (self.tmp / "state").write_text("MERGED")
         self.prs({"url": PR, "state": "OPEN", "headRefOid": "0" * 40})
         self.assertEqual(effects.lead_pr(self.task()), (PR, "OPEN"))
+        # A listed state that is none of GitHub's three is unknown, so the lead is not resumed on it.
+        for state in ("", None, "DRAFT"):
+            self.prs({"url": PR, "state": state, "headRefOid": self.pushed})
+            self.assertEqual(effects.lead_pr(self.task()), (PR, None), state)
+            self.assertEqual(effects.pr_refusal(self.task()), ("unknown", "a's PR state cannot be read, so it is not resumed"))
         self.assertNotIn("api graphql", (self.tmp / "gh.log").read_text(), "no second read")
 
     def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):

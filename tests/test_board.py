@@ -61,8 +61,11 @@ def rows(kind, key, **values):
 
 class Admin(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.server.seen.append(json.loads(self.rfile.read(int(self.headers["content-length"])))["query"])
-        data = json.dumps({"rows": self.server.rows}).encode()
+        query = json.loads(self.rfile.read(int(self.headers["content-length"])))["query"]
+        self.server.seen.append(query)
+        # As the admin API does: only the state keys the query names.
+        named = set(re.findall(r"'([^']*)'", query.split(" key IN ", 1)[1])) if " key IN " in query else None
+        data = json.dumps({"rows": [r for r in self.server.rows if named is None or r["key"] in named]}).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
         self.end_headers()
@@ -425,6 +428,24 @@ class Board(unittest.TestCase):
         self.assertEqual(down.stdout.splitlines()[0], "live: PRs from GitHub, read now")
         self.assertNotIn(" merged", down.stdout)
         self.assertRegex(down.stderr, r"\Acos board: restate: unreachable: [^\n]*\n\Z")
+
+    def test_live_derives_each_pr_from_its_objects_last_read_and_no_checks_wait(self):
+        # PR 1 waited an hour with no checks at its head, then read closed at another: open at that head again, it is
+        # ready, as its PR object derives it from the same last read, wait and clock (PR.observe: derive of
+        # prstate.prior(last, no_checks)).
+        self.restate()
+        bare = dict(node(1), commits={"nodes": [{"commit": {"committedDate": iso(3600), "statusCheckRollup": None}}]})
+        closed, wait = dict(last(1, state="CLOSED"), sha="9" * 40), {"sha": "1" * 40, "no_checks_since": iso(3600)}
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] != URL.format(1)] + rows(
+            "PR", URL.format(1), last=closed, no_checks=wait)
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": bare if n == 1 else node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        derived = prstate.derive(prstate.github_facts(bare), prstate.prior(closed, wait), time.time())
+        self.assertEqual((derived["ready"], derived["next"]), (True, "human merges"))
+        self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=NONE review=APPROVED threads=0 "
+                      "worker=working next: human merges", got.stdout.splitlines())
 
     def delta(self, conv, *args, ledger=None):
         """cos board --delta from conversation conv's shell."""

@@ -710,7 +710,8 @@ unresolved threads,
 check rollup,
 the actionable flags and the next action.
 `PR.observe` keeps each read in the PR's `last`.
-`cos/bin/change.py`'s `read` is the same read and the same `derive`, for `cos pr`, `cos board --live` (from each PR's `last`), `cos evidence`, `cos close`, `cos start --recover` and the resume checks' `effects.pr_state`; `python3 cos/bin/change.py read <key>` prints one state as JSON.
+`cos/bin/change.py`'s `read` is the same read and the same `derive`, for `cos pr`, `cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives), `cos evidence`, `cos close`, `cos start --recover` and the resume checks' `effects.pr_state`;
+`python3 cos/bin/change.py read <key>` prints one state as JSON.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 
 There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
@@ -793,7 +794,7 @@ Other tools read it through the admin SQL API:
 | `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
 | `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`) |
-| `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`, and kept while this head reads merged or closed, so a PR reopened at it resumes the wait. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; a read with no last read (`cos pr`) starts the wait at itself |
+| `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it, and a read with no prior (`cos pr`) starts the wait at itself |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
 | `head_repo`, `merged_by`, `merged_at`, `viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
 | `diff` | `additions`, `deletions`, `files` (counts over the whole PR) and `top[]` (`path`, `additions`, `deletions`): the 5 most-changed of its first 100 files |

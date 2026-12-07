@@ -13,7 +13,7 @@ from restate.serde import BytesSerde
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
 from ..bin.keys import change_key, change_ref, is_pr
-from ..bin.prstate import FACTS, derive, wake_due
+from ..bin.prstate import check_facts, derive, prior, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -541,23 +541,20 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     facts = arg.get("facts") if isinstance(arg, dict) else None
     key = ctx.key()
-    if not isinstance(facts, dict) or any(k not in facts for k in FACTS):
-        raise restate.TerminalError(f"PR.observe: {arg!r} is not {{facts, cycle}} with a change's facts")
-    last, now = await ctx.get("last", type_hint=dict) or {}, await ctx.time()
-    # An earlier build kept a head's no-checks wait in its own key, which a merged or closed read left alone: a PR
-    # reopened at that head resumes it. PR.prune clears the key with the rest, so this read can go once each object an
-    # earlier build wrote is pruned, 8 days after the update.
-    waited, prior = await ctx.get("no_checks", type_hint=dict), last
-    if isinstance(waited, dict) and waited.get("no_checks_since") and "no_checks_since" not in last \
-            and waited.get("sha") == last.get("sha"):
-        prior = dict(last, no_checks_since=waited["no_checks_since"])
+    last, wait = await ctx.get("last", type_hint=dict), await ctx.get("no_checks", type_hint=dict)
+    now = await ctx.time()
     try:
-        s = derive(facts, prior, now)
+        s = derive(check_facts(facts), prior(last, wait), now)
     except Exception as exc:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
-        raise restate.TerminalError(f"PR.observe: {key}: no state from {arg!r}: {exc!r}") from None
+        raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "
+                                    f"it derives a state from: {exc!r}") from None
     ctx.set("last", dict(s, read_at=iso(now)))
-    if waited is not None:
+    # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
+    # it, and a merged or closed read leaves it, so a PR reopened at its head resumes it.
+    if s["state"] == "OPEN" and "no_checks_since" in s:
+        ctx.set("no_checks", {"sha": s["sha"], "no_checks_since": s["no_checks_since"]})
+    elif s["state"] == "OPEN":
         ctx.clear("no_checks")
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")

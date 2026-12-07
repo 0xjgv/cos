@@ -20,18 +20,19 @@ COMPARE = re.compile(r"https://github\.com/([a-z0-9_-]+)/([a-z0-9._-]+)/compare/
 
 
 def ref_ok(ref):
-    """Whether ref is a branch name git takes: no `..`, no trailing `.`, and each /-separated part neither empty, nor
-    starting with `.`, nor ending in `.lock`."""
-    return ".." not in ref and not ref.endswith(".") and all(
-        part and not part.startswith(".") and not part.endswith(".lock") for part in ref.split("/"))
+    """Whether ref is a branch name a compare key takes, one git takes too: not HEAD, no `..`, no trailing `.`, and
+    each /-separated part neither empty, nor starting with `.` or `-`, nor ending in `.lock`."""
+    return ref != "HEAD" and ".." not in ref and not ref.endswith(".") and all(
+        part and part[0] not in ".-" and not part.endswith(".lock") for part in ref.split("/"))
 
 
 def change_ref(url, strict=False):
     """(kind, parts) of a change key, owner and repo lowercase: ("pr", (owner, repo, number)) for a PR URL as PR takes
     one, PR 0 and a . or .. path segment (%2e too, since a browser resolves it) refused, or with strict as EXACT takes
     one; ("compare", (owner, repo, base, branch, ledger, task)) for a compare key in its canonical form alone,
-    https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>; else None."""
-    if not isinstance(url, str):
+    https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>; else None, for a URL holding a
+    backslash too, which a browser reads as a / and so as another path."""
+    if not isinstance(url, str) or "\\" in url:
         return None
     if strict:
         m = EXACT.fullmatch(url)

@@ -13,14 +13,14 @@ import json
 import sys
 import time
 
-import prstate
 from keys import change_key, change_ref
 
 
 def read(keys, priors=None, now=None, timeout=60):
-    """{key: state or None} for keys: each one's facts derived with priors' entry for it as its last state ({} for
-    none) at now (epoch seconds, the clock's once the facts are read by default); None for a key unread, or one whose
-    facts derive no state, which stderr names. gh waits timeout seconds for each read."""
+    """{key: state or None} for keys: each one's facts derived with priors' entry for it as its prior (prstate.prior's;
+    {} for none) at now (epoch seconds, the clock's once the facts are read by default); None for a key unread, or one
+    whose facts derive no state, which stderr names. gh waits timeout seconds for each read."""
+    import prstate  # here, not at load: its import reads the poller's settings, which `change.py key` never needs
     found = prstate.states(keys, timeout)
     now = time.time() if now is None else now
     got = {}

@@ -431,6 +431,20 @@ class PrTests(unittest.TestCase):
             got = cos(["pr", target], env=self.env)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (0, self.TEXT + "\n", ""), target)
 
+    def test_a_url_the_parser_refuses_names_no_pr_whatever_it_holds(self):
+        # A browser opens #2838 at /pull/2/../2838; a compare URL with no fragment is no key. Only a target with no
+        # scheme has a PR URL found inside it.
+        for target in ("https://github.com/o/r/pull/2/../2838", "HTTPS://github.com/o/r/pull/2/../2838",
+                       "https://github.com/o/r/compare/main...x/github.com/o/r/pull/2838",
+                       "http://github.com/o/r/pull/2838"):
+            got = cos(["pr", target], env=self.env)
+            self.assertEqual((got.returncode, got.stderr.strip()),
+                             (2, f"cos pr: no task {target} with a PR in {self.tmp}; pass the PR URL"), target)
+            for verb in (["unwatch", target], ["ack", target, "nothing to push"]):
+                got = cos(verb, env=self.env)
+                self.assertEqual((got.returncode, got.stderr), (2, cli.usage(verb[0]) + "\n"), verb)
+        self.assertFalse((self.tmp / "gh.log").exists(), "nothing read")
+
     def test_a_url_finds_the_task_that_recorded_it_as_given_else_the_one_task_with_its_key(self):
         old = {"id": "old", "lead": "old", "state": "done", "fields": {"pr": "https://github.com/O/R/pull/2838"}}
         current = json.loads((self.tmp / "board.json").read_text())["tasks"]

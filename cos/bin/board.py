@@ -43,10 +43,15 @@ def read():
     return ingress.objects("PR", "Branch", "Owner")
 
 
+def pr_object(objects, url):
+    """url's PR object's state as the admin query read it, {} for none."""
+    key = keys.change_key(url)
+    return (objects.get(("PR", key)) or {}) if key else {}
+
+
 def raw_last(objects, url):
     """url's PR object's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
-    key = keys.change_key(url)
-    s = (objects.get(("PR", key)) or {}).get("last") if key else None
+    s = pr_object(objects, url).get("last")
     return s if isinstance(s, dict) else None
 
 
@@ -225,8 +230,9 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         return 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
-        # Derived from Restate's last read of each, as the PR object derives its next: the no-checks wait counts from it.
-        priors = {u: last(objects or {}, u) for _, u in urls}
+        # Derived from what each PR object keeps, its last read and its no-checks wait, as the object derives its next.
+        priors = {u: prstate.prior(raw_last(objects or {}, u), pr_object(objects or {}, u).get("no_checks"))
+                  for _, u in urls}
         read, now = change.read([u for _, u in urls], priors) if urls else {}, prstate.now_iso()
         for t, url in urls:
             s = read.get(url)

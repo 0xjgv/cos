@@ -99,6 +99,12 @@ rm -f "$tmp/log"
 dry=$(recover --dry-run) || fail "recover dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $new1 ]] || fail "recover dry run: changed state"
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the task"
+# A relative TMPDIR names the PR read's stderr file from the caller's directory, never from the lead's worktree.
+mkdir "$tmp/caller"
+(cd "$tmp/caller" && TMPDIR=. "$root/bin/cos-start" --recover r --dry-run >/dev/null) ||
+  fail "recover, relative TMPDIR: exited $?"
+left=$(find "$rwt" "$tmp/caller" -maxdepth 1 -name 'cos-start.*')
+[[ -z $left ]] || fail "recover, relative TMPDIR: left $left"
 touch "$tmp/owner-only"
 grep -qF 'pull/7 (state unknown: change: no read of https://github.com/o/r/pull/7)' <<<"$(recover --dry-run)" ||
   fail "recover, owner not logged in: no unknown state"
