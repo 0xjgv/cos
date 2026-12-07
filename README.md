@@ -115,7 +115,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
-| `cos restart-me ["<note>"]` | Has your own Claude Code session restarted in place, then continues from the note |
+| `cos restart-me ["<note>"] \| --fresh "<handoff>"` | Has your own Claude Code session restarted in place, then continues from the note; `--fresh` starts a chief on a new conversation with the handoff |
 | `cos watchdog [--auto]` | Keeps each PR task's lead on its PR's wakes, and brings the chief a PR wake no session takes |
 | `cos promises [--auto]` | Fires each held promise and blocked `wait_for` whose trigger holds, once, to its chief |
 | `cos check [<task>]` | Runs a lead's check at its worktree's HEAD and logs it |
@@ -1150,6 +1150,18 @@ A request whose session is gone, or whose registry names another conversation (a
 The stale pass leaves a session with a request alone.
 The pane stays shared: a keystroke, or a WAKE, that lands after the pass's last idle check and before its Enter still meets the `/restart`.
 Sending the note over Reason leaves `/restart` the one thing typed, which narrows that window; it does not close it.
+
+**Fresh start.** A chief leaves a long conversation at a milestone with `cos restart-me --fresh "<handoff>"`, the handoff naming the action in flight, its ids and what to do next, so its next conversation starts small.
+It is refused with exit 2, and nothing written, with no handoff, in a session whose `COS_ROLE` is not `chief` (a lead's or worker's context is its task, which a new conversation would lose), and on Codex or agy, as plain `cos restart-me` is.
+It skips the receipt check, so it needs no `--force`, and it accepts one.
+The request is the same file with `"fresh": true` and the handoff as its note (one line, at most 500 characters), so the handoff is on disk before `/exit` is typed.
+A second `--fresh` while one is pending keeps the first and its handoff, and says so; a `--fresh` while a plain request is pending, or a plain one while a `--fresh` one is, replaces it.
+The pass exits the chief as it exits any chief, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='<first prompt>' LEDGER_DIR=<ledger> cos chief <its flags> --fresh` in its pane's shell.
+The first prompt is `cos: fresh start; the conversation before this one is <id>, transcript <path>: search it with grep for an id when you need its detail, never read it whole. Handoff: <handoff>`;
+the transcript is `projects/*/<id>.jsonl` under the chief's Claude config dir, and with none on disk the prompt names the old conversation and the handoff alone.
+It counts once a Claude Code process in that pane runs the conversation `chief.json` then records, and that is not the old one.
+A chief back on the old conversation, on one `chief.json` does not record, or not back within 30 seconds pops you up with the line to run by hand, which carries `--fresh` and the handoff.
+The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and `chief.json`'s `previous` names it.
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.

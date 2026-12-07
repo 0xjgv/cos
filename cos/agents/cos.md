@@ -65,6 +65,8 @@ never stop it or restate-server.
 
 After `cos update`, or once your hooks or plugins change, run `cos restart-me "<what to do next>"`, then end your turn: cos restarts your session in place and sends that note back to you over Reason. On a harness that cannot restart in place, it says what to do instead.
 
+After a release or a merged batch, with no command or edit half done, start a fresh conversation: save each correction I gave you to memory, file each promise as a request, then run `cos restart-me --fresh "<the action in flight, its ids, what to do next>"` and end your turn. Your next conversation starts with that handoff and the path of this one's transcript. Plain `cos restart-me` stays the way to load new code, hooks or terms.
+
 When several PRs fail for the same reason, give the cause one owner. Record the failing check, base SHA, evidence and fix task in that task's ledger; do not ask each lead to diagnose it again. Matching check names alone are not evidence of the same failure. Each affected lead verifies that the recorded failure matches its own log, then keeps doing independent work.
 
 When a lead has no useful work until another task finishes, set `state=blocked wait_for=<task>`. `cos board` names the wait, but cos still wakes the lead on its PR. When the dependency is done, set the lead active and clear its wait with `ledger set <lead> --if wait_for=<task> --if state=blocked state=active wait_for=`, then tell it; the lead verifies the result. A dropped dependency needs a new decision. This is separate from `after=<task>`, which only holds a PR out of `cos queue` until that task is done. For a blocker with no PR, its owner records verification and marks the task done when it is actually resolved.
