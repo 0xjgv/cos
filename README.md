@@ -212,6 +212,7 @@ The asker is a Claude Code session of its own, on Haiku with Remote Control on a
 Each of its model calls carries only what its loop uses: its own prompt in place of Claude Code's (`--system-prompt`), and the tools Bash and AskUserQuestion (`--tools`).
 It loads no MCP server (`--strict-mcp-config`), no user, project or local settings file and so none of their plugins (`--setting-sources ""`), no auto-memory, and not the built-in easel plugin's chart tool.
 Its `--settings` hold cos's hooks, skip the bypass-permissions prompt, keep the phone's push notifications on and the advisor tool off.
+They also set `disableAgentView`, so ← at its prompt and `/background` cannot move it to the background: Claude Code 2.1.337 would fork it into a background copy under a new conversation, which is not the process `asker.json` records, so the hook would refuse its every dialog.
 It runs in the chief's directory, which Claude Code already trusts (in a folder it does not, Claude Code stops at "Is this a project you trust?"), on the account `asker.json` records, else the chief's, with the ledger's `LEDGER_DIR`, `LEDGER_AS=driver` and `COS_ROLE=asker`.
 `<ledger>/asker.json` records its process (pid and start time), conversation, Rex pane, directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs, saying where it runs, and `cos chief` then opens no pane.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
@@ -277,6 +278,10 @@ it denies an untagged question too, whose answer nothing would record, with "the
 the `PostToolUse` hook records only a call its `PreToolUse` let through, so a failed `PreToolUse` hook records nothing.
 A tagged question in any other session where the hook runs, a chief started before this build included, is denied with a note that the asker puts cos's decisions to you, while that session's own untagged questions go through; a chief started by this build cannot call `AskUserQuestion` at all.
 The asker's hook also denies a tagged question unless it runs in the process `<ledger>/asker.json` records (not in a Claude Code session started inside it) and `ps` can read the process table: an answer from anywhere else could not record.
+Such a refusal also files one open inbox item for the chief per refused conversation (`ledger ask --as asker`, keyed `asker-unowned:<conversation>`), since no decision reaches you meanwhile.
+The item names that conversation, why cos refused it (not the recorded process, or `asker.json` or the process table unreadable) and the pid and conversation `asker.json` records, and rings the chief when it is new, saying how to close it;
+the refusal's reason then ends `told the chief (inbox #<n>)`.
+A failure to file, or a ring that reaches no chief, changes no refusal and appends one line to `.sessions/hook.log`.
 It denies one it cannot check too (an error reading the queue, taking `asker.json.lock` or writing its state), naming the error, since that answer could not record either.
 A `/clear` in the asker starts a new conversation in that process: its next question moves `asker.json` to it, so its answers record.
 The state is one file per asker conversation, `<ledger>/asks/<session id>.json`.
