@@ -33,10 +33,10 @@ case $stash in
     exit 1 ;;
 esac
 . "${0%/*}/next-path.sh"
-# A lead's push runs cos's pre-push hook (cos/bin/prepush.py), which holds it until each commit it sends is ready. Its
+# A lead's push (COS_ROLE=lead and LEDGER_AS, as cos start launches a lead) runs cos's pre-push hook (cos/bin/prepush.py), which holds it until each commit it sends is ready. Its
 # -c goes right before `push`, after all of the caller's options, so none of them (a -c include.path= among them) can
 # point hooks elsewhere.
-if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ]; then
+if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
   if [ -n "$own_hooks" ]; then
     echo "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass." >&2
     exit 1

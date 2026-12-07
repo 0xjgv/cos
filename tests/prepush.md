@@ -10,4 +10,5 @@ A refspec push checks its source's commit, not HEAD's, both ways; a matching pus
 A delete (`:<branch>`, `-d`, `--delete`) is refused for a task readiness holds.
 `gh pr create`'s own push, through the gh shim and a fake gh that pushes with the git on its PATH, is held until the head is ready.
 A task with a check field and no brief is held to its record alone, a task with neither field pushes and deletes, an all-digit task id is read as that task, a `LEDGER_AS` that names no task pushes and deletes, and a ledger that cannot be read holds the push.
+A push with `COS_ROLE` other than `lead` (a unit under `scripts/test.py`, whose `LEDGER_AS` and `LEDGER_DIR` are junk) and a lead's push from another repository than its task's worktree (a test's scratch repository) are not held, while the lead's unready head still is.
 With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`.

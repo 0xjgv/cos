@@ -7,7 +7,8 @@ PR (review_queue.readiness), and then the repo's own pre-push hook decides.
 
 Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
 names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A name no task has (a chief's)
-pushes as the repo's own hook allows; a ledger it cannot read holds the push. For a task readiness holds, a delete (a
+pushes as the repo's own hook allows; a ledger it cannot read holds the push. A push from another repository than the
+task's worktree (a test's scratch repository) is not the lead's and is not held. For a task readiness holds, a delete (a
 local sha of zeros) is refused, and so is a commit readiness gives a reason against. Each refusal is one line on stderr, exit 1.
 """
 import json
@@ -35,6 +36,20 @@ def task(name):
         raise ValueError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]) from None
 
 
+def other_repository(wt):
+    """Whether the repository this hook runs in is not worktree wt's (a test's scratch repository, say), read by each
+    one's common git directory; False when wt names none it can read, so a gone worktree is held."""
+    if not isinstance(wt, str) or not wt:
+        return False
+    plain = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
+    here, there = (subprocess.run(["git", *args, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                  env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                   for args, env in (([], os.environ), (["-C", wt], plain)))
+    if here.returncode or there.returncode:
+        return False
+    return os.path.realpath(here.stdout.strip()) != os.path.realpath(there.stdout.strip())
+
+
 def held(t, refs):
     """One line per ref of refs (stdin's lines, split) that t's lead may not push."""
     found = []
@@ -59,7 +74,8 @@ def main():
         print(f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds this "
               "push; there is no bypass", file=sys.stderr)
         return 1
-    found = held(t, [line.split() for line in data.decode().splitlines() if line.strip()]) if t else []
+    lead_repo = t and not other_repository(t["fields"].get("worktree"))
+    found = held(t, [line.split() for line in data.decode().splitlines() if line.strip()]) if lead_repo else []
     if found:
         print("\n".join(found), file=sys.stderr)
         return 1

@@ -2,13 +2,13 @@ A ready PR whose task has a brief now reaches the human's merge question only on
 Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <problem>: <line>`, beside the `cos verify` gate, and one stalled item joins both reasons with `; ` when both fail.
 A task with no brief is held to no brief check, as before.
 A lead's head now meets that readiness before it leaves the machine.
-With `LEDGER_AS` set,
-a lead's git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/hooks/pre-push`, which runs `cos/bin/prepush.py`),
+In a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`),
+its git shim (`cos/shims/git`) runs a `git push` with cos's pre-push hook (`cos/hooks/pre-push`, which runs `cos/bin/prepush.py`),
 which refuses each commit git sends that lacks a passing `cos verify` record of the task's check or,
 on a task with a brief,
 a brief check at that SHA that reads clean,
 through the same check `cos queue` runs (`review_queue.readiness`).
-It refuses a lead's delete of a remote branch and a push while it cannot read the ledger; a `LEDGER_AS` that names no task and a task with neither field push.
+It refuses a lead's delete of a remote branch and a push while it cannot read the ledger; a `LEDGER_AS` that names no task, a task with neither field and a push from another repository than the task's worktree (a test's scratch one) push.
 Once cos's checks pass, the repo's own pre-push hook runs.
 The shim refuses `--no-verify` and a caller's own `core.hooksPath`; there is no bypass.
 The gh shim keeps `cos/shims` on gh's PATH, so `gh pr create`'s own push is held too.

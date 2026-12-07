@@ -45,10 +45,10 @@ own_hook() {  # own_hook <hooks dir>
 }
 own_hook "$wt/.git/hooks"
 
-push() {  # push <git args...>: git in the worktree on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
-  status=0
-  out=$(cd "$wt" && { [[ -z ${as-h-lead} ]] || export LEDGER_AS=${as-h-lead}; } && PATH=$lead_path git "$@" 2>&1) ||
-    status=$?
+push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
+  status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
+  out=$(cd "${in-$wt}" && { [[ -z ${as-h-lead} ]] || export LEDGER_AS=${as-h-lead} COS_ROLE=${role-lead}; } &&
+    PATH=$lead_path git "$@" 2>&1) || status=$?
 }
 remote() { git --git-dir="$tmp/remote.git" rev-parse -q --verify "refs/heads/$1" || true; }
 refused() {  # refused <label> <line>: the last push failed, with line in its output
@@ -153,7 +153,10 @@ for args in "push origin :r1" "push -d origin r1" "push --delete origin r1"; do
 done
 
 # gh pr create's own push, through the gh shim.
-push_gh() { status=0; out=$(cd "$wt" && LEDGER_AS=h-lead GH_TOKEN=x PATH=$lead_path gh pr create --fill 2>&1) || status=$?; }
+push_gh() {
+  status=0
+  out=$(cd "$wt" && LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH=$lead_path gh pr create --fill 2>&1) || status=$?
+}
 four=$(commit four)
 push_gh
 refused "gh pr create's push of an unready head" "$(unready HEAD "$four")"
@@ -162,6 +165,22 @@ verified "$four"
 checked "$four"
 push_gh
 pushed "gh pr create's push of a ready head" feat-pr "$four"
+
+# Only a lead's push of its task's repository is held: one with another COS_ROLE (a unit under scripts/test.py, whose
+# LEDGER_AS and LEDGER_DIR are junk) or from another repository (a test's scratch one, under a lead's environment)
+# pushes an unready commit.
+loose=$(commit loose)
+role=leaked-cos-role push push origin feat
+pushed "a push whose COS_ROLE is not lead" feat "$loose"
+git init -q --bare "$tmp/scratch-remote.git"
+git init -q -b main "$tmp/scratch"
+git -C "$tmp/scratch" commit -q --allow-empty -m scratch
+in=$tmp/scratch push push "$tmp/scratch-remote.git" main
+[[ $status -eq 0 && -n $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify refs/heads/main) ]] ||
+  fail "a lead's push from another repository: exited $status: $out"
+notyet=$(commit notyet)
+push push origin feat
+refused "the lead's unready head after those" "$(unready refs/heads/feat "$notyet")"
 
 L set h-lead brief=
 five=$(commit five)

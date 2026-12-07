@@ -1526,7 +1526,10 @@ Label a pull request `ci` when it changes shell or process handling that may dif
 A pull request with no checks counts as green after the grace, as before.
 
 **Push hold.** A lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
-`cos start` puts `cos/shims` first on a lead's `PATH`, and with `LEDGER_AS` set its `git` runs a `git push` with `-c core.hooksPath=<cos>/hooks` right before `push`, after every option of the caller's, so none of them (a `-c include.path=` among them) points hooks elsewhere.
+`cos start` puts `cos/shims` first on a lead's `PATH`,
+and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with `-c core.hooksPath=<cos>/hooks` right before `push`,
+after every option of the caller's,
+so none of them (a `-c include.path=` among them) points hooks elsewhere.
 Git runs that directory's `pre-push` (`cos/bin/prepush.py`) with each ref the push sends, as git resolved it: a `--dry-run` too, and each branch of a matching push (`git push origin :`, `push.default=matching`).
 It reads `$LEDGER_AS`'s task from `ledger board --all --json`,
 which names an all-digit task too,
@@ -1534,7 +1537,7 @@ and refuses each commit sent whose task has a `check` field and no passing `cos 
 or a brief and no brief check at it that reads clean (Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
 then what to run.
 For such a task it refuses a delete (`git push origin :<branch>`, `-d`) with `ask your chief`, and it refuses any push while it cannot read the ledger.
-A `LEDGER_AS` that names no task (a chief's) and a task with neither field push and delete.
+A `LEDGER_AS` that names no task (a chief's) and a task with neither field push and delete, and so does a push from another repository than the task's worktree (a test's scratch one).
 Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`) with git's argv and stdin, and exits with that hook's status.
 The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes) and a caller's own `core.hooksPath`; there is no bypass.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too; with `--head` it pushes nothing and opens the PR at a tip already on the remote.
