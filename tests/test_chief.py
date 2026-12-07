@@ -126,7 +126,8 @@ sys.stdin.readline()
         pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
                                  text=True).stdout)
         start = self.ps_start(pid)
-        self.addCleanup(lambda: start and self.ps_start(pid) == start and os.kill(pid, 9))
+        self.assertTrue(start)
+        self.addCleanup(lambda: self.ps_start(pid) == start and os.kill(pid, 9))
         return pid, start
 
     def test_a_chief_opens_a_dead_asker_on_its_own_account_whatever_asker_json_records(self):

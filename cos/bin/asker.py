@@ -118,7 +118,8 @@ def recording(ledger, rec):
 def stop(ledger, rec, procs, keep):
     """Ends the asker rec records: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, each signal
     only to a pid ps shows with its recorded start time, then closes its recorded Rex pane, unless it is keep, the
-    chief's. Raises leadpane.Error when one still runs, ps cannot say, or asker.json names another asker by then."""
+    chief's, unless asker.json names another asker by then. Raises leadpane.Error when one still runs, ps cannot say,
+    or that other asker runs or cannot be read."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in procs:
             now = lstart(p["pid"], timeout=10)
@@ -138,8 +139,14 @@ def stop(ledger, rec, procs, keep):
             break
     else:
         raise leadpane.Error(f"the asker on another account still runs (pid {', '.join(str(p['pid']) for p in procs)})")
-    if (recorded(ledger) or {}).get("procs") != rec.get("procs"):
-        raise leadpane.Error("another asker started while cos stopped the one on another account; it is left as it is")
+    now = recorded(ledger)
+    if now is None or now["procs"] != rec["procs"]:
+        # Another `cos asker` wrote the record meanwhile: its pane is its own, and its process, while it runs, holds
+        # the ledger.
+        if now is not None and live(now) == []:
+            return
+        raise leadpane.Error("another asker started while cos stopped the one on another account, or cos cannot read "
+                             "whether it runs; it is left as it is")
     pane = rec.get("pane")
     if pane and pane != keep:
         try:
