@@ -26,9 +26,10 @@ Close request: {"id", "conv", "close": <the ended PR's pr_key>, "notice": "deliv
 blocked) whose pr is that PR and whose lead is conv goes through `cos close`: delivered when it closed or no such
 task is here, failed when `cos close` refused, or did not run because the lead missed its end notice (notice not
 delivered, or gone then but live in Rex or Reason now) or a rex-agents worker cos close would stop is not verified
-as conv on this task; each puts one item to the task's driver naming why (unknown when that item cannot be
-written, so the orchestrator tries again, for that item only). A delivered or failed result is kept for a week by
-PR, conversation and end, and a later request for the same end gets it again without acting.
+as conv on this task; each puts one item to the task's driver naming why, and a close that ran one on no task
+naming the lead, the PR and cos close's line, with no ring (unknown when that item cannot be written, so the
+orchestrator tries again, for that item only). A delivered or failed result is kept for a week by PR, conversation
+and end, and a later request for the same end gets it again without acting.
 
 Either read failing gives unknown. A gone session resumes only when the request says resume: a lead whose
 rex-agents record its ledger task names with `rex-agents resume` as the task's owner, placed by leadpane, its husk
@@ -169,20 +170,26 @@ def lead_task(url, conv):
 CLOSE = Path(__file__).resolve().parent / "cos-close"
 
 
+# A close result kept before its item to the driver is written: a retry writes only the item.
+UNFILED = {"refused": "failed", "closed": "delivered"}
+
+
 def close(r):
     """(result, why) of closing the task conv leads on the ended PR url, as a chief's cos close would. Not when the
     lead missed its end notice, nor when a rex-agents worker cos close would stop by name is not verified as conv on
-    this task: those, like a refusal, go to the task's driver, one item per task and end. A result already given for
-    this end is given again; a refusal whose item could not be written retries only the item."""
+    this task: those, like a refusal, go to the task's driver, one item per task and end. A close that ran tells the
+    driver too, in one item on no task, so it outlives the task. A result already given for this end is given again;
+    a result whose item could not be written retries only the item."""
     url, conv, end = r["close"], r["conv"], r.get("end") or r["id"]
     key = f"close {url} {conv} {end}"
     prior = (replies().get(key) or {}).get("reply") or {}
     if prior.get("result") in ("delivered", "failed"):
         return prior["result"], prior["why"]
-    result, why, item = ("failed", prior["why"], prior["item"]) if prior.get("result") == "refused" \
+    result, why, item = (UNFILED[prior["result"]], prior["why"], prior["item"]) if prior.get("result") in UNFILED \
         else closing(url, conv, r.get("notice"), r.get("pane"))
     if item:
-        keep(replies(), key, {"result": "refused", "why": why, "item": item}, time.time())
+        unfiled = "closed" if result == "delivered" else "refused"
+        keep(replies(), key, {"result": unfiled, "why": why, "item": item}, time.time())
         ledger, task, text, on = item
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         if not effects.ask(on, text, "driver", f"auto-close:{task}:{end}", env=env, timeout=20):
@@ -194,7 +201,7 @@ def close(r):
 
 def closing(url, conv, notice, pane):
     """(result, why, item): item is [ledger, task, text, the task to ask on ("-" for an ended one)] when the task's
-    driver must decide."""
+    driver must decide or be told cos closed it."""
     found = lead_task(url, conv)
     if found is effects.READ_FAILED:
         return "unknown", "a ledger board could not be read, so its lead task is unknown", None
@@ -226,7 +233,9 @@ def closing(url, conv, notice, pane):
         env = dict({k: v for k, v in os.environ.items() if k != "LEDGER_AS"}, LEDGER_DIR=ledger)
         ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
         if ok:
-            return "delivered", " ".join(out.split()), None
+            why = " ".join(out.split())
+            return "delivered", why, [ledger, t["id"], f"{url} ended and cos closed its lead {name} ({t['id']}): {why}",
+                                      "-"]
         why = " ".join(err.split())[-300:] or "cos close failed with no message"
     text = f"{url} ended, and cos close {t['id']} did not run or did not finish: {why}"
     return "failed", why, [ledger, t["id"], text, t["id"]]

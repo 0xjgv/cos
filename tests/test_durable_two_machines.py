@@ -222,6 +222,11 @@ class AutoCloseTests(Wakes, unittest.TestCase):
     def items(self, n):
         return [e for e in self.show(n)["history"] if e["kind"] == "ask"]
 
+    def told_items(self, n):
+        """The open driver items on no task that name PR n."""
+        return [i for i in json.loads(self.ledger("inbox", "--all", "--json"))
+                if i["task"] is None and i["to"] == "driver" and URL.format(n) in i["text"]]
+
     def panes(self, n):
         return [line for line in (self.far.stubs / "panes").read_text().splitlines() if line.startswith(f"lead-{n} ")]
 
@@ -273,11 +278,17 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual((watcher["result"], watcher["why"]), (
             "delivered", f"no open task here has {conv(801, 2)} as the lead of {URL.format(801)}; nothing to close"))
         self.assertEqual(self.items(801), [])
+        [item] = self.told_items(801)
+        told = self.state(801)["told"][conv(801, 1)]
+        self.assertEqual((item["from"], item["key"], item["text"]), (
+            "heartbeat", f"auto-close:t801:{told}",
+            f"{URL.format(801)} ended and cos closed its lead lead-801 (t801): {lead['why']}"))
         self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
         # A second trigger for the same end asks nothing again.
         self.reap_again(801)
         self.assertEqual(self.closes(801, 1), lead)
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
+        self.assertEqual(self.told_items(801), [item])
 
     def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
         wt = self.task(802, state="blocked")
@@ -303,6 +314,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         told = self.state(803)["told"][conv(803, 1)]
         self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", f"auto-close:t803:{told}"))
         self.assertIn(why, item["text"])
+        self.assertEqual(self.told_items(803), [], "a refusal adds no item saying it closed")
         self.reap_again(803)
         self.assertEqual((self.owner(803, 1)["close"], len(self.items(803))), (got, 1),
                          "a second trigger for the same end reruns no refused close")

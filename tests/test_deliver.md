@@ -51,6 +51,12 @@ a failed resolve one stderr line, the host going on;
 a sender other than `machine.json`'s orchestrator person, or none named, refused with one stderr line and no reply;
 a bad request `failed` with nothing done;
 a close request (`close: <PR>`) running `cos close <task>` with `LEDGER_DIR` set to the ledger of the open task whose `pr` is that PR and whose lead is the request's conversation (by `lead_conversation` or its rex-agents record), and no `LEDGER_AS`;
+a close that ran filing one `ledger ask - ... --to driver --as heartbeat --json --key auto-close:<task>:<end>` in that ledger naming the PR,
+the lead,
+the task and `cos close`'s line,
+none again for the same request by its id or a new one for that end,
+`unknown` when that item cannot be written and its retry writing only the item,
+and a refusal filing only its own item on the task;
 a watcher, a todo task, a done or dropped one whose worktree is gone, or another PR closing nothing, `delivered`;
 a done or dropped task whose worktree is still there `failed`, one `ledger ask - ... --to driver` naming how to reopen and close it;
 an unreadable ledger skipped when a later one holds the task;
