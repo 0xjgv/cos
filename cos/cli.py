@@ -684,9 +684,10 @@ HELP = (
             "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
-            "a cos question it denies in a session that is not the process <ledger>/asker.json records files one "
-            "open inbox item for the chief per conversation (`ledger ask --as asker`, keyed "
-            "`asker-unowned:<conversation>`), rung when new, since no decision reaches you meanwhile",
+            "a cos question it denies in a session started as the asker (COS_ROLE=asker) that is not the process "
+            "<ledger>/asker.json records files one open inbox item for the chief per conversation (`ledger ask --as "
+            "asker`, keyed `asker-unowned:<conversation>`), rung when new, since that session's decisions do not "
+            "reach you",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
@@ -702,7 +703,9 @@ HELP = (
             "keeps ← and /background from moving it to the background, where Claude Code 2.1.337 would fork a copy "
             "whose dialogs cos claim-hook refuses",
             "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
-            "a second is refused while that process runs, saying where it runs",
+            "a second is refused while that process runs, saying where it runs; a session started as the asker that "
+            "is not that process has its cos questions refused, and the chief gets one inbox item per such "
+            "conversation (cos help claim-hook)",
             "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "
             "no timeout; the chief never asks and never waits on you (README's The asker)",
             "`--wait`, run by the asker itself, blocks until a decision waits that it has not asked, then prints its "

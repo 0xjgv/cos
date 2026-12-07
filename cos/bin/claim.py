@@ -15,6 +15,7 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote
@@ -140,6 +141,7 @@ ELSEWHERE = ("the ledger's asker (cos asker) puts cos's decisions to the human; 
 FILLED = "a cos decision is the human's to answer: ask it again without answers"
 EDITED = "a cos decision goes to the human exactly as cos asker --wait gave it: ask it again with those questions"
 UNTAGGED = "the asker asks only the questions cos asker --wait prints, exactly as printed"
+RING_S = 30  # the longest a refused asker question waits on ringing the chief
 UNOWNED = "this session is not the ledger's recorded asker (<ledger>/asker.json); nothing recorded"
 # A chief's PreCompact hook prints this, which Claude Code takes as instructions for the compaction summary.
 COMPACT = """This is a cos chief's conversation. Write the summary as pointers; the chief rereads everything else.
@@ -851,18 +853,22 @@ def own(ledger, conv):
 def told(ledger, conv):
     """The open inbox item that tells the ledger's chief conv is refused as not the asker <ledger>/asker.json records,
     so no decision reaches the human: one per conversation (keyed asker-unowned:<conv>), rung when new. Its number, or
-    None when it could not be filed; a failure to file or ring is logged."""
+    None when nothing was filed: with no readable asker.json or process table the refusal proves nothing about the
+    asker. A failure to file, or a ring that reaches no chief, is logged."""
     n = None
     try:
         import asker
         import effects
         import flag  # here, not at the top: each imports this file
-        rec = asker.recorded(ledger) or {}
-        pids = ", ".join(str(p["pid"]) for p in rec.get("procs", [])) or "none"
-        text = (f"cos asker: an asker session ({conv}) is not the process {ledger}/asker.json records (pid {pids}, "
-                f"conversation {rec.get('conv') or 'none'}), so cos refuses its dialogs and no decision reaches the "
-                "human; restart the asker as README's The asker says (`cos asker` refuses while the recorded process "
-                "runs)")
+        import human
+        rec = asker.recorded(ledger)
+        if rec is None or not human.table():
+            return None
+        pids = ", ".join(str(p["pid"]) for p in rec["procs"]) or "none"
+        text = (f"cos asker: an asker session (conversation {conv.split(':', 1)[1]}) is not the process "
+                f"{ledger}/asker.json records (pid {pids}, conversation {rec.get('conv') or 'none'}), so cos refuses "
+                "this session's dialogs and none of its decisions reach the human; if the asker's pane asks nothing, "
+                "restart the asker as README's The asker says (`cos asker` refuses while the recorded process runs)")
         ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "asker", "--json", "--key",
                                    effects.ledger_key(f"asker-unowned:{conv}"), env=dict(os.environ, LEDGER_DIR=ledger),
                                    timeout=30)
@@ -871,9 +877,19 @@ def told(ledger, conv):
         item = json.loads(out)
         n = item["seq"]
         if not item.get("existing"):
-            flag.ring(ledger, n, f"{text} (inbox #{n})")
+            ring = f"{text} (inbox #{n}). Once the asker asks again, close it with `ledger answer {n} \"<what you did>\"`."
+            said = []
+            # The chief lookup's ps calls have no timeout of their own: the deny waits RING_S at most.
+            rang = threading.Thread(target=lambda: said.append(flag.ring(ledger, n, ring)), daemon=True)
+            rang.start()
+            rang.join(RING_S)
+            if not said or "rang its chief" not in said[0]:
+                log(f"{conv} PreToolUse: {said[0] if said else f'ringing the chief for #{n} took over {RING_S}s'}")
     except Exception as exc:
-        log(f"{conv} PreToolUse: telling the chief this session is not its asker: {type(exc).__name__}: {exc}")
+        try:
+            log(f"{conv} PreToolUse: telling the chief this session is not its asker: {type(exc).__name__}: {exc}")
+        except OSError:
+            pass
     return n
 
 
