@@ -96,8 +96,8 @@ def held(t, data):
 
 
 def refuse(lines):
-    """Print lines on stderr, each one physical line: a character that does not print (a newline in a worktree path, a
-    terminal escape) shows escaped, as Python writes it in a string; 1, the push's refusal."""
+    """Print lines on stderr, each one physical line (a character that does not print, such as a newline in a worktree
+    path or a terminal escape, shows escaped as Python writes it in a string), and return 1, which refuses the push."""
     for line in lines:
         print("".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in line), file=sys.stderr)
     return 1
