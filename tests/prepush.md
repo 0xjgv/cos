@@ -1,8 +1,9 @@
 `tests/prepush.sh`: a lead's `git push` (`cos/shims/git`, which gives it `cos/bin/prepush.py` as git's config-defined pre-push hook `cos-push-hold-<the shim's pid>`) on a real repo with a bare remote,
 this tree's `ledger` in a scratch `LEDGER_DIR`,
 a scratch `COS_STATE` and `PATH=<tree>/cos/shims:<stubs>:$PATH` as `cos start` gives a lead.
-It clears git's repository environment (`GIT_CONFIG` too) and reads no global or system config,
-so a caller's `GIT_DIR` or config file reaches none of its git commands,
+It clears git's repository environment (`GIT_CONFIG` too) and its push helper's overrides (`in`, `git`, `as`, `role`),
+and reads no global or system config,
+so a caller's `GIT_DIR` or config file reaches none of its git commands and an `in` it exports points no push at its repository,
 and each repository starts from an empty template,
 each hook written as a new file,
 so a caller's template cannot link a fixture hook to the caller's file.
