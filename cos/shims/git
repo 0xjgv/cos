@@ -41,18 +41,29 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
     echo "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass." >&2
     exit 1
   fi
+  # The push's options: git takes any unambiguous prefix of a long one (--no-verify from --no-veri). An option's
+  # operand (-o <value>, as the last of a short cluster too) and each argument after -- are no options.
+  i=0 skip= stop=
+  for a in "$@"; do
+    i=$((i + 1))
+    if [ "$i" -le "$n" ] || [ -n "$stop" ]; then continue; fi
+    if [ -n "$skip" ]; then skip=; continue; fi
+    case $a in
+      --|--end-of-options) stop=1 ;;
+      --*=*) ;;
+      --no-veri*)
+        echo "git: cos holds a lead's push to its pre-push hook, which $a would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
+        exit 1 ;;
+      --pu*|--rep*|--rece*|--e*) skip=1 ;;  # --push-option, --repo, --receive-pack, --exec
+      --*) ;;
+      -*) [ "$a" != "${a%%o*}o" ] || skip=1 ;;
+    esac
+  done
   i=0
   for a in "$@"; do
     shift
     i=$((i + 1))
     [ "$i" != "$n" ] || set -- "$@" -c "core.hooksPath=${0%/*}/../hooks"
-    # git takes any unambiguous prefix of --no-verify, from --no-veri.
-    if [ "$i" -gt "$n" ]; then
-      case $a in --no-veri*)
-        echo "git: cos holds a lead's push to its pre-push hook, which $a would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
-        exit 1 ;;
-      esac
-    fi
     set -- "$@" "$a"
   done
 fi

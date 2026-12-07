@@ -4,7 +4,8 @@ a scratch `COS_STATE` and `PATH=<tree>/cos/shims:<stubs>:$PATH` as `cos start` g
 A task with a check field and a brief refuses a head with no passing `cos verify` record and no clean brief check, one line naming the local ref, the SHA, both reasons and both checks to run, and nothing reaches the remote or the repo's own pre-push hook;
 so do a `--dry-run` of it, a `HEAD:refs/heads/<branch>` refspec, and a push whose `-c include.path=` file sets `core.hooksPath`.
 A task whose worktree path has a newline, gone, is refused in one line, the newline escaped.
-`--no-verify` and its prefix `--no-veri`, and a caller's `core.hooksPath` (`-c` in either case, `--config-env` in both forms), are refused by the shim.
+`--no-verify` and its prefix `--no-veri`, and a caller's `core.hooksPath` (`-c` in either case, `--config-env` in both forms), are refused by the shim,
+while a push option that starts `--no-veri` (`-o --no-verification-note`) on a ready head pushes.
 A verified head with no brief check is refused for the brief check alone, and names only the brief check to run.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
 A ready branch whose name has a no-break space, a ready commit named with ASCII spaces (`HEAD@{0 seconds ago}:<ref>`) and an annotated tag of a ready commit push;

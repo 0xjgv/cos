@@ -35,6 +35,7 @@ L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt"
 
 wt=$tmp/wt
 git init -q --bare "$tmp/remote.git"
+git --git-dir="$tmp/remote.git" config receive.advertisePushOptions true
 git init -q -b main "$wt"
 git -C "$wt" commit -q --allow-empty -m init
 git -C "$wt" remote add origin "$tmp/remote.git"
@@ -139,6 +140,8 @@ pushed "a ready branch whose name has a no-break space" "$nbsp" "$one"
 git -C "$wt" branch -q -D "$nbsp"
 push push origin "HEAD@{0 seconds ago}:refs/heads/spaced"
 pushed "a ready commit named with spaces" spaced "$one"
+push push -o --no-verification-note origin feat:refs/heads/opt
+pushed "a ready head with the push option --no-verification-note" opt "$one"
 git -C "$wt" tag -a v1 -m v1 "$one"
 push push origin v1
 [[ $status -eq 0 && $(git --git-dir="$tmp/remote.git" rev-parse -q --verify refs/tags/v1) == $(git -C "$wt" rev-parse v1) ]] ||
