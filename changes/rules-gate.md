@@ -8,11 +8,19 @@ which refuses each commit git sends that lacks a passing `cos verify` record of 
 on a task with a brief,
 a brief check at that SHA that reads clean,
 through the same check `cos queue` runs (`review_queue.readiness`).
-It refuses a lead's delete of a remote branch and a push while it cannot read the ledger; a `LEDGER_AS` that names no task, a task with neither field and a push from another repository than the task's worktree (a test's scratch one) push.
-Once cos's checks pass, the repo's own pre-push hook runs.
+It reads a tag as the commit it points at, and a refusal names only the checks that fail, each refused ref on one line.
+It refuses a lead's delete of a remote branch, a tag that points at no commit, and a push while it cannot read the ledger, while the ledger gives no answer in 30 s, or when `LEDGER_AS` names no task;
+a task with neither field and a push from another repository than the task's worktree (a test's scratch one) push.
+A chief's push reads no ledger.
+A dry run publishes nothing, so the shim leaves it to the repo's own hooks.
+Once cos's checks pass, the repo's own pre-push hook runs, as git would run it.
 The shim refuses `--no-verify` and a caller's own `core.hooksPath`; there is no bypass.
 The gh shim keeps `cos/shims` on gh's PATH, so `gh pr create`'s own push is held too.
-`cos queue`'s gate stays, for a push the shim does not see (git by absolute path, a git alias).
+`cos queue`'s gate stays, for a push the hold misses: git by absolute path or a git alias;
+`gh pr create` with `--head`, or on a branch already on the remote, which pushes nothing and opens the PR at a tip that only a held push, or one the hold missed, put there;
+a missing or non-executable installed `cos/hooks/pre-push`, or `hook.pre-push.enabled=false`;
+a pre-push hook defined in config (`hook.<name>.command`), which may run before cos's check, and the repo's `reference-transaction` hook, which does not run for a lead's push;
+a delete, held by readiness at the zero SHA, which a passing `cos verify` record or clean brief check at that SHA would let through, though neither `cos verify` nor the brief check writes one.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.
 A merge answered on a ready PR's question that is no longer the one its item asks now (its text changed at the same head: a brief check rewritten so the rules it shows, the first 3 in order and the count, differ, or its title or notes changed) is refused,

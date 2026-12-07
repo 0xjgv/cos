@@ -1530,18 +1530,26 @@ A pull request with no checks counts as green after the grace, as before.
 and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with `-c core.hooksPath=<cos>/hooks` right before `push`,
 after every option of the caller's,
 so none of them (a `-c include.path=` among them) points hooks elsewhere.
-Git runs that directory's `pre-push` (`cos/bin/prepush.py`) with each ref the push sends, as git resolved it: a `--dry-run` too, and each branch of a matching push (`git push origin :`, `push.default=matching`).
+A dry run (`--dry-run`, or `-n` alone or in a short cluster such as `-nv`, unless a later `--no-dry-run` undoes it) publishes nothing, so the shim leaves it to the repo's own hooks, as git would run them.
+Git runs that directory's `pre-push` (`cos/bin/prepush.py`) with each ref the push sends, as git resolved it: each branch of a matching push (`git push origin :`, `push.default=matching`) too, and a tag as the commit it points at.
 It reads `$LEDGER_AS`'s task from `ledger board --all --json`,
 which names an all-digit task too,
 and refuses each commit sent whose task has a `check` field and no passing `cos verify` record at it,
 or a brief and no brief check at it that reads clean (Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
-then what to run.
-For such a task it refuses a delete (`git push origin :<branch>`, `-d`) with `ask your chief`, and it refuses any push while it cannot read the ledger.
-A `LEDGER_AS` that names no task (a chief's) and a task with neither field push and delete, and so does a push from another repository than the task's worktree (a test's scratch one).
-Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`) with git's argv and stdin, and exits with that hook's status.
-The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes) and a caller's own `core.hooksPath`; there is no bypass.
-`gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too; with `--head` it pushes nothing and opens the PR at a tip already on the remote.
-Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias and `git send-pack` push unchecked; the repo's `reference-transaction` hook does not run for a lead's push; an annotated tag is refused, since the SHA git sends is the tag's, which no record names.
+then which of `cos verify` and the brief check to run.
+Each refused ref is one line, a character that does not print (a newline in a worktree path) escaped.
+For such a task it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), each with `ask your chief`.
+It refuses any push while it cannot read the ledger, while the ledger gives no answer in 30 s, and when `$LEDGER_AS` names no task, since in a lead's session that is a lost or wrong ledger.
+A chief's push (`COS_ROLE=chief`) reads no ledger, a task with neither field pushes and deletes, and so does a push from another repository than the task's worktree (a test's scratch one).
+Once its checks pass it runs the repo's own `pre-push` hook (its `core.hooksPath`, else `.git/hooks`; never cos's own again) with git's argv and stdin, as git runs a hook (a script with no `#!` line with `/bin/sh`), and exits with that hook's status.
+The shim refuses `--no-verify` (from `--no-veri`, the shortest prefix git takes, but not as an option's operand such as `-o <value>`) and a caller's own `core.hooksPath`; there is no bypass.
+`gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on, so that push is held too.
+Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias and `git send-pack` push unchecked, and so does a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts;
+`gh pr create` with `--head`, or on a branch already on the remote, pushes nothing and opens the PR at a tip that only a held push, or one of those, put there;
+a missing or non-executable installed `cos/hooks/pre-push`, or git's pre-push event disabled by config (`hook.pre-push.enabled=false`), lets a push through unchecked;
+the repo's `reference-transaction` hook does not run for a lead's push, and a `pre-push` hook defined in config (`hook.<name>.command`) may run before cos's check;
+the repo's own hook is found without the caller's `-c`, so a hooks directory a `-c include.path=` selects is not seen, and that hook sees cos's `core.hooksPath` in its config;
+a delete is held by readiness at the zero SHA, so a passing `cos verify` record or a clean brief check at that SHA, which neither `cos verify` nor the brief check writes, would let it through.
 `cos queue` still holds a ready PR to the same check, for a push the hold did not see.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
