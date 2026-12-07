@@ -21,6 +21,7 @@ from a caller that execs git so it knows the hook's name (the shim's pid is its 
 `--config-env=hook.<name>.enabled=<var>`,
 a `-c include.path=` file and `GIT_CONFIG_COUNT` each still meet the refusal.
 The repo's own config hooks named `cos-push-hold` and `cos`, each for pre-push and reference-transaction, meet it too, and on the ready push below each runs for both events.
+A caller's exported variable named like each one the shims assign (read from their source) reaches a config hook of the repo's on that push, and the fake gh's `env` (as an extension), with the caller's value.
 A verified head with no brief check is refused for the brief check alone, and names only the brief check to run.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
 A ready head pushes to a remote named `--exempt`, and input the hook cannot read as git's records is refused, naming `git push origin HEAD:refs/heads/<branch>`.

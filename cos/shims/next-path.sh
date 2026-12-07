@@ -1,3 +1,14 @@
+# Sourced by each shim in the subshell where it plans: q quotes a word for the plan, and the rest finds the tool (bin)
+# and the PATH it runs with.
+q() {  # q <word>: the word in single quotes, as the shell that runs the plan reads it back
+  s=$1 o=
+  while :; do
+    case $s in
+      *\'*) o=$o${s%%\'*}\'\\\'\' s=${s#*\'} ;;
+      *) printf "'%s'" "$o$s"; return ;;
+    esac
+  done
+}
 here=${0%/*} p=":$PATH:"
 # The tool runs from the first directory after this one on PATH: one before it, such as a test's fake that execs the
 # shim it found, would exec this shim again, forever.

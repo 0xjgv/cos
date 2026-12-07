@@ -34,8 +34,8 @@ echo "\$*" >>"$tmp/ledger.log"
 exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "${root%/cos}" "\$@"
 SH
 # gh pr create with no --head pushes the branch with the git on its PATH, as this fake does; its stash command, as an
-# extension might, stashes in a scratch repository of its own.
-printf '#!/bin/sh\n[ "$1" != stash ] || exec git -C "%s/ext" stash push -q -m ext
+# extension might, stashes in a scratch repository of its own, and its env command prints the environment it got.
+printf '#!/bin/sh\n[ "$1" != env ] || exec env\n[ "$1" != stash ] || exec git -C "%s/ext" stash push -q -m ext
 exec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' "$tmp" >"$tmp/ghbin/gh"
 chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
@@ -200,6 +200,26 @@ done
 push push origin feat
 refused "the repo's config hooks named cos-push-hold and cos" "$(unready refs/heads/feat "$one")"
 [[ -z $(remote feat) ]] || fail "a refused push reached the remote: $out"
+# A caller's exported variable reaches git, its hooks and gh's extensions as the caller set it, whatever its name: each
+# name the shims assign (read from their source) carries a value of the caller's, and a config hook of the repo's and
+# the fake's env print what they get.
+names=$(sed '/^ *#/d' "$root"/shims/* | grep -oE '(^|[ ;(])[a-z_][a-z0-9_]*=|for [a-z_][a-z0-9_]* ' |
+  sed -E 's/^[ ;(]//; s/^for //; s/[= ]$//' | sort -u)
+[[ $names == *bin* ]] || fail "no variable read from the shims: $names"
+vars=()
+for v in $names; do vars+=("$v=the caller's $v"); done
+printf '#!/bin/sh\nenv >"%s/hook.env"\ncat >/dev/null\n' "$tmp" >"$tmp/env-hook"
+chmod +x "$tmp/env-hook"
+git -C "$wt" config hook.env.command "$(sq "$tmp/env-hook")"
+git -C "$wt" config hook.env.event pre-push
+out=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead PATH="$lead_path" git push origin feat 2>&1) || true
+gh_env=$(cd "$wt" && env "${vars[@]}" LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH="$lead_path" gh env 2>&1) || true
+for kv in "${vars[@]}"; do
+  grep -qxF -- "$kv" "$tmp/hook.env" ||
+    fail "the repo's hook got $(grep "^${kv%%=*}=" "$tmp/hook.env" || echo "no ${kv%%=*}"), not $kv: $out"
+  grep -qxF -- "$kv" <<<"$gh_env" || fail "gh's extension got $(grep "^${kv%%=*}=" <<<"$gh_env" || echo "no ${kv%%=*}"), not $kv"
+done
+git -C "$wt" config --remove-section hook.env
 
 verified "$one"
 push push origin feat

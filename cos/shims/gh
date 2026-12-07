@@ -1,31 +1,7 @@
 #!/bin/sh
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
 # map api paths to owners if a lead needs them.
-lead_path=$PATH
-. "${0%/*}/next-path.sh"
-# gh pr create (gh pr new) pushes with the git on gh's PATH: for it alone this directory stays on that PATH, so that push
-# is the git shim's, held by cos's pre-push hook. gh's -R/--repo and its value may come before the command.
-cmd= next=
-for a in "$@"; do
-  if [ -n "$next" ]; then next=; continue; fi
-  case $a in
-    -R|--repo) next=1 ;;
-    -*) ;;
-    *) cmd="$cmd $a"; [ "$cmd" = " pr" ] || break ;;
-  esac
-done
-case $cmd in " pr create"|" pr new") PATH=$lead_path ;; esac
-[ $# -gt 0 ] && [ "$1" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec "$bin" "$@"
-repo= next=
-for a in "$@"; do
-  [ -z "$next" ] || { repo=$a; break; }
-  case $a in
-    -R|--repo) next=1 ;;
-    --repo=*) repo=${a#--repo=}; break ;;
-    -R*) repo=${a#-R}; break ;;
-  esac
-done
-[ -n "$repo" ] || repo=${GH_REPO:-}
-if [ -n "$repo" ]; then url=https://github.com/$repo
-else url=$(git remote get-url origin 2>/dev/null) || exec "$bin" "$@"; fi
-COS_GH_BIN=$bin exec "${0%/*}/../bin/cos-gh" "$url" "$@"
+# gh-plan.sh works in a subshell and prints the commands this shell runs, so this shell sets no variable but PATH (and
+# COS_GH_BIN for cos-gh): a caller's exported variable reaches gh and its extensions as the caller set it, whatever its
+# name.
+eval "$( (. "${0%/*}/gh-plan.sh") || echo "exit $?")"
