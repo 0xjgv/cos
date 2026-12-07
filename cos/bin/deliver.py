@@ -28,7 +28,8 @@ blocked) whose pr is that PR and whose lead is conv goes through `cos close`: de
 task is here, failed when `cos close` refused, or did not run because the lead missed its end notice (notice not
 delivered, or gone then but live in Rex or Reason now) or a rex-agents worker cos close would stop is not verified
 as conv on this task; each puts one item to the task's driver naming why, and a close that ran one on no task
-naming the lead, the PR and cos close's line, with no ring (unknown when that item cannot be written, so the
+naming the lead, the PR and cos close's line (`closed <task>: ...`; none when cos close found the task already
+ended), with no ring (unknown when that item cannot be written, so the
 orchestrator tries again, for that item only). A delivered or failed result is kept for a week by PR, conversation
 and end, and a later request for the same end gets it again without acting.
 
@@ -241,6 +242,8 @@ def closing(url, conv, notice, pane):
         ok, out, err = effects.run(str(CLOSE), t["id"], env=env, timeout=RESUME_S)
         if ok:
             why = " ".join(out.split())
+            if not why.startswith(f"closed {t['id']}:"):  # `<id> is already <state>`: a chief closed it meanwhile
+                return "delivered", why, None
             return "delivered", why, [ledger, t["id"], f"{url} ended and cos closed its lead {name} ({t['id']}): {why}",
                                       "-"]
         why = " ".join(err.split())[-300:] or "cos close failed with no message"

@@ -421,7 +421,7 @@ class Deliver(unittest.TestCase):
 
     def close(self, close=PR, id="c-1", conv=CONV, **more):
         """A close request for CONV on close, through the listener, with cos close a stub that logs its task and
-        LEDGER_DIR and exits as world's close_rc, its stderr world's close_err."""
+        LEDGER_DIR and exits as world's close_rc, its stdout world's close_out, its stderr world's close_err."""
         import deliver
         stub = self.box / "cos-close"
         stub.write_text(
@@ -432,7 +432,7 @@ class Deliver(unittest.TestCase):
             "    f.write(json.dumps({'cmd': 'cos-close', 'argv': sys.argv[1:], 'conv': None,\n"
             "                        'ledger': os.environ.get('LEDGER_DIR'),\n"
             "                        'as': os.environ.get('LEDGER_AS')}) + '\\n')\n"
-            "print(f'closed {sys.argv[1]}: done')\n"
+            "print(world.get('close_out', f'closed {sys.argv[1]}: done'))\n"
             "print(world.get('close_err', ''), file=sys.stderr)\n"
             "sys.exit(world.get('close_rc', 0))\n")
         stub.chmod(0o755)
@@ -693,6 +693,15 @@ class Deliver(unittest.TestCase):
         self.world({"boards": {"L1": {"tasks": [lead]}}, "close_rc": 1, "close_err": "cos-close: a: dirty"})
         reply, calls, _ = self.close(id="c-5", end="e3")
         self.assertEqual((reply["result"], [c["argv"][:2] for c in calls]), ("failed", [["a"], ["ask", "a"]]))
+
+    def test_a_task_the_chief_ended_before_cos_close_ran_files_no_item(self):
+        lead = {"id": "a", "lead": "lead-a", "state": "review",
+                "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
+        already = "a is already done; no process of its lead runs"
+        self.world({"boards": self.ledgers(L1=[lead]), "close_out": already})
+        reply, calls, _ = self.close()
+        self.assertEqual(reply, {"id": "c-1", "result": "delivered", "why": already})
+        self.assertEqual([c["cmd"] for c in calls], ["cos-close"])
 
     def test_an_unread_ledger_or_a_bad_close_request_closes_nothing(self):
         self.world({"boards": {}})

@@ -58,6 +58,7 @@ the task and `cos close`'s line,
 none again for the same request by its id or a new one for that end,
 `unknown` when that item cannot be written and its retry writing only the item,
 and a refusal filing only its own item on the task;
+an open task on the board that `cos close` then reports already ended (`<task> is already done; ...`) `delivered` with no item;
 a watcher, a todo task, a done or dropped one whose worktree is gone, or another PR closing nothing, `delivered`;
 a done or dropped task whose worktree is still there `failed`, one `ledger ask - ... --to driver` naming how to reopen and close it;
 an unreadable ledger skipped when a later one holds the task;

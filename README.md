@@ -881,6 +881,7 @@ A close that ran files one open item for the task's driver in that task's ledger
 on no task so it outlives the task,
 with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `<pr> ended and cos closed its lead <lead> (<task>): <cos close's line>`,
 which names the PR `MERGED` or `CLOSED`.
+A `cos close` that finds the task already ended, a chief having closed it since the host read the board, prints `<task> is already <state>` and files no item.
 A lead sends nothing when its PR ends and records its lessons before the merge; one mid-turn then works on until the close, which a dirty worktree refuses as below.
 A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
 a task that reads done or dropped with its worktree still there (its lead set the state itself) goes to its driver with the lines that reopen and close it.
