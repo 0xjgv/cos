@@ -42,18 +42,25 @@ def task(name):
         raise ValueError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]) from None
 
 
+def common_dir(args, env):
+    """The common git directory git finds when run with args and env, the bytes it prints less their line end; None
+    when it finds none."""
+    done = subprocess.run(["git", *args, "rev-parse", "--path-format=absolute", "--git-common-dir"], env=env,
+                          capture_output=True, stdin=subprocess.DEVNULL)
+    return done.stdout[:-1] if done.returncode == 0 and done.stdout.endswith(b"\n") else None
+
+
 def other_repository(wt):
-    """Whether the repository this hook runs in is not worktree wt's (a test's scratch repository, say), read by each
-    one's common git directory; False when wt names none it can read, so a gone worktree is held."""
+    """Whether the repository this hook runs in is not worktree wt's (a test's scratch repository, say): each one's
+    common git directory is another file; False when either cannot be read, so a gone worktree is held."""
     if not isinstance(wt, str) or not wt:
         return False
     plain = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
-    here, there = (subprocess.run(["git", *args, "rev-parse", "--path-format=absolute", "--git-common-dir"],
-                                  env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-                   for args, env in (([], os.environ), (["-C", wt], plain)))
-    if here.returncode or there.returncode:
+    here, there = common_dir([], os.environ), common_dir(["-C", wt], plain)
+    try:
+        return here is not None and there is not None and not os.path.samefile(here, there)
+    except OSError:
         return False
-    return os.path.realpath(here.stdout.strip()) != os.path.realpath(there.stdout.strip())
 
 
 def peel(sha):

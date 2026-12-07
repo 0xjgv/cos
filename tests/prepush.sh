@@ -244,6 +244,19 @@ in=$tmp/scratch push push "$tmp/scratch-remote.git" main
 notyet=$(commit notyet)
 push push origin feat
 refused "the lead's unready head after those" "$(unready refs/heads/feat "$notyet")"
+# Repositories compare by file identity: the git dir named in another case, one directory on a case-insensitive disk,
+# is the task's, and a bare repository whose name ends in a space is not the one without that space.
+if [[ -d $tmp/WT ]]; then
+  push --git-dir="$tmp/WT/.git" push origin feat
+  refused "the git dir named in another case" "$(unready refs/heads/feat "$notyet")"
+fi
+git clone -q --bare "$wt" "$tmp/bare"
+git clone -q --bare "$wt" "$tmp/bare "
+L set h-lead "worktree=$tmp/bare"
+in="$tmp/bare " push push "$tmp/scratch-remote.git" "$notyet:refs/heads/spaced"
+[[ $status -eq 0 && $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify refs/heads/spaced) == "$notyet" ]] ||
+  fail "a push from a bare repository whose name ends in a space, the task's without it: exited $status: $out"
+L set h-lead "worktree=$wt"
 
 L set h-lead brief=
 five=$(commit five)
