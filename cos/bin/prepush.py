@@ -91,23 +91,27 @@ def held(t, data):
     return found
 
 
+def refuse(lines):
+    """Print lines on stderr, each one physical line: a character that does not print (a newline in a worktree path, a
+    terminal escape) shows escaped, as Python writes it in a string; 1, the push's refusal."""
+    for line in lines:
+        print("".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in line), file=sys.stderr)
+    return 1
+
+
 def main():
     lead, data = os.environ.get("LEDGER_AS", ""), sys.stdin.buffer.read()
     try:
         t = task(lead)
     except ValueError as e:
-        print(f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds this "
-              "push; there is no bypass", file=sys.stderr)
-        return 1
+        return refuse([f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds "
+                       "this push; there is no bypass"])
     if t is None:
-        print(f"cos: task {lead} is not in the ledger (ledger board --all --json), so cos holds this push; there is no "
-              "bypass", file=sys.stderr)
-        return 1
-    lead_repo = not other_repository(t["fields"].get("worktree"))
-    found = held(t, data) if lead_repo else []
+        return refuse([f"cos: task {lead} is not in the ledger (ledger board --all --json), so cos holds this push; "
+                       "there is no bypass"])
+    found = [] if other_repository(t["fields"].get("worktree")) else held(t, data)
     if found:
-        print("\n".join(found), file=sys.stderr)
-        return 1
+        return refuse(found)
     # shortcut: of the hooks git runs in a push only pre-push is chained, so a repo's reference-transaction hook does
     # not run for a lead's push; chain it too when a repo needs it.
     # The hooks directory the repo uses without the shim's -c (git passes it in GIT_CONFIG_PARAMETERS), relative to the

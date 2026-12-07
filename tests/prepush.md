@@ -3,6 +3,7 @@ this tree's `ledger` in a scratch `LEDGER_DIR`,
 a scratch `COS_STATE` and `PATH=<tree>/cos/shims:<stubs>:$PATH` as `cos start` gives a lead.
 A task with a check field and a brief refuses a head with no passing `cos verify` record and no clean brief check, one line naming the local ref, the SHA, both reasons and both checks to run, and nothing reaches the remote or the repo's own pre-push hook;
 so do a `--dry-run` of it, a `HEAD:refs/heads/<branch>` refspec, and a push whose `-c include.path=` file sets `core.hooksPath`.
+A task whose worktree path has a newline, gone, is refused in one line, the newline escaped.
 `--no-verify` and its prefix `--no-veri`, and a caller's `core.hooksPath` (`-c` in either case, `--config-env` in both forms), are refused by the shim.
 A verified head with no brief check is refused for the brief check alone, and names only the brief check to run.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.

@@ -85,6 +85,11 @@ refused "an unready head" "$(unready refs/heads/feat "$one")"
 [[ -z $(remote feat) && ! -e $tmp/own.log ]] || fail "an unready head reached the remote or the repo's hook: $out"
 push push --dry-run origin feat
 refused "a dry run of it" "$(unready refs/heads/feat "$one")"
+L set h-lead "worktree=$tmp/gone"$'\n'"dir"
+push push origin feat
+refused "a worktree path with a newline, escaped in one line" \
+  "cos: refs/heads/feat at ${one:0:7} is not ready: not verified at ${one:0:7}: no record; rules not checked at ${one:0:7}: worktree $tmp/gone\\ndir is gone. Run cos verify and the brief check (step 3 of your terms) at it, then push again; cos holds a lead's push until its head is ready, and there is no bypass"
+L set h-lead "worktree=$wt"
 push push origin HEAD:refs/heads/feat
 refused "HEAD by refspec" "$(unready HEAD "$one")"
 for opt in --no-verify --no-veri; do
