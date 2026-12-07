@@ -16,7 +16,7 @@ Where the session is, read here: Reason resolves a conversation's address only o
 | cannot be read                      | cannot be read           | unknown   | unknown                       |
 
 A live session that leads an open task on the PR fyi names (as a close request finds it) is sent the packet with
-`reason-network send --fyi`, which starts no turn; any other, or one whose ledgers cannot all be read, a plain send.
+`reason-network send --fyi`, which starts no turn; any other, or one whose task's ledger cannot be read, a plain send.
 A gone session not resumed replies with "gone": true too. A live pane with no Reason session (its reason-network MCP
 disconnected) fails, its packet put as a ledger item to the lead of the open task it leads and the human popped up
 once a week per conversation to reconnect it.
