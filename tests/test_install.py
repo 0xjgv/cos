@@ -116,7 +116,9 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(len(pkg), 1, pkg)
         for name in ("shims/git", "shims/gh", "bin/cos-gh"):
             self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
-        self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
+        # What the shims run: a gh shim without its checker lets every PR through unheld.
+        for name in ("shims/next-path.sh", "bin/prhold.py"):
+            self.assertTrue((pkg[0] / name).is_file(), name)
 
     def test_links_each_packaged_skill_only_where_none_of_the_users_own_is(self):
         link = self.tmp / "claude/skills/teammates"

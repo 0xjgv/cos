@@ -1,6 +1,7 @@
 `tests/test_install.py`: `scripts/package.sh` builds one wheel and `install.sh` installs it into temp uv dirs: `cos version` prints the latest reachable tag's version and the build's commit (`0.9.0 (16002b9)`, `-dirty` after the hash for a build with uncommitted changes),
 `ledger version` the version alone,
 the git and gh shims and `cos-gh` ship executable,
+with `next-path.sh` and the gh shim's checker `prhold.py`,
 each skill the package ships linked into `CLAUDE_CONFIG_DIR/skills`,
 `~/.claude/skills`,
 `COS_LEAD_CONFIG/skills` and each account's,

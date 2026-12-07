@@ -2,11 +2,31 @@
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
 # map api paths to owners if a lead needs them.
 . "${0%/*}/next-path.sh"
-# A lead's gh pr create and gh pr ready wait for a ready head: gh-hold exits 3 to refuse; any other exit runs gh.
-case "$1 $2" in
+# A lead's gh pr create and gh pr ready wait for a ready head. prhold.py says `scope` once the call is in the lead's
+# worktree, then `held` and its lines with exit 3, `ok` or `error <cause>`: held refuses gh; error, or scope with no
+# verdict, runs gh with one line; anything else runs gh.
+case "${1-} ${2-}" in
   "pr create"|"pr new"|"pr ready")
-    python3 "${0%/*}/../bin/review_queue.py" gh-hold "$@" </dev/null
-    [ $? -ne 3 ] || exit 1 ;;
+    if [ -n "${LEDGER_AS-}" ]; then
+      st=0
+      said=$(python3 "${0%/*}/../bin/prhold.py" "$@" </dev/null 2>/dev/null) || st=$?
+      nl='
+'
+      first=${said%%"$nl"*} rest=${said#*"$nl"}
+      [ "$rest" != "$said" ] || rest=
+      verdict=${rest%%"$nl"*} lines=${rest#*"$nl"}
+      [ "$lines" != "$rest" ] || lines=
+      if [ "$first" = scope ]; then
+        case "$verdict $st" in
+          "held 3") printf '%s\n' "$lines" >&2; exit 1 ;;
+          "ok "*) ;;
+          "error "*) printf 'cos: gh pr %s not checked for readiness: %s\n' "$2" "${verdict#error }" >&2 ;;
+          *) why="exited $st without a verdict"
+             [ "$st" -le 128 ] || why="was killed by signal $((st - 128))"
+             printf 'cos: gh pr %s not checked for readiness: the check %s\n' "$2" "$why" >&2 ;;
+        esac
+      fi
+    fi ;;
 esac
 [ $# -gt 0 ] && [ "$1" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec "$bin" "$@"
 repo= next=

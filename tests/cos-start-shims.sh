@@ -74,12 +74,13 @@ chmod +x "$tmp/fake-gh/gh"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 
-# gh pr create in the environment the launch passed: held in the task's worktree at a head with no cos verify record
-# and no brief check, run from another checkout, and run in the worktree once the head has both.
+# gh pr create in the environment the launch passed, its task as ledger show --json gives the one cos start made (its
+# lead a, with a check and a brief): held in the task's worktree at a head with no cos verify record and no brief
+# check, run from another checkout, and run in the worktree once the head has both.
 launch_env=()
 while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
-jq -n --arg wt "$wt" --arg brief "$tmp/brief.md" \
-  '{id: "a", state: "active", fields: {check: "make test", brief: $brief, worktree: $wt}}' >"$tmp/tasks/a.json"
+jq -n --arg repo "$repo" --arg wt "$wt" --arg brief "$tmp/brief a.md" '{id: "a", title: "Lead a", state: "active",
+  lead: "a", fields: {repo: $repo, branch: "feat-a", worktree: $wt, brief: $brief, check: "make test"}}' >"$tmp/tasks/a.json"
 head=$(git -C "$wt" rev-parse HEAD)
 lead_pr() { status=0; out=$(cd "$1" && env "${launch_env[@]}" gh pr create tok 2>&1) || status=$?; }
 lead_pr "$wt"
