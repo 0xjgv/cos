@@ -37,13 +37,10 @@ esac
 # -c goes right before `push`, after all of the caller's options, so none of them (a -c include.path= among them) can
 # point hooks elsewhere.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
-  if [ -n "$own_hooks" ]; then
-    echo "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass." >&2
-    exit 1
-  fi
-  # The push's options: git takes any unambiguous prefix of a long one (--no-verify from --no-veri). An option's
-  # operand (-o <value>, as the last of a short cluster too) and each argument after -- are no options.
-  i=0 skip= stop=
+  # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning: git takes any
+  # unambiguous prefix of a long one (--no-verify from --no-veri). An option's operand (-o <value>, as the last of a
+  # short cluster too) and each argument after -- are no options.
+  i=0 skip= stop= dry= no_verify=
   for a in "$@"; do
     i=$((i + 1))
     if [ "$i" -le "$n" ] || [ -n "$stop" ]; then continue; fi
@@ -51,14 +48,26 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
     case $a in
       --|--end-of-options) stop=1 ;;
       --*=*) ;;
-      --no-veri*)
-        echo "git: cos holds a lead's push to its pre-push hook, which $a would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
-        exit 1 ;;
+      --dr*) dry=1 ;;
+      --no-dr*) dry= ;;
+      --no-veri*) no_verify=$a ;;
       --pu*|--rep*|--rece*|--e*) skip=1 ;;  # --push-option, --repo, --receive-pack, --exec
       --*) ;;
-      -*) [ "$a" != "${a%%o*}o" ] || skip=1 ;;
+      -*)
+        case ${a%%o*} in *n*) dry=1 ;; esac
+        [ "$a" != "${a%%o*}o" ] || skip=1 ;;
     esac
   done
+  # A dry run publishes nothing: git runs it with the repo's own hooks, as it runs anyone's.
+  [ -z "$dry" ] || exec "$bin" "$@"
+  if [ -n "$own_hooks" ]; then
+    echo "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass." >&2
+    exit 1
+  fi
+  if [ -n "$no_verify" ]; then
+    echo "git: cos holds a lead's push to its pre-push hook, which $no_verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
+    exit 1
+  fi
   i=0
   for a in "$@"; do
     shift

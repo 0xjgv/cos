@@ -93,8 +93,15 @@ unready() {  # unready <local ref> <sha> [verify|brief]: the hook's line for it,
 push push -u origin feat
 refused "an unready head" "$(unready refs/heads/feat "$one")"
 [[ -z $(remote feat) && ! -e $tmp/own.log ]] || fail "an unready head reached the remote or the repo's hook: $out"
-push push --dry-run origin feat
-refused "a dry run of it" "$(unready refs/heads/feat "$one")"
+# A dry run publishes nothing: it runs the repo's own hook as git would, not cos's.
+for opt in --dry-run -nv; do
+  push push "$opt" origin feat
+  [[ $status -eq 0 && -z $(remote feat) ]] || fail "a dry run ($opt) of an unready head: exited $status: $out"
+done
+[[ $(grep -c "^refs/heads/feat $one " "$tmp/own.log") == 2 ]] || fail "a dry run did not run the repo's hook: $out"
+rm "$tmp/own.log"
+push push -n --no-dry-run origin feat
+refused "a dry run undone by --no-dry-run" "$(unready refs/heads/feat "$one")"
 L set h-lead "worktree=$tmp/gone"$'\n'"dir"
 push push origin feat
 refused "a worktree path with a newline, escaped in one line" \
