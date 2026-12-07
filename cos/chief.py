@@ -290,8 +290,9 @@ def open_asker(ledger, block, config):
     if how == "moved":
         print(f"cos chief: moved {ledger.name}'s asker from {name(old)} to {name(config)}", file=sys.stderr)
     elif how == "recording":
-        print(f"cos chief: {ledger.name}'s asker on {name(old)} is recording an answer, so it stays there; the next "
-              "`cos chief` moves it", file=sys.stderr)
+        print(f"cos chief: {ledger.name}'s asker on {name(old)} may be recording an answer, so it stays there; once "
+              f"it is done, close its pane and run `cd {shlex.quote(os.getcwd())} && "
+              f"{shlex.join(asker.command(str(ledger), config))}`", file=sys.stderr)
     return got, how
 
 

@@ -106,12 +106,10 @@ sys.stdin.readline()
 
     def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs_on_its_account_or_an_unrecorded_one(self):
         (self.root / "ledger").mkdir()
-        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
-        # The chief's own account, spelled as it is or with a trailing slash; ~/.claude for a default-account chief;
-        # an asker.json from before asker.json recorded one (no config key), or with a config that is no path.
+        # The chief's own account, spelled as it is or with a trailing slash; an asker.json from before asker.json
+        # recorded one (no config key), or with a config that is no path.
         for config, env in (({"config": str(self.root / "config")}, self.env),
                             ({"config": f"{self.root / 'config'}/"}, self.env),
-                            ({"config": str(self.root / "home" / ".claude")}, bare),
                             ({}, self.env), ({"config": {"dir": "x"}}, self.env)):
             with self.subTest(config=config):
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
@@ -151,7 +149,7 @@ sys.stdin.readline()
         pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
                                  text=True).stdout)
         start = self.ps_start(pid)
-        self.addCleanup(lambda: self.ps_start(pid) == start and os.kill(pid, 9))
+        self.addCleanup(lambda: start and self.ps_start(pid) == start and os.kill(pid, 9))
         (self.root / "ledger").mkdir()
         (self.root / "ledger" / "asker.json").write_text(json.dumps(
             {"procs": [{"pid": pid, "start": start}], "conv": "c", "pane": "block:old", "config": work}))
@@ -166,8 +164,9 @@ sys.stdin.readline()
         result = self.cli("chief", "--report", "--fresh", env=dict(self.env, REX_BLOCK="block:chief"))
         self.launched(result)
         self.assertEqual((self.ps_start(pid), self.rex_calls("split")), (start, []))
-        self.assertIn(f"cos chief: ledger's asker on {work} is recording an answer, so it stays there; the next "
-                      "`cos chief` moves it\n", result.stderr)
+        self.assertIn(f"cos chief: ledger's asker on {work} may be recording an answer, so it stays there; once "
+                      f"it is done, close its pane and run `cd {shlex.quote(str(self.root.resolve()))} && env "
+                      f"{shlex.quote(f'CLAUDE_CONFIG_DIR={self.root}/config')} ", result.stderr)
         answering.unlink()
         result = self.cli("chief", "--report", "--fresh", env=dict(self.env, REX_BLOCK="block:chief"))
         self.launched(result)

@@ -224,7 +224,7 @@ directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos 
 saying where it runs,
 and `cos chief` then opens no pane when that asker runs on the chief's account or on one `asker.json` does not record.
 When it runs on another account, `cos chief` stops it (SIGTERM to its recorded processes, SIGKILL to any still running 10 seconds later, each only while `ps` shows it with its recorded start time, then closes its recorded Rex pane), opens a new one on the chief's account and says so in one line;
-while its hook records an answer (a merge's record) it stays where it is, saying so, and an asker that outlives SIGKILL costs the same warning as a pane Rex cannot open;
+while its hook may be recording an answer (a merge's record, or a question state it cannot read) it stays where it is, and `cos chief` prints the line that moves it once that is done, and an asker that outlives SIGKILL costs the same warning as a pane Rex cannot open;
 a question the stopped asker was showing is asked again, since what an asker has asked is kept per conversation.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 When `claude` fails to start, `cos asker` puts back the record it replaced.

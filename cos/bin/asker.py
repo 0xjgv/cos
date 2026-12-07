@@ -77,10 +77,10 @@ def recorded(ledger):
     return rec if ok else None
 
 
-def live(ledger):
-    """The recorded asker's processes that still run, or None when ps cannot be read: a pid counts only with the start
-    time it had when recorded, so a reused pid does not."""
-    now = [(p, lstart(p["pid"], timeout=10)) for p in (recorded(ledger) or {}).get("procs", [])]
+def live(rec):
+    """The processes of rec (recorded's) that still run, or None when ps cannot be read: a pid counts only with the
+    start time it had when recorded, so a reused pid does not."""
+    now = [(p, lstart(p["pid"], timeout=10)) for p in (rec or {}).get("procs", [])]
     if any(n is None for _, n in now):
         return None
     return [p for p, n in now if n and n == p["start"]]
@@ -95,22 +95,23 @@ def command(ledger, config):
 
 
 def account(config):
-    """config as one account: None for the default (unset, or ~/.claude, which the chief records as None), else its
-    real path; a config that is no string, from a damaged record, is no account (False)."""
+    """config as one account: None for the default (unset), else its real path; a config that is no string, from a
+    damaged record, is no account (False)."""
     if config is not None and not isinstance(config, str):
         return False
-    real = os.path.realpath(config) if config else None
-    return None if real == os.path.realpath(Path.home() / ".claude") else real
+    return os.path.realpath(config) if config else None
 
 
 def recording(ledger, rec):
-    """Whether the recorded asker's hook is recording an answer now (claim.asks' answering): a merge's record, which
-    a stop would lose."""
+    """Whether the recorded asker's hook may be recording an answer now (claim.asks' answering): a merge's record,
+    which a stop would lose. A state that exists but cannot be read counts as recording."""
     try:
         state = json.loads(claim.asks_path(ledger, f"claude-code:{rec.get('conv')}").read_text())
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return False
-    return isinstance(state, dict) and bool(state.get("answering"))
+    except (OSError, ValueError):
+        return True
+    return not isinstance(state, dict) or bool(state.get("answering"))
 
 
 def stop(procs, pane, keep):
@@ -119,7 +120,11 @@ def stop(procs, pane, keep):
     the chief's. Raises leadpane.Error when one still runs or ps cannot say."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in procs:
-            if lstart(p["pid"], timeout=10) == p["start"]:
+            now = lstart(p["pid"], timeout=10)
+            if now is None:
+                raise leadpane.Error(f"cannot read whether the asker on another account runs (ps failed), so it "
+                                     f"was {'left running' if sig == signal.SIGTERM else 'sent SIGTERM only'}")
+            if now == p["start"]:
                 try:
                     os.kill(p["pid"], sig)
                 except ProcessLookupError:
@@ -146,7 +151,8 @@ def open_pane(ledger, block, cwd, config):
     (moved); (None, "running") while it runs on config's, or on an account asker.json does not record; (None,
     "recording") while one on another account records an answer. Raises leadpane.Error when Rex cannot do it, or the
     asker it stops still runs."""
-    procs, rec = live(ledger), recorded(ledger) or {}
+    rec = recorded(ledger) or {}
+    procs = live(rec)
     moved = bool(procs) and account(rec.get("config", False)) not in (False, account(config))
     if procs and not moved:
         return None, "running"
@@ -166,11 +172,11 @@ def launch(ledger):
     # Held from the check to the exec, which closes it: a second `cos asker` reads this one's record.
     lock = open(ledger / "asker.json.lock", "w")
     fcntl.flock(lock, fcntl.LOCK_EX)
-    procs = live(ledger)
+    rec = recorded(ledger)
+    procs = live(rec)
     if procs is None:
         return refuse(f"cannot read whether {ledger.name}'s asker runs (ps failed): run it again once `ps` works")
     if procs:
-        rec = recorded(ledger)
         return refuse(f"{ledger.name} already has a live asker: pid {', '.join(str(p['pid']) for p in procs)}, "
                       f"conversation {rec.get('conv') or '(unknown)'}, "
                       + (f"Rex pane {rec['pane']}" if rec.get("pane") else f"outside Rex, in {rec.get('cwd') or '?'}"))

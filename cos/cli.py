@@ -296,7 +296,8 @@ HELP = (
             "ledger stays held until both exit",
             "in Rex it opens `cos asker` on the chief's right, a third of its tab, on the chief's account, unless "
             "the ledger's asker runs there; one running on another account is stopped and opened again on the "
-            "chief's; a pane Rex cannot open costs a warning naming the line that starts it, never the chief",
+            "chief's, unless its hook may be recording an answer, when it stays and cos chief prints the line that "
+            "moves it; a pane Rex cannot open costs a warning naming the line that starts it, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
