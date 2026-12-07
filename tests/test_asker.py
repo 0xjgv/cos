@@ -369,6 +369,27 @@ class Open(unittest.TestCase):
             asker.open_pane(self.ledger, "block:gone", "/repo", None)
         self.assertEqual(self.calls(["split"]), [])
 
+    def test_a_stop_whose_record_another_asker_took_closes_no_pane_and_goes_on_only_once_that_one_exited(self):
+        # The stopped asker's processes are already gone (none to signal); asker.json now names another asker.
+        old = {"procs": [{"pid": 4194306, "start": "x"}], "conv": "old", "pane": "block:old", "config": "/cfg-work"}
+        self.rex({"block:chief": {"label": "chief", "fg": "claude"}, "block:old": {"label": "cos-asker:cos-x", "fg": "claude"}})
+        record = Path(self.ledger) / "asker.json"
+        start = subprocess.run(["ps", "-o", "lstart=", "-p", str(os.getpid())], capture_output=True, text=True,
+                               env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        for newer, raises in (({"pid": 4194307, "start": "y"}, False), ({"pid": os.getpid(), "start": start}, True)):
+            with self.subTest(raises=raises):
+                record.write_text(json.dumps(dict(old, procs=[newer], conv="newer", pane="block:newer")))
+                if raises:
+                    with self.assertRaisesRegex(leadpane.Error, "another asker started"):
+                        asker.stop(self.ledger, old, [], "block:chief")
+                else:
+                    self.assertIsNone(asker.stop(self.ledger, old, [], "block:chief"))
+                self.assertEqual(self.calls(["block", "close"]), [])
+        # Its own record still in place: its pane is closed.
+        record.write_text(json.dumps(old))
+        asker.stop(self.ledger, old, [], "block:chief")
+        self.assertEqual(self.calls(["block", "close"]), [["block", "close", "-s", "block:old", "block:old"]])
+
     def test_restart_stale_never_selects_it(self):
         # restart-stale types only into rex-agents workers, which rex-agents finds by this label prefix.
         self.assertFalse(asker.label(self.ledger).startswith(leadpane.WORKER))

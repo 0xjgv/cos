@@ -227,7 +227,7 @@ When it runs on another account, `cos chief` stops it (SIGTERM to its recorded p
 while its hook may be recording an answer (a merge's record, or a question state it cannot read) it stays where it is,
 and `cos chief` prints the line that moves it once that is done,
 and an asker that outlives SIGKILL,
-or a new one started meanwhile,
+or a new one started meanwhile that still runs or that `ps` cannot read,
 costs the same warning as a pane Rex cannot open;
 a question the stopped asker was showing is asked again, since what an asker has asked is kept per conversation.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.

@@ -14,6 +14,7 @@ Five `events.jsonl` changes, then an ask, all within the minute, cost one Restat
 A stray argument, a `LEDGER_DIR` that is no directory and `--wait` without `CLAUDE_CODE_SESSION_ID` exit 2 with nothing launched or recorded.
 Opening its pane, against a fake Rex (one session, one tab, its panes in a JSON file): `asker.open_pane` splits the chief's pane to the right at 33%, `--cwd` the given directory, labelled `cos-asker:<ledger>`, unfocused, running `asker.command`;
 a second open reuses the live pane and splits nothing;
+`asker.stop` closes the stopped asker's recorded pane only while `asker.json` still names its processes: with another asker recorded meanwhile it closes nothing, returning when that one has exited and raising `leadpane.Error` while it runs;
 an asker held mid-dialog on one account (its conversation's `asks` state shows the question cleared and asked) is stopped by `asker.open_pane` on another (SIGTERM, its pane closed, `moved`),
 a new `cos asker` on that account then starts with a new conversation,
 and `cos asker --wait` there prints the same question again;
