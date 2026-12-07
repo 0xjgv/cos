@@ -14,7 +14,7 @@ import effects
 import leadpane
 import profiles
 from claim import state_root
-from identities import OWNER, other_model
+from identities import OWNER, flags, other_model
 
 USAGE = "usage: cos revive [--all] [--dry-run]"
 TEXT = ('Rex halted your pane and cos revive reopened this conversation. Check your worktree, your PR '
@@ -27,13 +27,14 @@ LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
 
 
 def chief_line(ledger, rec, conv, text, config):
-    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with text as its
-    first prompt (cos chief replays its own flags), on the Claude config directory config ("" for the default account): cos restart-stale
+    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
+    and text as its first prompt, on the Claude config directory config ("" for the default account): cos restart-stale
     types it into the chief's pane. The text goes in
     COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays it."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
     return f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
-        ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", conv])
+        ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")),
+         "--resume", conv])
 
 
 def resume_argv(t, text):

@@ -178,6 +178,24 @@ def current_ledger():
     return None
 
 
+def flags(args):
+    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
+    conversation, which a reopen gives as --resume, and `--` with what follows it, since claude reads no option after
+    it; [] for a record from before cos kept them."""
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        return []
+    out, skip = [], False
+    for a in args[:args.index("--")] if "--" in args else args:
+        if skip and not a.startswith("-"):
+            skip = False
+        elif a in ("--resume", "-r", "--session-id"):
+            skip = True
+        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=", "-r")):
+            skip = False
+            out.append(a)
+    return out
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["current"]:
         print(current(), end="")

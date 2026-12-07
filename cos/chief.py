@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 
 from . import memory
-from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, lstart
+from .bin.identities import HARNESSES, REASON_ENV, SESSION_ENV, flags, lstart
 from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
@@ -192,49 +192,20 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
-def flags(args):
-    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which a reopen gives as --resume, and `--` with what follows it, since claude reads no option after
-    it; [] for a record from before cos kept them."""
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        return []
-    out, skip = [], False
-    for a in args[:args.index("--")] if "--" in args else args:
-        if skip and not a.startswith("-"):
-            skip = False
-        elif a in ("--resume", "-r", "--session-id"):
-            skip = True
-        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
-            skip = False
-            out.append(a)
-    return out
-
-
-def replayed(rec, args):
-    """rec's own flags (flags()) less each option args give again, which would win anyway, so a flag repeated on
-    every reopen is recorded once; then args."""
-    given = {a.split("=", 1)[0] for a in (args[:args.index("--")] if "--" in args else args) if a.startswith("-")}
-    kept, keep = [], True
-    for a in flags(rec.get("args")):
-        if a.startswith("-"):
-            keep = a.split("=", 1)[0] not in given
-        if keep:
-            kept.append(a)
-    return [*kept, *args]
-
-
 def resumed(ledger, args):
     """(args, with `--resume <conv>` first when they name no conversation and the ledger's last chief, a Claude Code
-    one, has exited, cleanly or not, and that chief's own flags before all when args reopen its conversation
-    (replayed); the Claude config directory it resumes on when that is not the caller's, "" for
-    the default, else None). A chief another harness recorded is never resumed: its conversation is not claude's."""
+    one, has exited, cleanly or not; the Claude config directory it resumes on when that is not the caller's, "" for
+    the default, else None). A chief another harness recorded is never resumed: its conversation is not claude's.
+    A bare reopen of that chief's conversation, args naming no flag of their own, gets its own flags (chief.json's
+    args) first; flags the caller gives are the whole set, as revive.chief_line's, which carries the recorded ones."""
     rec = recorded(ledger)
     if not rec or harness(rec) != "claude" or not rec.get("conv"):
         return args, None
     opts = args[:args.index("--")] if "--" in args else args
     named = ("--resume", "-r", "--session-id", "--continue", "-c", "--fork-session")
     if any(a.split("=", 1)[0] in named or a.startswith("-r") for a in opts):
-        return replayed(rec, args) if conversation(args)[0] == rec["conv"] else args, None
+        bare = not flags(args) and not any(a.startswith("--session-id") for a in opts)
+        return [*flags(rec.get("args")), *args] if bare and conversation(args)[0] == rec["conv"] else args, None
     if alive(rec) != []:
         return args, None
     # A Claude Code chief that died before its first turn wrote no transcript: claude cannot resume it.
@@ -250,7 +221,7 @@ def resumed(ledger, args):
     print(f"cos chief: {ledger.name}'s last chief ({rec['conv']}) has exited; resuming it"
           f"{'' if account is None else f' on its Claude account {config}'}. "
           "`cos chief --fresh` starts a new conversation.", file=sys.stderr)
-    return replayed(rec, ["--resume", rec["conv"], *args]), account
+    return [*([] if flags(args) else flags(rec.get("args"))), "--resume", rec["conv"], *args], account
 
 
 def check(ledger, conv):
@@ -390,7 +361,7 @@ def launch(args):
                     "previous": old.get("conv") if old and harness(old) == "claude" and old.get("conv") != conv
                     else None,
                     "pane": me["pane"], "session": me["session"], "cwd": os.getcwd(), "config": config,
-                    # Its own flags, which a reopen of its conversation (resumed) passes again.
+                    # Its own flags, which a reopen (revive.chief_line, a bare resumed) passes again.
                     "args": args})
             if os.environ.get("REX_BLOCK"):
                 try:

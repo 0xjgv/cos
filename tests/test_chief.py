@@ -53,7 +53,7 @@ import os
 import json
 from pathlib import Path
 import sys
-if "--report" in sys.argv:
+if "--report" in sys.argv or os.environ.get("STUB_REPORT"):
     print(json.dumps([sys.argv[1:], os.environ["LEDGER_DIR"], os.environ["LEDGER_AS"],
                       os.environ["COS_ROLE"], os.environ.get("COS_PROFILE"), os.environ.get("COS_TERMS")]))
     Path({str(self.root / "env.json")!r}).write_text(json.dumps(
@@ -607,25 +607,32 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                                                    "old-chief"])
         self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
-    def test_a_reopen_by_hand_replays_the_recorded_flags_and_the_callers_win(self):
-        self.record(live=False, args=["--session-id", "old-chief", "--model", "opus", "--effort", "medium", "--report",
-                                      "--", "--resume", "x"])
-        args = self.launched(self.cli("chief", "--report"))
-        # cos's defaults, then the chief's own flags, less its conversation and what follows `--`, then the caller's.
-        self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
-        self.assertEqual(args[6:13], ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
-        first = self.recorded()["args"]
-        self.assertEqual(first, ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
-        self.record(live=False, args=first)
-        self.launched(self.cli("chief", "--report"))
-        self.assertEqual(self.recorded()["args"], first, "a second reopen records no flag twice")
-        self.record(live=False, args=first)
+    def test_a_bare_reopen_by_hand_replays_the_recorded_flags(self):
+        recorded = ["--session-id", "old-chief", "--model", "opus", "--effort", "medium", "--", "--resume", "x"]
+        env = dict(self.env, STUB_REPORT="1")
+        for reopen in ((), ("--resume", "old-chief"), ("-rold-chief",)):
+            with self.subTest(reopen=reopen):
+                self.record(live=False, args=recorded)
+                args = self.launched(self.cli("chief", *reopen, env=env))
+                # cos's defaults, then the chief's own flags, less its conversation and what follows `--`.
+                self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
+                self.assertEqual(args[6:10], ["--model", "opus", "--effort", "medium"])
+                first = self.recorded()["args"]
+                self.assertEqual(first[:4], ["--model", "opus", "--effort", "medium"])
+                self.record(live=False, args=first)
+                self.launched(self.cli("chief", *reopen, env=env))
+                self.assertEqual(self.recorded()["args"], first, "a second reopen records the same flags")
+
+    def test_flags_given_on_a_reopen_are_the_whole_set(self):
+        self.record(live=False, args=["--model", "opus", "--effort", "medium"])
         args = self.launched(self.cli("chief", "--report", "--model", "sonnet", "--resume", "old-chief"))
-        self.assertEqual(args[6:12], ["--effort", "medium", "--report", "--model", "sonnet", "--resume"])
+        self.assertEqual(args[6:9], ["--report", "--model", "sonnet"])
+        self.assertNotIn("opus", args)
+        self.assertEqual(self.recorded()["args"], ["--report", "--model", "sonnet", "--resume", "old-chief"])
 
     def test_resuming_another_conversation_replays_no_flags(self):
         self.record(live=False, args=["--model", "opus"])
-        args = self.launched(self.cli("chief", "--report", "--resume", "other"))
+        args = self.launched(self.cli("chief", "--resume", "other", env=dict(self.env, STUB_REPORT="1")))
         self.assertNotIn("opus", args)
 
     def test_anything_else_is_refused_while_the_chief_runs(self):

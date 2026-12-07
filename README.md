@@ -162,8 +162,8 @@ a `--session-id` it names at launch,
 and cos's hooks on every event,
 `PreCompact` too,
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
-A reopen of the recorded chief's conversation, plain `cos chief`, `cos chief --resume <its id>` or `cos restart-stale`'s line, passes the flags `chief.json` recorded after cos's and the caller's after those, so a recorded `--model` or `--effort` beats Fable high and one the caller gives beats both;
-a recorded option the caller gives again is dropped, so `chief.json` never records it twice.
+A bare reopen of the recorded chief's conversation (plain `cos chief`, or `cos chief --resume <its id>` with no other flag) passes the flags `chief.json` recorded after cos's, so a recorded `--model` or `--effort` beats Fable high;
+flags the caller gives on a reopen are the whole set, as in `cos restart-stale`'s line, which carries the recorded ones.
 Every launch argument is per session: a chief writes nothing under `~/.claude`.
 `cos chief --harness` is refused, whatever its value; a `chief.json` that an earlier cos's Codex or agy chief wrote (`harness: codex` or `agy`) is never resumed, and its ledger stays that chief's ([Two chiefs for one repo](#two-chiefs-for-one-repo)).
 `cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;
@@ -1085,7 +1085,10 @@ The pass reports it the same way and never tries it again on that version.
 cos passes a lead's and a chief's terms inline, so only a session launched another way gets that answer.
 A chief in a Rex pane, from `<ledger>/chief.json`, is restarted too, once idle 2 minutes with an empty prompt, but by exit and resume: its Remote Control is yours, and `/restart` refuses it.
 It gets `/exit` only while its own process is its pane's foreground: a chief suspended under another program, another Claude Code say, gets no key.
-cos types `/exit`, waits for its process to end and its pane to show its shell, then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief --resume <id>` (`env -u CLAUDE_CONFIG_DIR` on the default account), and Enter.
+cos types `/exit`,
+waits for its process to end and its pane to show its shell,
+then types `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief <its flags> --resume <id>` (`env -u CLAUDE_CONFIG_DIR` on the default account),
+and Enter.
 It counts once a Claude Code process in that pane runs the same conversation, on any version: the installed one can flip while it starts, and the pass's output names one other than it.
 That is a new process, so `cos chief` renders its terms anew, and Remote Control comes back by itself on the same link (`remoteControlAtStartup`; 7.2 seconds, measured on 2.1.335).
 A chief that does not exit, whose pane shows no shell after `/exit`, or that is not back within 30 seconds pops you up with the line to run by hand.
