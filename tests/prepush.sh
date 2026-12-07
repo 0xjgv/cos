@@ -30,9 +30,10 @@ cat >"$tmp/bin/ledger" <<SH
 echo "\$*" >>"$tmp/ledger.log"
 exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "${root%/cos}" "\$@"
 SH
-# gh pr create with no --head pushes the branch with the git on its PATH, as this fake does.
-printf '#!/bin/sh\nexec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' \
-  >"$tmp/ghbin/gh"
+# gh pr create with no --head pushes the branch with the git on its PATH, as this fake does; its stash command, as an
+# extension might, stashes in a scratch repository of its own.
+printf '#!/bin/sh\n[ "$1" != stash ] || exec git -C "%s/ext" stash push -q -m ext
+exec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' "$tmp" >"$tmp/ghbin/gh"
 chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
@@ -294,17 +295,28 @@ no_delete push -d origin r1
 no_delete push --delete origin r1
 
 # gh pr create's own push, through the gh shim.
-push_gh() {
+push_gh() {  # push_gh <gh args...>
   status=0
-  out=$(cd "$wt" && LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH=$lead_path gh pr create --fill 2>&1) || status=$?
+  out=$(cd "$wt" && LEDGER_AS=h-lead COS_ROLE=lead GH_TOKEN=x PATH=$lead_path gh "$@" 2>&1) || status=$?
 }
 four=$(commit four)
-push_gh
-refused "gh pr create's push of an unready head" "$(unready HEAD "$four")"
+for args in "pr create --fill" "-R o/r pr create" "--repo o/r pr new"; do
+  read -ra o <<<"$args"
+  push_gh "${o[@]}"
+  refused "gh $args's push of an unready head" "$(unready HEAD "$four")"
+done
 [[ -z $(remote feat-pr) ]] || fail "gh pr create pushed an unready head"
+# Any other gh command, an extension that stashes among them, runs with cos/shims off its PATH, as before the hold.
+git init -q -b main "$tmp/ext"
+git -C "$tmp/ext" commit -q --allow-empty -m ext
+echo x >"$tmp/ext/f"
+git -C "$tmp/ext" add f
+push_gh stash
+[[ $status -eq 0 && $(git -C "$tmp/ext" stash list) == "stash@{0}: On main: ext" ]] ||
+  fail "gh stash, an extension's: exited $status: $out"
 verified "$four"
 checked "$four"
-push_gh
+push_gh pr create --fill
 pushed "gh pr create's push of a ready head" feat-pr "$four"
 
 # Only a lead's push of its task's repository is held: one with another COS_ROLE (a unit under scripts/test.py, whose

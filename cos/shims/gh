@@ -3,9 +3,18 @@
 # map api paths to owners if a lead needs them.
 lead_path=$PATH
 . "${0%/*}/next-path.sh"
-# gh pr create pushes with the git on gh's PATH: this directory stays on it, so that push is the git shim's, held by
-# cos's pre-push hook.
-PATH=$lead_path
+# gh pr create (gh pr new) pushes with the git on gh's PATH: for it alone this directory stays on that PATH, so that push
+# is the git shim's, held by cos's pre-push hook. gh's -R/--repo and its value may come before the command.
+cmd= next=
+for a in "$@"; do
+  if [ -n "$next" ]; then next=; continue; fi
+  case $a in
+    -R|--repo) next=1 ;;
+    -*) ;;
+    *) cmd="$cmd $a"; [ "$cmd" = " pr" ] || break ;;
+  esac
+done
+case $cmd in " pr create"|" pr new") PATH=$lead_path ;; esac
 [ $# -gt 0 ] && [ "$1" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec "$bin" "$@"
 repo= next=
 for a in "$@"; do
