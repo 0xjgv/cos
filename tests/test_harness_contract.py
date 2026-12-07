@@ -148,7 +148,6 @@ class Contract(unittest.TestCase):
         self.assertEqual({k: env.get(k) for k in IDENTITY}, dict.fromkeys(IDENTITY))
         self.assertEqual({k: env.get(k) for k in ROLE},
                          {"LEDGER_DIR": str(ledger), "LEDGER_AS": "driver", "COS_ROLE": "chief"})
-        self.assertEqual(env.get("COS_CHANNEL_HOOK"), "1")
 
     def test_the_chief_is_recorded_with_the_conversation_it_launched_as(self):
         _, _, ledger = self.launch()

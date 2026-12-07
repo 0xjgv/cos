@@ -365,8 +365,7 @@ def launch(args):
                           "cos asker` starts it", file=sys.stderr)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
-        env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief",
-                   COS_CHANNEL_HOOK="1")
+        env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")
         # `|| true` on every hook cos passes: a cos too old for --harness exits 2, which Claude Code reads as a
         # PreToolUse refusal of every shell command; the guard fails open instead.
         hook = {"type": "command", "command": "cos claim-hook --harness claude-code || true"}

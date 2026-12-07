@@ -291,20 +291,19 @@ class Ledger(unittest.TestCase):
 
     def test_hook_channel_is_bounded_and_absent_when_empty(self):
         self.run_l("new", "x", "X")
-        hook = [*LEDGER, "_hook", "session-start"]
+        hook = [*LEDGER, "_hook", "session-start", "--channel-only"]
         def context():
             r = subprocess.run(hook, input="{}", env=dict(self.env, LEDGER_AS="ana"), capture_output=True, text=True)
-            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
-        before = context()
-        self.assertNotIn("Channel", before)
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"] if r.stdout else ""
+        self.assertEqual(context(), "")
         self.run_l("post", "x" * 300, who="ana")
         self.assertIn("x" * 300, context())
         for i in range(6):
             self.run_l("post", f"{i}" + "x" * 299, who="ana")
-        channel = context().split("\nChannel (recent posts):\n", 1)[1]
-        self.assertLessEqual(len(channel), 1200)
+        text = context()
+        self.assertLessEqual(len(text), 1200)
+        channel = text.split("Channel (recent posts):\n", 1)[1]
         self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
-        self.assertLessEqual(len(context()) - len(before), 1200)
 
     def test_channel_actor_newlines(self):
         self.run_l("post", "ok", who="ana")
@@ -313,21 +312,10 @@ class Ledger(unittest.TestCase):
         (self.repo / ".git/ledger/events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
         self.assertIn(r"ana\n: ok", self.run_l("channel").stdout)
         self.assertEqual(self.json("channel")[0]["actor"], "ana\n")
-        hook = subprocess.run([*LEDGER, "_hook", "session-start"], input="{}", capture_output=True, text=True,
+        hook = subprocess.run([*LEDGER, "_hook", "session-start", "--channel-only"], input="{}", capture_output=True, text=True,
                               env=dict(self.env, LEDGER_AS="ana"))
         context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn(r"ana\n: ok", context)
-
-    def test_hook_channel_budget_includes_separator(self):
-        self.run_l("new", "x", "X")
-        def context():
-            r = subprocess.run([*LEDGER, "_hook", "session-start"], input="{}", capture_output=True, text=True,
-                               env=dict(self.env, LEDGER_AS="ana"))
-            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
-        before = context()
-        for size in (300, 300, 300, 209):
-            self.run_l("post", "x" * size, who="ana")
-        self.assertLessEqual(len(context()) - len(before), 1200)
 
     def test_channel_only_hook_never_folds_tasks(self):
         self.run_l("new", "x", "X")
@@ -348,7 +336,7 @@ class Ledger(unittest.TestCase):
         self.run_l("new", "x", "X", "--lead", "ana")
         self.run_l("post", "a learning")
         before = self.log()
-        env = dict(self.env, LEDGER_AS="ana", COS_CHANNEL_HOOK="1")
+        env = dict(self.env, LEDGER_AS="ana")
         def hook(*args):
             r = subprocess.run([*LEDGER, "_hook", "session-start", *args], input="{}", capture_output=True,
                                text=True, env=env)

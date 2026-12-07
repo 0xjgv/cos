@@ -322,10 +322,8 @@ launch_steps() {
     [[ $kind != claude ]] || launch+=(--env "COS_TERMS=$(terms_digest)")
   fi
   local lead_path=$pkg/shims:$PATH
-  local channel_hook=
-  [[ $kind == codex || $kind == claude && $settings == 1 ]] && channel_hook=1
   launch+=(--env "LEDGER_DIR=$LEDGER_DIR" --env "LEDGER_AS=$lead" --env "PATH=$lead_path" --env COS_ROLE=lead
-    --env COS_PROFILE=lead --env "COS_CHANNEL_HOOK=$channel_hook")
+    --env COS_PROFILE=lead)
   [[ -z ${COS_LEAD_CONFIG-} ]] || launch+=(--env "CLAUDE_CONFIG_DIR=$COS_LEAD_CONFIG")
   [[ $kind != codex || -z ${CODEX_HOME-} ]] || launch+=(--env "CODEX_HOME=$CODEX_HOME")
   # The state root the terms read the repo's memory from, so cos terms --hook reads the same one.

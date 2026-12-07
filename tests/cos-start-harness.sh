@@ -49,7 +49,6 @@ grep -qF -- "--model gpt-6.1-sol --effort medium --task-file $tmp/brief v.md --a
 grep -q -e --permission-mode -e --disallowed-tools -e --settings -e COS_TERMS "$tmp/log" && fail "codex harness: a Claude flag: $(cat "$tmp/log")"
 # Codex's own memories, shared by every Codex session of the user, are not written by a lead.
 grep -qF -- " --config memories.generate_memories=false" "$tmp/log" || fail "codex harness: writes Codex's memories: $(cat "$tmp/log")"
-grep -qF -- " --env COS_CHANNEL_HOOK=1" "$tmp/log" || fail "codex harness: missing channel marker"
 grep -qF -- "sha=$sha harness=codex:gpt-6.1-sol:medium model=gpt-6.1-sol effort=medium why=a codex trial owner=" "$tmp/log" ||
   fail "codex harness: field $(cat "$tmp/log")"
 cmp -s "$tmp/brief v.terms.md" <(lead_terms me/cos-chief-home codex) ||
