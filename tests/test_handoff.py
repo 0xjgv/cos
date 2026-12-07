@@ -124,13 +124,13 @@ class HandoffTests(unittest.TestCase):
         sha = git(self.thread, "rev-parse", "--short=7", "HEAD")
         self.assertEqual(req["fields"]["text"],
                          f"HANDOFF probe from -/- (claude-code:conv-thread) in {self.thread} @ feat/thread {sha}: "
-                         f"start a lead from the brief {brief}\n"
+                         f"start a lead from the brief {shlex.quote(str(brief))}\n"
                          f"evidence: {shlex.quote(str(self.briefs / 'evidence' / 'probe'))}\n"  # the folder has a space
                          f"overlap: none")
         self.assertEqual(req["fields"]["key"], "handoff:probe")
         self.assertEqual(self.requests(self.me), [])
         # The address Reason lists for the chief's conversation now, never the ledger's name.
-        self.assertEqual(self.sends(), [f"me/cos-x-2@m HANDOFF req-1 in cos-x: start a lead from the brief {brief}. "
+        self.assertEqual(self.sends(), [f"me/cos-x-2@m HANDOFF req-1 in cos-x: start a lead from the brief {shlex.quote(str(brief))}. "
                                         f"Read it with `ledger show req-1`."])
 
     def test_a_second_run_finds_the_request_and_rings_no_one(self):
@@ -218,9 +218,14 @@ class HandoffTests(unittest.TestCase):
         scratch.mkdir()
         (self.briefs / "linked").symlink_to(scratch)
         bare = self.brief("bare", evidence=False)
+        nested = self.briefs / "tell" / "probe.md"
+        nested.parent.mkdir()
+        nested.write_text(BRIEF)
         before = self.events()
         for args, why in (
                 ((str(loose),), f"{loose} lies outside {briefs}/"),
+                # Its stem keys the request, so a brief in a subfolder could take another's.
+                ((str(nested), "--evidence", str(brief)), f"{nested} is not directly in {briefs}/"),
                 ((str(brief), "--evidence", str(scratch)), f"{scratch} lies outside {briefs}/"),
                 # A link under briefs/ to a scratchpad is the scratchpad, which is cleared.
                 ((str(brief), "--evidence", str(self.briefs / "linked")), f"{scratch} lies outside {briefs}/"),

@@ -6,7 +6,7 @@ A brief name a ledger key cannot hold, one with a space or past 112 characters, 
 With no live chief the request waits on the board and the output says so, with no send.
 A brief out of the spec's shape is refused with exit 2 and exactly `spec.py`'s problem lines and template, and writes nothing.
 A repo with no ledger exits 3 with one line on stdout, from its own directory or with `--repo`, `--where` included; a folder git cannot read, and a repo two ledgers share, are refused with exit 2; none writes anything.
-A brief or evidence path outside the ledger's `briefs/` (a link under it to a scratchpad included), a brief with no evidence, a missing brief and missing evidence are each refused with exit 2, naming the folder to write to, and write nothing.
+A brief or evidence path outside the ledger's `briefs/` (a link under it to a scratchpad included), a brief in a subfolder of `briefs/`, a brief with no evidence, a missing brief and missing evidence are each refused with exit 2, naming the folder to write to, and write nothing.
 `--where` prints the brief's and the evidence's paths and the template, and creates nothing; a name that is empty, starts with a dot or holds `/`, `--where` beside a brief or `--evidence`, and no argument are refused.
 An open task of the repo whose brief shares a path prints its `overlap:` line, which lands in the request; the open task started from this brief and an ended task are left out.
 A task whose worktree git cannot read makes the lookup fail: the hand-off is still filed, the failure on stderr and in the request as `overlap: lookup failed:`.

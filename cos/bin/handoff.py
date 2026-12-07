@@ -7,15 +7,16 @@ The ledger: the one whose chief.json cwd shares --repo's main checkout (default:
 resolves a directory, whatever LEDGER_DIR says. --where prints `brief: <ledger>/briefs/<name>.md`,
 `evidence: <ledger>/briefs/evidence/<name>/` and spec.py's template, and writes nothing; <name> is a plain file name.
 
-Refused before any write (exit 2): --repo that is no git repo; a repo several ledgers share; a brief or evidence path
-that is missing, holds a newline or, made real, lies outside <ledger>/briefs/; no evidence (default:
+Refused before any write (exit 2): --repo that is no git repo, or whose main checkout git cannot read; a repo several
+ledgers share; a brief or evidence path that is missing, holds a newline or no UTF-8 or, made real, lies outside
+<ledger>/briefs/; a brief not directly in <ledger>/briefs/, since its stem keys the request; no evidence (default:
 <ledger>/briefs/evidence/<brief stem>/ when it exists); a brief out of spec.py's shape, with spec.py's own lines and
 template. A repo with no ledger here exits 3 with one line on stdout, so the thread builds the change itself.
 Then it runs cos overlap's lookup (overlap.overlaps()) on the brief's `files:` line, leaving out the open task whose
 brief is this one, and prints each line as `overlap: <line>`. A hit never refuses: the chief answers it at cos start.
 A lookup that fails, or leaves work out, warns on stderr and goes into the request as `overlap: lookup failed: <why>`.
 
-The request (ledger request --as handoff), each path made real and absolute, the sender named as cos flag names one:
+The request (ledger request --as handoff), each path made real, absolute and shell-quoted, the sender named as cos flag names one:
   HANDOFF <stem> from <who> (<conversation>) in <repo> @ <branch> <sha7>: start a lead from the brief <path>
   evidence: <path> ...
   overlap: <line>, one per hit, else overlap: none
@@ -76,8 +77,11 @@ def overlap_lines(ledger, repo, brief, text):
 
 
 def ended(ledger, req):
-    """req's status when the ledger closed it (done, dropped), else None."""
-    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger)) or {}
+    """req's status when the ledger closed it (done, dropped), None while open, "of unknown status" when the board
+    cannot be read."""
+    board = effects.read_board(dict(os.environ, LEDGER_DIR=ledger))
+    if board is None:
+        return "of unknown status (its board cannot be read)"
     return next((r["status"] for r in board.get("requests", []) if r.get("id") == req
                  and r.get("status") in overlap.ENDED), None)
 
@@ -101,6 +105,8 @@ def main(argv):
     except overlap.GitError:
         return refuse(f"not a git repo: {a.repo}")
     found = flag.repo_ledgers(repo)
+    if found is None:
+        return refuse(f"cannot read the main checkout of {a.repo}")
     if not found:
         print(f"no ledger for {repo} on this machine ({effects.state_root()}), so no chief takes a hand-off for it: "
               f"build the change in this session")
@@ -122,11 +128,18 @@ def main(argv):
     bad += [f"no such evidence: {e}" for e in a.evidence if not os.path.exists(e)]
     bad += [f"{os.path.realpath(path)} lies outside {briefs}/" for path in [a.brief, *evidence]
             if os.path.exists(path) and not os.path.realpath(path).startswith(home)]
+    # The key and the default evidence come from the stem, so two briefs in two subfolders would share them.
+    if os.path.isfile(a.brief) and os.path.dirname(brief) != os.path.realpath(briefs):
+        bad.append(f"{brief} is not directly in {briefs}/")
     if not evidence:
         bad.append(f"no evidence: save the run that shows the gap in {default}/, or name each path under {briefs}/ "
                    f"with --evidence")
     if any("\n" in os.path.realpath(path) for path in [a.brief, *evidence]):
         bad.append("a path may not hold a newline")
+    try:
+        "".join(os.path.realpath(path) for path in [a.brief, *evidence]).encode()
+    except UnicodeEncodeError:
+        bad.append("a path must be UTF-8")
     if bad:
         return refuse(*bad, f"write the brief and its evidence under {briefs}/ (cos handoff --where <name> prints where)")
     try:
@@ -146,7 +159,7 @@ def main(argv):
         print(f"overlap: {line}")
     _, head = flag.sender()
     noted = [f"overlap: {line}" for line in lines] + [f"overlap: lookup failed: {why}" for why in failed]
-    request = "\n".join([f"HANDOFF {stem} {head}: start a lead from the brief {brief}",
+    request = "\n".join([f"HANDOFF {stem} {head}: start a lead from the brief {shlex.quote(brief)}",
                          f"evidence: {' '.join(shlex.quote(os.path.realpath(e)) for e in evidence)}",
                          *(noted or ["overlap: none"])])
     key = request_key(stem)
@@ -164,7 +177,7 @@ def main(argv):
         return 0
     import review_queue  # here, not at the top: only a new request rings, and review_queue imports most of cos/bin
     reached, _ = review_queue.send_chief(ledger, f"HANDOFF {req['task']} in {name}: start a lead from the brief "
-                                                 f"{brief}. Read it with `ledger show {req['task']}`.")
+                                                 f"{shlex.quote(brief)}. Read it with `ledger show {req['task']}`.")
     print(f"filed {req['task']} in {name}; " + ("rang its chief" if reached else
                                                 f"no live chief reached, so it waits on {name}'s board for its "
                                                 f"chief's next start"))
