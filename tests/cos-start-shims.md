@@ -15,3 +15,7 @@ and `cos-gh`'s own gh when the URL's owner has no login,
 and reaches the gh after its own directory through `cos-gh` when a fake gh ahead of it execs the shim.
 A caller's exported variable named like each one the gh shim and `cos-gh` assign (read from their source) reaches the fake gh's `env` through `cos-gh`, as an extension, with the caller's value.
 In the environment the launch passed, a `git push` of a head with no passing `cos verify` record of the task's check is refused by cos's pre-push hook, and pushes once the record is there.
+`tests/cos-start.bash` clears git's repository-local variables (`git rev-parse --local-env-vars`, `GIT_OBJECT_DIRECTORY` among them),
+`GIT_CONFIG` and `GIT_NAMESPACE`,
+reads no global or system config and starts each repository from an empty template,
+so no git command of a test that sources it writes to a repository of the caller's.

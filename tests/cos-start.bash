@@ -245,8 +245,13 @@ def getloadavg(stub=os.path.join(os.environ.get("STUB", ""), "load")):
 os.getloadavg = getloadavg
 PY
 export PATH="$tmp/bin:$PATH" PYTHONPATH="$tmp/py" STUB="$tmp" HOME="$tmp/home" LEDGER_DIR="$tmp/state/cos-chief" XDG_STATE_HOME="$tmp/xdg" REASON_NETWORK="$tmp/home/.reason/bin/reason-network"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset GIT_DIR GIT_WORK_TREE COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
+# A caller's git environment would point the fixture's git commands at the caller's repository, objects or config files,
+# so each reads only the fixture's: no repository-local variable (git's own list of them) or GIT_NAMESPACE, no global or
+# system config, and each repository starts from an empty template.
+unset GIT_CONFIG GIT_NAMESPACE $(git rev-parse --local-env-vars)
+mkdir "$tmp/template"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/template"
+unset COS_LEAD_CONFIG CLAUDE_CONFIG_DIR CODEX_THREAD_ID COS_STATE XDG_STATE_HOME XDG_CONFIG_HOME
 export CLAUDE_CODE_SESSION_ID=chief-conv REX_BLOCK=block:chief
 # The poteto lead needs the pstack plugin in the lead's Claude Code config.
 pstack="$tmp/plug ins/pstack/1.0"
