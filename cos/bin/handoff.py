@@ -51,7 +51,6 @@ USAGE = """usage: cos handoff <brief> [--repo <dir>] [--evidence <path>]...
        cos handoff --where <name> [--repo <dir>]"""
 # The characters a ledger key may hold (cos/ledger/cli.py KEY), and the longest stem kept whole in one.
 KEY_CHARS, STEM_MAX = re.compile(r"[A-Za-z0-9._:/@#+=-]+"), 112
-LEDGER_S = 30  # how long `ledger request` may take, its wait for the ledger's lock included
 
 
 def refuse(*lines):
@@ -60,10 +59,11 @@ def refuse(*lines):
 
 
 def request_key(stem):
-    """handoff:<stem>, or handoff:<hash of stem> for one past STEM_MAX or holding a character a key may not."""
+    """handoff:<stem>, or handoff#<hash of stem> for one past STEM_MAX or holding a character a key may not: another
+    prefix, so no stem's literal key is another's hash."""
     if len(stem) <= STEM_MAX and KEY_CHARS.fullmatch(stem):
         return f"handoff:{stem}"
-    return "handoff:" + hashlib.sha256(stem.encode(errors="surrogateescape")).hexdigest()[:16]
+    return "handoff#" + hashlib.sha256(stem.encode(errors="surrogateescape")).hexdigest()[:16]
 
 
 def overlap_lines(ledger, repo, text):
@@ -107,7 +107,7 @@ def main(argv):
         overlap.git(repo, "rev-parse", "--git-dir")
     except overlap.GitError:
         return refuse(f"not a git repo: {a.repo}")
-    found = flag.repo_ledgers(repo)
+    found = flag.repo_ledgers(repo, registered=True)
     if found is None:
         return refuse(f"cannot read the main checkout of {a.repo}")
     if not found:
@@ -123,8 +123,10 @@ def main(argv):
         taken, folder = f"{briefs}/{a.where}.md", f"{briefs}/evidence/{a.where}"
         if os.path.lexists(taken):
             return refuse(f"{taken} exists: pick another name, or send it with `cos handoff {shlex.quote(taken)}`")
-        if os.path.lexists(folder) and not os.path.realpath(folder).startswith(home):
+        if not os.path.realpath(folder).startswith(home):
             return refuse(f"{os.path.realpath(folder)} lies outside {briefs}/: make {folder}/ a folder, not a link")
+        if os.path.lexists(folder) and not os.path.isdir(folder):
+            return refuse(f"{folder} exists and is no folder: pick another name")
         print(f"brief: {taken}", f"evidence: {folder}/", spec.TEMPLATE, sep="\n")
         return 0
 
@@ -181,9 +183,9 @@ def main(argv):
         # bytes that are no UTF-8 goes in as a \udcXX escape.
         done = subprocess.run(["ledger", "request", "--as", "handoff", "--json", "--key", key, "--", "-"],
                               input=request, capture_output=True, encoding="utf-8", errors="backslashreplace",
-                              env=dict(os.environ, LEDGER_DIR=ledger), timeout=LEDGER_S)
+                              env=dict(os.environ, LEDGER_DIR=ledger, PYTHONIOENCODING="utf-8"))
         refused = done.stderr if done.returncode else None
-    except (OSError, subprocess.TimeoutExpired) as e:
+    except OSError as e:
         refused = str(e)
     if refused is not None:
         print(f"cos handoff: ledger request in {name} failed: {refused.strip()}", file=sys.stderr)

@@ -3,7 +3,7 @@ A hand-off files one request on the repo's ledger keyed `handoff:<brief stem>`, 
 it rings the live chief at the address Reason lists for its conversation, naming the request and `ledger show`.
 A chief `cos chief` registered with no `events.jsonl` yet takes `--where` and the hand-off, which writes the ledger's first event.
 A second run, from the main checkout with another evidence folder, finds the open request and rings no one; once the chief closes it, a rerun says it is done and files nothing.
-A brief name a ledger key cannot hold, one with a space or past 112 characters, is keyed by its hash, and a rerun finds it.
+A brief name a ledger key cannot hold, one with a space or past 112 characters, is keyed `handoff#<hash>`, apart from every literal key, and a rerun finds it.
 With no live chief the request waits on the board and the output says so, with no send.
 A brief out of the spec's shape is refused with exit 2 and exactly `spec.py`'s problem lines and template, and writes nothing.
 A repo with no ledger exits 3 with one line on stdout, from its own directory or with `--repo`, `--where` included; a folder git cannot read, and a repo two ledgers share, are refused with exit 2; none writes anything.

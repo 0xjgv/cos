@@ -168,7 +168,7 @@ class HandoffTests(unittest.TestCase):
                 first, again = self.handoff(str(brief)), self.handoff(str(brief))
                 self.assertEqual(first.returncode, 0, first.stderr)
                 key = self.requests()[-1]["fields"]["key"]
-                self.assertRegex(key, r"^handoff:[0-9a-f]{16}$")
+                self.assertRegex(key, r"^handoff#[0-9a-f]{16}$")
                 self.assertIn(f"already open in cos-x (key {key})", again.stdout)
         self.assertEqual(len({r["fields"]["key"] for r in self.requests()}), 2)
 

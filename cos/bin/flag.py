@@ -39,15 +39,17 @@ def chief_cwd(ledger):
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
 
 
-def repo_ledgers(directory):
-    """Each ledger whose chief.json cwd shares directory's main checkout, events.jsonl or not: `cos chief` registers its
-    chief before the ledger's first write. None when directory is no folder git reads. `cos handoff` reads a repo's
-    ledger with it."""
+def repo_ledgers(directory, registered=False):
+    """Each ledger whose chief.json cwd shares directory's main checkout; with registered, also a folder of the state
+    root holding chief.json but no events.jsonl yet, since `cos chief` registers its chief before the ledger's first
+    write (`cos handoff`, which must not tell a thread to build where a chief works). None when directory is no folder
+    git reads."""
     main = effects.main_checkout(directory) if os.path.isdir(directory) else None
     if not main:
         return None
-    root = effects.state_root()
-    dirs = sorted(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json"))
+    root, dirs = effects.ledgers()
+    if registered:
+        dirs = sorted({*dirs, *(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json"))})
     return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
 
 
