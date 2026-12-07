@@ -74,7 +74,7 @@ rm "$tmp/owner-only" "$tmp/owner-login"
 # of its task's check, and lets it through once one is there.
 launch_env=()
 while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
-jq -n --arg wt "$wt" '{tasks: [{id: "a", fields: {check: "make test", worktree: $wt}}]}' >"$tmp/board"
+jq -n --arg wt "$wt" '{tasks: [{id: "a", fields: {check: "make test", worktree: $wt}}], head: 2}' >"$tmp/board"
 git init -q --bare "$tmp/pushed.git"
 git -C "$wt" -c user.name=t -c user.email=t@t commit -q --allow-empty -m e2e
 head=$(git -C "$wt" rev-parse HEAD)
