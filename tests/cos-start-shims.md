@@ -13,3 +13,8 @@ and as before for a bare `gh`,
 a caller's `GH_TOKEN` or `GITHUB_TOKEN`,
 and `cos-gh`'s own gh when the URL's owner has no login,
 and reaches the gh after its own directory through `cos-gh` when a fake gh ahead of it execs the shim.
+In the environment the launch passed,
+`gh pr create` in the task's worktree (the task as `ledger show` gives it, with a check and a brief) is refused at a head with no `cos verify` record and no brief check,
+naming both,
+runs from another checkout,
+and runs in the worktree once the head has a passing record and a clean brief check.

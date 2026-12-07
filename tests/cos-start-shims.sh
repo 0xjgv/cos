@@ -70,4 +70,26 @@ chmod +x "$tmp/fake-gh/gh"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
 
+# gh pr create in the environment the launch passed: held in the task's worktree at a head with no cos verify record
+# and no brief check, run from another checkout, and run in the worktree once the head has both.
+launch_env=()
+while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
+jq -n --arg wt "$wt" --arg brief "$tmp/brief.md" \
+  '{id: "a", state: "active", fields: {check: "make test", brief: $brief, worktree: $wt}}' >"$tmp/tasks/a.json"
+head=$(git -C "$wt" rev-parse HEAD)
+lead_pr() { status=0; out=$(cd "$1" && env "${launch_env[@]}" gh pr create tok 2>&1) || status=$?; }
+lead_pr "$wt"
+[[ $status -eq 1 && $out == *"not verified at ${head:0:7}: no record"* && $out == *"rules not checked at ${head:0:7}"* &&
+  $out != *tok=* ]] || fail "lead gh pr create at an unready head: exited $status: $out"
+lead_pr "$repo"
+[[ $status -eq 0 && $out == tok= ]] || fail "lead gh pr create in another checkout: exited $status: $out"
+records="$HOME/.local/state/cos/verify"
+mkdir -p "$records" "$wt/.cos/brief-check"
+touch "$records/$head.running"
+jq -n --arg s "$head" '{sha: $s, command: "make test", verdict: "pass", exit: 0, why: [], units: null}' >"$records/$head.json"
+printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$head" >"$wt/.cos/brief-check/$head.md"
+lead_pr "$wt"
+[[ $status -eq 0 && $out == tok= ]] || fail "lead gh pr create at a ready head: exited $status: $out"
+rm "$tmp/tasks/a.json"
+
 echo "cos-start-shims: ok"

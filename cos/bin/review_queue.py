@@ -116,6 +116,7 @@ import json
 import os
 import re
 import secrets
+import subprocess
 import sys
 import time
 from contextlib import contextmanager
@@ -156,6 +157,14 @@ MEDIA = {"still": (4, {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "imag
          "clip": (1, {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".gif": "image/gif"})}
 MEDIA_MAX = 32 << 20  # bytes
 EVIDENCE_MAX = 1 << 20  # bytes
+# The gh hold (gh_hold): a task's states before done and dropped; gh pr create's arguments that name a repo or head
+# (-R/--repo, -H/--head, alone, after = or in a short cluster) or create nothing (--dry-run, help); what a lead runs
+# for each gate readiness fails, by the start of its reason; and review_queue.py gh-hold's exit for a refusal, which
+# the gh shim makes gh's 1.
+OPEN = ("todo", "active", "blocked", "review")
+ELSEWHERE = re.compile(r"--(repo|head|dry-run|help)(=|$)|-[^-]*[RHh]")
+RUNS = (("not verified", "cos verify"), ("rules not checked", "the brief check (step 3 of your terms)"))
+HELD = 3
 
 
 def lead_pane(t, live, reads, env=None):
@@ -422,8 +431,8 @@ def held(fields, sha):
 
 
 def readiness(fields, sha):
-    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR: (why, record, brief_check),
-    why one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
+    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR and gh_hold of a lead's HEAD:
+    (why, record, brief_check), why one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
     (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads with a problem (`rules not checked
     at <sha7>: ...`). record is the pass verify.judge read (None without one), and brief_check the brief check's events
     ([] with no brief)."""
@@ -433,6 +442,56 @@ def readiness(fields, sha):
     why = [f"not verified at {sha[:7]}: {unverified}"] if unverified is not None else []
     why += [f"rules not checked at {sha[:7]}: {problem}"] if problem is not None else []
     return why, record, brief_check
+
+
+def gh_hold(args, lead):
+    """The lines that refuse gh, run with args (those after gh) by $LEDGER_AS lead in the cwd, else []. It holds gh pr
+    create (gh pr new) and a bare gh pr ready at a HEAD readiness gives a reason against, in the worktree of lead's task
+    as cos start made it: ledger show --json names it in an open state, not a request, and its worktree field is an
+    absolute path to the cwd's worktree root (os.path.samefile), so a relative path, a bare repository or another
+    checkout is out of scope. gh pr create passes when it names a repo or head (ELSEWHERE, or GH_REPO set) or creates
+    nothing. Raises, naming the cause, when the ledger fails (but for a name it does not know) or git cannot read
+    HEAD."""
+    create = args[:2] in (["pr", "create"], ["pr", "new"]) and not any(map(ELSEWHERE.match, args[2:]))
+    if not (create or args == ["pr", "ready"]) or not lead or os.environ.get("GH_REPO"):
+        return []
+    ok, out, err = run("ledger", "show", "--json", lead)
+    if not ok:
+        try:
+            unknown = json.loads(err).get("error") in ("unknown_task", "unknown_item")
+        except (ValueError, AttributeError):
+            unknown = False
+        if unknown:
+            return []
+        raise RuntimeError(f"ledger show {lead} failed: {(err.strip().splitlines() or ['no output'])[-1]}")
+    t = json.loads(out)
+    fields = t.get("fields") if isinstance(t, dict) else None
+    if not (isinstance(fields, dict) and t.get("id") == lead and t.get("state") in OPEN
+            and fields.get("kind") != "request"):
+        return []
+    worktree = fields.get("worktree")
+    if not isinstance(worktree, str) or not os.path.isabs(worktree):
+        return []
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, stdin=subprocess.DEVNULL,
+                         env=verify.env())
+    try:  # git prints the root, bytes as the file system has them, and a line end
+        here = top.returncode == 0 and os.path.samefile(top.stdout[:-1], worktree)
+    except (OSError, ValueError):
+        here = False
+    if not here:
+        return []
+    done = subprocess.run(["git", "rev-parse", "--verify", "-q", "HEAD"], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL, env=verify.env())
+    if done.returncode:
+        raise RuntimeError("git cannot read HEAD")
+    sha = done.stdout.strip()
+    why = readiness(fields, sha)[0]
+    if not why:
+        return []
+    command = f"gh {' '.join(args[:2])}"
+    runs = " and ".join(r for gate, r in RUNS if any(w.startswith(gate) for w in why))
+    return [f"{command}: HEAD {sha[:7]} is not ready, and cos holds a lead's PR until it is:",
+            *(f"  {w}" for w in why), f"Run {runs} at HEAD, then {command} again."]
 
 
 def read_regular(p, limit, follow=False):
@@ -1517,6 +1576,16 @@ def serve(port):
 
 
 def main(argv):
+    if argv[:1] == ["gh-hold"]:  # the gh shim's, never cos's: each line on stderr, escaped, then HELD or 0
+        try:
+            lines = gh_hold(argv[1:], os.environ.get("LEDGER_AS") or "")
+            code = HELD if lines else 0
+        except Exception as exc:  # a hold that cannot judge lets gh run
+            why = str(exc) or type(exc).__name__
+            lines, code = [f"cos: gh {' '.join(argv[1:3])} not checked for readiness: {why}"], 0
+        for line in lines:
+            print("".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in line), file=sys.stderr)
+        return code
     if argv[:1] == ["decide"]:
         p = argparse.ArgumentParser(prog="cos decide", description=__doc__,
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
