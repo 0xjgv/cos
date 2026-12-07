@@ -23,7 +23,7 @@ printf '#!/bin/sh\nexec git push -q --set-upstream origin "HEAD:refs/heads/$(git
   >"$tmp/ghbin/gh"
 chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
-L() { LEDGER_AS=driver ledger "$@" >/dev/null; }
+L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
 L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt"
 
@@ -87,12 +87,14 @@ for opt in --no-verify --no-veri; do
   push push "$opt" origin feat
   refused "$opt" "git: cos holds a lead's push to its pre-push hook, which $opt would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
 done
-for args in "-c core.hooksPath=$tmp/x" "-c CORE.HOOKSPATH=$tmp/x" "--config-env=core.hooksPath=HOME" \
-            "--config-env core.hookspath=HOME"; do
-  read -ra opts <<<"$args"
-  push "${opts[@]}" push origin feat
-  refused "a caller's $args" "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass."
-done
+caller_hooks() {  # caller_hooks <git options...>: the shim refuses a push whose options set core.hooksPath
+  push "$@" push origin feat
+  refused "a caller's $*" "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass."
+}
+caller_hooks -c "core.hooksPath=$tmp/x"
+caller_hooks -c "CORE.HOOKSPATH=$tmp/x"
+caller_hooks --config-env=core.hooksPath=HOME
+caller_hooks --config-env core.hookspath=HOME
 printf '[core]\n\thooksPath = %s/x\n' "$tmp" >"$tmp/inc.cfg"
 push -c include.path="$tmp/inc.cfg" push origin feat
 refused "a hooks dir set through -c include.path" "$(unready refs/heads/feat "$one")"
@@ -133,24 +135,27 @@ git -C "$wt" checkout -q main
 m1=$(commit m1)
 git -C "$wt" checkout -q feat
 init=$(remote main)
-for args in "push origin :" "-c push.default=matching push origin"; do
-  read -ra opts <<<"$args"
-  push "${opts[@]}"
-  refused "git $args, main unready" "$(unready refs/heads/main "$m1")"
-  [[ $(remote main) == "$init" && $(remote feat) == "$one" ]] || fail "git $args: the remote moved: $out"
-done
+matching() {  # matching <git args...>: a matching push, with main unready, sends nothing
+  push "$@"
+  refused "git $*, main unready" "$(unready refs/heads/main "$m1")"
+  [[ $(remote main) == "$init" && $(remote feat) == "$one" ]] || fail "git $*: the remote moved: $out"
+}
+matching push origin :
+matching -c push.default=matching push origin
 verified "$m1"
 checked "$m1"
 push push origin :
 pushed "a matching push of ready heads" main "$m1"
 [[ $(remote feat) == "$two" ]] || fail "the matching push left feat at $(remote feat)"
 
-for args in "push origin :r1" "push -d origin r1" "push --delete origin r1"; do
-  read -ra opts <<<"$args"
-  push "${opts[@]}"
-  refused "git $args" "cos: a lead does not delete a remote branch (refs/heads/r1); ask your chief"
-  [[ $(remote r1) == "$one" ]] || fail "git $args deleted r1"
-done
+no_delete() {  # no_delete <git args...>: a delete of r1 is refused
+  push "$@"
+  refused "git $*" "cos: a lead does not delete a remote branch (refs/heads/r1); ask your chief"
+  [[ $(remote r1) == "$one" ]] || fail "git $* deleted r1"
+}
+no_delete push origin :r1
+no_delete push -d origin r1
+no_delete push --delete origin r1
 
 # gh pr create's own push, through the gh shim.
 push_gh() {
