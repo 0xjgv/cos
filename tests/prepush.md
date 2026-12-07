@@ -24,7 +24,7 @@ The repo's own config hooks named `cos-push-hold` and `cos`, each for pre-push a
 A caller's exported variable named like each one the shims assign (read from their source) reaches a config hook of the repo's on that push, and the fake gh's `env` (as an extension), with the caller's value.
 A verified head with no brief check is refused for the brief check alone, and names only the brief check to run.
 A ready head pushes once the repo's own pre-push hook passes too, and that hook gets git's argv and stdin; when it fails, the push fails.
-A ready head pushes to a remote named `--exempt`.
+An unready commit pushed to a remote named `--exempt` is refused, so that name reaches cos's hook as git's argument, not as its mode.
 A ready branch whose name has a no-break space, a ready commit named with ASCII spaces (`HEAD@{0 seconds ago}:<ref>`) or with a newline in its name, and an annotated tag of a ready commit push.
 A tag of an unready commit that a replace ref shows as a tag of a ready one is refused at the unready commit, and a tag of a tree is refused as pointing at no commit, with passing receipts at its SHA too.
 A refspec push checks its source's commit, not HEAD's, both ways; a matching push (`git push origin :`, `push.default=matching`) checks every branch it sends, and one unready branch holds them all.

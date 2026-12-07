@@ -251,10 +251,13 @@ for h in cos-push-hold cos; do
     fail "the repo's config hook $h did not run for pre-push and reference-transaction: $(cat "$tmp/named.log")"
   git -C "$wt" config --remove-section "hook.$h"
 done
-# A remote named --exempt, which git takes, reaches cos's hook as git's argument, not as a mode of its own.
+# A remote named --exempt, which git takes, reaches cos's hook as git's argument, not as a mode of its own: an unready
+# commit pushed there is refused.
 git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
-push push -- --exempt feat:refs/heads/dash
-pushed "a ready head to a remote named --exempt" dash "$one"
+odd=$(git -C "$wt" commit-tree -p "$one" -m odd "$one^{tree}")
+push push -- --exempt "$odd:refs/heads/dash"
+refused "an unready commit to a remote named --exempt" "$(unready "$odd" "$odd")"
+[[ -z $(remote dash) ]] || fail "an unready commit reached a remote named --exempt: $out"
 git -C "$wt" config --remove-section remote.--exempt
 # A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
 nbsp=nb$'\xc2\xa0'sp
