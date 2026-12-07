@@ -19,7 +19,7 @@ template='A brief holds these four sections, spelled so, in any order among any 
 ## Done criteria
 - <criterion> proof: <the command, test or capture that shows it met>
 ## Open choices
-- <choice> default: <what the lead builds on> decides: lead|chief|human
+- <choice> default: <what the lead builds on> decides: <lead, chief or human>
 (or `(none)` alone when there is no open choice)
 ## Scope
 <the branch, base and worktree; what is the lead'"'"'s and what is not>'
@@ -50,12 +50,26 @@ brief_of "$goal" "$done_ok" "- Where it lives. decides: lead" "$scope" |
   spec_refuses "choice without default" 'open choice 1 has no "default:" text: Where it lives. decides: lead'
 brief_of "$goal" "$done_ok" "- Where it lives. default: cos/bin. decides: me" "$scope" |
   spec_refuses "choice without a decider" 'open choice 1 has no "decides:" lead, chief or human: Where it lives. default: cos/bin. decides: me'
+for deciders in "lead|chief|human" "lead/human"; do
+  brief_of "$goal" "$done_ok" "- Where it lives. default: cos/bin. decides: $deciders" "$scope" |
+    spec_refuses "choice deciding $deciders" "open choice 1 has no \"decides:\" lead, chief or human: Where it lives. default: cos/bin. decides: $deciders"
+done
+brief_of "$goal" "$done_ok" $'(none)\n- Where it lives. default: cos/bin. decides: lead' "$scope" |
+  spec_refuses "(none) beside a choice" '"## Open choices" holds (none) beside choices: write (none) alone, or the choices alone'
+brief_of "$goal" "- It works. proof:  " "$none" "$scope" |
+  spec_refuses "blank proof" 'done criterion 1 has no "proof:" text: It works. proof:  '
+brief_of "$goal" "$done_ok" "- Where it lives. default:  decides: lead" "$scope" |
+  spec_refuses "blank default" 'open choice 1 has no "default:" text: Where it lives. default:  decides: lead'
+brief_of "$goal" "- proof: make test" "$none" "$scope" |
+  spec_refuses "proof without a criterion" 'done criterion 1 names no criterion before "proof:": proof: make test'
+brief_of "$goal" "$done_ok" "- default: 3 decides: lead" "$scope" |
+  spec_refuses "default without a choice" 'open choice 1 names no choice before "default:" and "decides:": default: 3 decides: lead'
 [[ $(wc -l <<<"$template") -le 12 ]] || fail "the template is over 12 lines"
 [[ -z $(ls "$tmp/tasks") && $(worktrees) == 1 && ! -e "$tmp/brief s.terms.md" ]] || fail "spec refusals changed state"
 # In the shape: a heading inside a fenced block, which is no section, numbered items, a proof on a continuation line,
-# and choices with a default and a decider.
-brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.' \
-  $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human' "$scope" >"$tmp/brief s.md"
+# a proof and a default of punctuation alone, and choices with a default and a decider, one followed by a full stop.
+brief_of $'Ship it, as this log shows:\n```\n## Done criteria\n```' $'1. It works.\n   proof: a test.\n2. It is fast. proof: a timing.\n3. It is empty. proof: []' \
+  $'- Where it lives. default: cos/bin. decides: lead\n- Its name.\n  default: spec. decides: human\n- Its args. default: [] decides: chief.' "$scope" >"$tmp/brief s.md"
 "$root/bin/cos-start" s --repo "$repo" --branch feat-s --title T --brief "$tmp/brief s.md" --done D --dry-run >/dev/null 2>"$tmp/err" ||
   fail "a brief in the shape: $(cat "$tmp/err")"
 rm "$tmp/brief s.md"

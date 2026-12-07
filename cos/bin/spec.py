@@ -5,10 +5,13 @@
 
 A brief is markdown holding these four `## ` headings, spelled so, in any order, among any others:
   ## Goal            text
-  ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines), each holding `proof:` and text
-  ## Open choices    `(none)` alone, or list items each holding `default:` and text, and `decides:` lead, chief
-                     or human
+  ## Done criteria   list items (`- ` or `<n>. `, continued on indented lines), each holding the criterion, then
+                     `proof:` and text
+  ## Open choices    `(none)` alone, or list items each holding the choice, then `default:` and text, and
+                     `decides:` and one of lead, chief or human, ending the item or followed by a blank or one of
+                     .,;:!?
   ## Scope           text
+"Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
 
@@ -25,7 +28,7 @@ A brief holds these four sections, spelled so, in any order among any others:
 ## Done criteria
 - <criterion> proof: <the command, test or capture that shows it met>
 ## Open choices
-- <choice> default: <what the lead builds on> decides: lead|chief|human
+- <choice> default: <what the lead builds on> decides: <lead, chief or human>
 (or `(none)` alone when there is no open choice)
 ## Scope
 <the branch, base and worktree; what is the lead's and what is not>"""
@@ -33,7 +36,7 @@ A brief holds these four sections, spelled so, in any order among any others:
 HEADING = re.compile(r"##? (.*\S)\s*$")
 FENCE = re.compile(r"\s*(```|~~~)")
 ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
-DECIDERS = ("lead", "chief", "human")
+DECIDER = re.compile(r"\s*(?:lead|chief|human)(?:$|[\s.,;:!?])")
 
 
 def sections(text):
@@ -73,8 +76,14 @@ def after(label, text, stop=None):
     return re.split(rf"\b{stop}:", rest)[0] if stop else rest
 
 
+def before(text, *labels):
+    """The text before the first of labels in text, all of text without one."""
+    m = re.search(rf"\b(?:{'|'.join(labels)}):", text)
+    return text[:m.start()] if m else text
+
+
 def said(text):
-    return text is not None and re.search(r"\w", text) is not None
+    return text is not None and text.strip() != ""
 
 
 def problems(text):
@@ -93,6 +102,8 @@ def problems(text):
         if not done:
             out.append('"## Done criteria" lists no item ("- " or "<n>. ")')
         for n, item in enumerate(done, 1):
+            if not said(before(item, "proof")):
+                out.append(f'done criterion {n} names no criterion before "proof:": {item[:60]}')
             if not said(after("proof", item)):
                 out.append(f'done criterion {n} has no "proof:" text: {item[:60]}')
     if "Open choices" in found:
@@ -101,11 +112,14 @@ def problems(text):
         if body != ["(none)"]:
             if not choices:
                 out.append('"## Open choices" lists no choice: write (none) alone, or items with "default:" and "decides:"')
+            elif "(none)" in body:
+                out.append('"## Open choices" holds (none) beside choices: write (none) alone, or the choices alone')
             for n, choice in enumerate(choices, 1):
+                if not said(before(choice, "default", "decides")):
+                    out.append(f'open choice {n} names no choice before "default:" and "decides:": {choice[:60]}')
                 if not said(after("default", choice, "decides")):
                     out.append(f'open choice {n} has no "default:" text: {choice[:60]}')
-                decides = re.search(r"\bdecides:\s*(\w*)", choice)
-                if not decides or decides.group(1) not in DECIDERS:
+                if not DECIDER.match(after("decides", choice) or ""):
                     out.append(f'open choice {n} has no "decides:" lead, chief or human: {choice[:60]}')
     return out
 
