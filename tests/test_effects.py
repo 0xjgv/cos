@@ -16,8 +16,6 @@ import effects  # noqa: E402
 import prstate  # noqa: E402
 
 AT = 1767225600  # 2026-01-01T00:00:00Z
-# What would point git at another checkout than the test's.
-GIT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY")
 
 
 def derive(pr, prior=None, now=AT):
@@ -342,7 +340,9 @@ class Guards(unittest.TestCase):
                                            "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
         env.start()
         self.addCleanup(env.stop)
-        for var in ("LEDGER_DIR", *GIT):
+        # Every git variable but the config ones the runner sets (commit.gpgsign=false): GIT_DIR, GIT_WORK_TREE,
+        # GIT_ALTERNATE_OBJECT_DIRECTORIES and the rest could point git at another checkout than the test's.
+        for var in ["LEDGER_DIR", *(k for k in os.environ if k.startswith("GIT_") and not k.startswith("GIT_CONFIG"))]:
             os.environ.pop(var, None)
         self.wt = self.tmp / "wt"
         git = lambda *a: subprocess.run(["git", "-C", str(self.wt), *a], check=True, capture_output=True,

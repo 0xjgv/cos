@@ -23,7 +23,7 @@ and one beside a running check `PENDING`;
 `prstate.todo`, the wake packet's `do:` line, one step per flag in order.
 `Guards`,
 against a stub `gh`,
-a real repo (made with `GIT_DIR` and git's other repository-selection variables cleared, so a direct run writes no other checkout) and temp rex-agents records and state: `lead_pr` reads the recorded PR,
+a real repo (made with every `GIT_` variable but the `GIT_CONFIG` ones cleared, so a direct run writes no other checkout) and temp rex-agents records and state: `lead_pr` reads the recorded PR,
 else the branch's,
 read with the GraphQL query `gh pr list --head <branch> --state all` sends (`prstate.branch_prs`: open, closed and merged, its first 30, newest first),
 of two ended PRs at heads the worktree holds the first GitHub returns: none for a branch never pushed,
