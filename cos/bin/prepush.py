@@ -12,10 +12,11 @@ before it and the file-backed one after it, whatever it decides, and fails the p
 Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
 names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A push is held when readiness
 holds that task (it has a check field or a brief) and the push is from the task's worktree's repository. A ledger with
-tasks but none named $LEDGER_AS (a test's own) holds nothing. One with no task at all, one it cannot read and one that
-gives no answer in 30 s hold the push, since in a lead's session that is a lost ledger. For a held task a delete (a
-local sha of zeros) and an object that points at no commit (a tag of a tree) are refused, and so is a commit readiness
-gives a reason against, a tag read as its commit.
+events but no task named $LEDGER_AS (a test's own, one holding only requests) holds nothing. One with no event at all,
+one it cannot read and one that gives no answer in 30 s hold the push, since in a lead's session that is a lost ledger;
+a push for which git gives no ref update reads no ledger. For a held task a delete (a local sha of zeros) and an object
+that points at no commit (a tag of a tree) are refused, and so is a commit readiness gives a reason against, a tag read
+as its commit.
 """
 import json
 import os
@@ -35,9 +36,9 @@ RECORD = re.compile(rb"(.*?) ([0-9a-f]{40}|[0-9a-f]{64}) ([^ \n]+) ([0-9a-f]{40}
 
 
 def task(name):
-    """The task called name, None when the ledger has tasks but none called name (a test's own ledger); raises
-    ValueError when the ledger cannot be read, gives no answer in 30 s or has no task at all, which in a lead's session
-    is a lost ledger."""
+    """The task called name, None when the ledger has events but no task called name (a test's own ledger, one holding
+    only requests); raises ValueError when the ledger cannot be read, gives no answer in 30 s or has no event at all
+    (its board's head is 0), which in a lead's session is a lost ledger."""
     try:
         done = subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=30)
@@ -46,12 +47,12 @@ def task(name):
     except OSError as e:
         raise ValueError(e) from None
     try:
-        tasks = json.loads(done.stdout)["tasks"] if done.returncode == 0 else None
-        found = next((t for t in tasks if t["id"] == name), None)
+        board = json.loads(done.stdout) if done.returncode == 0 else None
+        head, found = board["head"], next((t for t in board["tasks"] if t["id"] == name), None)
     except (ValueError, KeyError, TypeError):
         raise ValueError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]) from None
-    if not tasks:
-        raise ValueError("it has no tasks")
+    if not head:
+        raise ValueError("it has no events")
     return found
 
 
@@ -140,6 +141,8 @@ def main():
     if sys.argv[1:2] != ["hook"]:
         sys.exit("usage: prepush.py hook <remote> <url>, or prepush.py --exempt [<git option>...]")
     data = sys.stdin.buffer.read()
+    if not data:
+        return 0
     try:
         t = task(lead)
     except ValueError as e:

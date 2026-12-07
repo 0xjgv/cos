@@ -399,9 +399,16 @@ mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
 commit held-by-missing >/dev/null
 push push origin feat
 refused "a ledger with no events.jsonl" \
-  "cos: cannot read task h-lead from the ledger (ledger board --all --json: it has no tasks), so cos holds this push; there is no bypass"
+  "cos: cannot read task h-lead from the ledger (ledger board --all --json: it has no events), so cos holds this push; there is no bypass"
 [[ $(remote feat) == "$seven" ]] || fail "a ledger with no events.jsonl let the push through"
+# A push for which git gives no ref update (of what the remote has already) reads no ledger.
+push push origin "$seven:refs/heads/feat"
+[[ $status -eq 0 ]] || fail "a push of what the remote has, with no events.jsonl: exited $status: $out"
 mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
+# A ledger with events but no task, one holding only a request, is a healthy one with no task of the lead's.
+LEDGER_DIR=$tmp/requests L request "a human's request"
+LEDGER_DIR=$tmp/requests push push origin feat:refs/heads/req
+pushed "a ledger holding only a request" req "$(git -C "$wt" rev-parse HEAD)"
 
 L set h-lead "check=make test"
 echo garbage >>"$LEDGER_DIR/events.jsonl"
