@@ -1,5 +1,5 @@
 `tests/test_chief.py`: `cos chief`'s launch (claude with its model,
-`--effort xhigh` and name,
+`--model fable --effort high` and name,
 its harness preface and `cos.md` appended and the caller's arguments,
 `--disallowedTools=AskUserQuestion`,
 so it cannot open a dialog,

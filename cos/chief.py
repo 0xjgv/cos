@@ -14,8 +14,8 @@ from .bin.profiles import ledger_name, state_root
 from .bin.terms import chief as chief_terms, digest
 
 PKG = Path(__file__).parent
-# The chief runs at claude's highest effort with low verbosity, set per session: --effort xhigh and the Concise
-# output style.
+# The chief runs on Fable at high effort with low verbosity, set per session: --model fable --effort high and the
+# Concise output style.
 # The events cos's hook reads, passed to the chief per session, PreCompact too. Where the user's own Claude Code
 # settings run it too (README's hooks), it runs twice and takes it: a push subscribes once, a wake is owed once, a
 # prompt is filed once.
@@ -384,7 +384,7 @@ def launch(args):
         # = form, since the flag takes a list that would swallow the words after it. cos's options go before the
         # caller's `--`, after which claude reads none.
         end = args.index("--") if "--" in args else len(args)
-        command = ["claude", "--model", "opus", "--effort", "xhigh", "--name", name, *args[:end], "--settings",
+        command = ["claude", "--model", "fable", "--effort", "high", "--name", name, *args[:end], "--settings",
                    json.dumps(settings), "--append-system-prompt", prompt, "--dangerously-skip-permissions",
                    "--disallowedTools=AskUserQuestion", *args[end:], *([first_prompt] if first_prompt else [])]
         os.execvpe(command[0], command, env)

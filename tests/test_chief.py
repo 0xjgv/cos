@@ -267,7 +267,7 @@ sys.stdin.readline()
                                 env=env, cwd=repo / "child", capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         args, ledger, actor, role, profile, launched = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(args[:9], ["--model", "opus", "--effort", "xhigh", "--name", "cos-myrepo", "--report",
+        self.assertEqual(args[:9], ["--model", "fable", "--effort", "high", "--name", "cos-myrepo", "--report",
                                  "--resume", "a b"])
         prompt = args[args.index("--append-system-prompt") + 1]
         self.assertIn("# Chief of staff", prompt)
@@ -597,9 +597,14 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_a_reopen_prompt_from_the_environment_goes_last_to_claude_and_never_into_the_record(self):
         self.record(live=False)
         env = dict(self.env, COS_CHIEF_PROMPT="cos: read the inbox")
-        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--resume", "old-chief", env=env))
+        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--effort", "medium", "--resume",
+                                      "old-chief", env=env))
         self.assertEqual(args[-1], "cos: read the inbox")
-        self.assertEqual(self.recorded()["args"], ["--report", "--model", "opus", "--resume", "old-chief"])
+        # claude takes the last --model and --effort: the caller's own follow cos's defaults and win.
+        self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
+        self.assertEqual(args[6:11], ["--report", "--model", "opus", "--effort", "medium"])
+        self.assertEqual(self.recorded()["args"], ["--report", "--model", "opus", "--effort", "medium", "--resume",
+                                                   "old-chief"])
         self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
