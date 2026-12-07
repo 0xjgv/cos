@@ -26,33 +26,14 @@ LOST = ("No record for worker", "has no conversation ID")  # rex-agents' wording
 LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
 
 
-def flags(args):
-    """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which a reopen gives as --resume, and `--` with what follows it, since claude reads no option after
-    it; [] for a record from before cos kept them."""
-    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
-        return []
-    out, skip = [], False
-    for a in args[:args.index("--")] if "--" in args else args:
-        if skip and not a.startswith("-"):
-            skip = False
-        elif a in ("--resume", "-r", "--session-id"):
-            skip = True
-        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
-            skip = False
-            out.append(a)
-    return out
-
-
 def chief_line(ledger, rec, conv, text, config):
-    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with its own flags
-    and text as its first prompt, on the Claude config directory config ("" for the default account): cos restart-stale
+    """The shell line that reopens ledger's chief (rec, its chief.json) as conv in its directory, with text as its
+    first prompt (cos chief replays its own flags), on the Claude config directory config ("" for the default account): cos restart-stale
     types it into the chief's pane. The text goes in
     COS_CHIEF_PROMPT, which cos chief gives claude but never records in args, so no later reopen replays it."""
     env = [f"CLAUDE_CONFIG_DIR={config}"] if config else ["-u", "CLAUDE_CONFIG_DIR"]
     return f"cd {shlex.quote(rec.get('cwd') or str(Path.home()))} && " + shlex.join(
-        ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", *flags(rec.get("args")),
-         "--resume", conv])
+        ["env", *env, f"COS_CHIEF_PROMPT={text}", f"LEDGER_DIR={ledger}", "cos", "chief", "--resume", conv])
 
 
 def resume_argv(t, text):

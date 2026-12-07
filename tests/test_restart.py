@@ -601,7 +601,7 @@ class Chief(Base):
     def line(self, text, env=None):
         return f"cd {shlex.quote(str(self.tmp / 'my repo'))} && " + shlex.join(
             ["env", *(env or [f"CLAUDE_CONFIG_DIR={self.config}"]), f"COS_CHIEF_PROMPT={text}",
-             f"LEDGER_DIR={self.ledger}", "cos", "chief", "--model", "opus", "--resume", self.c.sid])
+             f"LEDGER_DIR={self.ledger}", "cos", "chief", "--resume", self.c.sid])
 
     def test_a_stale_chief_exits_and_resumes_its_conversation_on_the_installed_version(self):
         old = self.c.pid
@@ -668,11 +668,11 @@ class Chief(Base):
         self.assertEqual(self.c.typed, [self.line(f"cos: restarted onto {NEW}."),
                                         self.line("cos: restarted onto 2.1.334.")])
 
-    def test_a_double_dash_and_what_follows_it_are_no_flags_to_launch_it_with(self):
+    def test_the_reopen_line_leaves_the_chiefs_own_flags_to_cos_chief(self):
         self.record(args=["--chrome", "--model", "opus", "--", "--resume", "x"])
         self.run_main("--auto")
         argv = shlex.split(self.c.typed[0].split(" && ", 1)[1])
-        self.assertEqual(argv[argv.index("chief") + 1:], ["--chrome", "--model", "opus", "--resume", self.c.sid])
+        self.assertEqual(argv[argv.index("chief") + 1:], ["--resume", self.c.sid])
 
     def test_a_chief_back_on_its_conversation_on_another_version_landed_and_says_so(self):
         # The installed claude flipped while it resumed: it is back, on the version cos chief found.

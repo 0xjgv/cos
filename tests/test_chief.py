@@ -607,6 +607,27 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                                                    "old-chief"])
         self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
+    def test_a_reopen_by_hand_replays_the_recorded_flags_and_the_callers_win(self):
+        self.record(live=False, args=["--session-id", "old-chief", "--model", "opus", "--effort", "medium", "--report",
+                                      "--", "--resume", "x"])
+        args = self.launched(self.cli("chief", "--report"))
+        # cos's defaults, then the chief's own flags, less its conversation and what follows `--`, then the caller's.
+        self.assertEqual(args[:4], ["--model", "fable", "--effort", "high"])
+        self.assertEqual(args[6:13], ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
+        first = self.recorded()["args"]
+        self.assertEqual(first, ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
+        self.record(live=False, args=first)
+        self.launched(self.cli("chief", "--report"))
+        self.assertEqual(self.recorded()["args"], first, "a second reopen records no flag twice")
+        self.record(live=False, args=first)
+        args = self.launched(self.cli("chief", "--report", "--model", "sonnet", "--resume", "old-chief"))
+        self.assertEqual(args[6:12], ["--effort", "medium", "--report", "--model", "sonnet", "--resume"])
+
+    def test_resuming_another_conversation_replays_no_flags(self):
+        self.record(live=False, args=["--model", "opus"])
+        args = self.launched(self.cli("chief", "--report", "--resume", "other"))
+        self.assertNotIn("opus", args)
+
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()
         self.session_record("old-chief")

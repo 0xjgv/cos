@@ -43,14 +43,15 @@ an installed version flipping back and forth between two restarts a session once
 bad usage (`--name` with no worker, `--auto` with another flag) is refused and types nothing;
 a pane not running Claude Code is skipped.
 The chief (the pane's session, named by `chief.json` with its recorded flags): a stale chief gets `/exit`,
-then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief --model opus --resume <id>` and Enter,
+then its pane's shell gets `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>.' LEDGER_DIR=<ledger> cos chief --resume <id>` and Enter,
+with no recorded flag,
+which `cos chief` replays,
 and it is back on the installed version with the same conversation under a new pid,
 with no Reason line,
 alert or pop-up,
 and nothing typed on the next pass;
 a chief on the default account gets `env -u CLAUDE_CONFIG_DIR` instead;
 a second reopen, from the flags `cos chief` recorded off the first one's line, types neither the first one's note nor a second `--resume`;
-`--` and what follows it are not passed again;
 a chief with Remote Control connected is reopened and never gets `/remote-control`;
 a chief back on its conversation on another version than the installed one (a flip while it started) counts as restarted, its output naming both, with no pop-up;
 a Claude Code on another conversation in its pane is not it coming back: the human gets the by-hand pop-up;

@@ -26,6 +26,12 @@ a program in an exited chief's old pane does not block, and the start names the 
 a shell in another time zone still sees the chief live;
 `--resume` of the live chief's current conversation (after `/clear`, not the old one) joins its record, and the chief stays live until both processes exit;
 `--resume` of an exited chief records it;
+a reopen of the recorded chief's conversation,
+plain or by `--resume <its conv>`,
+passes its recorded flags after cos's (less its conversation and what follows `--`) and the caller's after those,
+drops a recorded option the caller gives again,
+so `chief.json`'s `args` stay the same across two reopens,
+and a `--resume` of another conversation replays none;
 with no conversation named,
 a chief that exited is resumed with `--resume <conv>`,
 saying so and not that a new chief starts,
