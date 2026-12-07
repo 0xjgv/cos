@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -42,8 +43,8 @@ def chief_cwd(ledger):
 def repo_ledgers(directory, registered=False):
     """Each ledger whose chief.json cwd shares directory's main checkout; with registered, also a folder of the state
     root holding chief.json but no events.jsonl yet, since `cos chief` registers its chief before the ledger's first
-    write (`cos handoff`, which must not tell a thread to build where a chief works); there, an OSError naming the first
-    entry it could not read when none matches, since that entry may be the repo's. None when directory is no folder git
+    write (`cos handoff`, which must not tell a thread to build where a chief works); there, when none matches, an OSError
+    naming the first entry whose chief.json it could not stat, since that entry may be the repo's. None when directory is no folder git
     reads."""
     main = effects.main_checkout(directory) if os.path.isdir(directory) else None
     if not main:
@@ -60,13 +61,13 @@ def repo_ledgers(directory, registered=False):
     found, unread = [], []
     for n in names:
         try:
-            os.stat(f"{root}/{n}/chief.json")
+            regular = stat.S_ISREG(os.stat(f"{root}/{n}/chief.json").st_mode)
         except (FileNotFoundError, NotADirectoryError):
             continue
         except OSError as e:
             unread.append(e)
             continue
-        if (cwd := chief_cwd(f"{root}/{n}")) and effects.main_checkout(cwd) == main:
+        if regular and (cwd := chief_cwd(f"{root}/{n}")) and effects.main_checkout(cwd) == main:
             found.append(f"{root}/{n}")
     if not found and unread:
         raise unread[0]

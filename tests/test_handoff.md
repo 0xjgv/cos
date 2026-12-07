@@ -19,4 +19,4 @@ A ledger that refuses the write exits 1 with its reason.
 The `handoff` skill ships in the package, names `cos handoff --where` and `cos handoff <brief path>`, and holds none of the brief's four `## ` headings, which the command prints.
 A caller whose Python I/O encoding is Latin-1 files a brief path with é as it is.
 `--where` refuses a name whose evidence folder would lie under a `briefs/evidence/` linked outside `briefs/`, or where a file stands in for that folder, for `briefs/evidence/` or for `briefs/`.
-A ledger folder the scan cannot enter (no search permission) refuses with exit 2, never exit 3, since it may be the repo's.
+When no ledger matches and a ledger folder's `chief.json` cannot be looked at (no search permission on the folder), the hand-off refuses with exit 2, not exit 3, since that ledger may be the repo's.

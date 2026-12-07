@@ -215,6 +215,8 @@ class HandoffTests(unittest.TestCase):
         brief = self.brief()
         self.cos_x.chmod(0o600)
         self.addCleanup(self.cos_x.chmod, 0o755)
+        if os.access(self.cos_x / "chief.json", os.F_OK):
+            self.skipTest("this runner enters a folder without search permission")
         got = self.handoff("--where", "fresh")
         self.cos_x.chmod(0o755)
         self.assertEqual((got.returncode, got.stdout), (2, ""))
