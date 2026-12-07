@@ -68,7 +68,7 @@ def own_repository(worktree, opts):
     exists and is that repository's worktree root or, bare, the repository itself (a plain directory inside a checkout
     is neither), and each one's common git directory is the same file. The worktree is read with none of the caller's
     repository-local git variables (verify.env)."""
-    if not isinstance(worktree, str) or "\0" in worktree:
+    if not isinstance(worktree, str):
         return False
     at, plain = ["-C", worktree], verify.env()
     root = rev_parse(at, plain, "--show-toplevel")
