@@ -1562,7 +1562,7 @@ In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request w
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).
 A pull request with no checks counts as green after the grace, as before.
 
-**Push hold.** A lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
+**Push hold.** A lead's `git push` of a head that is not ready, as `cos queue` asks of a ready PR (one check, `review_queue.readiness`), is refused before it leaves the machine.
 `cos start` puts `cos/shims` first on a lead's `PATH`,
 and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with cos's pre-push hook defined in git's config,
 `-c "hook.cos-push-hold-<pid>.command='<cos>/bin/prepush.py' hook" -c hook.cos-push-hold-<pid>.event=pre-push -c hook.cos-push-hold-<pid>.enabled=true` right before `push`,
@@ -1583,42 +1583,46 @@ and a push with `--recurse-submodules=only` (its value in the next argument too,
 so the shim leaves either to the repo's own hooks,
 as git would run them.
 Git runs `prepush.py` with each ref the push sends, as git resolved it: each branch of a matching push (`git push origin :`, `push.default=matching`) too, and a tag as the commit it points at, read with no replace ref, as git sends it.
-It reads `$LEDGER_AS`'s task from `ledger board --all --json`, which names an all-digit task too.
-A task is held when readiness gives it a reason at the zero SHA,
+It holds only a push it identifies as the lead's: `prepush.py` reads `$LEDGER_AS`'s task within 30 s from `ledger board --all --json`,
+which names an all-digit task too,
+readiness gives that task a reason at the zero SHA,
 as for a task with a `check` field or a brief,
-and a push is held when its task is and it comes from the task's repository (its worktree's, or its `repo`'s once the worktree is gone),
+and the push comes from the repository of the task's worktree,
+which exists (from any worktree of that repository),
 each repository read as its common git directory,
 compared by file identity.
-For a held task it refuses each commit sent that lacks a passing `cos verify` record at it (for a `check` field) or a brief check at it that reads clean (for a brief;
+For such a push it refuses each commit sent that lacks a passing `cos verify` record at it (for a `check` field) or a brief check at it that reads clean (for a brief;
 Rules list and Local check, above): `cos: <local ref> at <sha7> is not ready: not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>.`,
 then which of `cos verify` and the brief check to run.
-Each refused ref is one line, a character that does not print (a newline in a worktree path) escaped.
-For a held task it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), whatever receipts sit at that object's SHA, each with `ask your chief`.
-It refuses any push while it cannot read the ledger, while the ledger gives no answer in 30 s, and when the ledger has no event at all (its board's `head` is 0), since in a lead's session that is a lost ledger;
-a ledger with events but no task named `$LEDGER_AS` (a test's own, or one holding only requests) holds nothing, and a push for which git gives no ref update (of what the remote has already) reads no ledger.
-A chief's push (`COS_ROLE=chief`) is not held and reads no ledger; a task with neither field pushes and deletes, and so does a push from another repository than the task's (a test's scratch one).
+Each refused ref is one line, a character that does not print (a newline in a ref as the caller named it) escaped.
+For such a push it refuses a delete (`git push origin :<branch>`, `-d`) and an object that points at no commit (a tag of a tree), whatever receipts sit at that object's SHA, each with `ask your chief`.
+A push for which git gives no ref update (of what the remote has already) reads no ledger, and a chief's push (`COS_ROLE=chief`) reads none and is not held.
 The shim refuses `--no-verify`,
 which skips the hook (from `--no-veri`, the shortest prefix git takes, but not as an option's operand such as `-o <value>`, nor when a later `--verify` or `--no-no-verify` undoes it),
 and a push with a git before 2.54,
 which runs no hook defined in config (git's 2.54.0 release notes): `needs git >= 2.54`.
-It refuses either only for a push cos holds, as `prepush.py --exempt` reads it with the caller's options before `push`, so a scratch repository pushes with them; there is no bypass.
-That read needs git 2.31 or later (`rev-parse --path-format=absolute`), so with an older git a held task's lead is refused from a scratch repository too.
+It refuses either only for a push that `prepush.py --exempt` identifies as the lead's by the same rule, reading the push's repository with the caller's options before `push`.
 An installed `prepush.py` that is missing or not executable fails the push, as git fails a hook it cannot run.
 A source git cannot resolve (`src refspec ... does not match any`) fails in git before any hook runs, with git's own message.
-Input from git that `prepush.py` cannot read as its records is refused, naming the plain form, `git push origin HEAD:refs/heads/<branch>`.
 `gh pr create` with no `--head` pushes with the `git` on its `PATH`, which the gh shim keeps `cos/shims` on for `gh pr create` (`gh pr new`) alone, read after any `-R`/`--repo <repo>`, so that push is held too;
 every other gh command, an extension among them, runs with `cos/shims` off its `PATH`, as before the hold.
 Each shim works in a subshell and runs the commands it prints, so it sets no variable but `PATH` (and `COS_GH_BIN` for `cos-gh`), and `cos-gh` sets none but `GH_TOKEN` and `COS_GH`.
 A caller's exported variable reaches git, its hooks, gh and gh's extensions as the caller set it, whatever its name.
-Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias, a gh alias of `gh pr create` and `git send-pack` push unchecked, and so does a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts;
-`gh pr create` with `--head`, or on a branch already on the remote, pushes nothing and opens the PR at a tip that only a held push, or one of those, put there;
-git's pre-push event turned off by config (`hook.pre-push.enabled=false`, which git 2.56.1 honours and 2.54.0 does not) lets a push through unchecked;
-the repo's own pre-push hooks run for a push cos refuses, as git runs every hook before it fails the push;
-`push.recurseSubmodules=only` set in config, with no `--recurse-submodules` on the command line, is held as a push of this repository's commits, so pass `--recurse-submodules=only` to push the submodules alone;
-an all-digit task ID gets no `cos verify` record or `cos evidence`, which read it with `ledger show`, where digits name an inbox item (`cos start` reads its task so too), so its pushes stay held;
-a task whose every applicable receipt sits at the zero SHA (a passing `cos verify` record and, with a brief, a clean brief check), which neither `cos verify` nor the brief check writes, is not held at all, so its deletes and pushes go through;
-and in a lead's session a script that points `LEDGER_DIR` at a scratch ledger with no event and pushes, even from a scratch repository, is refused unless it also unsets `LEDGER_AS` or `COS_ROLE`, since that ledger reads as lost before the repository is compared.
-`cos queue` still holds a ready PR to the same check, for a push the hold did not see.
+The hold stops a lead's mistake;
+it is not a boundary, and these pass unheld: a push while the ledger cannot be read or gives no answer in 30 s;
+one whose `$LEDGER_AS` names no task in the ledger;
+one whose task's worktree is gone;
+one from another clone or repository than the task's worktree's (a test's scratch one);
+git plumbing such as `git send-pack`;
+`git` by absolute path, with `cos/shims` off `PATH` or as another git binary, and a git alias;
+a gh alias of `gh pr create`, and `gh pr create` with `--head` or on a branch already on the remote, which pushes nothing and opens the PR at a tip that only a held push, or one of these, put there;
+git's pre-push event turned off by config (`hook.pre-push.enabled=false`, which git 2.56.1 honours and 2.54.0 does not);
+a git before 2.31, with which `prepush.py` cannot read a common git directory as an absolute path (`rev-parse --path-format=absolute`);
+a task whose every applicable receipt sits at the zero SHA (a passing `cos verify` record and, with a brief, a clean brief check), which neither `cos verify` nor the brief check writes, so it is not held at all;
+and a lead launched before an install on another Python minor version, whose `PATH` names the old `cos/shims`, until it restarts.
+`cos queue` refuses an unchecked head anyway, holding a ready PR to the same check.
+Two pushes are held that should not be: one with `push.recurseSubmodules=only` set in config and no `--recurse-submodules` on the command line, read as a push of this repository's commits though it publishes none (pass `--recurse-submodules=only` to push the submodules alone);
+and any push of an all-digit task, which no check can make ready: it gets no `cos verify` record or `cos evidence`, since they read it with `ledger show`, where digits name an inbox item (`cos start` reads its task so too).
 
 Leads keep ownership of their PRs when follow-up requests arrive.
 Their brief names the starting revision, review scope and verified test runner.
