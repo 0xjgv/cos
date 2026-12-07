@@ -27,6 +27,8 @@ BRANCH_KEY = re.compile(r"([\w-][\w.-]*/[\w.-]+) (\S+)", re.ASCII)
 TREE_KEY = re.compile(r"https://github\.com/[\w.-]+/[\w.-]+/tree/\S+", re.ASCII)
 RESULTS = ("delivered", "failed", "unread")
 REPLIES = ("delivered", "resumed", "failed", "unknown")
+# A close request's replies, by its key: a close_idle's host answers busy while the lead's pane may be mid-turn.
+CLOSE_REPLIES = {"close": ("delivered", "failed", "unknown"), "close_idle": ("delivered", "failed", "unknown", "busy")}
 # Where a subscriber's session runs, from its hooks: its machine's Reason person, its Rex pane and its cwd.
 WHERE = ("person", "pane", "cwd")
 VERDICTS = ("approve", "reject", "note")
@@ -206,9 +208,9 @@ async def deliver(ctx, person: str, request: dict) -> dict:
         reply = json.loads(body)
     except ValueError:
         reply = None
+    kind = next((k for k in CLOSE_REPLIES if k in request), None)
     if not isinstance(reply, dict) or reply.get("id") != request["id"] \
-            or reply.get("result") not in REPLIES + (("busy",) if "close_idle" in request else ()) \
-            or not isinstance(reply.get("why"), str):
+            or reply.get("result") not in CLOSE_REPLIES.get(kind, REPLIES) or not isinstance(reply.get("why"), str):
         return unknown(f"{person}/cos-actions sent no deliver reply")
     gone = {"gone": True} if reply.get("gone") is True else {}
     return {"id": reply["id"], "result": reply["result"], "why": reply["why"], **gone}
@@ -416,15 +418,15 @@ async def end(ctx, s, cycle):
     await close(ctx, subs, told, telling, now)
 
 
-def reap_later(ctx, who, told, notice):
+def reap_later(ctx, who, told, notice, by):
     """Once who was told of the PR's end (at told), Owner.reap closes the ledger task who leads on it, if any, on
     who's machine as soon as its turn is over: while its pane may be mid-turn that machine answers busy and the Owner
-    asks again each minute, until the bound, an ack delay after this send first runs, when the close runs whatever
-    the pane reads. notice is how the notice went (delivered, gone, or missed: a failed send, a session elsewhere, or
-    a report from before notice was kept); the host leaves a missed one, or a gone lead back by then, to the task's
-    driver."""
+    asks again each minute, until by, the bound (epoch seconds, an ack delay after PR.report took the notice), when
+    the close runs whatever the pane reads. notice is how the notice went (delivered, gone, or missed: a failed send,
+    a session elsewhere, or a report from before notice was kept); the host leaves a missed one, or a gone lead back
+    by then, to the task's driver."""
     from .owner import reap as owner_reap
-    ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "notice": notice},
+    ctx.object_send(owner_reap, key=who, arg={"pr": ctx.key(), "told": told, "notice": notice, "by": by},
                     idempotency_key=f"reap:{ctx.key()}:{who}:{told}")
 
 
@@ -627,11 +629,12 @@ async def report(ctx: restate.ObjectContext, arg: dict) -> None:
             ctx.set("telling", telling)
         else:
             ctx.clear("telling")
-        told, now, subs = await ctx.get("told", type_hint=dict) or {}, iso(await ctx.time()), await entries_of(ctx)
+        told, at, subs = await ctx.get("told", type_hint=dict) or {}, await ctx.time(), await entries_of(ctx)
+        now = iso(at)
         if arg["ok"]:
             told = {**told, who: now}
             ctx.set("told", told)
-            reap_later(ctx, who, now, arg.get("notice", "missed"))
+            reap_later(ctx, who, now, arg.get("notice", "missed"), at + ack_delay().total_seconds())
         await close(ctx, subs, told, telling, now)
         return
     key, gen, result, why, address = (arg.get(k) for k in ("key", "gen", "result", "why", "address"))

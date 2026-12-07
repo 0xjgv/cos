@@ -264,14 +264,22 @@ class FarLeads(Wakes):
         return [k for r in sent if r["conv"] == conv(n, 1) for k in ("close", "close_idle") if k in r]
 
     def reaps(self, n):
-        """Each Owner.reap of PR n's lead: its idempotency key, its status, when it was sent (epoch seconds) and the
-        seconds it was sent to wait."""
+        """Each Owner.reap of PR n's lead: its invocation id, idempotency key and status, when it was sent (epoch
+        seconds) and the seconds it was sent to wait."""
         # Restate 1.8 fills scheduled_start_at in a SELECT * only, not when the column is named.
         rows = ingress.query(f"SELECT * FROM sys_invocation WHERE target = {lit(f'Owner/{conv(n, 1)}/reap')} "
                              "ORDER BY created_at")
-        return [{"key": r["idempotency_key"], "status": r["status"], "at": prstate.epoch(r["created_at"]),
+        return [{"id": r["id"], "key": r["idempotency_key"], "status": r["status"], "at": prstate.epoch(r["created_at"]),
                  "wait": prstate.epoch(r["scheduled_start_at"]) - prstate.epoch(r["created_at"])
                  if r.get("scheduled_start_at") else 0} for r in rows]
+
+    def args(self, inv):
+        """The arg the invocation inv ran with, then the arg of each one-way call it sent, from its journal."""
+        rows = ingress.query(f"SELECT * FROM sys_journal WHERE id = {lit(inv)} "
+                             "AND entry_type IN ('Command: Input', 'Command: OneWayCall')")
+        cmds = [json.loads(r["entry_json"])["Command"] for r in sorted(rows, key=lambda r: int(r["index"]))]
+        return [json.loads(bytes(c["Input"]["payload"] if "Input" in c else c["OneWayCall"]["request"]["parameter"]))
+                for c in cmds]
 
     def told(self, n, k=1):
         return self.state(n)["told"][conv(n, k)]
@@ -404,15 +412,46 @@ class CloseAtOnceTests(FarLeads, unittest.TestCase):
         self.assertEqual([(k, result) for k, result, _ in self.answered(817)],
                          [("close_idle", "busy"), ("close_idle", "busy"), ("close", "delivered")])
         self.assertGreaterEqual(self.answered(817)[-1][2], by, "no close before the bound")
-        # A reap an earlier build scheduled an ack delay after told carries no bound: it is past it and closes.
+        # A reap with no bound is one an earlier build scheduled an ack delay after told, so it is due: it closes,
+        # though told here is seconds back.
         self.busy_on_me(818)
-        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 601))
-        self.put(818, lambda st: st["told"].update({conv(818, 1): old}))
-        self.reap(818, told=old)
+        self.reap(818, told=self.told(818))
         self.assertEqual([(k, result) for k, result, _ in self.answered(818)],
                          [("close_idle", "busy"), ("close", "delivered")])
         self.assertEqual((self.owner(818, 1)["close"]["told"], self.owner(818, 1)["close"]["result"]),
-                         (old, "delivered"))
+                         (self.told(818), "delivered"))
+
+    def test_the_first_reap_carries_the_bound_an_ack_delay_after_pr_report_took_the_notice(self):
+        self.busy_on_me(822)
+        first, retry = self.reaps(822)
+        arg, sent = self.args(first["id"])
+        told = prstate.epoch(self.told(822))
+        # told is the report's time to the second; the bound, set by the reap's sender, is that time plus 600 s.
+        self.assertTrue(told + 600 <= arg["by"] < told + 601, (arg, self.told(822)))
+        self.assertEqual((sent["by"], sent["busy"], retry["status"]), (arg["by"], 1, "scheduled"),
+                         "the busy retry carries the same bound")
+
+    def test_a_reap_whose_by_is_no_finite_number_is_refused_before_any_request(self):
+        self.busy_on_me(823)
+        asked = self.answered(823)
+        # The handler's own refusal (a TerminalError, answered at once), whose message the ingress cuts to 300 bytes.
+        for by in (False, "", 1e300, 10 ** 400):
+            with self.subTest(by=by), self.assertRaisesRegex(ingress.Error, r'HTTP 500: .*"message":"Owner\.reap: \{'):
+                self.h.call("Owner", conv(823, 1), "reap",
+                            {"pr": URL.format(823), "told": self.told(823), "notice": "delivered", "busy": 1, "by": by})
+        self.assertEqual(self.answered(823), asked)
+
+    def test_a_resumed_answer_to_close_idle_is_unknown_and_asked_again_at_a_far_bound(self):
+        answer = self.busy_on_me(821)
+        answer.write_text("resumed: a session resumed")
+        # A bound farther off than an ack delay (600 s here), as one set before COS_ACK_MIN was cut.
+        by = time.time() + 1200
+        self.reap(821, told=self.told(821), busy=1, by=by)
+        got = self.owner(821, 1)["close"]
+        self.assertEqual((got["result"], got["why"], got["try"]), ("unknown", "me/cos-actions sent no deliver reply", 1))
+        [retry] = [r for r in self.reaps(821) if r["key"] == f"reap:{URL.format(821)}:{conv(821, 1)}:{self.told(821)}:2"]
+        self.assertAlmostEqual(retry["at"] + retry["wait"], by, delta=2, msg="at the bound, not an ack delay on")
+        self.assertEqual(self.popups(821), [])
 
     def test_an_unknown_answer_before_the_bound_is_asked_again_at_the_bound_not_an_ack_delay_on(self):
         answer = self.busy_on_me(819)

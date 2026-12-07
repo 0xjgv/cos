@@ -80,10 +80,11 @@ reads working,
 hung (no update for 2 h) or a state it does not know,
 Rex has no such pane,
 or the lead has no worker pane or runs in two,
+or the pane the request names is not its one worker's (that pane reading working, the worker's idle),
 and while rex-agents status,
 or for a lead told gone Rex and Reason,
 cannot be read (a close request's `unknown`);
-for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, or once the lead was told gone and still is, its worker pane unread;
+for that same end, closed as a close request is once the pane reads idle, `blocked` (waiting on a prompt) or error, the request naming no pane or the worker's, or once the lead was told gone and still is, its worker pane unread;
 a plain close request running `cos close` on a pane that reads working;
 and a close_idle that is no PR URL `failed`;
 `cos teammate host` listening as `teammates` and `cos-actions` at once;

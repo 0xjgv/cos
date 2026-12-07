@@ -741,6 +741,12 @@ class Deliver(unittest.TestCase):
             self.assertEqual((reply, calls), ({"id": f"b-{i}", "result": "busy",
                                                "why": f"lead-a's pane reads {state}, so cos close waits for its turn "
                                                       "to end"}, []), state)
+        # The pane the request names is not the worker's: that pane may hold the lead mid-turn, so the worker's idle
+        # one is not read.
+        self.world({"boards": boards, "panes": {PANE: AGENT, "block:other": shows("working")}, "workers": [worker]})
+        reply, calls, _ = self.close(id="b-p", end="e0", idle=True, pane="block:other")
+        self.assertEqual((reply["result"], reply["why"], calls),
+                         ("busy", "lead-a's pane reads unread, so cos close waits for its turn to end", []))
         # A read that fails, rex-agents status or, for a lead told gone, Rex and Reason, is busy too (a plain close's
         # unknown).
         for i, (world, more, why) in enumerate((({"status_fails": True}, {}, "rex-agents status could not be read here"),
@@ -749,12 +755,13 @@ class Deliver(unittest.TestCase):
             self.world({"boards": boards, **world})
             reply, calls, _ = self.close(id=f"u-{i}", end="e0", idle=True, **more)
             self.assertEqual((reply, calls), ({"id": f"u-{i}", "result": "busy", "why": why}, []), why)
-        # Busy is not kept: the same end asked again closes once the pane reads idle, waiting on a prompt or in error.
+        # Busy is not kept: the same end asked again closes once the pane reads idle, waiting on a prompt or in error,
+        # the request naming no pane or the worker's.
         for i, (case, panes, workers) in enumerate((("idle", {PANE: AGENT}, [worker]),
                                                     ("waiting_input", {PANE: shows("blocked")}, [worker]),
                                                     ("error", {PANE: shows("error")}, [worker]))):
             self.world({"boards": boards, "panes": panes, "workers": workers})
-            reply, calls, _ = self.close(id=f"c-{i}", end=f"e{i}", idle=True)
+            reply, calls, _ = self.close(id=f"c-{i}", end=f"e{i}", idle=True, **({"pane": PANE} if i else {}))
             self.assertEqual((reply["result"], [c["cmd"] for c in calls]), ("delivered", ["cos-close", "ledger"]), case)
         # A lead told gone, and still gone here, has no turn to wait for, though its worker's pane cannot be read.
         self.world({"boards": boards, "panes": {}, "workers": [worker]})

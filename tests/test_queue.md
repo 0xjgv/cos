@@ -47,6 +47,12 @@ sent only once the ledger holds the decision and,
 for an approve with a reason,
 the lead's line went out (the fake Restate reads the ledger and the sends as the request arrives),
 and for a `cos watch` PR only after `PR.decide`;
+that read sent on every exit after a merge,
+the exit 1 kept,
+after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
+a reason for a lead no session of its reaches,
+recorded and left waiting as an inbox item,
+and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,

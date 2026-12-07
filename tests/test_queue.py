@@ -52,7 +52,7 @@ class Restate(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
         self.server.seen.append((self.path, self.headers.get("idempotency-key"), body))
         self.server.arrived(self.path)
-        reply ={"rows": self.server.rows} if self.path == "/query" else self.server.answer
+        reply = {"rows": self.server.rows} if self.path == "/query" else self.server.answer
         data = json.dumps(reply).encode()
         self.send_response(200)
         self.send_header("content-length", str(len(data)))
@@ -91,9 +91,12 @@ class Queue(unittest.TestCase):
         restate = f"http://127.0.0.1:{self.restate.server_port}"
         bin_, t = self.tmp / "bin", self.tmp
         bin_.mkdir()
-        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails.
+        # ledger show fails while show-fails exists; ledger board fails once, taking board-fails; ledger decide --json,
+        # the record after its --check, fails while decide-fails exists, its arguments logged to refused.
         stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
                              f'[ "$1" = board ] && rm {t}/board-fails 2>/dev/null && {{ echo "board refused" >&2; exit 1; }}; '
+                             f'[ "$1" = decide ] && [ -e {t}/decide-fails ] && for a; do [ "$a" = --json ] && '
+                             f'{{ echo "$*" >>{t}/refused; echo "decide refused" >&2; exit 1; }}; done; '
                              f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
@@ -719,6 +722,34 @@ class Queue(unittest.TestCase):
         self.restate.seen.clear()
         self.assertIn("merged https://github.com/o/r/pull/7 at 7777777 (squash)",
                       self.decide("watch:ready:o/r#7", "approve"))
+        self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
+                         ["decide", "observe"])
+
+    def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
+        observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
+        # The records refused and the decisions recorded as each read arrives.
+        before = []
+        self.restate.arrived = lambda path: path.endswith("/observe") and before.append(
+            (path, len(self.read("refused").splitlines()), [e.get("item") for e in self.log() if e["kind"] == "decision"]))
+        # The ledger refuses the record after the merge: exit 1, the read after that refusal.
+        url, _ = self.read_after_merge(2)
+        (self.tmp / "decide-fails").touch()
+        self.assertIn(f"cos decide: merged {url}, but ledger decide failed, nothing recorded: decide refused",
+                      self.decide("cos-x:ready:g", "approve", code=1))
+        self.assertEqual(before, [(observe(url), 1, [])])
+        # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
+        # an inbox item, exit 1, and the read after the record.
+        (self.tmp / "decide-fails").unlink()
+        self.assertIn("cos decide: g was not reached (left as inbox item",
+                      self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
+        self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
+        # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
+        self.watch(watched(7))
+        self.read_after_merge(7)
+        self.restate.seen.clear()
+        self.restate.answer = {"recorded": False}
+        self.assertIn("was decided at 7777777 already; nothing recorded", self.decide("watch:ready:o/r#7", "approve",
+                                                                                      code=1))
         self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
                          ["decide", "observe"])
 
