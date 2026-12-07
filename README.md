@@ -1549,7 +1549,8 @@ Open limits: `git` by absolute path or with `cos/shims` off `PATH`, a git alias 
 a missing or non-executable installed `cos/hooks/pre-push`, or git's pre-push event disabled by config (`hook.pre-push.enabled=false`), lets a push through unchecked;
 the repo's `reference-transaction` hook does not run for a lead's push, and a `pre-push` hook defined in config (`hook.<name>.command`) may run before cos's check;
 the repo's own hook is found without the caller's `-c`, so a hooks directory a `-c include.path=` selects is not seen, and that hook sees cos's `core.hooksPath` in its config;
-a delete is held by readiness at the zero SHA, so a passing `cos verify` record or a clean brief check at that SHA, which neither `cos verify` nor the brief check writes, would let it through.
+a delete is held by readiness at the zero SHA, so a passing `cos verify` record or a clean brief check at that SHA, which neither `cos verify` nor the brief check writes, would let it through;
+and in a lead's session a script that points `LEDGER_DIR` at a scratch ledger and pushes, even in a scratch repository, is refused unless it also unsets `LEDGER_AS` or `COS_ROLE`, since the ledger is read before the repository is compared.
 `cos queue` still holds a ready PR to the same check, for a push the hold did not see.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
