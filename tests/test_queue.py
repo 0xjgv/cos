@@ -104,8 +104,9 @@ class Queue(unittest.TestCase):
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
         # A PR's state read (prstate.states, alias p0 for PR <o0>/<r0>#<n0>, named <o0>+<r0>+<n0> below) fails once while
-        # read-fails-<name> exists, taking it; else, once a merge of that PR succeeded here (merged-<name>, which only a
-        # merge that exits 0 writes), it is the read right after the merge, as the poller reads the PR:
+        # read-fails-<name> exists, taking it; else, once a merge of that PR succeeded here (merged-<name>, owner and repo
+        # lowercase as the read names them, which only a merge that exits 0 writes), it is the read right after the merge,
+        # as the poller reads the PR:
         # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
@@ -117,7 +118,8 @@ class Queue(unittest.TestCase):
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
                          f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
                          f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
-                         f'u=${{3#https://github.com/}}; r=${{u#*/}}; touch "{t}/merged-${{u%%/*}}+${{r%%/*}}+${{u##*/}}" ;; esac')
+                         f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
+                         f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}" ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -755,6 +757,9 @@ class Queue(unittest.TestCase):
                          ["decide", "observe"])
         # Another repo's PR 7 was not merged here: it reads open, not as o/r#7's merge.
         self.assertIn(" · open · ", self.cos("pr", "https://github.com/x/y/pull/7").stdout)
+        # A merge of a mixed-case URL marks the PR under the lowercase name the read asks for.
+        subprocess.run(["gh", "pr", "merge", "https://github.com/MiXeD/RePo/pull/9"], env=self.env, check=True)
+        self.assertIn("merged-mixed+repo+9", os.listdir(self.tmp))
 
     def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
         observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
