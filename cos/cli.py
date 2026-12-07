@@ -592,7 +592,8 @@ HELP = (
             "every approve or reject of an ask, a ready PR or a stalled PR then tells the asker in one line (the "
             "item, the verdict, the option's text, the reason; a PR's reject asks for changes): an ask's asker is "
             "its task's lead, or the ledger's chief (from chief.json's live process) for a task-less ask, and a "
-            "PR's is its task's lead",
+            "PR's is its task's lead; a ready PR's approve with no reason tells no one, since the PR's end notice "
+            "tells its lead it merged",
             "the same `ledger decide` write files that line as an inbox item for the asker, keyed "
             "decision:<id>#<seq>; `cos decide` sends it to the asker's live session over Reason, else reopens a gone "
             "lead with it, and closes the item once it arrives",

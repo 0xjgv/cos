@@ -1,4 +1,5 @@
 When a lead's PR merges or closes, its end notice goes as `reason-network send --fyi`, which starts no model turn, and the lead sends the chief nothing: `cos/agents/lead.md` no longer asks for `DONE: PR <url> merged` (or `closed`).
+The human's approve of a ready PR in `cos queue`, `cos decide` or the asker merges it and tells no one when it gives no reason, so no `cos decide` line wakes the lead either; one with a reason still tells the lead.
 When cos closes the lead, the host files one open item for the task's driver in that task's ledger, on no task so it outlives the task and with no ring, naming the lead, the PR, merged or closed (`cos close`'s own line) and that cos closed it;
 the chief learns the PR ended from that item at its next wake.
 The item is keyed `auto-close:<task>:<end>`, so a repeated close request files it once; a refused close keeps its one item and adds none, and a `cos close` the chief runs by hand files none.

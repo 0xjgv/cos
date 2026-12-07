@@ -820,9 +820,10 @@ def picked(item, verdict, reason):
 
 
 def answer(item, verdict, reason, merged):
-    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one."""
+    """(the line the asker gets, the answer in short), or (None, None) when the decision goes to no one: a note, a
+    kind with no asker, and a ready PR merged with no reason, whose lead the PR's end notice tells."""
     kind = item["kind"]
-    if verdict == "note" or kind not in ("ask", "ready", "stalled"):
+    if verdict == "note" or kind not in ("ask", "ready", "stalled") or merged and not reason:
         return None, None
     option, note = picked(item, verdict, reason)
     short = verdict + (f', option "{option}"' if option else "") + (f", reason: {note}" if note else "")
