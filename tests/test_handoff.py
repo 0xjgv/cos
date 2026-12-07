@@ -312,6 +312,14 @@ class HandoffTests(unittest.TestCase):
                 self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: {why}\n"))
         evidence.unlink()
         shutil.move(str(self.tmp / "moved"), str(evidence))
+        # A file at briefs/ blocks every name.
+        shutil.move(str(self.briefs), str(self.tmp / "briefs-aside"))
+        self.briefs.write_text("x")
+        got = self.handoff("--where", "fresh")
+        self.assertEqual((got.returncode, got.stdout, got.stderr),
+                         (2, "", f"cos handoff: {self.briefs} exists and is no folder: move it\n"))
+        self.briefs.unlink()
+        shutil.move(str(self.tmp / "briefs-aside"), str(self.briefs))
         # A name whose evidence is saved and whose brief is not yet written still prints.
         (self.briefs / "evidence" / "early").mkdir()
         got = self.handoff("--where", "early")

@@ -48,8 +48,9 @@ def repo_ledgers(directory, registered=False):
     if not main:
         return None
     root = effects.state_root()
-    dirs = effects.ledgers()[1]
-    if registered:
+    if not registered:
+        dirs = effects.ledgers()[1]
+    else:
         # Each name on its own, so one entry the scan cannot read hides no other.
         try:
             names = os.listdir(root)
