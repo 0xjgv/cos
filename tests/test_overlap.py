@@ -11,8 +11,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "cos/bin"))
+import overlap  # noqa: E402
 GIT = ("git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null")
 # The fixture's git, and cos overlap, run in the folder they name, whatever git the caller's environment sets, and
 # read no global or system config.
@@ -66,7 +69,13 @@ class OverlapTests(unittest.TestCase):
 
         def worktree(name, branch, files=None, orphan=False):
             where = cls.wt[name] = repo / ".worktrees" / name
-            git(repo, "worktree", "add", "-q", *(["--orphan"] if orphan else []), "-b", branch, str(where))
+            if orphan:
+                # As `git worktree add --orphan` would, on a git older than 2.42 too.
+                git(repo, "worktree", "add", "-q", "--detach", str(where))
+                git(where, "checkout", "-q", "--orphan", branch)
+                git(where, "rm", "-rfq", ".")
+            else:
+                git(repo, "worktree", "add", "-q", "-b", branch, str(where))
             if files:
                 commit(where, files, name)
             return where
@@ -276,7 +285,8 @@ class OverlapTests(unittest.TestCase):
         self.assertLines(self.overlap("--repo", str(self.repo), "README.md", cwd=self.tmp, env=context), 1, want)
         # So does config the caller passes on (git -c in a hook's environment), here one that hides untracked files.
         (self.tmp / "everything").write_text("*\n")
-        hidden = dict(self.env, GIT_CONFIG_PARAMETERS=f"'core.excludesfile'='{self.tmp / 'everything'}'")
+        hidden = dict(self.env, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="core.excludesfile",
+                      GIT_CONFIG_VALUE_0=str(self.tmp / "everything"))
         self.assertEqual(subprocess.run([*GIT, "-C", str(self.wt["dirty"]), "status", "--porcelain"], env=hidden,
                                         capture_output=True, text=True).stdout, " M README.md\n")
         self.assertLines(self.overlap("notes", env=hidden), 1, ["dirty: notes/new.txt (uncommitted)"])
@@ -344,7 +354,7 @@ class OverlapTests(unittest.TestCase):
         self.ledger_run("set", "lost", f"repo={repo}", "branch=lost", f"worktree={lost}", ledger=ledger)
         got = self.overlap("--repo", str(repo), "elsewhere.md")
         self.assertEqual((got.returncode, got.stdout), (2, ""))
-        self.assertTrue(got.stderr.startswith("cos overlap: task lost: git status "), got.stderr)
+        self.assertTrue(got.stderr.startswith("cos overlap: task lost: git rev-parse "), got.stderr)
         self.assertIn(f" in {lost} failed: fatal: ", got.stderr)
 
     def test_a_worktree_no_task_names_that_git_cannot_read_is_left_out_with_a_warning(self):
@@ -354,9 +364,80 @@ class OverlapTests(unittest.TestCase):
         (worktree / "README.md").write_text("e\n")
         got = self.overlap("--repo", str(repo), "README.md")
         self.assertEqual((got.returncode, got.stdout), (1, f"other: edit at {worktree}: README.md (uncommitted)\n"))
-        self.assertTrue(got.stderr.startswith(f"cos overlap: cannot read worktree {lost} (lost): git status "),
+        self.assertTrue(got.stderr.startswith(f"cos overlap: cannot read worktree {lost} (lost): git rev-parse "),
                         got.stderr)
         self.assertEqual(len(got.stderr.splitlines()), 1, got.stderr)
+
+    def test_a_shallow_clone_compares_no_branch_whose_merge_base_it_lacks(self):
+        deep = self.tmp / "deep repo"
+        deep.mkdir()
+        git(deep, "init", "-q", "-b", "main")
+        commit(deep, {"README.md": "d\n"}, "init")
+        git(deep, "checkout", "-q", "-b", "peer")
+        commit(deep, {"peer.py": "p\n"}, "peer")
+        git(deep, "checkout", "-q", "main")
+        commit(deep, {"main.md": "m\n"}, "main moves")
+        shallow = self.tmp / "shallow repo"
+        git(self.tmp, "clone", "-q", "--depth", "1", "--no-single-branch", deep.as_uri(), str(shallow))
+        ledger = self.make_ledger("cos-shallow", shallow)
+        self.ledger_run("new", "--lead", "peer", "--", "peer", "Task peer", ledger=ledger)
+        self.ledger_run("set", "peer", f"repo={shallow}", "branch=peer", ledger=ledger)
+        # Each tip is cut from its parents, so peer's tip holds README.md though peer never changed it.
+        self.assertEqual(git(shallow, "merge-base", "origin/main", "origin/peer", check=False), "")
+        self.assertIn("README.md", git(shallow, "ls-tree", "-r", "--name-only", "origin/peer"))
+        got = self.overlap("--repo", str(shallow), "README.md")
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "", (
+            "cos overlap: branch peer has no merge base with main in this shallow clone: its commits are not "
+            "compared\n")))
+
+    def test_a_merge_that_ends_during_the_read_gives_what_the_worktree_holds_after_it(self):
+        repo = self.tmp / "ending repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, {"README.md": "e\n", "own.md": "o\n"}, "init")
+        lead = repo / ".worktrees" / "lead"
+        git(repo, "worktree", "add", "-q", "-b", "lead", str(lead))
+        commit(lead, {"lead.md": "l\n"}, "lead")
+        commit(repo, {"main.md": "m\n"}, "main moves")
+        git(lead, "merge", "-q", "--no-ff", "--no-commit", "main")
+        (lead / "own.md").write_text("o2\n")
+        real = overlap.git
+
+        def ending(where, *args, **kwargs):
+            # The lead commits its merge after the lookup saw MERGE_HEAD and before it reads the index against it.
+            if args[:2] == ("diff", "--cached"):
+                git(lead, "commit", "-q", "--no-edit")
+            return real(where, *args, **kwargs)
+        with mock.patch.dict(os.environ, GIT_ENV, clear=True), mock.patch.object(overlap, "git", ending):
+            self.assertEqual(overlap.uncommitted(str(lead)), {"own.md"})
+        self.assertEqual(git(lead, "rev-parse", "-q", "--verify", "MERGE_HEAD", check=False), "")
+
+    def test_a_registered_worktree_another_repository_replaced_gives_nothing(self):
+        repo = self.tmp / "swapped repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, {"README.md": "s\n"}, "init")
+        ledger = self.make_ledger("cos-swapped", repo)
+        for name in "swapped", "loose":
+            where = repo / ".worktrees" / name
+            git(repo, "worktree", "add", "-q", "-b", name, str(where))
+            shutil.rmtree(where)
+            where.mkdir()
+            git(where, "init", "-q", "-b", "main")
+            (where / "README.md").write_text("x\n")
+        self.ledger_run("new", "--lead", "swapped", "--", "swapped", "Task swapped", ledger=ledger)
+        self.ledger_run("set", "swapped", f"repo={repo}", "branch=swapped",
+                        f"worktree={repo / '.worktrees' / 'swapped'}", ledger=ledger)
+        self.assertNotIn("prunable", git(repo, "worktree", "list", "--porcelain"))
+        got = self.overlap("--repo", str(repo), "README.md")
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, "", (
+            f"cos overlap: cannot read worktree {repo / '.worktrees' / 'loose'} (loose): git there reads another "
+            f"repository\n")))
+
+    def test_the_variables_every_read_drops_hold_each_git_names_should_its_probe_fail(self):
+        names = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True,
+                               env=GIT_ENV).stdout.split()
+        self.assertLessEqual(set(names), set(overlap.CONTEXT))
 
     def test_it_writes_nothing(self):
         def snapshot():

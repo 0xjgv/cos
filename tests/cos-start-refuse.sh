@@ -330,15 +330,23 @@ refuses "overlap, their answers" "$(undecided "ob, oc")" "${o_args[@]}" --dry-ru
 answered "beside a task after the lead" "beside=ob,oc" "beside ob, beside oc" --beside ob --beside oc
 # An after= chain from the lead's that comes back to the lead would have none of those PRs merge first: directly, or
 # through a task that does not overlap.
-# circle <chain>: the refusal naming it.
-circle() { printf '%s\n' "cos-start: after= would run in a circle, $1, so none of those PRs could merge first: answer ob with --beside instead, or clear an after= on that circle (ledger set <task> after=)" "$hit_lines"; }
-refuses "overlap, after a task after the lead" "$(circle "o after ob after o")" "${o_args[@]}" --after ob --beside oc --dry-run
+# circle <chain> <ways out>: the refusal naming them.
+circle() { printf '%s\n' "cos-start: after= would run in a circle, $1, so none of those PRs could merge first: $2" "$hit_lines"; }
+refuses "overlap, after a task after the lead" \
+  "$(circle "o after ob after o" "answer ob with --beside instead, or clear one after= on that circle: ledger set ob after=")" \
+  "${o_args[@]}" --after ob --beside oc --dry-run
 overlapping '{"ob": {"after": "of"}, "of": {"after": "o"}}'
-refuses "overlap, after a chain back to the lead" "$(circle "o after ob after of after o")" \
+of_circle="answer ob with --beside instead, or clear one after= on that circle: ledger set ob after= or ledger set of after="
+refuses "overlap, after a chain back to the lead" "$(circle "o after ob after of after o" "$of_circle")" \
   "${o_args[@]}" --after ob --beside oc --dry-run
 overlapping '{"o": {"after": "ob"}, "ob": {"after": "of"}, "of": {"after": "o"}}'
-refuses "overlap, a stored after on a chain back to the lead" "$(circle "o after ob after of after o")" \
+refuses "overlap, a stored after on a chain back to the lead" "$(circle "o after ob after of after o" "$of_circle")" \
   "${o_args[@]}" --beside oc --dry-run
+# A stored after= of a task that shares nothing cannot be answered with --beside: the way out is the lead's own field.
+overlapping '{"o": {"after": "of"}, "of": {"after": "o"}}'
+refuses "overlap, a stored after of a task that shares nothing on a circle" \
+  "$(circle "o after of after o" "clear one after= on that circle: ledger set o after= or ledger set of after=")" \
+  "${o_args[@]}" --beside ob --beside oc --dry-run
 # A loop the board holds that the lead's chain does not come back from, and a chain through an ended task, wait on
 # nothing of the lead's.
 overlapping '{"ob": {"after": "of"}, "of": {"after": "ob"}}'
@@ -394,7 +402,7 @@ brief_of "$goal" "$done_ok" "$none" $'This repo.\nfiles: unrelated.md' >"$tmp/br
 u_args=(u --repo "$repo" --branch feat-u --title T --brief "$tmp/brief u.md" --done D --dry-run)
 echo '{"tasks": []}' >"$tmp/board.cos-chief"
 "$root/bin/cos-start" "${u_args[@]}" >/dev/null 2>"$tmp/err" || fail "other unread: $(cat "$tmp/err")"
-[[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read worktree $repo/.worktrees/feat-ou (feat-ou): git status "* ]] ||
+[[ $(wc -l <"$tmp/err") -eq 1 && $(cat "$tmp/err") == "cos-start: cannot read worktree $repo/.worktrees/feat-ou (feat-ou): git rev-parse "* ]] ||
   fail "other unread: stderr $(cat "$tmp/err")"
 cp "$tmp/feat-ou.git" "$repo/.worktrees/feat-ou/.git"
 # What is no task of the repo never refuses: an open task whose repo= is a folder outside git (with a warning naming
@@ -414,7 +422,10 @@ jq -n --arg d "$tmp/plain dir" --arg t "$tmp" '{tasks: [{id: "og", state: "activ
   fail "an open task of a folder outside git: stderr $(cat "$tmp/err")"
 jq -n --arg d "$tmp/plain dir" '{tasks: [{id: "oh", state: "done", fields: {repo: $d, branch: "wip-o"}}]}' >"$tmp/board.cos-chief"
 u_starts "a done task of a folder outside git on a worktree's branch"
-git -C "$repo" worktree add -q --orphan -b orphan "$repo/.worktrees/orphan"
+# As git worktree add --orphan would, on a git older than 2.42 too.
+git -C "$repo" worktree add -q --detach "$repo/.worktrees/orphan"
+git -C "$repo/.worktrees/orphan" checkout -q --orphan orphan
+git -C "$repo/.worktrees/orphan" rm -rfq --ignore-unmatch .
 echo o >"$repo/.worktrees/orphan/orphan.md"
 git -C "$repo/.worktrees/orphan" add orphan.md
 git -C "$repo/.worktrees/orphan" -c user.name=t -c user.email=t@t commit -q -m orphan

@@ -11,21 +11,27 @@ nowhere yet still matches. The work it reads, on git and the ledger only (no fet
     declared     the `files:` line of the brief its `brief` field names, read now through spec.py; none when that
                  file is missing or unreadable;
     committed    the files its `branch` (the local branch, else origin's) changed since its merge-base with the default
-                 branch; every file its tip holds when the two share no history;
+                 branch; when the two share no history, every file its tip holds, or, in a shallow clone, where the
+                 history may only be cut off, none and a warning on stderr, `branch <branch> has no merge base with
+                 <default> in this shallow clone: its commits are not compared`;
     uncommitted  the files its `worktree` holds changed by content (a file only touched is not), staged or untracked,
-                 when that is one of the repo's worktrees (`git worktree list`) that git does not mark prunable and,
-                 when the task records a branch, on that branch; less, while a merge is in progress there, each file
-                 that merge brings in whose index entry is the merge head's (blob and mode; a conflict never is) and
-                 whose worktree file is the index's, so a worktree merging the default branch reports none of that
-                 branch's files and still reports its own change to one, staged or not;
+                 when that is one of the repo's worktrees (`git worktree list`) that git does not mark prunable, that
+                 git there reads as itself (its top level that folder, its common directory the repo's) and, when the
+                 task records a branch, on that branch; less, while a merge is in progress there, each file that
+                 merge brings in whose index entry is the merge head's (blob and mode; a conflict never is) and whose
+                 worktree file is the index's, so a worktree merging the default branch reports none of that branch's
+                 files and still reports its own change to one, staged or not; a merge that ends during the read has
+                 the worktree read once more;
   each worktree of the repo whose directory exists and that git does not mark prunable, on a branch that is not the
   default branch and that no task of the same repository on the board names, open or ended, as `other`, read for
-  committed and uncommitted files the same way. A branch with no worktree is never read.
+  committed and uncommitted files the same way, or left out with a warning when git there reads another repository.
+  A branch with no worktree is never read.
 The default branch is the first of origin/HEAD, origin/main, origin/master, main and master that resolves. A git read
 of the repo or a task's work that fails or times out is an error (GitError), never "no files"; a worktree no task names
 that git cannot read is left out with a warning on stderr, `cannot read worktree <path> (<branch>): <why>`; a missing
 ref, worktree directory or merge is none. Every read drops the caller's git context: GIT_DIR and the other variables
-that pick a repository, and each that `git rev-parse --local-env-vars` names (config passed on, a shallow file, ...).
+that pick a repository, and each that `git rev-parse --local-env-vars` names (config passed on, a shallow file, ...);
+it reads objects as stored, not as `git replace` maps them.
 
 It prints one line per task or other that shares a path, tasks first, each kind by name:
   <task>: <path> (<source>[, <source>]), <path> (...)
@@ -61,10 +67,13 @@ SOURCES = ("declared", "committed", "uncommitted")
 ENDED = ("done", "dropped")
 DEFAULTS = ("refs/remotes/origin/HEAD", "refs/remotes/origin/main", "refs/remotes/origin/master", "refs/heads/main",
             "refs/heads/master")
-# A caller's git context (a hook's GIT_DIR, say) would point every lookup at its repository instead of the one named;
-# context() adds what `git rev-parse --local-env-vars` names.
-CONTEXT = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY",
-           "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
+# A caller's git context (a hook's GIT_DIR, say) would point every lookup at its repository instead of the one named:
+# what `git rev-parse --local-env-vars` names (git 2.56), plus GIT_NAMESPACE and GIT_CEILING_DIRECTORIES. context()
+# adds any name a newer git prints.
+CONTEXT = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+           "GIT_OBJECT_DIRECTORY", "GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_GRAFT_FILE",
+           "GIT_INDEX_FILE", "GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_SHALLOW_FILE",
+           "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
 RECOVERED = re.compile(r"^(.*)\.recover-[0-9]+\.md$")
@@ -78,8 +87,7 @@ class GitError(Exception):
 
 @functools.lru_cache(maxsize=None)
 def context():
-    """CONTEXT and each variable `git rev-parse --local-env-vars` names (config a caller passes on, a shallow or graft
-    file, ...); CONTEXT alone when that git fails."""
+    """CONTEXT and each variable `git rev-parse --local-env-vars` names; CONTEXT alone when that git fails."""
     try:
         done = subprocess.run(("git", "rev-parse", "--local-env-vars"), cwd="/", stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=effects.GIT_S,
@@ -99,9 +107,9 @@ def forget_context():
 def git(where, *args, missing=False):
     """git's output in where, decoded so a path of any bytes survives; None when missing and git exits 1 (no such ref,
     no merge base); GitError for any other failure or a timeout. It writes nothing: no optional lock (so status
-    refreshes the index without writing it), no fetch, no prompt."""
+    refreshes the index without writing it), no fetch, no prompt; and it reads no replaced object."""
     env = {k: v for k, v in os.environ.items() if k not in context()}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
     command = ("git", "-C", where, "-c", "diff.relative=false", *args)
     what = f"git {' '.join(args)} in {where}"
     try:
@@ -149,33 +157,42 @@ def entries(out):
     return set(filter(None, out.split("\0")))
 
 
-def since(where, base, ref):
-    """The files ref changed since its merge base with base; every file ref holds when the two share no history."""
+def since(where, base, ref, whole=True):
+    """The files ref changed since its merge base with base; when the two share no history, every file ref holds, or
+    None when not whole."""
     fork = git(where, "merge-base", base, ref, missing=True)
     if not fork:
-        return entries(git(where, "ls-tree", "-r", "--name-only", "-z", ref))
+        return entries(git(where, "ls-tree", "-r", "--name-only", "-z", ref)) if whole else None
     return entries(git(where, "diff", "--name-only", "--no-renames", "-z", fork.rstrip("\n"), ref, "--"))
 
 
-def committed(repo, base, branch):
+def committed(repo, base, branch, shallow):
+    """The files branch (local, else origin's) changed; None when it shares no history with base in a shallow clone,
+    whose history may only be cut off."""
     if not (base and branch):
         return set()
     ref = next((r for r in (f"refs/heads/{branch}", f"refs/remotes/origin/{branch}") if resolves(repo, r)), None)
-    return since(repo, base, ref) if ref else set()
+    return since(repo, base, ref, whole=not shallow) if ref else set()
 
 
-def uncommitted(worktree):
+def uncommitted(worktree, again=True):
     """The files worktree holds changed, staged or untracked, by content, so one only touched is not, less, while a
     merge is in progress there, each file the merge brings in whose index entry is the merge head's (blob and mode,
-    conflicts never) and whose worktree file is the index's, so a change of the lead's to one, staged or not, stays."""
+    conflicts never) and whose worktree file is the index's, so a change of the lead's to one, staged or not, stays.
+    A merge that ends during the read has it read once more, from the start."""
     # A record is `XY <path>`, Y the worktree against the index (`?` untracked); with no renames, no second path.
     status = [r for r in git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames")
               .split("\0") if r]
     found = {r[3:] for r in status}
     if resolves(worktree, "MERGE_HEAD"):
-        changed = {r[3:] for r in status if r[1] != " "} | entries(
-            git(worktree, "diff", "--cached", "--name-only", "-z", "--no-renames", "MERGE_HEAD", "--"))
-        found -= since(worktree, "HEAD", "MERGE_HEAD") - changed
+        try:
+            changed = {r[3:] for r in status if r[1] != " "} | entries(
+                git(worktree, "diff", "--cached", "--name-only", "-z", "--no-renames", "MERGE_HEAD", "--"))
+            found -= since(worktree, "HEAD", "MERGE_HEAD") - changed
+        except GitError:
+            if again and not resolves(worktree, "MERGE_HEAD"):
+                return uncommitted(worktree, again=False)
+            raise
     return found
 
 
@@ -190,6 +207,14 @@ def worktrees(repo):
         if about.get("worktree") and "prunable" not in about and os.path.isdir(about["worktree"]):
             found[about["worktree"]] = about.get("branch", "").removeprefix("refs/heads/") or None
     return found
+
+
+def itself(where, mine):
+    """Whether git in where reads that worktree of the repository whose common directory is mine, not a repository
+    put in its folder."""
+    top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
+        .partition("\n")
+    return os.path.realpath(top) == os.path.realpath(where) and os.path.realpath(gitdir.rstrip("\n")) == mine
 
 
 def shared(paths, found):
@@ -207,10 +232,11 @@ def overlaps(board, repo, paths, skip=None, skip_branch=None):
     """(the Hits of repo's open work on paths, a warning line per task or worktree left out): each open task of board
     (a ledger's `board --all --json`) in repo's repository but skip, then each worktree on a branch, but skip_branch,
     no task of board in that repository names. GitError, naming the task, when a read of a task's work fails; an open
-    task whose repo is a folder git cannot read, and a worktree no task names that git cannot read, are left out with
-    a warning."""
+    task whose repo is a folder git cannot read, and a worktree no task names that git cannot read or reads as another
+    repository, are left out with a warning, as are the commits of a branch a shallow clone holds no merge base of."""
     repo = git(repo, "rev-parse", "--show-toplevel").rstrip("\n")
     mine, (base, base_name), trees = common(repo), default_branch(repo), worktrees(repo)
+    shallow = git(repo, "rev-parse", "--is-shallow-repository").strip() == "true"
     registered, seen, unreadable = {os.path.realpath(where): where for where in trees}, {}, {}
 
     def ours(where):
@@ -224,7 +250,11 @@ def overlaps(board, repo, paths, skip=None, skip_branch=None):
         return seen[where]
 
     def read(brief, branch, worktree):
-        return shared(paths, {"declared": declared(brief), "committed": committed(repo, base, branch),
+        done = committed(repo, base, branch, shallow)
+        if done is None:
+            unread.append(f"branch {branch} has no merge base with {base_name} in this shallow clone: its commits are "
+                          f"not compared")
+        return shared(paths, {"declared": declared(brief), "committed": done or (),
                               "uncommitted": uncommitted(worktree) if worktree else ()})
 
     fields, hits, unread = [t.get("fields") or {} for t in board["tasks"]], [], []
@@ -240,6 +270,8 @@ def overlaps(board, repo, paths, skip=None, skip_branch=None):
         if worktree and f.get("branch") and trees[worktree] != f["branch"]:
             worktree = None
         try:
+            if worktree and not itself(worktree, mine):
+                worktree = None
             hits.append(Hit("task", t["id"], None, read(f.get("brief"), f.get("branch"), worktree)))
         except GitError as e:
             raise GitError(f"task {t['id']}: {e}") from None
@@ -247,6 +279,9 @@ def overlaps(board, repo, paths, skip=None, skip_branch=None):
         if branch and branch not in (base_name, skip_branch) \
                 and not any(f.get("branch") == branch and ours(f.get("repo")) for f in fields):
             try:
+                if not itself(where, mine):
+                    unread.append(f"cannot read worktree {where} ({branch}): git there reads another repository")
+                    continue
                 hits.append(Hit("other", branch, where, read(None, branch, where)))
             except GitError as e:
                 unread.append(f"cannot read worktree {where} ({branch}): {e}")
@@ -328,9 +363,12 @@ def start(argv):
             after = ""
     chain = circle(board, a.lead, after)
     if chain:
+        # --beside breaks only the lead's own link, and takes only a task the lead overlaps.
+        answer = f"answer {after} with --beside instead, or " if after in tasks else ""
+        clear = [n for n in chain[:-1] if n != a.lead or not answer]
         return refuse(f"cos-start: after= would run in a circle, {' after '.join(chain)}, so none of those PRs could "
-                      f"merge first: answer {after} with --beside instead, or clear an after= on that circle "
-                      f"(ledger set <task> after=)", *lines)
+                      f"merge first: {answer}clear one after= on that circle: "
+                      f"{' or '.join(f'ledger set {n} after=' for n in clear)}", *lines)
     undecided = [n for n in tasks if n != after and n not in beside]
     if undecided:
         return refuse(f"cos-start: {a.lead} shares files with open tasks {', '.join(undecided)}, which no --after or "

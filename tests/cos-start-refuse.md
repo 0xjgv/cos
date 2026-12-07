@@ -88,7 +88,12 @@ a name no task has, a task that shares nothing and a done task under either flag
 Answered (`--after` one and `--beside` the other, or `--beside` both), a dry run passes, prints every line under a note naming each answer on stderr, and its fields step records `after=<task>` and `beside=<task>,<task>`.
 A rerun reads the `after=` and `beside=` the board shows on the lead's task, lets the newest answer win (`--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task) and records only the fields that change, none with no flag;
 a task whose own `after=` names the lead, and one whose `beside=` lists it, still refuse until `--beside` names them.
-An `after=` that comes back to the lead refuses naming the circle, with every line: `--after` a task whose own `after=` names the lead, `--after` a task whose `after=` names a task that shares nothing and whose `after=` names the lead, and that chain from the lead's stored `after=`;
+An `after=` that comes back to the lead refuses naming the circle and each way out,
+with every line: `--after` a task whose own `after=` names the lead,
+`--after` a task whose `after=` names a task that shares nothing and whose `after=` names the lead,
+and that chain from the lead's stored `after=`,
+each offering `--beside` for the lead's `after=` task and `ledger set <task> after=` for each other task on it;
+a stored `after=` of a task that shares nothing on a circle offers no `--beside`, only `ledger set o after=` and `ledger set <task> after=` for the rest;
 a loop of `after=` fields that never reaches the lead, and a chain through a done task, do not.
 A stored `beside=` holding a newline gives only its task names, so the fields step records one `beside=`, and a stored `beside=` of prose answers nothing.
 A start on the other line's own branch prints no `other:` line, a live worker of the lead's owned by this conversation starts nothing and refuses nothing, and a real start records the answers with the task's fields.
@@ -96,4 +101,6 @@ Given `--after` and `--beside`, that live worker's start says on stderr they wen
 A task whose worktree of the repo git cannot read refuses, naming the task and the folder, and records nothing; a ledger whose board cannot be read refuses.
 A worktree no task names that git cannot read prints a warning naming it and lets the start run.
 An open task whose repo is a folder outside git leaves the start free with a warning naming the task and the folder;
-an open task whose repo is missing or names no folder, a done task of that folder on a worktree's branch, and a worktree on a branch with no history in common with `main` that holds a file each leave it free with nothing on stderr.
+an open task whose repo is missing or names no folder,
+a done task of that folder on a worktree's branch,
+and a worktree on a branch with no history in common with `main` that holds a file (made as `git worktree add --orphan` would, which git before 2.42 lacks) each leave it free with nothing on stderr.

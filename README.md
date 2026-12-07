@@ -686,10 +686,10 @@ For a lean, bounded implementation that needs no PR of its own, a chief uses its
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
 
 `cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time),
-what its branch committed since the default branch (every file of a branch with no history in common with it),
+what its branch committed since the default branch (every file of a branch with no history in common with it, or, in a shallow clone, none and a warning),
 and what its worktree holds changed,
 less each file a merge in progress there brings in unchanged.
-A file only touched is unchanged, and a `worktree=` that is no worktree of the repo, one git marks prunable, or one on another branch than the task records gives nothing.
+A file only touched is unchanged, and a `worktree=` that is no worktree of the repo, one git marks prunable, one where git reads another repository, or one on another branch than the task records gives nothing.
 A directory covers the files under it, and a path that exists nowhere yet is fine.
 While a task shares a path, `cos start` refuses before any change, `--dry-run` included, printing one line per task with the shared paths and where each came from (`declared`, `committed`, `uncommitted`), until the chief answers each task.
 A git read of the repo or a task's work that fails refuses too, naming the task; a task whose repo is a folder git cannot read is left out with a warning.
@@ -698,7 +698,7 @@ A rerun keeps both fields and the newest answer wins: `--after` takes its task o
 Only the lead's own answers count, so a task whose own `after=` names the lead, and so waits on it, is answered with `--beside`.
 A name that is no open task sharing a path, a done or dropped task's included, or one task under both flags, is refused, as is an `after=` that leads back to the lead through the open tasks' `after=` fields, since none of those PRs could merge first.
 A lead that already runs records neither flag and says so.
-A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read prints a warning and is left out.
+A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read, or reads as another repository, prints a warning and is left out.
 `cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
 It finds two tasks that edit one file, not two tasks that change one behaviour from different files.
 

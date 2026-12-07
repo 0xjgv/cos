@@ -420,9 +420,10 @@ HELP = (
             "the lookup `cos start` refuses on, from any session, before you write or start a brief: the brief's "
             "`files:` line, or repo-relative paths read as that line's words, against each open task of the repo "
             "(its brief's `files:`, its branch's commits since the default branch or every file of its tip when the "
-            "two share no history, and the uncommitted files of its worktree when that is registered on its branch, "
-            "less those a merge in progress there brings in unchanged) and each worktree on a branch no task of the "
-            "repo names (`other:`); a task whose repo is no folder of this repository is not read",
+            "two share no history (none in a shallow clone), and the uncommitted files of its worktree when that is "
+            "registered on its branch, less those a merge in progress there brings in unchanged) and each worktree on "
+            "a branch no task of the repo names (`other:`); a task whose repo is no folder of this repository is not "
+            "read",
             "a line per task or other that shares a path, `<task>: <path> (<sources>), ...`; a directory covers what "
             "lies under it, and a path that exists nowhere yet matches as text; with `--brief` the task whose brief "
             "is that file, or a `.recover-<n>.md` brief written from it, is left out",
@@ -431,8 +432,9 @@ HELP = (
             "written",
             "exits 0 with no line, 1 with one (task or `other:`), 2 for a usage error, a bad path, a brief with no "
             "`files:` line, no ledger or several, a board it cannot read or a failed git read of the repo or a task's "
-            "work; an open task whose repo is a folder git cannot read, and a worktree no task names that git cannot "
-            "read, print a warning on stderr and are left out",
+            "work; an open task whose repo is a folder git cannot read, a worktree no task names that git cannot "
+            "read or reads as another repository, and a branch with no merge base in a shallow clone, print a warning "
+            "on stderr and are left out",
             "it finds two tasks that edit one file, not two that change one behaviour from different files")),
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
