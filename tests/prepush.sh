@@ -180,6 +180,11 @@ pushed "a ready head" feat "$one"
 [[ $(cat "$tmp/own.log") == "argv: origin $tmp/remote.git
 refs/heads/feat $one refs/heads/feat 0000000000000000000000000000000000000000" ]] ||
   fail "the repo's hook did not get git's argv and stdin: $(cat "$tmp/own.log")"
+# A remote named --exempt, which git takes, reaches cos's hook as git's argument, not as a mode of its own.
+git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
+push push -- --exempt feat:refs/heads/dash
+pushed "a ready head to a remote named --exempt" dash "$one"
+git -C "$wt" config --remove-section remote.--exempt
 # A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
 nbsp=nb$'\xc2\xa0'sp
 git -C "$wt" branch -q "$nbsp" "$one"

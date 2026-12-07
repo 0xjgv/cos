@@ -81,13 +81,13 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
     echo "$why" >&2
     exit 1
   fi
-  # git runs the command with the shell: the path goes in single quotes.
+  # git runs the command with the shell, its own arguments after it: the path goes in single quotes, the mode after it.
   q=$(printf %s "$hook" | sed "s/'/'\\\\''/g")
   i=0
   for a in "$@"; do
     shift
     i=$((i + 1))
-    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos-push-hold.command='$q'" -c hook.cos-push-hold.event=pre-push -c hook.cos-push-hold.enabled=true
+    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos-push-hold.command='$q' hook" -c hook.cos-push-hold.event=pre-push -c hook.cos-push-hold.enabled=true
     set -- "$@" "$a"
   done
 fi

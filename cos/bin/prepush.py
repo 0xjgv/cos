@@ -4,8 +4,8 @@
 (review_queue.readiness). git runs the repo's own pre-push hooks after it, whatever it decides, and fails the push when
 any of them fails.
 
-  argv: <remote> <url>; stdin: `<local ref> <local sha> <remote ref> <remote sha>` and a line end per ref the push
-  updates. Each refusal is one line on stderr, exit 1.
+  argv: hook <remote> <url> (the mode first, so no remote name selects another); stdin: `<local ref> <local sha>
+  <remote ref> <remote sha>` and a line end per ref the push updates. Each refusal is one line on stderr, exit 1.
   argv: --exempt [<git option>...]: exit 0 when the push, git run with those options before `push`, is not held, else
   1; the shim asks it before it passes on an option that skips this hook.
 
@@ -137,6 +137,8 @@ def main():
             return 0 if exempt(task(lead), sys.argv[2:]) else 1
         except ValueError:
             return 1
+    if sys.argv[1:2] != ["hook"]:
+        sys.exit("usage: prepush.py hook <remote> <url>, or prepush.py --exempt [<git option>...]")
     data = sys.stdin.buffer.read()
     try:
         t = task(lead)
