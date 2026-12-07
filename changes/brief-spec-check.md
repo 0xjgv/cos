@@ -1,0 +1,3 @@
+`cos start` launches a lead only from a brief that is a spec: `## Goal`, `## Done criteria` (list items, each with `proof:`), `## Open choices` (`(none)`, or items each with `default:` and `decides: lead|chief|human`) and `## Scope`.
+It refuses any other brief before any change, `--dry-run` included, with a line per problem and the template; `cos start --recover` still relaunches a task whose brief predates the rule.
+The chief's Brief rule names the four headings, and a lead builds an open choice on its default, raising one the brief leaves to the chief or the human only when that default is costly to undo.

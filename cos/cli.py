@@ -317,6 +317,10 @@ HELP = (
             "[--code-mode] [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
+            "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
+            "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
+            "and its text and `decides:` lead, chief or human) and `## Scope`: a line per problem, then the template; "
+            "`--recover` relaunches a task whatever its brief holds",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
