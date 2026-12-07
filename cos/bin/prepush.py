@@ -51,10 +51,19 @@ def other_repository(wt):
     return os.path.realpath(here.stdout.strip()) != os.path.realpath(there.stdout.strip())
 
 
-def held(t, refs):
-    """One line per ref of refs (stdin's lines, split) that t's lead may not push."""
+def held(t, data):
+    """One line per ref of data (git's pre-push input) that t's lead may not push."""
     found = []
-    for local_ref, sha, remote_ref, _ in refs:
+    for line in data.split(b"\n"):
+        if not line:
+            continue
+        # Only the local ref can hold a space (HEAD@{1 hour ago}): an object name or the remote's full ref name cannot.
+        fields = line.rsplit(b" ", 3)
+        if len(fields) != 4:
+            found.append(f"cos: cannot read git's line {line.decode('utf-8', 'backslashreplace')}, so cos holds this "
+                         "push; there is no bypass")
+            continue
+        local_ref, sha, remote_ref = (f.decode("utf-8", "backslashreplace") for f in fields[:3])
         # A delete sends no commit: readiness holds its sha of zeros as it would any commit nothing checked, so a task
         # with neither a check nor a brief deletes freely.
         if not sha.strip("0"):
@@ -80,7 +89,7 @@ def main():
               "bypass", file=sys.stderr)
         return 1
     lead_repo = not other_repository(t["fields"].get("worktree"))
-    found = held(t, [line.split() for line in data.decode().splitlines() if line.strip()]) if lead_repo else []
+    found = held(t, data) if lead_repo else []
     if found:
         print("\n".join(found), file=sys.stderr)
         return 1

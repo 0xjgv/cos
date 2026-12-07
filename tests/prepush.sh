@@ -114,6 +114,14 @@ pushed "a ready head" feat "$one"
 [[ $(cat "$tmp/own.log") == "argv: origin $tmp/remote.git
 refs/heads/feat $one refs/heads/feat 0000000000000000000000000000000000000000" ]] ||
   fail "the repo's hook did not get git's argv and stdin: $(cat "$tmp/own.log")"
+# A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
+nbsp=nb$'\xc2\xa0'sp
+git -C "$wt" branch -q "$nbsp" "$one"
+push push origin "$nbsp"
+pushed "a ready branch whose name has a no-break space" "$nbsp" "$one"
+git -C "$wt" branch -q -D "$nbsp"
+push push origin "HEAD@{0 seconds ago}:refs/heads/spaced"
+pushed "a ready commit named with spaces" spaced "$one"
 
 git -C "$wt" branch -q ready "$one"
 two=$(commit two)
@@ -130,7 +138,7 @@ push push origin other
 refused "another branch's unready commit, HEAD ready" "$(unready refs/heads/other "$three")"
 [[ -z $(remote other) ]] || fail "the unready branch reached the remote"
 
-# A matching push sends each branch the remote has too: main and feat (r1 is the remote's alone).
+# A matching push sends each branch the remote has too: main and feat (the rest are the remote's alone).
 git -C "$wt" checkout -q main
 m1=$(commit m1)
 git -C "$wt" checkout -q feat
