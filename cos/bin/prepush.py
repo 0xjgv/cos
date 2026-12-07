@@ -20,8 +20,8 @@ import sys
 
 import review_queue
 
-AGAIN = ("Run cos verify and the brief check (step 3 of your terms) at it, then push again; cos holds a lead's push "
-         "until its head is ready, and there is no bypass")
+# What a lead runs for each gate readiness fails, by the start of its reason.
+RUNS = (("not verified", "cos verify"), ("rules not checked", "the brief check (step 3 of your terms)"))
 
 
 def task(name):
@@ -85,7 +85,9 @@ def held(t, data):
             found.append(f"cos: {local_ref} at {sha[:7]} points at no commit, so no check can make it ready; ask your "
                          "chief")
         elif why:
-            found.append(f"cos: {local_ref} at {commit[:7]} is not ready: {'; '.join(why)}. {AGAIN}")
+            runs = " and ".join(run for gate, run in RUNS if any(w.startswith(gate) for w in why))
+            found.append(f"cos: {local_ref} at {commit[:7]} is not ready: {'; '.join(why)}. Run {runs} at it, then push "
+                         "again; cos holds a lead's push until its head is ready, and there is no bypass")
     return found
 
 

@@ -69,11 +69,15 @@ checked() {  # checked <sha>: a brief check at sha that reads clean
   mkdir -p "$wt/.cos/brief-check"
   printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$1" >"$wt/.cos/brief-check/$1.md"
 }
-again="Run cos verify and the brief check (step 3 of your terms) at it, then push again; cos holds a lead's push until its head is ready, and there is no bypass"
-unready() {  # unready <local ref> <sha> [check]: the hook's line for it, both gates failing (with check, the verify gate)
-  local why="not verified at ${2:0:7}: no record"
-  [[ ${3-} == check ]] || why+="; rules not checked at ${2:0:7}: .cos/brief-check/$2.md is missing"
-  printf 'cos: %s at %s is not ready: %s. %s' "$1" "${2:0:7}" "$why" "$again"
+unready() {  # unready <local ref> <sha> [verify|brief]: the hook's line for it, both gates failing, or the one named
+  local v="not verified at ${2:0:7}: no record" b="rules not checked at ${2:0:7}: .cos/brief-check/$2.md is missing"
+  local why="$v; $b" run="cos verify and the brief check (step 3 of your terms)"
+  case ${3-} in
+    verify) why=$v run="cos verify" ;;
+    brief) why=$b run="the brief check (step 3 of your terms)" ;;
+  esac
+  printf "cos: %s at %s is not ready: %s. Run %s at it, then push again; cos holds a lead's push until its head is ready, and there is no bypass" \
+    "$1" "${2:0:7}" "$why" "$run"
 }
 
 push push -u origin feat
@@ -102,8 +106,7 @@ refused "a hooks dir set through -c include.path" "$(unready refs/heads/feat "$o
 
 verified "$one"
 push push origin feat
-refused "a verified head with no brief check" \
-  "cos: refs/heads/feat at ${one:0:7} is not ready: rules not checked at ${one:0:7}: .cos/brief-check/$one.md is missing. $again"
+refused "a verified head with no brief check" "$(unready refs/heads/feat "$one" brief)"
 checked "$one"
 touch "$tmp/own.fail"
 push push origin feat
@@ -206,7 +209,7 @@ refused "the lead's unready head after those" "$(unready refs/heads/feat "$notye
 L set h-lead brief=
 five=$(commit five)
 push push origin feat
-refused "a check-only task's unverified head" "$(unready refs/heads/feat "$five" check)"
+refused "a check-only task's unverified head" "$(unready refs/heads/feat "$five" verify)"
 verified "$five"
 push push origin feat
 pushed "a check-only task's verified head, no brief check" feat "$five"
@@ -221,7 +224,7 @@ L new 123 "an all-digit task"
 L set 123 "check=make test" "worktree=$wt"
 seven=$(commit seven)
 as=123 push push origin feat
-refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" check)"
+refused "an all-digit task's unverified head" "$(unready refs/heads/feat "$seven" verify)"
 as=nobody push push origin feat
 refused "a lead whose LEDGER_AS names no task" \
   "cos: task nobody is not in the ledger (ledger board --all --json), so cos holds this push; there is no bypass"
