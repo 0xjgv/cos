@@ -28,7 +28,7 @@ REQUEST_TTL_S, and none after a FINAL refusal; then the chief of the task it lea
 leaves a session with a request alone. `cos restart-me --fresh "<handoff>"`, a chief's alone and asked whatever
 RECEIPTS shows, has the pass reopen it with `cos chief --fresh` instead, its first prompt naming the conversation it
 left, that one's transcript and the handoff; it is done once the pane's Claude Code runs the new conversation its
-chief.json records. A restart reloads the Claude Code binary, plugins, skills, settings files and
+chief.json records, and a /restart in place does not do it. A restart reloads the Claude Code binary, plugins, skills, settings files and
 hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
 terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
 terms anew."""
@@ -820,10 +820,11 @@ def overtaken(req):
 def due(req, reg, t, chief, head):
     """drop (its session is gone), deliver (it restarted), "cancel: <why>", "give up: <why>", "wait: <why>" or restart:
     the one place that says what a pass does with a restart-me request. chief: whether the requester is a chief; head:
-    its session from a ledger's chief.json, which its reopen needs, else None."""
+    its session from a ledger's chief.json, which its reopen needs, else None. A fresh request is never delivered: a
+    /restart in place keeps its conversation, which only the reopen on a new one leaves."""
     if not reg or f"claude-code:{reg['sessionId']}" != req["conv"]:
         return "drop"
-    if started(reg) > req["started"]:
+    if started(reg) > req["started"] and not req.get("fresh"):
         return "deliver"
     prompt = overtaken(req)
     if prompt:

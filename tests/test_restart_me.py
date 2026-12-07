@@ -361,6 +361,24 @@ class Pass(Me):
                 argv = shlex.split(line.split(" && ", 1)[1])
                 self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--fresh"])
 
+    def test_a_restart_in_place_after_a_fresh_ask_still_starts_it_on_a_new_conversation(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            ledger = self.fresh(stack)
+            sid, log = self.c.sid, self.c.log
+            self.ask("--fresh", HANDOFF)
+            self.c.send("/restart")  # the human's, in its pane: the same process and conversation, a later startedAt
+            self.c.key("enter")
+            self.assertEqual(self.c.restarts, 1)
+            code, out = self.run_main("--auto")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.told, [])
+        self.assertEqual(self.c.typed, [self.fresh_line(
+            ledger, f"cos: fresh start; the conversation before this one is {sid}, transcript {log}: search it with "
+                    f"grep for an id when you need its detail, never read it whole. Handoff: {HANDOFF}")])
+        self.assertEqual(self.c.sid, FRESH)
+        self.assertFalse(self.path().exists())
+
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
         with ExitStack() as stack:

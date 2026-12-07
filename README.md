@@ -1161,6 +1161,7 @@ The pass exits the chief as it exits any chief, then types `cd <cwd> && env CLAU
 The first prompt is `cos: fresh start; the conversation before this one is <id>, transcript <path>: search it with grep for an id when you need its detail, never read it whole. Handoff: <handoff>`;
 the transcript is `projects/*/<id>.jsonl` under the chief's Claude config dir, and with none on disk the prompt names the old conversation and the handoff alone.
 It counts once a Claude Code process in that pane runs the conversation `chief.json` then records, and that is not the old one.
+A `/restart` in place while it is pending keeps the old conversation, so it does not count and sends nothing over Reason: the pass still drops the request on a newer prompt, gives it up after 30 minutes and waits for an idle chief, then starts it on a new conversation.
 A chief back on the old conversation, on one `chief.json` does not record, or not back within 30 seconds pops you up with the line to run by hand, which carries `--fresh` and the handoff.
 The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and `chief.json`'s `previous` names it.
 
