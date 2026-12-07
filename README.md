@@ -1565,7 +1565,7 @@ A pull request with no checks counts as green after the grace, as before.
 **Push hold.** A lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
 `cos start` puts `cos/shims` first on a lead's `PATH`,
 and in a session `cos start` launched as a lead (`COS_ROLE=lead` and `LEDGER_AS`) its `git` runs a `git push` with cos's pre-push hook defined in git's config,
-`-c hook.cos-push-hold-<pid>.command='<cos>/bin/prepush.py' hook -c hook.cos-push-hold-<pid>.event=pre-push -c hook.cos-push-hold-<pid>.enabled=true` right before `push`,
+`-c "hook.cos-push-hold-<pid>.command='<cos>/bin/prepush.py' hook" -c hook.cos-push-hold-<pid>.event=pre-push -c hook.cos-push-hold-<pid>.enabled=true` right before `push`,
 named by the shim's process ID for each push,
 so it replaces no hook of the repo's or the caller's (one they name `cos-push-hold` keeps its command and events),
 and after every option of the caller's,
