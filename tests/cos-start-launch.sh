@@ -132,7 +132,7 @@ cmp -s "$tmp/brief s2.terms.md" <(lead_terms me/second) ||
 touch "$STUB/old-rex" "$tmp/launch-down"
 # A brief that ends in its (none) with no newline: the terms appended to it start on a line of their own, so the rerun
 # reads the same brief.
-{ printf 'Do s3.\n\n'; brief_of "Ship it." "- It works. proof: a test." - "This repo."; printf '## Open choices\n(none)'; } \
+{ printf 'Do s3.\n\n'; brief_of "Ship it." "- It works. proof: a test." - "$scope"; printf '## Open choices\n(none)'; } \
   >"$tmp/brief s3.md"
 start s3 >/dev/null 2>&1 && fail "old rex rerun parent: the launch did not fail"
 rm "$tmp/launch-down"
