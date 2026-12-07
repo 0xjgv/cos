@@ -49,7 +49,7 @@ a fresh chief back on its old conversation, on a conversation `chief.json` does 
 a session launched with flags `/restart` cannot carry over gets one `/restart`, and its request is given up at once with one pop-up;
 when that pop-up reaches nobody, the passes after alert again and type nothing, and the request goes once one is reached;
 once a restart landed, a second request is refused naming its version, until the installed version or the session's `settings.json` changes, and the refusal names `cos restart-me --force`, which asks anyway;
-`--fresh` asks then too;
+`--fresh` asks then too, a plain request after it is refused and leaves it pending, and `--force` with a note replaces it;
 a request `cos restart-me --force` writes while a pass sends the old one's note is kept for the next pass;
 a session whose registry and transcript live in its own config dir, which the pass's environment does not name, is restarted, gets its note, and its next request is refused by the receipt;
 a newer prompt in that transcript drops its request;

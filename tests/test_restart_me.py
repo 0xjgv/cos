@@ -348,6 +348,10 @@ class Pass(Me):
         self.env["COS_ROLE"] = "chief"
         self.assertEqual(self.ask("--fresh", HANDOFF)[0], 0)
         self.assertTrue(self.request()["fresh"])
+        self.assertEqual(self.ask("again")[0], 2)  # the receipt refuses a plain one, and the fresh one stays
+        self.assertEqual((self.request()["note"], self.request().get("fresh")), (HANDOFF, True))
+        self.assertEqual(self.ask("--force", "again")[0], 0)
+        self.assertEqual((self.request()["note"], self.request().get("fresh")), ("again", None))
 
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
