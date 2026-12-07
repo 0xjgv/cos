@@ -24,7 +24,7 @@ path in bytes that are no UTF-8 as a backslash escape, the sender named as cos f
   HANDOFF <stem> from <who> (<conversation>) in <repo> @ <branch> <sha7>: start a lead from the brief <path>
   evidence: <path> ...
   overlap: <line>, one per hit, else overlap: none
-Its key is handoff:<brief stem>, or handoff:<hash of the stem> for a stem past 112 characters or holding one a ledger
+Its key is handoff:<brief stem>, or handoff#<hash of the stem> for a stem past 112 characters or holding one a ledger
 key may not, so a second run finds that request, open or closed, and rings no one. A new request rings the ledger's
 live chief (review_queue.send_chief); with none it waits on the ledger's board for its chief's next start.
 It cannot tell whether the human asked for the hand-off: the handoff skill carries that rule.
@@ -125,8 +125,9 @@ def main(argv):
             return refuse(f"{taken} exists: pick another name, or send it with `cos handoff {shlex.quote(taken)}`")
         if not os.path.realpath(folder).startswith(home):
             return refuse(f"{os.path.realpath(folder)} lies outside {briefs}/: make {folder}/ a folder, not a link")
-        if os.path.lexists(folder) and not os.path.isdir(folder):
-            return refuse(f"{folder} exists and is no folder: pick another name")
+        for where in (f"{briefs}/evidence", folder):
+            if os.path.lexists(where) and not os.path.isdir(where):
+                return refuse(f"{where} exists and is no folder: move it, or pick another name")
         print(f"brief: {taken}", f"evidence: {folder}/", spec.TEMPLATE, sep="\n")
         return 0
 

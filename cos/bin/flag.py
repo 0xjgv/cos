@@ -47,9 +47,9 @@ def repo_ledgers(directory, registered=False):
     main = effects.main_checkout(directory) if os.path.isdir(directory) else None
     if not main:
         return None
-    root, dirs = effects.ledgers()
-    if registered:
-        dirs = sorted({*dirs, *(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json"))})
+    root = effects.state_root()
+    dirs = sorted(f"{root}/{d.parent.name}" for d in Path(root).glob("[!.]*/chief.json")) if registered \
+        else effects.ledgers()[1]
     return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
 
 

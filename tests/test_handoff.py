@@ -4,6 +4,7 @@ registry are faked."""
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -172,6 +173,13 @@ class HandoffTests(unittest.TestCase):
                 self.assertIn(f"already open in cos-x (key {key})", again.stdout)
         self.assertEqual(len({r["fields"]["key"] for r in self.requests()}), 2)
 
+    def test_a_caller_in_another_encoding_files_the_brief_path_as_it_is(self):
+        brief = self.brief("café")
+        got = self.handoff(str(brief), env=dict(self.env, PYTHONIOENCODING="latin-1"))
+        self.assertEqual(got.returncode, 0, got.stderr)
+        [req] = self.requests()
+        self.assertIn(f"start a lead from the brief {shlex.quote(str(brief))}\n", req["fields"]["text"])
+
     def test_with_no_live_chief_the_request_waits_on_the_board(self):
         got = self.handoff(str(self.brief()))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
@@ -288,6 +296,22 @@ class HandoffTests(unittest.TestCase):
                 got = self.handoff("--where", name)
                 self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: {why}\n"))
         self.assertEqual(brief.read_text(), BRIEF)
+        # The folder's real path counts before it exists, so a linked parent is outside too; a file in its place is no
+        # folder to save into.
+        (self.briefs / "evidence" / "afile").write_text("x")
+        evidence = self.briefs / "evidence"
+        for setup, name, why in (
+                (lambda: None, "afile", f"{evidence}/afile exists and is no folder: move it, or pick another name"),
+                (lambda: (shutil.move(str(evidence), str(self.tmp / "moved")), evidence.symlink_to(scratch)), "fresh",
+                 f"{scratch}/fresh lies outside {self.briefs}/: make {evidence}/fresh/ a folder, not a link"),
+                (lambda: (evidence.unlink(), evidence.write_text("x")), "fresh",
+                 f"{evidence} exists and is no folder: move it, or pick another name")):
+            with self.subTest(name=name, why=why):
+                setup()
+                got = self.handoff("--where", name)
+                self.assertEqual((got.returncode, got.stdout, got.stderr), (2, "", f"cos handoff: {why}\n"))
+        evidence.unlink()
+        shutil.move(str(self.tmp / "moved"), str(evidence))
         # A name whose evidence is saved and whose brief is not yet written still prints.
         (self.briefs / "evidence" / "early").mkdir()
         got = self.handoff("--where", "early")

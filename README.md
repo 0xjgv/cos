@@ -1358,7 +1358,7 @@ a brief in a subfolder of `<ledger>/briefs/` or not named `*.md`, since its stem
 a brief whose evidence holds no folder, where the chief and the thread write answers (default evidence: `<ledger>/briefs/evidence/<brief stem>/` when it exists);
 and a brief out of the spec's shape, with `spec.py`'s lines and template.
 It runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this brief included, and prints each hit as `overlap: <line>`; a hit never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request as such.
-The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, so a second run finds it and rings no one.
+The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem a key cannot hold, so a second run finds it and rings no one.
 A new request rings the ledger's live chief; with none it waits on the board for the chief's next start.
 It exits 0 once the request is filed or found, 1 when the ledger refuses the write, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
 The command cannot tell whether you asked for the hand-off: the `handoff` skill (`cos/skills/handoff/`) carries that rule, with when a thread hands off and when it builds the change itself.
