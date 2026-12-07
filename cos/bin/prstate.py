@@ -348,10 +348,12 @@ def change_ref(url):
     refused, %2e too, since a browser resolves it), ("compare", (owner, repo, base, branch, ledger, task)) for a compare
     key in its canonical form alone, https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>; else
     None."""
-    m = PR_KEY.fullmatch(url) if isinstance(url, str) else None
+    if not isinstance(url, str):
+        return None
+    m = PR_KEY.fullmatch(url)
     if m and int(m[3]) and not any(unquote(seg) in (".", "..") for seg in (m[2] + (m[4] or "")).split("/")):
         return "pr", (m[1].lower(), m[2].lower(), int(m[3]))
-    m = COMPARE_KEY.fullmatch(url) if isinstance(url, str) else None
+    m = COMPARE_KEY.fullmatch(url)
     if m and m[2] not in (".", "..") and all(
             ".." not in ref and "//" not in ref and ref[0] not in "/." and ref[-1] not in "/." for ref in (m[3], m[4])):
         return "compare", m.groups()

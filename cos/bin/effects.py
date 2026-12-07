@@ -383,8 +383,8 @@ def lead_pr(t, timeout=30):
     """(url, state) of the lead's PR: its recorded pr, else the one GitHub has from its repository's branch, open or
     ended at a commit its worktree holds (the pushed head or an ancestor of HEAD; a tracking ref pruned after a merge
     and a commit made since change neither), which a lead opens before it records it; (None, "NONE") when it has
-    none, its repository has no GitHub origin, or its task names no worktree and branch; state, pr_state's, None
-    when it cannot be read."""
+    none, its repository has no GitHub origin, or its task names no worktree and branch. The state is pr_state's,
+    None when it cannot be read."""
     f = t.get("fields") or {}
     if f.get("pr"):
         return f["pr"], pr_state(f["pr"], timeout)
