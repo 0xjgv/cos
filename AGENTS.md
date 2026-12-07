@@ -181,7 +181,7 @@ Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed
 A writer can die mid-record, so a log's last bytes may be half a record.
 In the ledger's `events.jsonl` a record counts once its newline lands: the reader sets the bytes after the last newline aside, and the next append cuts them off under the lock held across the read.
 The teammate log keeps a complete object that lacks its newline, and its writer starts the next record on a new line.
-A line before the tail that does not parse follows the format's rule too, and never vanishes unreported: the ledger raises `Corrupt`, the teammate log counts a nonblank one as skipped.
+A line before the tail that does not parse follows the format's rule too: the ledger raises `Corrupt`, the teammate log counts a nonblank one as skipped.
 
 Bad:
 
@@ -452,7 +452,7 @@ Check: see a symlink and its target (`/var` and `/private/var` on macOS) count a
 ### report-failure: a failure is reported as a failure
 
 A call that fails and returns what an empty result returns, or drops its cause, lets its caller report success or a failure nobody can act on.
-Return or raise the failure with its cause; a case the caller lets pass on purpose, as `verify` lets a runner that predates `--list`, gets a named result of its own.
+Return or raise the failure with its cause, and tell it apart from a case the caller lets pass on purpose, as `listed` tells a runner that predates `--list` apart.
 
 Bad:
 
@@ -480,4 +480,4 @@ def listed(runner, tree, whose):
     return done.stdout.split(), None
 ```
 
-Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause; for each case it lets pass on purpose, assert the named result where it is made (`listed` returns `PREDATES`).
+Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause; for each case it lets pass on purpose, assert the result where it is decided (`listed` returns `(None, PREDATES)` for a runner that predates `--list`).
