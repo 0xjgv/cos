@@ -121,7 +121,7 @@ def refused(fields, data):
                          "again; cos holds a lead's push until its head is ready, and there is no bypass")
     if end != len(data):
         found.append(f"cos: cannot read git's input {data[end:].decode('utf-8', 'backslashreplace')}, so cos holds this "
-                     "push; there is no bypass")
+                     "push; there is no bypass. Push in the plain form: git push origin HEAD:refs/heads/<branch>")
     return found
 
 

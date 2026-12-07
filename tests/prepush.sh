@@ -220,6 +220,12 @@ git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
 push push -- --exempt feat:refs/heads/dash
 pushed "a ready head to a remote named --exempt" dash "$one"
 git -C "$wt" config --remove-section remote.--exempt
+# Input the hook cannot read as git's records holds the push, and the refusal names the plain form.
+status=0
+out=$(cd "$wt" && printf 'x\n' | LEDGER_AS=h-lead PATH=$lead_path "$root/bin/prepush.py" hook origin "$tmp/remote.git" 2>&1) ||
+  status=$?
+refused "input the hook cannot read" \
+  "cos: cannot read git's input x\\n, so cos holds this push; there is no bypass. Push in the plain form: git push origin HEAD:refs/heads/<branch>"
 # A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
 nbsp=nb$'\xc2\xa0'sp
 git -C "$wt" branch -q "$nbsp" "$one"
