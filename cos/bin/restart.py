@@ -775,14 +775,16 @@ def receipts():
 
 
 def receipt(s):
-    """Record that the session s restarted onto its registry's version, with what it loaded then; once per restart
-    (its registry's startedAt). Entries a day old go: by then a restart-me finds something changed anyway."""
+    """Record that the session s restarted onto its registry's version, with what it loaded then, under the
+    conversation that registry names (a fresh reopen's new one); once per restart (its registry's startedAt). Entries
+    a day old go: by then a restart-me finds something changed anyway."""
     reg, got = registry(s["pid"], s["config"]) or {}, receipts()
-    if (got.get(s["conv"]) or {}).get("started") == started(reg):
+    conv = f"claude-code:{reg['sessionId']}" if reg else s["conv"]
+    if (got.get(conv) or {}).get("started") == started(reg):
         return
     got = {c: r for c, r in got.items() if isinstance(r, dict) and now() - r.get("at", 0) < FORGET_S}
-    got[s["conv"]] = {"started": started(reg), "version": reg.get("version"), "at": now(),
-                      "reloads": reloads(s["pid"], s["config"])}
+    got[conv] = {"started": started(reg), "version": reg.get("version"), "at": now(),
+                 "reloads": reloads(s["pid"], s["config"])}
     store(requests_dir() / RECEIPTS, got)
 
 

@@ -1166,6 +1166,7 @@ It counts once a Claude Code process in that pane runs the conversation `chief.j
 A `/restart` in place while it is pending keeps the old conversation, so it does not count and sends nothing over Reason: the pass still drops the request on a newer prompt, gives it up after 30 minutes and waits for an idle chief, then starts it on a new conversation.
 A chief back on the old conversation, on one `chief.json` does not record, or not back within 30 seconds pops you up with the line to run by hand, which carries `--fresh` and the handoff.
 So does a chief that has not exited 30 seconds after `/exit`, the pop-up saying to run the line once its pane shows its shell.
+The receipt of a fresh start is filed under the new conversation, so a plain `cos restart-me` from there is refused while nothing it reloads changed, and `--force` asks anyway.
 The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and `chief.json`'s `previous` names it.
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.

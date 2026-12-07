@@ -430,6 +430,19 @@ class Pass(Me):
                                f"typed /exit to start it anew, but it has not exited after {restart.EXIT_S} s; once its "
                                f"pane shows its shell, run by hand: {line}")
 
+    def test_after_a_fresh_start_a_plain_ask_from_the_new_conversation_is_refused_until_forced(self):
+        self.env["COS_ROLE"] = "chief"
+        with ExitStack() as stack:
+            self.fresh(stack)
+            self.ask("--fresh", HANDOFF)
+            self.assertEqual(self.run_main("--auto")[0], 0)
+            self.env["CLAUDE_CODE_SESSION_ID"] = FRESH
+            code, _, err = self.ask("again")
+            self.assertEqual(code, 2)
+            self.assertIn("nothing it reloads changed since", err)
+            self.assertEqual(self.ask("--force", "again")[0], 0)
+            self.assertEqual(self.request()["conv"], f"claude-code:{FRESH}")
+
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)
         with ExitStack() as stack:
