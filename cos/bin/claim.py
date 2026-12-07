@@ -96,14 +96,6 @@ DECIDES_REASON = "the asker never records a decision: its hook records the human
 KILL_REASON = ("a pattern kill reaches every agent session, whose command line carries cos's terms: stop your own "
                "command with your harness's stop for it, or kill -- -<pgid> of the group it started; run a pid "
                "lookup and a kill as separate commands")
-# The push hold: a lead's git push or gh pr create of a commit cos queue would not read ready, or of one it cannot name
-# (a push of SENDS_ALL, or a revision git cannot resolve where the command runs: a variable's, say).
-SENDS_ALL = ("--all", "--branches", "--mirror", "--tags")
-HOLD_REASON = ("cos holds a lead's push and PR until the head is ready: {why}. Clear each at {sha7} (cos verify; the "
-               "brief check, step 3 of your terms), then retry")
-UNNAMED_REASON = ("cos holds a lead's push and PR to a commit it can name, and cannot name the one this sends: run "
-                  "`git push origin HEAD` or `git push -u origin <branch>`, and `gh pr create` with no --head or a "
-                  "local branch's, from the worktree")
 # The shell keywords a command can follow.
 KEYWORDS = ("!", "{", "if", "then", "elif", "else", "do", "while", "until")
 # Words that run the words after them, each with its options that take a value (timeout's duration follows them),
@@ -588,89 +580,6 @@ def gated(command):
     return None
 
 
-def pr_create(words):
-    """The branch a `gh pr create` in words opens its PR from: its --head, "" for none; else None."""
-    if not words or os.path.basename(words[0]) != "gh":
-        return None
-    plain, head, i = [], "", 1
-    while i < len(words):
-        w, after = words[i], words[i + 1] if i + 1 < len(words) else ""
-        if w in ("-H", "--head"):
-            head, i = after, i + 1
-        elif w in ("-R", "--repo"):
-            i += 1
-        elif w.startswith(("--head=", "-H")):
-            head = w.split("=", 1)[1] if w.startswith("--head=") else w[2:]
-        elif not w.startswith("-"):
-            plain.append(w)
-        i += 1
-    return head if plain[:2] == ["pr", "create"] else None
-
-
-def sent(command, cwd):
-    """Each commit a git push or gh pr create in command sends, in order, as (where it runs, the revision that names
-    it): a push's refspec sources (HEAD with none, nothing for a delete), None for a push of SENDS_ALL; a gh pr
-    create's --head, else HEAD."""
-    found, here = [], cwd
-    for words in map(program, commands(command)):
-        if words[:1] == ["cd"] and len(words) > 1:
-            here = os.path.join(here, os.path.expanduser(words[1]))
-        push, head = git_push(words, here), pr_create(words)
-        if push and any(option_in(w, SENDS_ALL) for w in words):
-            found.append((push[0], None))
-        elif push:
-            # shortcut: a push with no refspec counts as HEAD's, though push.default=matching or a remote.<name>.push
-            # refspec sends other branches; read the config when a lead pushes that way.
-            sources = [refspec.lstrip("+").split(":")[0] for refspec in push[2]] or ["HEAD"]
-            found += [(push[0], src) for src in sources if src]
-        elif head is not None:
-            found.append((here, head or "HEAD"))
-    return found
-
-
-def task_fields(name):
-    """The fields of ledger task name, {} when the ledger holds no such task (a chief's LEDGER_AS), None when it cannot
-    be read."""
-    try:
-        done = subprocess.run(["ledger", "show", "--json", name], capture_output=True, text=True, timeout=10,
-                              stdin=subprocess.DEVNULL)
-        t = json.loads(done.stdout if done.returncode == 0 else done.stderr)
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return None
-    if not isinstance(t, dict):
-        return None
-    if done.returncode:
-        return {} if t.get("error") == "unknown_task" else None
-    return t["fields"] if t.get("id") == name and isinstance(t.get("fields"), dict) else None
-
-
-def hold(command, cwd):
-    """The push hold's reason to deny command, else None: in a lead's session (LEDGER_DIR, and LEDGER_AS naming a task
-    with a brief or a check field) each commit a git push or gh pr create in it sends must be one cos queue reads ready
-    (review_queue.readiness)."""
-    lead = os.environ.get("LEDGER_AS")
-    if not (lead and os.environ.get("LEDGER_DIR") and isinstance(command, str)
-            and ("push" in command or "create" in command)):
-        return None
-    found = sent(command, cwd or os.getcwd())
-    if not found:
-        return None
-    fields = task_fields(lead)
-    if fields is None:
-        return f"cos holds a lead's push and PR while it cannot read task {lead} (ledger show --json {lead})"
-    if not (fields.get("brief") or fields.get("check")):
-        return None
-    import review_queue  # here, not at the top: it imports most of cos/bin
-    for here, rev in found:
-        sha = rev and git(here, "rev-parse", "--verify", "-q", f"{rev}^{{commit}}")
-        if not sha:
-            return UNNAMED_REASON
-        why = review_queue.readiness(fields, sha)[0]
-        if why:
-            return HOLD_REASON.format(why="; ".join(why), sha7=sha[:7])
-    return None
-
-
 def ancestors():
     """This process's ancestors' pids, by ps."""
     found, pid = set(), os.getppid()
@@ -1087,10 +996,6 @@ def main(kind=None):
         command = (hook.get("tool_input") or {}).get("command")
         why = gated(command) or (DECIDES_REASON if asker(kind, conv) and isinstance(command, str)
                                  and DECIDES.search(command) else None)
-        try:
-            why = why or hold(command, hook.get("cwd"))
-        except Exception as exc:  # a hold that raises denies: no lead's push leaves unchecked
-            why = f"cos holds a lead's push and PR: cannot check this command ({type(exc).__name__}: {exc})"
         if kind == "antigravity":
             # agy denies a tool on any other answer, {} included.
             print(json.dumps({"decision": "deny", "reason": why} if why else {"decision": "allow"}))

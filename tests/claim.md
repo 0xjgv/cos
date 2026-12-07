@@ -171,21 +171,3 @@ End to end, a fake session whose command line carries `cos check` and a fake `co
 A Claude Code chief's `PreCompact` (`COS_ROLE=chief`, `LEDGER_DIR` set) prints the compaction instructions, under 10,000 characters, ending with plain `cos board` and `ledger inbox`, and leaves its `<LEDGER_DIR>/board-cursor/<hash>.json` in place;
 a lead's (`COS_ROLE` unset or `lead`), a plain session's and a Codex or agy chief's print nothing;
 none sends anything.
-The push hold runs through the hook as `cos start` registers it, `cos claim-hook --harness claude-code || true` (`codex` once) by `sh -c` with a `cos` on `PATH`, against a stub `ledger show --json` and synthetic `cos verify` records (each with its `.running` marker) and brief-check files.
-In a lead's session (`LEDGER_DIR` and `LEDGER_AS` naming a task with a brief and a check),
-it denies `git push -u origin feat`,
-`gh pr create`,
-a push after `cd` from another cwd,
-under `timeout` or in `bash -c`,
-and a Codex lead's push,
-while the head has no record and no brief check,
-the reason naming both (`not verified at <sha7>: no record; rules not checked at <sha7>: .cos/brief-check/<sha>.md is missing`),
-joined by `; `;
-then only the brief check, once a passing record is there.
-With both, it lets the push, a force push (`+HEAD:refs/heads/feat`), a `gh pr create` whose body is a heredoc that names `git push --all` and a `git -C` push from another cwd run.
-Once HEAD moves past them it denies the push and `gh pr create`, and a push of the ready branch followed by HEAD's, while it lets a push of the ready commit (`ready:refs/heads/feat`) and `gh pr create --head ready` run: the commit checked is the one the command sends.
-It lets a delete (`:old`, `-d`) and a heredoc's body that names a push run.
-It denies, with the plain forms to use, a push it cannot name a commit for: `--all`, `--mirror`, `--tags`, a variable or a command substitution as the refspec, a `cd` to a variable, `tag v1`, and `gh pr create --head` of a variable or a branch that does not exist here.
-A task with a check and no brief is held to the record alone.
-A task with neither is let through, `git push --all` too, and so is a `LEDGER_AS` the ledger names no task for (a chief's); a ledger that cannot be read denies (`cannot read task h-lead`), and so does a push the hold cannot read (1000 nested `$(`), with the error.
-A command that sends nothing, a session with no `LEDGER_AS` and one with no `LEDGER_DIR` run without a ledger read.
