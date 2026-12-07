@@ -434,6 +434,22 @@ class OverlapTests(unittest.TestCase):
             f"cos overlap: cannot read worktree {repo / '.worktrees' / 'loose'} (loose): git there reads another "
             f"repository\n")))
 
+    def test_a_worktree_registered_in_another_case_than_its_folder_is_still_read(self):
+        repo = self.tmp / "case repo"
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        commit(repo, {"README.md": "c\n"}, "init")
+        (repo / "Peer").mkdir()
+        if not (repo / "peer").exists():
+            self.skipTest("this file system tells case apart")
+        git(repo, "worktree", "add", "-q", "-b", "peer", "peer")
+        (repo / "Peer" / "owned.py").write_text("x\n")
+        self.make_ledger("cos-case", repo)
+        got = self.overlap("--repo", str(repo), "owned.py")
+        self.assertEqual((got.returncode, got.stderr), (1, ""))
+        self.assertIn("other: peer at ", got.stdout)
+        self.assertIn(": owned.py (uncommitted)", got.stdout)
+
     def test_the_variables_every_read_drops_hold_each_git_names_should_its_probe_fail(self):
         names = subprocess.run(["git", "rev-parse", "--local-env-vars"], capture_output=True, text=True, check=True,
                                env=GIT_ENV).stdout.split()

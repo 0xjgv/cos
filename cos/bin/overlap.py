@@ -30,8 +30,8 @@ The default branch is the first of origin/HEAD, origin/main, origin/master, main
 of the repo or a task's work that fails or times out is an error (GitError), never "no files"; a worktree no task names
 that git cannot read is left out with a warning on stderr, `cannot read worktree <path> (<branch>): <why>`; a missing
 ref, worktree directory or merge is none. Every read drops the caller's git context: GIT_DIR and the other variables
-that pick a repository, and each that `git rev-parse --local-env-vars` names (config passed on, a shallow file, ...);
-it reads objects as stored, not as `git replace` maps them.
+that pick a repository, and each that `git rev-parse --local-env-vars` names (config passed on, a shallow file, ...),
+but GIT_NO_REPLACE_OBJECTS, so objects read as `git status` reads them there.
 
 It prints one line per task or other that shares a path, tasks first, each kind by name:
   <task>: <path> (<source>[, <source>]), <path> (...)
@@ -76,6 +76,8 @@ CONTEXT = ("GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_CONFIG", "GIT_CONFIG_PARAMET
            "GIT_COMMON_DIR", "GIT_NAMESPACE", "GIT_CEILING_DIRECTORIES")
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,62}")
+# The caller's opt-out of `git replace`, which a read keeps, so it sees the objects `git status` would.
+KEPT = frozenset({"GIT_NO_REPLACE_OBJECTS"})
 RECOVERED = re.compile(r"^(.*)\.recover-[0-9]+\.md$")
 # kind: task or other; name: the task or the branch; where: an other's worktree; shared: {path: [source]}, by path.
 Hit = namedtuple("Hit", "kind name where shared")
@@ -87,14 +89,15 @@ class GitError(Exception):
 
 @functools.lru_cache(maxsize=None)
 def context():
-    """CONTEXT and each variable `git rev-parse --local-env-vars` names; CONTEXT alone when that git fails."""
+    """CONTEXT and each variable `git rev-parse --local-env-vars` names, less KEPT; CONTEXT alone when that git
+    fails."""
     try:
         done = subprocess.run(("git", "rev-parse", "--local-env-vars"), cwd="/", stdin=subprocess.DEVNULL,
                               capture_output=True, text=True, timeout=effects.GIT_S,
                               env={k: v for k, v in os.environ.items() if k not in CONTEXT})
     except (OSError, subprocess.SubprocessError):
-        return frozenset(CONTEXT)
-    return frozenset(CONTEXT).union(done.stdout.split() if done.returncode == 0 else ())
+        return frozenset(CONTEXT) - KEPT
+    return frozenset(CONTEXT).union(done.stdout.split() if done.returncode == 0 else ()) - KEPT
 
 
 def forget_context():
@@ -107,9 +110,9 @@ def forget_context():
 def git(where, *args, missing=False):
     """git's output in where, decoded so a path of any bytes survives; None when missing and git exits 1 (no such ref,
     no merge base); GitError for any other failure or a timeout. It writes nothing: no optional lock (so status
-    refreshes the index without writing it), no fetch, no prompt; and it reads no replaced object."""
+    refreshes the index without writing it), no fetch, no prompt."""
     env = {k: v for k, v in os.environ.items() if k not in context()}
-    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1", GIT_NO_REPLACE_OBJECTS="1")
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", GIT_NO_LAZY_FETCH="1")
     command = ("git", "-C", where, "-c", "diff.relative=false", *args)
     what = f"git {' '.join(args)} in {where}"
     try:
@@ -214,7 +217,15 @@ def itself(where, mine):
     put in its folder."""
     top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
         .partition("\n")
-    return os.path.realpath(top) == os.path.realpath(where) and os.path.realpath(gitdir.rstrip("\n")) == mine
+    return same(top, where) and same(gitdir.rstrip("\n"), mine)
+
+
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
 
 
 def shared(paths, found):

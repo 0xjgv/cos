@@ -43,6 +43,7 @@ a ledger whose board cannot be read,
 and a task whose worktree of the repo git cannot read (naming the task and the folder) exit 2 with the reason.
 A worktree no task names that git cannot read prints a warning naming it and is left out, while the other lines still print.
 A registered worktree whose folder now holds an independent repo gives nothing: a task's silently, one no task names with a warning naming it.
+On a file system that does not tell case apart, a worktree registered as `peer` in a folder made as `Peer` is still read.
 In a shallow clone, a task's branch that changed only `peer.py`, whose tip holds `README.md` and shares no visible merge base with `main`, leaves a query of `README.md` exiting 0 with a warning naming the branch.
 A merge the lead commits after the read saw `MERGE_HEAD` and before it reads the index against it gives what the worktree holds after it: the lead's own unstaged edit alone.
 Queries leave the state root's files, every worktree's status, the refs and the worktree list as they were.
