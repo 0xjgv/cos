@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
+# Git reads only the fixture's repositories: none of the caller's git variables, no global or system config and no
+# template.
+for v in $(compgen -e); do [[ $v != GIT_* ]] || unset "$v"; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=
 . "$(dirname "$0")/cos-start.bash"
 seed_ledgers
 chief_tab

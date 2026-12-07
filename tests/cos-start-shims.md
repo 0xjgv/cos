@@ -1,4 +1,5 @@
 `tests/cos-start-shims.sh` (it sources `tests/cos-start.bash`) starts lead `a` and runs the shims on the PATH its launch passed, which starts with the packaged `cos/shims`.
+Before it sources `tests/cos-start.bash` it clears every exported `GIT_*` variable, reads no global or system git config and uses no template, so git reads only the fixture's repositories.
 The git shim refuses `git stash` in every spelling (a sibling worktree's stash kept),
 names `git show <commit before the fix>:<path>` in its refusal,
 passes `git stash list` and `git --help stash` through,

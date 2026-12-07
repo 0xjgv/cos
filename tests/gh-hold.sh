@@ -2,20 +2,18 @@
 # The gh shim's hold on a lead's gh pr create and gh pr ready, run as a lead runs gh: cos/shims first on PATH, then a
 # stub ledger and a fake gh.
 set -euo pipefail
+# Git reads only the fixture's repositories: none of the caller's git variables, no global or system config and no
+# template.
+for v in $(compgen -e); do [[ $v != GIT_* ]] || unset "$v"; done
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR=
+unset COS_STATE XDG_STATE_HOME GH_REPO GH_TOKEN GITHUB_TOKEN COS_GH PYTHONPATH COS_HUNG_MIN
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "gh-hold: $*" >&2; exit 1; }
 cd "$tmp"
-# Git reads only the fixture's repositories: no global or system config, an empty template, and none of the caller's
-# repository-local variables, listed once no config of the caller's can fail the listing.
-mkdir "$tmp/template"
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR="$tmp/template"
-unset GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
-local_vars=$(git rev-parse --local-env-vars) || fail "git rev-parse --local-env-vars failed"
-unset $local_vars GIT_NAMESPACE COS_STATE XDG_STATE_HOME GH_REPO GH_TOKEN GITHUB_TOKEN COS_GH PYTHONPATH
-export HOME="$tmp/home" STUB="$tmp"
+export HOME="$tmp/home" STUB="$tmp" PROBE=$'a probe\non two lines'
 
 mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/crash" "$tmp/fault"
 cat >"$tmp/bin/ledger" <<'SH'
@@ -32,12 +30,12 @@ cat "$STUB/tasks/$3.json"
 SH
 cat >"$tmp/bin/gh" <<'SH'
 #!/bin/sh
-# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes its environment to
-# STUB/gh-env, prints its stdin while STUB/gh-stdin exists, and exits STUB/gh-exit's status (0).
-if [ "$1 $2" = "auth token" ]; then [ "$3 $4" = "--user o" ] && echo owner-tok; exit 0; fi
-echo "gh $* as ${GH_TOKEN:-none}"
-env | sort >"$STUB/gh-env"
-[ -e "$STUB/gh-stdin" ] && cat
+# gh auth token --user o prints o's token. Anything else prints what ran and as whom, writes the values of variables
+# the test set to STUB/gh-env, prints its stdin while STUB/gh-stdin exists, and exits STUB/gh-exit's status (0).
+if [ "${1-} ${2-}" = "auth token" ]; then [ "${3-} ${4-}" != "--user o" ] || echo owner-tok; exit 0; fi
+echo "gh${1+ }$* as ${GH_TOKEN:-none}"
+printf '%s\n' "LEDGER_AS=${LEDGER_AS-}" "PATH=$PATH" "HOME=$HOME" "PROBE=${PROBE-}" >"$STUB/gh-env"
+[ ! -e "$STUB/gh-stdin" ] || cat
 exit "$(cat "$STUB/gh-exit" 2>/dev/null || echo 0)"
 SH
 cat >"$tmp/crash/python3" <<'SH'
@@ -186,7 +184,7 @@ run "$tmp/wt" gh pr create
   fail "gh pr create at a failed record: exited $status: $out$err"
 
 # At a ready head gh runs as the caller ran it: its stdin left to gh (a ledger that reads its stdin gets none of it),
-# and the environment gh pr view gets.
+# and the values gh pr view gets of the variables this test set.
 mkdir -p "$tmp/wt/.cos/brief-check"
 printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$head" \
   >"$tmp/wt/.cos/brief-check/$head.md"
@@ -201,7 +199,8 @@ rm "$tmp/ledger-reads" "$tmp/gh-stdin"
 run "$tmp/wt" gh pr view 1
 mv "$tmp/gh-env" "$tmp/view-env"
 run "$tmp/wt" gh pr create
-cmp -s "$tmp/gh-env" "$tmp/view-env" || fail "gh pr create got another environment than gh pr view"
+cmp -s "$tmp/gh-env" "$tmp/view-env" || fail "gh pr create got other values than gh pr view: $(cat "$tmp/gh-env")"
+grep -qxF "PROBE=a probe" "$tmp/gh-env" || fail "gh got no PROBE: $(cat "$tmp/gh-env")"
 
 # A hold that cannot judge lets gh run and says why in one line: the ledger fails, HEAD cannot be read, a lock call
 # fails inside the readiness check, or python3 crashes.
