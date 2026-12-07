@@ -11,6 +11,7 @@ and plain with no `fyi` (an earlier orchestrator's request),
 for a watcher,
 the lead of a done task or of another PR,
 or a ledger that cannot be read,
+plain too once the lookup's 20 s deadline passes (slow board reads on a patched clock, each read bounded by the time left, the ledger holding the lead never read, the send starting at 20 s),
 and a close request after the FYI running `cos close`,
 and failed with no Reason session or a failed send;
 the pane's session off Reason sent nothing,

@@ -872,7 +872,7 @@ On the mini, `cos machine --write --notify <the laptop's Reason person>` sends y
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
 The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
-Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read, and every subscriber of a host from before `fyi`, which ignores the key.
+Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
 
 **Auto-close.** An ack delay (`COS_ACK_MIN`, 15 minutes) after a subscriber was told its PR ended (its end notice delivered, or its session gone),
 `PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).

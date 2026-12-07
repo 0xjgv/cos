@@ -489,6 +489,32 @@ class Deliver(unittest.TestCase):
                          ({"id": "c-9", "result": "delivered", "why": "closed a: done"},
                           [("cos-close", ["a"]), ("ledger", ["ask", "-"])]))
 
+    def test_an_end_notices_lead_lookup_ends_at_its_deadline_and_sends_plain_inside_the_owners_wait(self):
+        import deliver
+        import ingress
+        lead = {"id": "a", "lead": "lead-a", "state": "review",
+                "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
+        notice = f"cos: o/r#7 {PR} merged; nothing more comes for it."
+        self.ledgers(L1=[], L2=[], L3=[], L4=[])
+        clock, reads = [0.0], []
+
+        def slow(env, timeout=20):
+            """A board read that takes 8 s, or times out sooner; the lead's task is in the last ledger."""
+            name, took = Path(env["LEDGER_DIR"]).name, min(8, timeout)
+            reads.append((name, timeout))
+            clock[0] += took
+            return {"tasks": [lead] if name == "L4" else []} if took == 8 else None
+        self.world({"panes": {PANE: AGENT}, "live": [NATIVE]})
+        with mock.patch.object(effects, "read_board", slow), \
+                mock.patch.object(deliver, "time", mock.Mock(monotonic=lambda: clock[0], time=time.time)):
+            reply, calls, _ = self.deliver(packet=notice, resume=False, fyi=PR)
+        self.assertEqual((reply["result"], [c["argv"] for c in self.acts(calls)]),
+                         ("delivered", [["send", f"lp/s-{NATIVE}", notice]]))
+        self.assertEqual(reads, [("L1", 20), ("L2", 12), ("L3", 4)], "L4 is never read")
+        # The send starts at the deadline and its own 60 s bound still ends inside the Owner's wait.
+        self.assertEqual(clock[0], deliver.FYI_S)
+        self.assertLess(clock[0] + 60, ingress.deliver_s())
+
     def test_a_task_its_lead_set_done_with_its_worktree_still_there_goes_to_the_driver(self):
         lead = {"id": "a", "lead": "lead-a", "state": "done",
                 "fields": {"owner": OWNER, "pr": PR, "worktree": str(self.cwd), "lead_conversation": CONV}}
