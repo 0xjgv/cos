@@ -42,7 +42,7 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
 Either does nothing when that version is already installed.
 Every install then runs `cos install-launchd --refresh`: it stops this install's old heartbeat loops and retired commands (such as an old `cos teammate serve`),
-removes launchd jobs that run this cos but that it no longer ships (the distill, durable, doctor, teammate host and heartbeat jobs),
+removes launchd jobs that run this cos but that it no longer ships (the distill, durable, teammate host and heartbeat jobs; a LaunchDaemon only once an admin runs the commands it prints),
 and,
 when a job here runs this cos,
 installs this machine's jobs with their own `PATH` and `REX_SERVER` and restate-server state dir.
@@ -551,7 +551,7 @@ A per-repo record of work for a driver agent (chief of staff) and its leads: tas
 It records facts and never acts: no launching, waking, or verifying agents.
 It ships with cos: the same install puts `ledger` on PATH beside `cos`, and `cos ledger <verb>` runs the same code.
 cos, its prompts and its leads call it as `ledger <verb>`.
-`ledger version` prints the cos version; `ledger update` only says to reinstall cos.
+`ledger version` prints the cos version.
 
 - Store: append-only `events.jsonl` under `git rev-parse --git-common-dir`/ledger, written under a lock.
   `LEDGER_DIR=/abs/dir` uses that directory instead, from any cwd; its parent must exist.
@@ -579,7 +579,6 @@ ledger answer 4 "merge"                             # --as human
 ledger inbox [--for human | --all]                  # ends with "head: SEQ"
 ledger board [--all]
 ledger show login | ledger show 4
-ledger stats [--where sha=abc123 ...]               # cycle time, time in state, reworks, blocks, answer waits
 ledger recall [text] [--tag decision ...]           # tagged notes by task; default decision, lesson, assumption
 ledger decide login reject --id cos-x:ready:login --kind ready --reason "split it" --sha <head> --as human
                                                     # what cos decide writes; --answer N also answers item N,
@@ -650,7 +649,7 @@ Its status and owner are derived from them, never written:
 The chief writes only intake and close: `ledger set <req> state=done` for a prompt it answered or finished in the turn, and `state=dropped` with `ledger say <req> "<why>"` for one it will not do.
 You reopen one with `ledger set <req> state=active`.
 `ledger board` keeps requests out of `tasks`, which every reader takes for leads' work, and lists the open ones (all with `--all`) under `requests`, each with its `status`, `owner` (a list, empty once closed), `children` and, when it has one, `when` and `armed` (see Promise triggers);
-`ledger stats` leaves them out, and `cos start` and `cos directory` never take one for a lead's task.
+`cos start` and `cos directory` never take one for a lead's task.
 `cos board` prints the open ones last, under `requests:`, grouped by owner, a `req-<n> <status> <title>` line each (a held one's ends `when <terms>`), cut to the terminal's width on your terminal and whole through a pipe or for a chief, which may run it on a terminal (agy does).
 It reads them from the ledger alone, so they print even when Restate or Rex does not answer.
 
@@ -1492,8 +1491,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |
-| `cos/launchd/` | The `com.0xjgv.cos` and `com.0xjgv.restate-server` launchd job templates |
-| `docs/one-poller.md` | Design of the one poller on Restate: the `Ledger` and `Owner` objects that replaced the heartbeat |
+| `cos/launchd/` | The `com.0xjgv.cos`, `com.0xjgv.cos-doctor` and `com.0xjgv.restate-server` launchd job templates |
 | `tests/` | Bash tests per tool, `test_cli.py` for the command, `test_ledger.py` for ledger, and `test_durable.py`, `test_durable_pr.py`, `test_durable_poller.py` and `test_durable_cutover.py` for the Restate objects through `durable_harness.py` (a real restate-server and `cos durable serve` on free ports); a `tests/<stem>.md` beside a test says what it covers |
 | `scripts/package.sh`, `install.sh` | The release: wheel, installer and checksums; `cos/install.sh` links the installer into the wheel for `cos update` |
 | `scripts/release.sh`, `.github/workflows/release.yml` | Tag and publish |

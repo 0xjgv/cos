@@ -794,6 +794,8 @@ async def branch_subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     if promoted:
         # The forward only acks a pending wake at once. The push still waits on the branch for the poller, which
         # moves it to the PR at its sha: the PR may have merged unseen, and the branch been reused for a new one.
+        # This exclusive handler awaits PR.subscribe while it holds the branch's key, so no PR handler may await an
+        # exclusive Branch handler, or the two keys deadlock.
         got = await ctx.object_call(subscribe, key=promoted["url"], arg={"sub": as_sub(new), "take": False, "branch": True})
         forwarded = got["changed"]
         if got.get("ended"):

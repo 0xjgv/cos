@@ -3,7 +3,6 @@ import os
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -82,13 +81,11 @@ class Ledger(unittest.TestCase):
         self.assertIn("key=value", self.run_l("set", "x", "oops", ok=False).stderr)
         self.assertEqual(len(self.log()), 1)
 
-    def test_blocking_from_review_is_not_a_rework(self):
+    def test_blocked_moves_to_and_from_review_and_to_done(self):
         self.run_l("new", "x", "X")
         for state in ("active", "review", "blocked", "review", "blocked", "done"):
             self.run_l("set", "x", f"state={state}")
         self.assertEqual(self.json("show", "x")["state"], "done")
-        t = self.json("stats")["tasks"][0]
-        self.assertEqual((t["reworks"], t["blocks"]), (0, 2))
 
     def test_wait_for_must_name_another_live_task(self):
         self.run_l("new", "a", "A")
@@ -190,9 +187,13 @@ class Ledger(unittest.TestCase):
                           (("ask", "x", "go?", "--wait"), "unrecognized arguments"),
                           (("inbox", "--wait"), "unrecognized arguments"),
                           (("inbox", "--after", "1"), "unrecognized arguments"),
-                          (("ask", "x", "go?", "--timeout", "1"), "unrecognized arguments")):
+                          (("ask", "x", "go?", "--timeout", "1"), "unrecognized arguments"),
+                          (("stats",), "invalid choice: 'stats'"),
+                          (("update",), "invalid choice: 'update'"),
+                          (("update", "v0.6.0"), "invalid choice: 'update'")):
             r = self.run_l(*argv, ok=False)
             self.assertEqual(r.returncode, 2, argv)
+            self.assertIn("usage: ledger", r.stderr)
             self.assertIn(why, r.stderr)
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
 
@@ -267,58 +268,6 @@ class Ledger(unittest.TestCase):
         r = subprocess.run(hook, input=payload, env=self.env, capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (0, ""))
 
-    def write_log(self, events):
-        (self.repo / ".git/ledger").mkdir()
-        (self.repo / ".git/ledger/events.jsonl").write_text(
-            "".join(json.dumps({"seq": n, "v": 3, "actor": "driver", **e}) + "\n" for n, e in enumerate(events, 1)))
-
-    def test_stats(self):
-        def at(minutes):
-            return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start + minutes * 60))
-
-        def move(minutes, task, **fields):
-            return {"at": at(minutes), "kind": "set", "task": task, "fields": fields}
-        start = time.time() // 60 * 60 - 3600
-        self.write_log([
-            {"at": at(0), "kind": "new", "task": "a", "title": "A", "lead": "x"},
-            move(1, "a", state="active", sha="s1"),
-            move(3, "a", state="blocked"),
-            move(4, "a", state="active"),
-            move(10, "a", state="review"),
-            move(12, "a", state="active"),
-            move(15, "a", state="review"),
-            {"at": at(16), "kind": "ask", "task": "a", "to": "human", "text": "merge?"},
-            {"at": at(20), "kind": "answer", "item": 8, "task": "a", "text": "yes", "actor": "human"},
-            move(21, "a", state="done"),
-            {"at": at(5), "kind": "new", "task": "b", "title": "B", "lead": "y"},
-            move(6, "b", state="active", sha="s2"),
-            {"at": at(7), "kind": "ask", "task": "b", "to": "human", "text": "db?"},
-            {"at": at(9), "kind": "answer", "item": 13, "task": "b", "text": "pg", "actor": "human"},
-            {"at": at(8), "kind": "ask", "task": None, "to": "driver", "text": "unanswered"},
-        ])
-        out = self.json("stats")
-        a, b = out["tasks"]
-        self.assertEqual((a["ended"], a["cycle_s"], a["reworks"], a["blocks"]), (at(21), 21 * 60, 1, 1))
-        self.assertEqual(a["in_state"], {"todo": 60, "active": 11 * 60, "blocked": 60, "review": 8 * 60,
-                                         "done": 0, "dropped": 0})
-        self.assertIsNone(b["ended"])
-        self.assertTrue(55 * 60 <= b["cycle_s"] < 57 * 60, b["cycle_s"])
-        self.assertEqual(sum(b["in_state"].values()), b["cycle_s"])
-        self.assertEqual({to: [w["wait_s"] for w in ws] for to, ws in out["waits"].items()}, {"human": [240, 120]})
-        self.assertEqual(out["summary"], {"count": 2, "ended": 1, "cycle_median_s": 21 * 60, "cycle_max_s": 21 * 60,
-                                          "reworks": 1, "wait_median_s": {"human": 180}})
-
-        only = self.json("stats", "--where", "sha=s1")
-        self.assertEqual(([t["id"] for t in only["tasks"]], only["summary"]["count"]), (["a"], 1))
-        self.assertEqual(only["summary"]["wait_median_s"], {"human": 240})
-        self.assertEqual(self.json("stats", "--where", "lead=y", "--where", "state=active")["summary"]["count"], 1)
-        self.assertEqual(self.json("stats", "--where", "lead=y", "--where", "state=done")["tasks"], [])
-        self.assertEqual(self.json("stats", "--where", "lead=x", "--where", "lead=y")["tasks"], [])
-        text = self.run_l("stats").stdout
-        self.assertIn("tasks 2, ended 1, cycle median 21m max 21m, reworks 1", text)
-        self.assertIn("wait median: human 3m (2)", text)
-        self.assertIn("key=value", self.run_l("stats", "--where", "oops", ok=False).stderr)
-
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")
         self.run_l("set", "login", "pr=https://github.com/o/r/pull/7")
@@ -343,21 +292,6 @@ class Ledger(unittest.TestCase):
         self.assertIn("ana decision: keep sessions in Postgres", text)
         self.assertNotIn("running the suite", text)
         self.assertIn("nothing recalled", self.run_l("recall", "nope").stdout)
-
-    def test_stats_leaves_requests_out(self):
-        self.run_l("new", "x", "X", "--lead", "ana")
-        r = json.loads(self.run_l("request", "--json", "--", "Fix login").stdout)["task"]
-        self.run_l("set", "x", f"request={r}", "state=active")
-        self.run_l("set", "x", "state=done")
-        self.run_l("set", r, "state=done")
-        out = self.json("stats")
-        self.assertEqual(([t["id"] for t in out["tasks"]], out["summary"]["count"], out["summary"]["ended"]),
-                         (["x"], 1, 1))
-        self.assertIn("tasks 1, ended 1", self.run_l("stats").stdout)
-
-    def test_stats_empty(self):
-        self.assertIn("tasks 0, ended 0, cycle median - max -", self.run_l("stats").stdout)
-        self.assertEqual(self.json("stats")["summary"]["cycle_median_s"], None)
 
     def test_ask_key_dedupes_open_items(self):
         self.run_l("new", "x", "X")
@@ -1119,13 +1053,6 @@ class Ledger(unittest.TestCase):
         s = model.fold([{"seq": 1, "at": "t", "kind": "new", "task": "a", "title": "A"},
                         {"seq": 2, "at": "t", "kind": "set", "task": "a", "fields": {"wait_for": "qa", "when": "b"}}])
         self.assertEqual(s.armed, {("a", "wait_for"): 2})
-
-    def test_update_points_at_cos(self):
-        self.env.update(HTTPS_PROXY="http://127.0.0.1:9", https_proxy="http://127.0.0.1:9")
-        for argv in (("update",), ("update", "v0.6.0")):
-            r = self.run_l(*argv, ok=False)
-            self.assertEqual((r.returncode, r.stdout, r.stderr),
-                             (2, "", "ledger update: ledger ships with cos; reinstall cos\n"), argv)
 
 
 if __name__ == "__main__":
