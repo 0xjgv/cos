@@ -684,6 +684,9 @@ HELP = (
             "ledger request (README's Requests)",
             "as the asker's AskUserQuestion hooks it lets a cos question through only as `cos asker --wait` gave it "
             "and records your answers; in any other session it denies a cos question (README's The asker)",
+            "a cos question it denies in a session that is not the process <ledger>/asker.json records files one "
+            "open inbox item for the chief per conversation (`ledger ask --as asker`, keyed "
+            "`asker-unowned:<conversation>`), rung when new, since no decision reaches you meanwhile",
             "when restate-server does not answer it appends one line to .sessions/hook.log and exits 0, and when it "
             "raises it appends the traceback there and exits 0")),
         ("asker", "[--wait]", "the session that puts your decisions to you, on your phone too", "wL",
@@ -695,7 +698,9 @@ HELP = (
             "CLAUDE_CONFIG_DIR as its account for every later `cos chief`: a Claude Code session "
             "on Haiku with Remote Control on, named `<ledger> decisions`, so you answer from the Claude app too; it "
             "loads its own prompt in place of Claude Code's, no user, project or local settings file or their plugins, "
-            "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone",
+            "no MCP server, skill or memory, and of the tools Bash and AskUserQuestion alone; `disableAgentView` "
+            "keeps ← and /background from moving it to the background, where Claude Code 2.1.337 would fork a copy "
+            "whose dialogs cos claim-hook refuses",
             "one per ledger: <ledger>/asker.json records its pid and start time, conversation, Rex pane and directory; "
             "a second is refused while that process runs, saying where it runs",
             "it asks one decision at a time (an ask, or a ready PR not held) in Claude Code's question dialog, with "

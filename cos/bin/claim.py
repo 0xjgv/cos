@@ -807,7 +807,8 @@ def cleared(kind, conv, hook):
     if any(q not in live for q in given["questions"]):
         return EDITED
     if not own(ledger, conv):
-        return UNOWNED
+        n = told(ledger, conv)
+        return UNOWNED + (f"; told the chief (inbox #{n})" if n else "")
     tid = hook.get("tool_use_id")
     with asks(ledger, conv) as state:
         # One dialog at a time: a dismissed one may end with no PostToolUse, and stays cleared only until the next.
@@ -845,6 +846,35 @@ def own(ledger, conv):
             tmp.write_text(json.dumps(dict(rec, conv=sid)))
             tmp.replace(record)
         return True
+
+
+def told(ledger, conv):
+    """The open inbox item that tells the ledger's chief conv is refused as not the asker <ledger>/asker.json records,
+    so no decision reaches the human: one per conversation (keyed asker-unowned:<conv>), rung when new. Its number, or
+    None when it could not be filed; a failure to file or ring is logged."""
+    n = None
+    try:
+        import asker
+        import effects
+        import flag  # here, not at the top: each imports this file
+        rec = asker.recorded(ledger) or {}
+        pids = ", ".join(str(p["pid"]) for p in rec.get("procs", [])) or "none"
+        text = (f"cos asker: an asker session ({conv}) is not the process {ledger}/asker.json records (pid {pids}, "
+                f"conversation {rec.get('conv') or 'none'}), so cos refuses its dialogs and no decision reaches the "
+                "human; restart the asker as README's The asker says (`cos asker` refuses while the recorded process "
+                "runs)")
+        ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "asker", "--json", "--key",
+                                   effects.ledger_key(f"asker-unowned:{conv}"), env=dict(os.environ, LEDGER_DIR=ledger),
+                                   timeout=30)
+        if not ok:
+            raise OSError(f"ledger ask: {err.strip()[:300]}")
+        item = json.loads(out)
+        n = item["seq"]
+        if not item.get("existing"):
+            flag.ring(ledger, n, f"{text} (inbox #{n})")
+    except Exception as exc:
+        log(f"{conv} PreToolUse: telling the chief this session is not its asker: {type(exc).__name__}: {exc}")
+    return n
 
 
 def answered(kind, conv, hook):

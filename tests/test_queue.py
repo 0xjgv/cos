@@ -1461,6 +1461,33 @@ class Queue(unittest.TestCase):
             self.assertIsNone(self.ask("PostToolUse", [q], f"t{n}", {q["question"]: "use 9090"}, env=env))
         self.assertEqual(self.decisions(), [])
 
+    def test_a_refused_askers_conversation_tells_the_chief_once(self):
+        # A copy of the asker that Claude Code moved to the background is not the process asker.json records, so
+        # every question it asks is refused and the human gets none: the chief gets one inbox item for its
+        # conversation, rung when new.
+        def told():
+            got = subprocess.run(["ledger", "inbox", "--all", "--json"], capture_output=True, text=True,
+                                 env=dict(self.env, LEDGER_DIR=str(self.ledger)))
+            return [i for i in json.loads(got.stdout) if (i["key"] or "").startswith("asker-unowned:")]
+        self.chief()
+        q = self.question("cos-x:ask:#13")
+        self.assertIsNone(self.ask("PreToolUse", [q], "t0"))
+        self.assertEqual((told(), self.sends()), ([], []))
+        (self.ledger / "asker.json").write_text(json.dumps({"procs": [{"pid": 4194306, "start": ""}],
+                                                            "conv": "asker-bg"}))
+        for tid in ("t1", "t2"):
+            said = self.ask("PreToolUse", [q], tid)["hookSpecificOutput"]
+            item, = told()
+            self.assertEqual(said["permissionDecision"], "deny")
+            self.assertEqual(said["permissionDecisionReason"], "this session is not the ledger's recorded asker "
+                             f"(<ledger>/asker.json); nothing recorded; told the chief (inbox #{item['n']})")
+        self.assertEqual((item["key"], item["from"], item["to"]), ("asker-unowned:claude-code:asker-s", "asker",
+                                                                  "driver"))
+        for words in ("(claude-code:asker-s)", "pid 4194306", "conversation asker-bg", "cos asker"):
+            self.assertIn(words, item["text"])
+        ring, = self.sends()
+        self.assertIn(f"(inbox #{item['n']})", ring)
+
     def test_a_hook_waits_for_a_new_askers_record_and_leaves_it(self):
         # cos asker writes asker.json under asker.json.lock: a hook that reads it meanwhile waits for the new asker's
         # record, so it never writes the old asker back over it.

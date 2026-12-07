@@ -88,6 +88,12 @@ a merge the ledger would refuse (a call whose state names no ids) refused before
 two `PostToolUse` runs at once on one call (cos's hook installed twice, both started while the test holds the call's state lock and released once each notes it waits on it) recording the answer once, the other saying and recording nothing, and leaving the call neither cleared nor answering;
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
 a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker, `asker.json` unchanged and nothing recorded;
+with a live chief,
+a question cleared in the recorded asker filing no inbox item and ringing no one,
+then two denied from that conversation once `asker.json` records another pid,
+the first filing one open item to `driver` from `asker` (keyed `asker-unowned:claude-code:<session>`, naming that conversation and the recorded pid and conversation) and ringing the chief,
+the second filing and ringing nothing more,
+each reason ending `told the chief (inbox #<n>)`;
 a hook that reaches `asker.json` while the test holds `asker.json.lock` waiting until it is released, then reading the new asker's record written meanwhile, denied and leaving it;
 a question whose check raises (`asker.json.lock` read-only) denied with `cos: cannot check this question (PermissionError: ...); nothing recorded`, and its answer recording nothing;
 a call a killed `PostToolUse` left answering no longer answering once the next question is cleared;
