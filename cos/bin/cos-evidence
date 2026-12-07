@@ -76,11 +76,13 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
 fi
 # The rules list: the brief check writes .cos/brief-check/<head>.md, naming each behaviour rule the diff adds or changes
 # and the brief or ticket line that asks for it, else UNASKED; the evidence's rules carry each UNASKED one by its id,
-# never its text, which a later brief check may reword. Only a lead whose terms file (cos start's, beside its brief)
-# asks for that file is held to it, and to its evidence's rules, one entry per id.
+# never its text, which a later brief check may reword. A task with a brief is held to that file and to its evidence's
+# rules, one entry per id; briefcheck.py decides which and reads the file, as cos queue does.
 brief=$(field .fields.brief) rules=
-if [[ -z $brief ]] || ! grep -qF .cos/brief-check/ "${brief%.md}.terms.md" 2>/dev/null; then
-  rules="unverified: rules: $id's terms predate the rules list"$'\n'
+read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$brief" "$wt" "$head" 2>&1)
+read_status=$?
+if [[ $read_status == 0 && $read_rules == $'unheld\nend\x1f1' ]]; then
+  rules="unverified: rules: $id has no brief"$'\n'
 else
   if ! jq -e '(has("rules") | not) or (.rules | type == "array" and all(.[]; type == "object"
     and all(.id, .rule, .decision; type == "string") and (.id | test("\\AR[0-9]+\\z")) and (.decision | test("\\A(asked \\S+|assumption|removed)\\z"))))' \
@@ -91,20 +93,17 @@ else
     twice=$(jq -r '[(.rules // [])[].id] | group_by(.) | map(select(length > 1) | .[0]) | join(", ")' <<<"$doc")
     [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
   fi
-  bc="$wt/.cos/brief-check/$head.md"
-  if [[ ! -f $bc ]]; then
-    problem "rules: no brief check file at ${head:0:7}: $bc"
-  elif ! read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$bc" "$head" 2>&1); then
+  if [[ $read_status != 0 ]]; then
     problem "rules: $read_rules"
   else
-    # briefcheck.py reads the file, as the merge question does; what follows judges its rules against the evidence.
+    # What follows judges the file's rules, as briefcheck.py reports them, against the evidence.
     asked=0 unasked=0 events=0 ended=
-    while IFS=$'\x1f' read -r kind rid rule; do
+    while IFS=$'\x1f' read -r kind rid rule _; do
       case $kind in
         end) ended=$rid ;;
-        head | problem)
+        problem)
           events=$((events + 1))
-          problem "rules: $bc$rid"
+          problem "rules: $rid"
           ;;
         asked | unasked)
           events=$((events + 1))
@@ -126,7 +125,7 @@ else
       esac
     done <<<"$read_rules"
     # A here-string bash failed to write runs no line, so the report's last line must have been read, after the rest.
-    [[ $ended == "$events" ]] || problem "rules: could not read briefcheck.py's report on $bc"
+    [[ $ended == "$events" ]] || problem "rules: could not read briefcheck.py's report at ${head:0:7}"
     rules="rules: $asked asked, $unasked unasked"$'\n'$rules
   fi
 fi
