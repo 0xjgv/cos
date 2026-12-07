@@ -104,27 +104,63 @@ sys.stdin.readline()
         self.cli("chief", "--help", "--report", env=env)
         self.assertEqual(self.rex_calls("split"), [])
 
-    def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs(self):
+    def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs_on_its_account_or_an_unrecorded_one(self):
         (self.root / "ledger").mkdir()
-        (self.root / "ledger" / "asker.json").write_text(json.dumps(
-            {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c", "pane": "block:x"}))
-        self.launched(self.cli("chief", "--report"))
-        self.assertEqual(self.splits(), [])
-
-    def test_a_chief_opens_its_asker_on_the_account_asker_json_records(self):
-        # The asker keeps its account, the default (null) included, whichever opens it.
-        ledger, work = str((self.root / "ledger").resolve()), self.root / "work-account"
-        state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
-        (self.root / "ledger").mkdir()
-        personal = dict(self.env, CLAUDE_CONFIG_DIR=str(self.root / "personal-account"))
-        for config, env in ((str(work), [f"CLAUDE_CONFIG_DIR={work}"]), (None, ["-u", "CLAUDE_CONFIG_DIR"])):
+        # The chief's own account; an asker.json from before asker.json recorded one (no config key).
+        for config in ({"config": str(self.root / "config")}, {}):
             with self.subTest(config=config):
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
-                    {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", "config": config}))
-                self.launched(self.cli("chief", "--report", "--fresh", env=personal))
+                    {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c",
+                     "pane": "block:x", **config}))
+                self.launched(self.cli("chief", "--report", "--fresh"))
+                self.assertEqual(self.splits(), [])
+
+    def test_a_chief_opens_a_dead_asker_on_its_own_account_whatever_asker_json_records(self):
+        ledger, work, personal = (str((self.root / "ledger").resolve()), str(self.root / "work-account"),
+                                  str(self.root / "personal-account"))
+        state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
+        (self.root / "ledger").mkdir()
+        default = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        # work -> personal, null (the default account) -> personal, work -> the default account, and an asker.json
+        # from before it recorded an account -> personal.
+        for recorded, env, want in (({"config": work}, dict(self.env, CLAUDE_CONFIG_DIR=personal),
+                                     [f"CLAUDE_CONFIG_DIR={personal}"]),
+                                    ({"config": None}, dict(self.env, CLAUDE_CONFIG_DIR=personal),
+                                     [f"CLAUDE_CONFIG_DIR={personal}"]),
+                                    ({"config": work}, default, ["-u", "CLAUDE_CONFIG_DIR"]),
+                                    ({}, dict(self.env, CLAUDE_CONFIG_DIR=personal), [f"CLAUDE_CONFIG_DIR={personal}"])):
+            with self.subTest(recorded=recorded, want=want):
+                (self.root / "ledger" / "asker.json").write_text(json.dumps(
+                    {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", **recorded}))
+                self.launched(self.cli("chief", "--report", "--fresh", env=env))
                 asker = self.splits()[-1]
                 self.assertEqual(asker[asker.index("--"):],
-                                 ["--", "env", *env, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
+                                 ["--", "env", *want, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
+
+    def test_a_chief_moves_a_live_asker_on_another_account_to_its_own(self):
+        ledger, work = str((self.root / "ledger").resolve()), str(self.root / "work-account")
+        state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
+        # The live asker: a process no test process is the parent of, so it is gone once it exits.
+        pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
+                                 text=True).stdout)
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(pid)], capture_output=True))
+        (self.root / "ledger").mkdir()
+        (self.root / "ledger" / "asker.json").write_text(json.dumps(
+            {"procs": [{"pid": pid, "start": self.ps_start(pid)}], "conv": "c", "pane": "block:old", "config": work}))
+        self.rex_tab()
+        blocks = {"block:chief": {"label": "chief", "fg": "claude"},
+                  "block:old": {"label": "cos-asker:ledger", "fg": "claude"}}
+        self.rex_state.write_text(json.dumps({"blocks": blocks, "log": []}))
+        result = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:chief"))
+        self.launched(result)
+        self.assertEqual(self.ps_start(pid), "")
+        self.assertEqual(self.rex_calls("block", "close"), [["block", "close", "-s", "block:old", "block:old"]])
+        asker, = self.rex_calls("split")
+        self.assertEqual(asker[asker.index("-b") + 1:asker.index("--cwd")],
+                         ["block:chief", "--split=right", "--ratio", "33"])
+        self.assertEqual(asker[asker.index("--"):], ["--", "env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}",
+                                                     state, f"LEDGER_DIR={ledger}", "cos", "asker"])
+        self.assertIn(f"cos chief: moved ledger's asker from {work} to {self.root / 'config'}\n", result.stderr)
 
     def test_an_asker_pane_rex_cannot_open_warns_and_the_chief_starts(self):
         self.script("rex", "#!/bin/sh\necho 'Error: block target \"block:first\" not found' >&2\nexit 1\n")

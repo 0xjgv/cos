@@ -277,12 +277,17 @@ def check(ledger, conv):
 
 
 def open_asker(ledger, block, config):
-    """`cos asker` beside the chief's Rex pane block on the Claude Code config asker.json records, else config, the
-    chief's (None: the default account), unless the ledger's asker runs (README's The asker): asker.open_pane's (its
-    block, how). Raises leadpane.Error when Rex cannot do it."""
+    """`cos asker` beside the chief's Rex pane block on config, the chief's Claude Code config (None: the default
+    account), unless the ledger's asker runs there; one that runs on another account is moved to it (README's The
+    asker): asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
     sys.path.insert(0, str(PKG / "bin"))
     import asker
-    return asker.open_pane(str(ledger), block, os.getcwd(), asker.account(ledger, config))
+    old = (asker.recorded(ledger) or {}).get("config")
+    got, how = asker.open_pane(str(ledger), block, os.getcwd(), config)
+    if how == "moved":
+        name = lambda c: c or "the default account"
+        print(f"cos chief: moved {ledger.name}'s asker from {name(old)} to {name(config)}", file=sys.stderr)
+    return got, how
 
 
 def repo():
@@ -385,7 +390,7 @@ def launch(args):
                     "args": args})
             if os.environ.get("REX_BLOCK"):
                 try:
-                    open_asker(ledger, os.environ["REX_BLOCK"], env.get("CLAUDE_CONFIG_DIR"))
+                    open_asker(ledger, os.environ["REX_BLOCK"], config)
                 except Exception as exc:  # nothing about the pane may stop a chief: `cos asker` starts it by hand
                     print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
                           "cos asker` starts it", file=sys.stderr)

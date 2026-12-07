@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -242,6 +243,44 @@ if os.environ.get("STUB_HOLD"):
         out, err = waiting.communicate(timeout=30)
         self.assertEqual((waiting.returncode, err), (0, ""))
         self.assertEqual([q["question"] for q in json.loads(out)], [f"Rotate keys? [cos {rotate}]"])
+
+    def test_an_asker_moved_to_another_account_mid_dialog_asks_that_question_again(self):
+        port = self.ask("Which port?")
+        first = subprocess.Popen([*CLI, "asker"], env=dict(self.env, STUB_HOLD="1", CLAUDE_CONFIG_DIR="/cfg-work"),
+                                 cwd=self.root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 text=True)
+        self.addCleanup(lambda: first.poll() is None and first.kill())
+        self.assertEqual(first.stdout.readline(), "ready\n")
+        held = self.recorded()
+        # Its dialog shows the question: its PreToolUse cleared the call, and no PostToolUse recorded an answer.
+        question = json.loads(self.cos("asker", "--wait", env=dict(self.env, CLAUDE_CODE_SESSION_ID=held["conv"])).stdout)
+        (self.ledger / "asks").mkdir(exist_ok=True)
+        (self.ledger / "asks" / f"{held['conv']}.json").write_text(json.dumps(
+            {"cleared": ["toolu_1"], "ids": {"toolu_1": [port]}, "answering": [], "asked": question}))
+        self.script("rex", FAKE_REX.format(python=sys.executable, state=str(self.root / "rex.json")))
+        (self.root / "rex.json").write_text(json.dumps({"blocks": {
+            "block:chief": {"label": "chief", "fg": "claude"}, "block:a": {"label": "cos-asker:cos-x", "fg": "claude"}},
+            "log": []}))
+        code = (f"import sys; sys.path.insert(0, {str(ROOT / 'cos/bin')!r}); import asker; "
+                f"print(asker.open_pane({str(self.ledger)!r}, 'block:chief', {str(self.root)!r}, '/cfg-personal')[1])")
+        # Reaped the moment it exits, as its pane's shell would: a zombie keeps its pid and start time in ps.
+        reaper = threading.Thread(target=first.wait, daemon=True)
+        reaper.start()
+        moved = subprocess.run([sys.executable, "-c", code], env=self.env, capture_output=True, text=True, timeout=60)
+        self.assertEqual((moved.returncode, moved.stdout, moved.stderr), (0, "moved\n", ""))
+        reaper.join(timeout=10)
+        self.assertEqual(first.returncode, -15)
+        self.assertEqual(self.calls_of("block", "close"), [["block", "close", "-s", "block:a", "block:a"]])
+        # The new pane's `cos asker`, on the chief's account: the stopped one no longer holds the ledger.
+        second = self.cos("asker", env=dict(self.env, CLAUDE_CONFIG_DIR="/cfg-personal"))
+        self.assertEqual(second.returncode, 0, second.stderr)
+        rec = self.recorded()
+        self.assertEqual(rec["config"], "/cfg-personal")
+        self.assertNotEqual(rec["conv"], held["conv"])
+        self.assertEqual(self.waited(rec["conv"]), [port])
+
+    def calls_of(self, *verb):
+        return [a for a in json.loads((self.root / "rex.json").read_text())["log"] if a[:len(verb)] == list(verb)]
 
     def test_wait_reads_restate_once_a_minute_however_often_the_ledger_changes(self):
         reads = self.root / "reads"
