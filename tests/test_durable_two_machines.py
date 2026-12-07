@@ -485,8 +485,8 @@ class AutoCloseTests(FarLeads, unittest.TestCase):
                          ("delivered", f"closed t814: {URL.format(814)} MERGED, state=done"))
         self.assertGreaterEqual(got["at"], prstate.epoch(self.told(814)) + 4)
         first, *_, last = self.reaps(814)
-        self.assertGreaterEqual(last["at"] + last["wait"], first["at"] + 4,
-                                "the plain close's reap starts an ack delay after the first reap was sent, or later")
+        self.assertGreaterEqual(last["at"] + last["wait"], self.args(first["id"])[0]["by"],
+                                "the plain close's reap starts at the bound PR.report set, or later")
         self.assertEqual(self.asked(814), ["close_idle", "close"])
         self.assertIn(f"{conv(814, 1)}: busy: lead-814's pane reads working", self.h.log("host-far"))
         self.assertEqual((self.show(814)["state"], self.panes(814), wt.exists()), ("done", [], False))

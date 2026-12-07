@@ -665,14 +665,14 @@ def as_human(qid, verdict, reason, shown=None, found=None, tid=None, saw=None):
         if was != now:
             return 1, (f"cos decide: {qid}: its {what} is {now or 'none'} now, not {was or 'none'} as shown; nothing "
                        "recorded")
-    if item["dir"] is None:
-        done = act_watch(item, qid, verdict, reason)
-    else:
+    try:
+        if item["dir"] is None:
+            return act_watch(item, qid, verdict, reason)
         with in_ledger(item["dir"]):
-            done = act(item, qid, verdict, reason, live, tid)
-    if item.get("merged"):
-        read_now(item)
-    return done
+            return act(item, qid, verdict, reason, live, tid)
+    finally:
+        if item.get("merged"):
+            read_now(item)
 
 
 def restate():
@@ -876,7 +876,7 @@ def merge(item):
 
 def read_now(item):
     """PR.observe, as the poller sends it, with a read of item's PR, merged at its head, made now, so its end notice
-    need not wait for the next poll. as_human sends it once act or act_watch returns, on every exit after a merge:
+    need not wait for the next poll. as_human sends it once act or act_watch returns or raises, on every exit after a merge:
     after the decision's record and any delivery of its reason were tried, since that notice may close the lead. With
     no read, one that does not parse, or no Restate, the poller reads it as before."""
     key, sha = prstate.pr_key(item["pr"]), item["sha"]
