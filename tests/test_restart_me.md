@@ -3,6 +3,9 @@ Everything outside is faked as `tests/test_restart.py` fakes it, plus the proces
 its pane model's registry gains a larger `startedAt` on each `/restart`, and its transcript a `<command-name>` user line for each local command.
 Asking: a request is written with its whole shape (conversation, pid, the registry's `startedAt`, pane, note joined into one line, time, the transcript's size, tries, why, its config dir, and whether `COS_ROLE` is `chief`);
 a chief is told it is exited and resumed in its pane with its note, its terms loaded anew;
+`--fresh` with a handoff, from a chief (`COS_ROLE=chief`), writes the request with `"fresh": true` and the handoff as its note, and tells it `cos chief --fresh` starts it anew;
+`--force` before or after `--fresh` is taken, and `--fresh` twice is refused;
+a `--fresh` while a plain request is pending replaces it, and a second `--fresh` keeps the first handoff and says so;
 a second while one is pending keeps the first and its note, writes nothing else and says so, and one left from before the session's last restart is replaced;
 outside an agent session,
 on Codex (naming `rex-agents resume --name <worker>` and `codex resume <id>`),
@@ -14,7 +17,8 @@ or with another program in the pane's foreground,
 it exits 2,
 says why and writes nothing;
 so does `machine.json`'s `auto_restart` `off`, naming `cos machine --write --auto-restart on`, with or without `COS_AUTO_RESTART=1` in the caller's environment;
-so do two arguments, a flag, `--force` with two arguments or twice, and a note over 500 characters.
+so do two arguments, a flag, `--force` with two arguments or twice, and a note over 500 characters;
+so does `--fresh` with no handoff or a blank one, from a session whose `COS_ROLE` is not `chief` (none, `lead`, a Codex worker), saying a lead's or worker's context is its task, and from a Codex or agy chief, saying a chief runs on Claude Code only.
 The pass: a request from the ledger's chief gets `/exit`,
 then `cd <cwd> && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: restarted onto <version>; continue: <note>' LEDGER_DIR=<ledger> cos chief --resume <id>` in its pane's shell,
 and is done in that pass with no Reason line or pop-up,
@@ -34,9 +38,18 @@ a lead with Remote Control connected, or whose folder is gone, gets no key, and 
 a chief with Remote Control connected is exited and resumed the same way and never gets `/remote-control`;
 a chief that asked with `COS_ROLE=chief` and that no `chief.json` names waits with no key, and is given up at 30 minutes with one pop-up;
 a chief whose `chief.json` records no pane waits with no key;
+a `--fresh` request from the ledger's chief,
+launched with `--model opus` in a directory with a space and its transcript under its own config dir,
+gets `/exit`,
+then `cd '<cwd>' && env CLAUDE_CONFIG_DIR=<dir> COS_CHIEF_PROMPT='cos: fresh start; the conversation before this one is <id>, transcript <path>: search it with grep for an id when you need its detail, never read it whole. Handoff: <handoff>' LEDGER_DIR=<ledger> cos chief --model opus --fresh` in its pane's shell,
+and is done once a Claude Code there runs the new conversation `chief.json` records,
+with no Reason line or pop-up and nothing typed on the next pass;
+with its transcript gone from disk, the prompt names the old conversation and the handoff alone;
+a fresh chief back on its old conversation, on a conversation `chief.json` does not record, or not back at all, takes the failure path: exit 1 and one pop-up naming it, its conversation and the exact line to run by hand, `--fresh` and the handoff in it;
 a session launched with flags `/restart` cannot carry over gets one `/restart`, and its request is given up at once with one pop-up;
 when that pop-up reaches nobody, the passes after alert again and type nothing, and the request goes once one is reached;
 once a restart landed, a second request is refused naming its version, until the installed version or the session's `settings.json` changes, and the refusal names `cos restart-me --force`, which asks anyway;
+`--fresh` asks then too;
 a request `cos restart-me --force` writes while a pass sends the old one's note is kept for the next pass;
 a session whose registry and transcript live in its own config dir, which the pass's environment does not name, is restarted, gets its note, and its next request is refused by the receipt;
 a newer prompt in that transcript drops its request;

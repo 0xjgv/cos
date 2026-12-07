@@ -602,6 +602,16 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(self.recorded()["args"], ["--report", "--model", "opus", "--resume", "old-chief"])
         self.assertIsNone(self.reported()["COS_CHIEF_PROMPT"])
 
+    def test_a_fresh_reopen_records_its_new_conversation_and_gives_its_prompt_last(self):
+        # The line `cos restart-me --fresh` has typed: the chief's flags, then --fresh, its first prompt in the env.
+        self.record(live=False)
+        env = dict(self.env, COS_CHIEF_PROMPT="cos: fresh start; the conversation before this one is old-chief.")
+        args = self.launched(self.cli("chief", "--report", "--model", "opus", "--fresh", env=env))
+        self.assertEqual(args[-1], "cos: fresh start; the conversation before this one is old-chief.")
+        rec = self.recorded()
+        self.assertEqual((rec["conv"], rec["previous"]), (args[args.index("--session-id") + 1], "old-chief"))
+        self.assertEqual(rec["args"], ["--session-id", rec["conv"], "--report", "--model", "opus"])
+
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()
         self.session_record("old-chief")

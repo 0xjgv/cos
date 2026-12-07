@@ -47,6 +47,7 @@ an exited chief with no conversation recorded names `claude --resume` to list it
 a resume runs on the Claude account `chief.json` records, saying so, with its `CLAUDE_CONFIG_DIR` (none for `~/.claude`) in claude's environment (the stub writes it to `env.json`) and in the new record;
 a chief on the default account, with `CLAUDE_CONFIG_DIR` unset or `~/.claude`, records no config, and a record that holds `~/.claude` names no `CLAUDE_CONFIG_DIR` in its reopen lines;
 `COS_CHIEF_PROMPT` is claude's last argument, never in the recorded `args` or claude's environment;
+with `--fresh` after the chief's flags, as `cos restart-me --fresh` types it, it is the last argument too, and the record names the new `--session-id` conversation, the old one as `previous`, and the flags without `--fresh`;
 a cos 0.9.0 chief holding `chief.lock` refuses until it releases it;
 anything else (another `--resume`, a repeated `--resume` whose last, `-rX` included, is another, `--continue`, the picker, `--name -p`, `-p`, no arguments) is refused while the chief runs, and a search-term `--resume` without Claude Code's session record does not join;
 `--bg` and `--background` are refused, while a `--background` after `--` launches as the prompt;
