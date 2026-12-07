@@ -603,7 +603,7 @@ class Deliver(unittest.TestCase):
                 "fields": {"owner": OWNER, "pr": PR, "lead_conversation": CONV}}
         boards = self.ledgers(L1=[lead])
         missed = {"id": "c-1", "result": "failed", "why": f"{CONV} did not get the end notice of {PR}; "
-                  "run cos close a once it has answered"}
+                  "look at what it is doing, then run cos close a when it is safe"}
         # Missed, no notice at all (a request from before notice was kept), or gone then and live again now: in
         # Reason, or in its Rex pane with no Reason session.
         cases = (("missed", {}), (None, {}), ("gone", {"live": [NATIVE]}), ("gone", {"panes": {PANE: AGENT}}))

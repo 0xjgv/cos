@@ -232,7 +232,8 @@ def closing(url, conv, notice, pane):
     if "unknown" in at:
         return "unknown", "Rex or Reason could not be read here", None
     if notice not in ("delivered", "gone") or at - {"gone"}:
-        why = f"{conv} did not get the end notice of {url}; run cos close {t['id']} once it has answered"
+        why = (f"{conv} did not get the end notice of {url}; look at what it is doing, then run cos close {t['id']} "
+               "when it is safe")
     elif (mine or identities.worker_record(owner, name)) and identities.task_worker(ledger, t)[0] != conv:
         why = f"the rex-agents worker {name} is not verified as {conv} on this task, and cos close would stop it"
     else:

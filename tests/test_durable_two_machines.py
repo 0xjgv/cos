@@ -347,7 +347,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.observe(805, state="MERGED", flags=())
         self.assertIn(conv(805, 1), self.state(805)["told"], "a failed notice is given up, as before")
         got = self.closes(805, 1)
-        why = f"{conv(805, 1)} did not get the end notice of {URL.format(805)}; run cos close t805 once it has answered"
+        why = (f"{conv(805, 1)} did not get the end notice of {URL.format(805)}; look at what it is doing, then run "
+               "cos close t805 when it is safe")
         self.assertEqual((got["result"], got["why"]), ("failed", why))
         self.assertEqual((self.show(805)["state"], len(self.panes(805)), wt.is_dir()), ("review", 1, True))
         [item] = self.items(805)
