@@ -36,7 +36,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "ve
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
-           "promises": "promises.py", "overlap": "overlap.py"}
+           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py"}
 PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -704,6 +704,27 @@ HELP = (
             "a new item rings the ledger's live chief at its current Reason address (review_queue.send_chief), never "
             "a session name; with none it waits in the inbox, which the chief reads at its next start",
             "exits 1 when the ledger refuses the write")),
+        ("handoff", "<brief> | --where <name>", "hand a thread's brief to its repo's chief as a request and ring that "
+         "chief", "w",
+         ("handoff <brief> [--repo <dir>] [--evidence <path>]...", "handoff --where <name> [--repo <dir>]"), (
+            "from a session outside any lead (a thread), once your human asked for the hand-off: the command cannot "
+            "tell whether they did, so the handoff skill carries that rule",
+            "the ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), "
+            "as `cos flag` resolves a directory, whatever LEDGER_DIR says",
+            "`--where <name>` prints where to write first, `<ledger>/briefs/<name>.md` and "
+            "`<ledger>/briefs/evidence/<name>/`, then spec.py's template of a brief, and writes nothing",
+            "refused before any write: --repo that is no git repo, a repo several ledgers share, a brief or evidence "
+            "path that is missing, holds a newline or, made real, lies outside `<ledger>/briefs/`, no evidence "
+            "(default: `<ledger>/briefs/evidence/<brief stem>/` when it exists), and a brief out of spec.py's shape, "
+            "with spec.py's lines and template",
+            "runs `cos overlap`'s lookup on the brief's `files:` line and prints each hit as `overlap: <line>`; a hit "
+            "never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request",
+            "files `ledger request --as handoff --key handoff:<brief stem>` naming the brief, its evidence, you (as "
+            "`cos flag` names a sender) and the overlap lines; a second run finds that request and rings no one",
+            "a new request rings the ledger's live chief at its current Reason address (review_queue.send_chief); "
+            "with none it waits on the ledger's board for the chief's next start",
+            "exits 0 filed or found, 1 when the ledger refuses the write, 2 refused, 3 when the repo has no ledger on "
+            "this machine: then build the change in this session")),
         ("tell", '"<message>"', "send a lead's message to its ledger's inbox and live chief", "wL",
          ('tell "<message>"',), (
             "a lead's every `DONE:`, `FAILED:` and `QUESTION:`, from its own shell: files `ledger ask - "

@@ -1,7 +1,9 @@
 `tests/test_install.py`: `scripts/package.sh` builds one wheel and `install.sh` installs it into temp uv dirs: `cos version` prints the latest reachable tag's version and the build's commit (`0.9.0 (16002b9)`, `-dirty` after the hash for a build with uncommitted changes),
 `ledger version` the version alone,
 the git and gh shims and `cos-gh` ship executable,
-the `teammates` skill linked into `CLAUDE_CONFIG_DIR/skills` and `COS_LEAD_CONFIG/skills` (a link into an older cos install or a dangling one renewed, the user's own link or directory left alone, a missing link put back by an up-to-date run, an unwritable dir a warning with the install going on),
+each skill the package ships linked into `CLAUDE_CONFIG_DIR/skills` and `COS_LEAD_CONFIG/skills` (a link into an older cos install or a dangling one renewed, the user's own link or directory left alone, a missing link put back by a rerun, an unwritable dir a warning with the install going on),
+a skill added to the installed package linked by an up-to-date run,
+a folder with no `SKILL.md` left unlinked,
 and a standalone `ledger` uv tool is uninstalled,
 a rerun included,
 so no uninstall of it can delete cos's `ledger`;

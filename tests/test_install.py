@@ -108,13 +108,17 @@ class InstallTests(unittest.TestCase):
             self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
         self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
 
-    def test_links_the_teammates_skill_only_where_none_of_the_users_own_is(self):
+    def test_links_each_packaged_skill_only_where_none_of_the_users_own_is(self):
         link = self.tmp / "claude/skills/teammates"
         self.install()
         pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         ours = str(pkg / "skills/teammates")
         self.assertEqual(os.readlink(link), ours)
         self.assertTrue((link / "SKILL.md").is_file())
+        shipped = sorted(p.parent.name for p in (pkg / "skills").glob("*/SKILL.md"))
+        self.assertIn("teammates", shipped)
+        for name in shipped:
+            self.assertEqual(os.readlink(self.tmp / "claude/skills" / name), str(pkg / "skills" / name))
 
         def again(target=None, own_dir=False):
             """Put `target` (a link) or a user's directory at the link, then install again."""
@@ -154,6 +158,20 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(os.readlink(leads / "skills/teammates"), ours)
         self.assertIn(f"cos install: could not link the teammates skill at {blocked}/skills/teammates", r.stderr)
         self.assertEqual(self.version("ledger"), self.cos_version)
+
+    def test_an_up_to_date_run_links_a_second_skill_of_the_package(self):
+        self.private_repo()  # a release URL, so the second run finds cos up to date and installs nothing
+        self.install()
+        pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        extra = pkg / "skills/extra"
+        extra.mkdir()
+        (extra / "SKILL.md").write_text("extra")
+        (pkg / "skills/notes").mkdir()  # a folder with no SKILL.md is no skill
+        self.assertIn("is already up to date", self.install())
+        skills = self.tmp / "claude/skills"
+        self.assertEqual((os.readlink(skills / "teammates"), os.readlink(skills / "extra")),
+                         (str(pkg / "skills/teammates"), str(extra)))
+        self.assertFalse(os.path.lexists(skills / "notes"))
 
     def test_private_release_through_gh_then_update_is_a_no_op(self):
         self.private_repo()
