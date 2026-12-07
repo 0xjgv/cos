@@ -876,11 +876,18 @@ the default, `http://127.0.0.1:18080`, is right on the orchestrator itself);
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
+Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
 
 **Auto-close.** An ack delay (`COS_ACK_MIN`, 15 minutes) after a subscriber was told its PR ended (its end notice delivered, or its session gone),
 `PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
-The delay is the lead's chance to answer its end notice: send `DONE:`, record its lessons.
+A close that ran files one open item for the task's driver in that task's ledger,
+on no task so it outlives the task,
+with no ring (`ledger ask - ... --to driver --as heartbeat --key auto-close:<task>:<end>`): `<pr> ended and cos closed its lead <lead> (<task>): <cos close's line>`,
+which names the PR `MERGED` or `CLOSED`.
+A `cos close` that finds the task already ended, a chief having closed it since the host read the board, prints `<task> is already <state>` and files no item.
+A lead sends nothing when its PR ends and records its lessons before the merge; one mid-turn then works on until the close, which a dirty worktree refuses as below.
 A subscriber that leads no task on the PR, such as a `cos watch` session, or a task a chief already closed (done or dropped, its worktree gone), closes nothing;
 a task that reads done or dropped with its worktree still there (its lead set the state itself) goes to its driver with the lines that reopen and close it.
 The host leaves the close to the task's driver when the lead missed its end notice (`notice` not delivered or gone: a failed send, a session elsewhere, a report from before `notice` was kept; or gone then and live again now in its recorded Rex pane, its worker's current one or Reason),
@@ -888,7 +895,8 @@ or when a rex-agents worker `cos close` would stop by name,
 live or recorded,
 is not verified as that subscriber on this task (`identities.task_worker`: its record names this ledger, task, worktree and conversation).
 That, or a refused close (a dirty worktree, say), leaves the task as it was and asks its driver once (`ledger ask <task> ... --to driver --as heartbeat --key auto-close:<task>:<end>`), naming why.
-A refusal whose item cannot be written reads `unknown`, and its retry writes only that item, then pops you up as below.
+A close whose item, either one, cannot be written reads `unknown`, and its retry writes only that item, then pops you up as below.
+A `cos close` the chief runs by hand files no item.
 Nothing runs when the PR reads open again by then,
 nor for a reap left from an earlier end of a reopened PR,
 nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,
@@ -897,6 +905,7 @@ so a retry after a lost reply gets it again without acting.
 A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does an entry that names no machine or a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
+The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).
 When the poller reads a subscribed PR ready to merge,
 you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (review <decision>, checks green|no checks); cos queue lists it``, `no checks` once a head has had none for 2 minutes) while a `cos watch` subscriber has not declined it,
 and `cos queue` lists it as `watch:ready:`;

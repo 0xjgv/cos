@@ -222,6 +222,11 @@ class AutoCloseTests(Wakes, unittest.TestCase):
     def items(self, n):
         return [e for e in self.show(n)["history"] if e["kind"] == "ask"]
 
+    def told_items(self, n):
+        """The open driver items on no task that name PR n."""
+        return [i for i in json.loads(self.ledger("inbox", "--all", "--json"))
+                if i["task"] is None and i["to"] == "driver" and URL.format(n) in i["text"]]
+
     def panes(self, n):
         return [line for line in (self.far.stubs / "panes").read_text().splitlines() if line.startswith(f"lead-{n} ")]
 
@@ -256,8 +261,12 @@ class AutoCloseTests(Wakes, unittest.TestCase):
                   "Carry on with what waited on it, if anything.")
         got = [(to, text) for to, text in arrived(self.far.stubs) if URL.format(801) in text]
         self.assertEqual(sorted(got), [("far/s801-1", notice), ("far/s801-2", notice)])
+        sends = [line for line in (self.far.stubs / "reason-network.log").read_text().splitlines()
+                 if line.startswith("send ") and URL.format(801) in line]
+        self.assertEqual(sorted(sends), [f"send --fyi far/s801-1 {notice}", f"send far/s801-2 {notice}"],
+                         "the lead's notice starts no turn; the watcher's wakes it")
         self.assertEqual((self.show(801)["state"], len(self.panes(801)), wt.is_dir()), ("review", 1, True),
-                         "the lead has its ack delay to answer before the close")
+                         "the lead's task stays open through its ack delay")
         lead = self.closes(801, 1)
         self.assertEqual((lead["to"], lead["result"]), ("far", "delivered"), lead)
         self.assertEqual(lead["why"], f"closed t801: {URL.format(801)} MERGED, state=done")
@@ -269,11 +278,17 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.assertEqual((watcher["result"], watcher["why"]), (
             "delivered", f"no open task here has {conv(801, 2)} as the lead of {URL.format(801)}; nothing to close"))
         self.assertEqual(self.items(801), [])
+        [item] = self.told_items(801)
+        told = self.state(801)["told"][conv(801, 1)]
+        self.assertEqual((item["from"], item["key"], item["text"]), (
+            "heartbeat", f"auto-close:t801:{told}",
+            f"{URL.format(801)} ended and cos closed its lead lead-801 (t801): {lead['why']}"))
         self.assertIn(f"{conv(801, 1)}: delivered: closed t801", self.h.log("host-far"))
         # A second trigger for the same end asks nothing again.
         self.reap_again(801)
         self.assertEqual(self.closes(801, 1), lead)
         self.assertEqual((self.far.stubs / "rex-agents.log").read_text().count("cleanup --name lead-801"), 1)
+        self.assertEqual(self.told_items(801), [item])
 
     def test_a_closed_prs_gone_lead_is_dropped_after_the_fallback(self):
         wt = self.task(802, state="blocked")
@@ -299,6 +314,7 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         told = self.state(803)["told"][conv(803, 1)]
         self.assertEqual((item["to"], item["actor"], item["key"]), ("driver", "heartbeat", f"auto-close:t803:{told}"))
         self.assertIn(why, item["text"])
+        self.assertEqual(self.told_items(803), [], "a refusal adds no item saying it closed")
         self.reap_again(803)
         self.assertEqual((self.owner(803, 1)["close"], len(self.items(803))), (got, 1),
                          "a second trigger for the same end reruns no refused close")
@@ -331,7 +347,8 @@ class AutoCloseTests(Wakes, unittest.TestCase):
         self.observe(805, state="MERGED", flags=())
         self.assertIn(conv(805, 1), self.state(805)["told"], "a failed notice is given up, as before")
         got = self.closes(805, 1)
-        why = f"{conv(805, 1)} did not get the end notice of {URL.format(805)}; run cos close t805 once it has answered"
+        why = (f"{conv(805, 1)} did not get the end notice of {URL.format(805)}; look at what it is doing, then run "
+               "cos close t805 when it is safe")
         self.assertEqual((got["result"], got["why"]), ("failed", why))
         self.assertEqual((self.show(805)["state"], len(self.panes(805)), wt.is_dir()), ("review", 1, True))
         [item] = self.items(805)

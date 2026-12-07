@@ -555,17 +555,26 @@ class Queue(unittest.TestCase):
         self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
         merges = [c for c in self.read("gh.log").splitlines() if c.startswith("pr merge")]
         self.assertEqual(merges, [f"pr merge https://github.com/o/r/pull/1 --squash --match-head-commit {'1' * 40}"])
-        self.assertEqual(self.decision()["sha"], "1" * 40)
-        self.assertIn("told r: sent to its session", out)
-        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
-                                        "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash)"])
-        ids = [i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
+        self.assertEqual((self.decision()["verdict"], self.decision()["sha"]), ("approve", "1" * 40))
+        # The lead learns of the merge from the poller's end notice: no send, and no item for a later run to send.
+        self.assertNotIn("told", out)
+        self.assertEqual(self.sends(), [])
+        self.assertFalse([e for e in self.log() if str(e.get("key") or "").startswith("decision:")])
+        ids =[i["id"] for i in json.loads(self.cos("queue", "--json").stdout)]
         self.assertNotIn("cos-x:ready:r", ids)
         self.assertNotIn("cos-x:alert:#16", ids)
         r = subprocess.run(["ledger", "decide", "r", "reject", "--id", "cos-x:ready:r", "--kind", "ready",
                             "--reason", "x", "--sha", "1" * 40, "--as", "human"], capture_output=True, text=True,
                            env=dict(self.env, LEDGER_DIR=str(self.ledger)))
         self.assertIn("was decided at this head already", r.stderr)
+
+    def test_approve_a_ready_pr_with_a_reason_merges_it_and_tells_its_lead(self):
+        out = self.decide("cos-x:ready:r", "approve", "--reason", "nice tests")
+        self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", out)
+        self.assertIn("told r: sent to its session", out)
+        self.assertEqual(self.sends(), ["me/r@m cos decide: the human decided cos-x:ready:r (your PR "
+                                        "https://github.com/o/r/pull/1 @ 1111111): approve, merged it (squash), "
+                                        "reason: nice tests"])
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")

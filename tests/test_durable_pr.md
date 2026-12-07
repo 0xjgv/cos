@@ -57,7 +57,7 @@ a PR turning healthy before the timeout not failing over,
 a reviewer past the head re-requested by the duty `Owner` in one `gh` call once per (sha, reviewer),
 its marks in that `Owner`'s `prs`,
 a failed re-request one pop-up and no retry at that head,
-and an end notice to a gone session resuming nothing (`resume: false`) and given up at its `failed` reply;
+and an end notice to a gone session resuming nothing (`resume: false`, `fyi` the PR on every end notice's request) and given up at its `failed` reply;
 an acked wake keeping its session active and the owner, its key in `delivered` and no pop-up when the ack timer fires, where the same wake unacked goes `no ack` with the `no subscriber can take it` pop-up, the acked state then waking nothing and a new head waking the session again;
 `PR.ack`: another subscriber,
 a stranger,
