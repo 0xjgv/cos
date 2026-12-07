@@ -14,7 +14,9 @@ The hold stops a lead's mistake and is not a boundary: a push,
 `--dry-run` or help,
 `gh pr ready` with any argument,
 another checkout and gh outside the shim pass unheld,
-and a ledger or readiness check that fails passes with one line on stderr naming the cause.
+and a ledger that fails or gives no answer in 30 s,
+or a readiness check that fails,
+passes with one line on stderr naming the cause.
 `cos queue` refuses an unchecked head anyway.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.

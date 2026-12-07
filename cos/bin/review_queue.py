@@ -450,12 +450,12 @@ def gh_hold(args, lead):
     as cos start made it: ledger show --json names it in an open state, not a request, and its worktree field is an
     absolute path to the cwd's worktree root (os.path.samefile), so a relative path, a bare repository or another
     checkout is out of scope. gh pr create passes when it names a repo or head (ELSEWHERE, or GH_REPO set) or creates
-    nothing. Raises, naming the cause, when the ledger fails (but for a name it does not know) or git cannot read
-    HEAD."""
+    nothing. Raises, naming the cause, when the ledger fails (but for a name it does not know) or gives no answer in
+    30 s, or git cannot read HEAD."""
     create = args[:2] in (["pr", "create"], ["pr", "new"]) and not any(map(ELSEWHERE.match, args[2:]))
     if not (create or args == ["pr", "ready"]) or not lead or os.environ.get("GH_REPO"):
         return []
-    ok, out, err = run("ledger", "show", "--json", lead)
+    ok, out, err = run("ledger", "show", "--json", lead, timeout=30)
     if not ok:
         try:
             unknown = json.loads(err).get("error") in ("unknown_task", "unknown_item")

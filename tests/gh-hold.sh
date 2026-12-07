@@ -21,10 +21,12 @@ mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/crash" "$tmp/fault"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 # ledger show --json <task> prints STUB/tasks/<task>.json. While STUB/ledger-reads exists it reads a line of its stdin
-# first; while STUB/ledger-down exists it fails as a ledger it cannot read.
+# first; while STUB/ledger-down exists it fails as a ledger it cannot read, and while STUB/ledger-hangs exists it
+# gives no answer.
 [ "$1 $2" = "show --json" ] || exit 2
 [ -e "$STUB/ledger-reads" ] && read -r _
 [ -e "$STUB/ledger-down" ] && { echo "ledger: malformed line 3" >&2; exit 1; }
+[ -e "$STUB/ledger-hangs" ] && exec sleep 90
 [ -e "$STUB/tasks/$3.json" ] || { echo '{"error": "unknown_task", "message": "Unknown task"}' >&2; exit 1; }
 cat "$STUB/tasks/$3.json"
 SH
@@ -207,6 +209,11 @@ rm "$records/$head.json"
 touch "$tmp/ledger-down"
 opened "ledger show lead-a failed: ledger: malformed line 3" "$tmp/wt" gh pr create
 rm "$tmp/ledger-down"
+touch "$tmp/ledger-hangs"
+SECONDS=0
+opened "timed out after 30 seconds" "$tmp/wt" gh pr create
+(( SECONDS < 60 )) || fail "gh pr create waited ${SECONDS}s on a ledger that gives no answer"
+rm "$tmp/ledger-hangs"
 task "$tmp/unborn"
 opened "HEAD" "$tmp/unborn" gh pr create
 task "$tmp/wt"

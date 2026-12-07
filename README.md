@@ -1598,7 +1598,7 @@ The hold stops a lead's mistake;
 it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;
 `gh api`, `gh pr edit` and every other gh command;
 `gh pr create` with `-R`/`--repo` or `-H`/`--head` (or `GH_REPO` set), `--dry-run` or help, and `gh pr ready` with any argument (a PR number, URL or branch, `--undo`), since the hold judges only the cwd's HEAD;
-a ledger that fails or a readiness check that cannot run (no `python3`, a HEAD git cannot read, an exception), each with one line on stderr naming the cause;
+a ledger that fails or gives no answer in 30 s, or a readiness check that cannot run (no `python3`, a HEAD git cannot read, an exception), each with one line on stderr naming the cause;
 another checkout, a relative or bare `worktree`, a task done, dropped, in no open state or unknown to the ledger, and a request;
 and gh outside the shim (by absolute path, a gh alias, a session without `cos/shims` on its `PATH`).
 `cos queue` refuses an unchecked head anyway.

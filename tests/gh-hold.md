@@ -30,4 +30,7 @@ an escape sequence and U+061C it names both gates,
 both remedies,
 and shows that reason escaped on one line.
 At a ready head gh runs, its stdin left to gh while the ledger reads its own, and with the environment `gh pr view` gets.
-A hold that cannot judge runs gh and prints one line naming the cause: a ledger that fails, a worktree with no commit, a lock call that fails inside the readiness check (a `sitecustomize` on `PYTHONPATH` makes `fcntl.flock` raise `ENOLCK`), and a `python3` that crashes.
+A hold that cannot judge runs gh and prints one line naming the cause: a ledger that fails or gives no answer in 30 s (gh runs within 60 s),
+a worktree with no commit,
+a lock call that fails inside the readiness check (a `sitecustomize` on `PYTHONPATH` makes `fcntl.flock` raise `ENOLCK`),
+and a `python3` that crashes.
