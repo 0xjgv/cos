@@ -884,7 +884,7 @@ def read_now(item):
         s = prstate.state(key)
         if s:
             ingress.send("PR", key, "observe", {"s": s, "cycle": f"queue:{sha}"}, idem=f"observe:{key}:queue:{sha}")
-    except (ValueError, KeyError, TypeError, AttributeError, ingress.Error):
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, ingress.Error):
         pass
 
 

@@ -89,8 +89,8 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   Nothing supervises a lead but `cos watchdog --auto`,
   which `cos serve` runs each minute to subscribe a PR task's lead whose push went unseen and to file and ring the chief with a PR wake no live session takes (README's PR tasks),
   and `PR.report`,
-  which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) once its end notice went and its pane reads its turn is over,
-  an ack delay after the notice at the latest;
+  which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) once its end notice went and its pane does not read working,
+  or whatever it reads once an ack delay after the notice has passed;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`): no periodic sweep reopens anything;
   a human or the chief runs `cos revive` for a dead lead, `LEDGER_DIR=<ledger> cos chief` for a dead chief and `cos asker` on the account and directory the chief would use for a dead asker (README's Revive on demand).
