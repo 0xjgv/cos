@@ -378,8 +378,8 @@ HELP = (
             "`--recover` writes the brief <brief>.recover-<n>.md and says `recovered: <that brief>` on the task once "
             "launched; a rerun before that line rewrites the same brief",
             "a failed step says `start failed: <step>: <error>` on the task (`recover failed:` under `--recover`); "
-            "with an older rex-agents that lacks --settings the lead keeps its own skills and plugins and writes "
-            "Claude Code's own memory, and `cos start` says so",
+            "with an older rex-agents that lacks --settings a Claude lead keeps its own skills and plugins and writes "
+            "Claude Code's own memory, and `cos start` says so; the channel startup hook is absent too",
             "a lead reads its repo's memory, the chiefs' folder (`cos chief`), at the end of its terms: the folder "
             "and MEMORY.md's first 200 lines as they stood at launch (`cos terms --hook` hands a Claude lead a newer "
             "index at its next restart or compaction)",

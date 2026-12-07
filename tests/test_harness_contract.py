@@ -140,6 +140,7 @@ class Contract(unittest.TestCase):
         want = {e: ["cos claim-hook --harness claude-code || true"] for e in CHIEF_EVENTS}
         # The chief's terms reload: /restart and /compact keep the terms it launched with.
         want["SessionStart"].append("cos terms --hook || true")
+        want["SessionStart"].append("ledger _hook session-start --channel-only || true")
         self.assertEqual(self.hooks(argv), want)
 
     def test_the_chief_drops_the_identity_it_inherited(self):

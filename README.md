@@ -168,7 +168,8 @@ Every launch argument is per session: a chief writes nothing under `~/.claude`.
 until then `cos decide` leaves the answer in the chief's inbox, where a later run delivers it, never to the conversation before it (`previous`).
 The chief gets `cos/agents/cos.md`, and a lead `cos/agents/lead.md`, after its harness's preface, `cos/agents/harness/<kind>.md`: the terms name capabilities (run in the background, a fresh-context subagent, your conversation, your agent config) and the preface names the harness's tool for each.
 A launch drops every conversation id it inherited, so the session's own is the one its tool shells see.
-Every hook cos passes runs `cos claim-hook --harness <kind> || true`, but for a Claude Code chief's or lead's second `SessionStart` hook, `cos terms --hook || true` (see Terms reload);
+The hooks cos passes run `cos claim-hook --harness <kind> || true`.
+On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
 a bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
 They keep the summary to pointers: each open ask for the human, the action in flight, every task, request, PR, branch and SHA it names with a few words on its state, and each correction the human gave, in their words.
@@ -559,6 +560,8 @@ cos, its prompts and its leads call it as `ledger <verb>`.
 - Names: `--as <name>` or `LEDGER_AS`; the default is `driver`.
   Nothing checks them.
 - Hook: `ledger _hook session-start` is a SessionStart hook that tells the agent named by `LEDGER_AS` its open tasks and how many inbox items wait for it.
+  cos registers `ledger _hook session-start --channel-only` for supported managed sessions; for standalone sessions, register it separately to add channel context.
+  It shows up to five recent posts within 1,200 characters and prints nothing when the channel is empty.
   It never fails a session.
 - States: `todo → active → review → done`, plus `blocked` (from `active` or `review`; it leaves to `active`, `review`, `done` or `dropped`) and `dropped`.
   `ledger set` refuses other moves; setting the current state again is allowed.
@@ -572,6 +575,8 @@ ledger request --promise --when "login" -- "Docs"   # held until login ends, the
 ledger set login state=active branch=fix-login      # any field; key= clears it
 ledger set login --if state=blocked state=active    # only if it holds now (else condition_failed)
 ledger say login "root cause: stale cookie"         # message on the task
+ledger post "main is red: test_x fails"              # one-line learning shared by this ledger
+ledger channel [--last N] [text] [--json]           # recent posts, optionally filtered
 ledger ask login "Postgres or SQLite?"              # opens item #N; the answer arrives in your inbox
 ledger ask - "Merge login?" --to human --option "merge: ship it" --option hold
 ledger ask login "CI red on abc123" --key ci:login:abc123  # returns the open item with this key, if any

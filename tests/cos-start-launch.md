@@ -26,6 +26,7 @@ A start runs the poteto lead: its `harness=`, `model=claude-opus-5-5` and `effor
 The terms go in `x.terms.md` beside brief `x.md`, the harness preface (`cos/agents/harness/claude-code.md`) first, passed as `--append-system-prompt-file` and rewritten whole on a rerun, with `COS_TERMS`, the terms file's digest, in the launch;
 the repo's memory comes last (after the Code Mode terms, and not in a brief that holds the terms): the chiefs' folder `cos-<main checkout dir>` while the test repo has no origin, which no start makes;
 a Claude lead's `--settings` hold cos's merge guard (`cos claim-hook --harness claude-code || true` on `PreToolUse`) and terms reload (`cos terms --hook || true` on `SessionStart`),
+and the ledger session-start hook,
 merged into the lead's,
 and `remoteControlAtStartup: false`,
 so a lead runs without Remote Control whatever the user's settings say.

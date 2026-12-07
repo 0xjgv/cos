@@ -339,7 +339,10 @@ launch_steps() {
   codex_hook=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c')
   codex_hook="[{matcher=\"*\",hooks=[{type=\"command\",command=$codex_hook,timeout=10}]}]"
   if [[ $kind == codex ]]; then
-    for e in SessionStart PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
+    for e in PreToolUse PostToolUse Stop SessionEnd; do launch+=(--config "hooks.$e=$codex_hook"); done
+    local ledger_hook
+    ledger_hook=$(jq -n --arg c "PATH=$(q "$lead_path") LEDGER_DIR=$(q "$LEDGER_DIR") LEDGER_AS=$(q "$lead") ledger _hook session-start --channel-only || true" '$c')
+    launch+=(--config "hooks.SessionStart=[{matcher=\"*\",hooks=[{type=\"command\",command=$(jq -n --arg c "PATH=$(q "$lead_path") cos claim-hook --harness codex || true" '$c'),timeout=10},{type=\"command\",command=$ledger_hook,timeout=10}]}]")
     launch+=(--config memories.generate_memories=false)
   fi
   if [[ $kind == claude ]] && (( settings )); then
@@ -348,6 +351,8 @@ launch_steps() {
       <<<"${settings_json:-"{}"}")
     [[ -z $terms_file ]] || settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
       command: "cos terms --hook || true", timeout: 30}]}]' <<<"$settings_json")
+    settings_json=$(jq -c '.hooks.SessionStart += [{hooks: [{type: "command",
+      command: "ledger _hook session-start --channel-only || true"}]}]' <<<"$settings_json")
   fi
   if [[ -n $settings_json ]] && (( settings )); then
     launch+=(--settings "$settings_json")
