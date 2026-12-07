@@ -337,12 +337,14 @@ class Guards(unittest.TestCase):
                       'exit 1\n')
         gh.chmod(0o755)
         env = mock.patch.dict(os.environ, {"PATH": f"{self.tmp / 'bin'}:{os.environ['PATH']}", "BOX": str(self.tmp),
-                                           "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg")})
+                                           "COS_STATE": str(self.tmp / "state"), "XDG_STATE_HOME": str(self.tmp / "xdg"),
+                                           "COS_GH_BIN": str(gh)})
         env.start()
         self.addCleanup(env.stop)
-        # Git gets the fixture's environment, not the caller's: a caller's GIT_DIR, GIT_ALTERNATE_OBJECT_DIRECTORIES or
-        # config (an init.templateDir, say) could point it at another checkout than the test's.
-        for var in ["LEDGER_DIR", *(k for k in os.environ if k.startswith("GIT_"))]:
+        # Git and gh get the fixture's environment, not the caller's: a caller's GIT_DIR,
+        # GIT_ALTERNATE_OBJECT_DIRECTORIES or config (an init.templateDir, say) could point git at another checkout than
+        # the test's, and a BASH_ENV could reset BOX for cos-gh and the stub.
+        for var in ["LEDGER_DIR", "BASH_ENV", "ENV", *(k for k in os.environ if k.startswith("GIT_"))]:
             os.environ.pop(var, None)
         os.environ.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="1",
                           GIT_CONFIG_KEY_0="commit.gpgsign", GIT_CONFIG_VALUE_0="false")
