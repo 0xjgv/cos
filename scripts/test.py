@@ -43,7 +43,6 @@ print(json.dumps(found))
 def base():
     """Every unit's environment but HOME: a durable unit finds restate-sdk where the runner would, never downloads it."""
     env = {k: os.environ[k] for k in PASSED if k in os.environ}
-    env["COS_TEST_PYTHON"] = sys.executable
     env["PYTHONUSERBASE"] = site.getuserbase()
     if uv := shutil.which("uv"):  # a unit whose uv lookup failed resolves packages into its temp HOME instead
         done = subprocess.run([uv, "cache", "dir", "--color", "never"], stdout=subprocess.PIPE, text=True)

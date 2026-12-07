@@ -86,7 +86,7 @@ cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 case "$1" in
   _hook) [ "${LEDGER_AS:-}" = "${COS_TEST_EXPECT_ACTOR:-}" ] || exit 1
-         exec "${COS_TEST_PYTHON:-python3}" -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "$COS_TEST_SOURCE" "$@" ;;
+         exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "$COS_TEST_SOURCE" "$@" ;;
   new) [ "$2 $4" = "--lead --" ] || exit 2
        [ -e "$STUB/tasks/$5" ] && { echo "ledger: Task $5 exists." >&2; exit 1; }
        echo todo >"$STUB/tasks/$5" ;;
