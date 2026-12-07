@@ -39,6 +39,12 @@ key) that approves the ask with that option's id as the reason.
 An item whose task has a PR carries its last read's diff summary (+/- lines, files, most-changed files)
 and the PR's status: ok (ready to merge), pending (checks or review not done), issues (a flag set or
 checks failed), merged or closed.
+A ready item carries its media, [] for none (a cos watch PR's always): the captures its ledger task's lead's evidence
+file (the task's evidence field, else .cos/evidence.json, under its worktree; a regular file, symlinks followed, of
+at most 1 MB) lists as {path, kind: still or clip, sha} at its head (7 or more characters of it), each, symlinks
+resolved, a regular file under <worktree>/.cos/captures/ of an image (still) or video (clip) type it knows, at most
+32 MB, its path UTF-8; the first 4 stills and the first clip, as {kind, path}, the path resolved. A capture missing
+or wrong is left out and holds nothing.
 
 cos decide appends one decision event to the item's ledger (ledger decide, as human: kind, id,
 verdict, reason, the PR head sha, time), then acts:
@@ -92,7 +98,9 @@ and note, through the same code as cos decide, and a board of every open task be
 (the queue), lead working (a flag set, or no PR yet), waiting (CI, review, a dependency, a held
 merge) and done (merged or closed in the last 24h). Every request needs the token printed in its
 URL and a Host of 127.0.0.1:<port> or localhost:<port>; a decision also needs a matching Origin
-and a JSON body. Anything else gets 403.
+and a JSON body. Anything else gets 403. A ready row shows its media at its left, each still a thumbnail and the
+clip a play link, each opening in a new tab from /media?p=<path>, which sends only a path the last /items reply
+listed, while it still resolves to itself; any other path gets 404.
 
 Runs under the system python3 (3.9); stdlib only.
 """
@@ -110,6 +118,7 @@ import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from stat import S_ISREG
 from urllib.parse import parse_qs, urlsplit
 
 import board
@@ -138,6 +147,12 @@ MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
 # Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
+# A ready item's captures (media): each kind's most shown, and the content type of each extension it takes.
+MEDIA = {"still": (4, {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+                       ".webp": "image/webp"}),
+         "clip": (1, {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".gif": "image/gif"})}
+MEDIA_MAX = 32 << 20  # bytes
+EVIDENCE_MAX = 1 << 20  # bytes
 
 
 def lead_pane(t, live, reads, env=None):
@@ -342,7 +357,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
                     held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
-                    repo=f"{ref[0]}/{ref[1]}" if ref else "")
+                    repo=f"{ref[0]}/{ref[1]}" if ref else "", media=media(f, s["sha"]))
             elif unverified is not None:
                 add("stalled", t["id"], t, s.get("updated_at"), f"not verified at {s['sha'][:7]}: {unverified}: {line}",
                     sha=s["sha"])
@@ -381,7 +396,7 @@ def watch_items(objects, claimed=()):
                           "ask": prstate.one_line(f"merge #{r['number']} {r['title']} (review {r['review']}, "
                                                   f"checks {r['checks']})"),
                           "sha": r["sha"], "base": (last.get("base") or "") if last.get("sha") == r["sha"] else "",
-                          "diff": r.get("diff"), "t": {},
+                          "diff": r.get("diff"), "t": {}, "media": [],
                           "status": pr_status({"checks": {"rollup": r["checks"]}, "review": r["review"], "ready": True,
                                                "state": "OPEN"})})
         except (KeyError, TypeError, AttributeError) as exc:
@@ -389,10 +404,60 @@ def watch_items(objects, claimed=()):
     return items
 
 
-def held(fields, sha):
-    """Whether the chief sent the task's PR back at head sha: the task's held field is that head (7+ characters)."""
-    h = fields.get("held") or ""
+def at_head(h, sha):
+    """Whether h names head sha: 7 or more of its characters."""
     return len(h) >= 7 and sha.startswith(h)
+
+
+def held(fields, sha):
+    """Whether the chief sent the task's PR back at head sha: the task's held field is that head (at_head)."""
+    return at_head(fields.get("held") or "", sha)
+
+
+def read_regular(p, limit, follow=False):
+    """p's bytes, when p is a regular file of at most limit bytes as opened, its last part no symlink unless follow;
+    else OSError. The open never blocks, so a FIFO named p is refused, not waited on."""
+    fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK | (0 if follow else os.O_NOFOLLOW))
+    try:
+        st, data = os.fstat(fd), b""
+        if S_ISREG(st.st_mode) and st.st_size <= limit:
+            while len(data) <= limit:  # one byte past limit: grown since fstat
+                chunk = os.read(fd, limit + 1 - len(data))
+                if not chunk:
+                    return data
+                data += chunk
+    finally:
+        os.close(fd)
+    raise OSError(f"{p}: not a regular file of at most {limit} bytes")
+
+
+def media(fields, sha):
+    """A ready item's media: [{kind, path}] of each capture its lead's evidence file (the task's evidence field, under
+    its worktree unless absolute, else .cos/evidence.json there; read_regular following symlinks, at most EVIDENCE_MAX bytes) lists at
+    head sha (at_head), whose path, symlinks resolved, is UTF-8 and a regular file under <worktree>/.cos/captures/ of
+    at most MEDIA_MAX bytes with an extension its kind takes (MEDIA): the first of each kind MEDIA allows, in listed
+    order, each path resolved. No worktree, or an evidence file that cannot be read so, gives []; an entry that
+    cannot be read so is left out."""
+    wt, got = fields.get("worktree"), []
+    if not isinstance(wt, str) or not wt:  # Path("") is the chief's own directory
+        return got
+    try:
+        captures = Path(wt).resolve() / ".cos/captures"
+        listed = json.loads(read_regular(Path(wt, fields.get("evidence") or ".cos/evidence.json"), EVIDENCE_MAX,
+                                         follow=True)) \
+            .get("captures") or []
+    except (OSError, ValueError, TypeError, AttributeError, RuntimeError):
+        return got
+    for e in listed if isinstance(listed, list) else []:
+        try:
+            f, (most, types) = Path(wt, e["path"]).resolve(), MEDIA.get(e["kind"], (0, {}))
+            str(f).encode()  # UnicodeEncodeError on a lone surrogate, which the page's encodeURIComponent throws on
+            if at_head(e["sha"], sha) and f.suffix.lower() in types and captures in f.parents and f.is_file() \
+                    and f.stat().st_size <= MEDIA_MAX and sum(m["kind"] == e["kind"] for m in got) < most:
+                got.append({"kind": e["kind"], "path": str(f)})
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError):
+            continue
+    return got
 
 
 def full(text):
@@ -961,6 +1026,12 @@ kbd{border:1px solid var(--line);border-radius:3px;padding:0 .3em;font:inherit;f
 .opts button{min-height:36px;padding:.2rem .7rem}
 .full{font-size:.9em;margin:.2rem 0}.full summary{cursor:pointer;color:var(--muted)}
 .full p{white-space:pre-wrap;margin:.3rem 0 0}
+li.has-media{display:flex;flex-wrap:wrap;gap:.4rem .75rem;align-items:flex-start}
+.media{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.media img{display:block;width:120px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--line)}
+.play{display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;
+border:1px solid var(--line);background:var(--sel);text-decoration:none}
+.txt{flex:1 1 16rem;min-width:0}
 </style></head><body>
 <header><strong>cos queue</strong> <span class="meta" id="count"></span>
 <span class="tabs" role="group" aria-label="view"><button id="vq" aria-pressed="true">Queue</button>
@@ -1032,6 +1103,24 @@ function diffView(d, pr) {
   box.onclick = e => e.stopPropagation();
   return box;
 }
+function mediaEl(media, i) {
+  const box = document.createElement("div");
+  box.className = "media";
+  media.forEach(m => {
+    const src = "/media?t=" + encodeURIComponent(token) + "&p=" + encodeURIComponent(m.path), a = link(src, "");
+    if (m.kind === "clip") {
+      a.className = "play"; a.textContent = "▶\\ufe0e"; a.title = "play clip"; a.setAttribute("aria-label", "play clip");
+    } else {
+      const img = document.createElement("img");
+      img.src = src; img.alt = "screenshot";
+      a.append(img);
+    }
+    box.append(a);
+  });
+  // Selects the row, as a click on it does, but renders once the link has opened its tab: render replaces the link.
+  box.onclick = e => { e.stopPropagation(); sel = i; setTimeout(render); };
+  return box;
+}
 function itemEl(it, i) {
   const li = document.createElement("li");
   li.className = i === sel ? "sel" : "";
@@ -1070,6 +1159,13 @@ function itemEl(it, i) {
   }
   if (it.diff) li.append(diffView(it.diff, it.pr));
   li.append(meta);
+  if (it.media && it.media.length) {
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    txt.append(...li.childNodes);
+    li.classList.add("has-media");
+    li.append(mediaEl(it.media, i), txt);
+  }
   li.onclick = () => { sel = i; render(); };
   return li;
 }
@@ -1183,8 +1279,9 @@ load();
 
 class Page(BaseHTTPRequestHandler):
     """The queue page. Every request needs the token and a local Host (DNS rebinding);
-    a decision also needs a local Origin and a JSON body (any website can POST to localhost)."""
-    token, hosts = "", set()
+    a decision also needs a local Origin and a JSON body (any website can POST to localhost).
+    media, each capture path the last /items reply listed, and its kind: the only files /media sends."""
+    token, hosts, media = "", set(), {}
 
     def log_message(self, *args):  # the default log prints each URL, token and all
         pass
@@ -1197,7 +1294,7 @@ class Page(BaseHTTPRequestHandler):
                            ("X-Frame-Options", "DENY"),
                            ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
                                                        "style-src 'unsafe-inline'; connect-src 'self'; "
-                                                       "frame-ancestors 'none'")):
+                                                       "img-src 'self'; media-src 'self'; frame-ancestors 'none'")):
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(data)
@@ -1217,8 +1314,19 @@ class Page(BaseHTTPRequestHandler):
             items, problems, live, objects = queue(reads=reads)
             cards, more = kanban(items, live, reads, objects)
             problems += [m for m in more if m not in problems]
+            Page.media = {m["path"]: m["kind"] for i in items for m in i.get("media") or []}
             return self.reply(200, {"items": [public(i) for i in items],
                                     "board": cards, "problems": problems})
+        if url.path == "/media":
+            # Only while a listed path resolves to itself: a symlink swapped in since may lead out of its captures folder.
+            p = (parse_qs(url.query).get("p") or [""])[0]
+            f, kind = Path(p), self.media.get(p)
+            try:
+                data = read_regular(f, MEDIA_MAX) if kind and f.resolve() == f else None
+            except (OSError, ValueError, RuntimeError):
+                data = None
+            if data is not None:
+                return self.reply(200, data, MEDIA[kind][1][f.suffix.lower()])
         self.reply(404, {"ok": False, "message": "not found"})
 
     def do_POST(self):

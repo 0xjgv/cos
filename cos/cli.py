@@ -537,7 +537,11 @@ HELP = (
             "its decisions go through the same code as `cos decide`",
             "`--serve`: every request needs the random token printed in its URL and a local Host; a decision also "
             "needs a local Origin and a JSON body, else 403; a decision carries the head sha the page showed, and is "
-            "refused (409, nothing recorded) when the item's head has moved since")),
+            "refused (409, nothing recorded) when the item's head has moved since",
+            "a ready item carries `media`, the captures its lead's evidence file lists at the PR head "
+            "(`captures: [{path, kind: still|clip, sha}]`, under `.cos/captures/`, at most 4 stills and 1 clip), "
+            "with absolute paths; `--serve` shows them as a thumbnail and a play control on the row and serves "
+            "only a path its last item list named, behind the same token and Host checks")),
         ("watches", "[--json] [--serve]", "every PR cos watches, its owner and its wakes", "r",
          ("watches [--json]", "watches --serve [--port N]"), (
             "one row per PR, and why: a ledger task, or a subscriber in its PR object, or its Branch object before "

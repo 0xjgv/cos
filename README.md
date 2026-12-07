@@ -290,6 +290,15 @@ A model that forges hook payloads by running `cos claim-hook` itself is not stop
 
 Known gap: `cos audit` reads only Claude Code transcripts, so a Codex or agy session's actions are missing from it until a follow-up adds those parsers.
 
+### Captures on the queue page
+
+A lead whose change a person sees (UI or CLI output) saves up to 4 stills and one clip under `.cos/captures/` in its worktree and lists them in its evidence file as `"captures": [{"path", "kind": "still" | "clip", "sha"}]`.
+`cos queue --json` gives a ready item `media`, `[{"kind", "path"}]` with absolute paths, from the entries whose `sha` names the PR head (7 or more characters as a prefix);
+an entry at an older head, outside `.cos/captures/` (symlinks resolved), of another type than png, jpg, gif or webp (stills) or mp4, webm, mov or gif (a clip), or over 32 MB is left out, and an item whose worktree or evidence file is gone has none.
+`cos queue --serve` shows each still as a thumbnail and the clip as a play control on the row, both opening the file in a new tab.
+`GET /media?p=<path>` serves a file only when the page's last `/items` reply listed that exact path, with the token and Host checks of every request (403 otherwise, 404 for any other path).
+Captures are never required: `cos evidence` does not read them, and a row without them shows as before.
+
 ### Only the human decides
 
 Only you record a decision: `ledger decide`, and with it `cos decide`, `cos queue --next` and `cos queue --serve`'s writes refuse with nothing written unless the human runs them.
