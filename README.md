@@ -4,6 +4,8 @@ The chief of staff's tools, as one installed package with two commands, `cos` an
 A chief (`cos chief`, also used by `ses cos` in `~/.utils`) drives leads, each a Claude session in its own worktree with one PR, and keeps their state in a [ledger](#ledger) under `${XDG_STATE_HOME:-~/.local/state}/cos/<session name>`.
 Moved out of `~/.utils` at 5cda6bf so chiefs and leads run a versioned, checksummed release instead of a live dotfiles checkout, like `s1r`.
 
+![How work reaches a merge in cos: you prompt the chief, it starts one lead per PR, Restate wakes the lead its PR needs, leads report through the ledger, and only your approval merges](docs/system.png)
+
 ## Install
 
 cos is a private repo, so anonymous downloads fail.
@@ -112,6 +114,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos watches [--json\|--serve]` | Every PR cos watches, its owner and its wakes |
 | `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
+| `cos overlap --brief <file>\|<path>…` | Which open tasks and worktrees of the repo touch a brief's files, before you write or start it |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
 | `cos revive [--all] [--dry-run]` | Reopens the leads a Rex kill or restart halted |
 | `cos restart-stale [--dry-run] \| --auto` | Moves idle agent sessions onto the installed Claude Code |
@@ -138,7 +141,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 
 launchd keeps `cos serve` running whether or not a chief is live, and nothing in it supervises a lead.
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
-A chief runs leads in parallel only on disjoint files or in separate repos, and orders the merges of leads whose files overlap with `after=`, or holds the second with `wait_for=`.
+`cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
 Closing a whole Rex session closes the worker panes it contains.
 
@@ -718,10 +721,28 @@ There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under t
 A lead is for work that ends in a PR.
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
-`## Goal` and `## Scope` hold text;
+`## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
+
+`cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time),
+what its branch committed since the default branch (every file of a branch with no history in common with it, or, in a shallow clone, none and a warning),
+and what its worktree holds changed,
+less each file a merge in progress there brings in unchanged.
+A file only touched is unchanged, and a `worktree=` that is no worktree of the repo, one git marks prunable, one where git reads another repository, or one on another branch than the task records gives nothing.
+A directory covers the files under it, and a path that exists nowhere yet is fine.
+While a task shares a path, `cos start` refuses before any change, `--dry-run` included, printing one line per task with the shared paths and where each came from (`declared`, `committed`, `uncommitted`), until the chief answers each task.
+A git read of the repo or a task's work that fails refuses too, naming the task; a task whose repo is a folder git cannot read is left out with a warning.
+`--after <task>` orders the lead's merge after that task's PR and records `after=<task>`, which holds one task, so the chief orders after the one that merges last; `--beside <task>`, repeatable, runs the lead beside it and records `beside=` on the new task.
+A rerun keeps both fields and the newest answer wins: `--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task, and only a field that changes is written.
+Only the lead's own answers count, so a task whose own `after=` names the lead, and so waits on it, is answered with `--beside`.
+A name that is no open task sharing a path, a done or dropped task's included, or one task under both flags, is refused, as is an `after=` that leads back to the lead through the open tasks' `after=` fields, since none of those PRs could merge first.
+A lead that already runs records neither flag and says so.
+A worktree on a branch that no task of the repo names prints as `other:` and needs no answer; one git cannot read, or reads as another repository, prints a warning and is left out.
+`cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
+It finds two tasks that edit one file, not two tasks that change one behaviour from different files.
+
 `cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.
 While `COS_QUEUE_MAX` PRs (5) wait on you in `cos queue`, it prints `ledger request --promise --when 'queue<N' -- 'held: <the rerun line>'`.
 While this machine's 1-minute load is at or over `COS_LOAD_MAX` (3) a core, where its lead would run, it prints the same promise with `load<N`, N the cap times the cores, since `cos check` starts to flake from about 4 a core.
@@ -922,11 +943,18 @@ the default, `http://127.0.0.1:18080`, is right on the orchestrator itself);
 On the mini, `cos machine --write --notify <the laptop's Reason person>` sends your pop-ups (missed, ready to merge, a failed re-request, `cos doctor --alert`) to the laptop's screen; with none named they go to the mini's own.
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
+A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) hands the PR object a read of the PR at once, so that line does not wait for the poller.
+That read goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when that read fails, the merge stands and the poller's next read finds it.
 The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
 Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
 
-**Auto-close.** An ack delay (`COS_ACK_MIN`, 15 minutes) after a subscriber was told its PR ended (its end notice delivered, or its session gone),
-`PR.report`'s delayed `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names then to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
+**Auto-close.** Right after a subscriber is told its PR ended (its end notice delivered, or its session gone),
+`PR.report`'s `Owner.reap` asks the `cos-actions` session of the machine that subscriber's entry names to close the open ledger task (active, review or blocked) whose `pr` is the PR and whose lead is that subscriber (its `lead_conversation` field or its rex-agents record).
+Until the bound, an ack delay (`COS_ACK_MIN`, 15 minutes) after `PR.report` took the end notice, the host closes only a lead whose pane, as `cos board` reads it, does not read working: idle, waiting on a prompt or errored, or a lead gone at its notice and still gone, closes at once;
+for a pane reading working or hung, an unreadable pane, a Rex or Reason read that fails, or a lead in no worker pane, in more than one, or whose entry names a pane other than its worker's, the host answers `busy`, and the `Owner` asks again every 60 seconds, the last time at the bound.
+From the bound on, the close runs whatever the pane reads.
+Each ask carries that bound, so a changed `COS_ACK_MIN` moves none already set, and a reap with none, which an earlier build scheduled an ack delay after the notice, closes at once.
+A host too old to know that early request refuses it, so its lead closes at the bound; an entry that names no machine waits for the bound too, so a subscribe that names one by then gets the close.
 The host runs `cos close <task>` there, so the lead's pane, processes and worktree go and the task reads `done` (`dropped` for a closed PR).
 A close that ran files one open item for the task's driver in that task's ledger,
 on no task so it outlives the task,
@@ -948,7 +976,11 @@ nor for a reap left from an earlier end of a reopened PR,
 nor again for a close already answered delivered or failed at that end: the host keeps that result for a week by PR,
 conversation and end,
 so a retry after a lost reply gets it again without acting.
-A close that machine cannot answer (`unknown`: no reply, an unreadable ledger) goes again an ack delay later, three times in all, then pops you up, as does an entry that names no machine or a host too old to know a close request.
+A close that machine cannot answer (`unknown`: no reply, an unreadable ledger, a reply a close does not take) goes again at the bound,
+or from the bound on an ack delay later,
+three times in all (a `busy` answer counts toward none),
+then pops you up,
+as does an entry that names no machine at the bound or a host too old to know a close request.
 The `Owner` keeps the reply as `prs[<pr>].close`.
 Fast-forwarding the root checkout, recording lessons and starting waiting work stay with the chief, as does a task no reap reached, which `cos board` keeps showing `next: close`.
 The chief learns the PR ended from that item, read at its next wake (`cos board --delta` counts it on its `inbox:` line).

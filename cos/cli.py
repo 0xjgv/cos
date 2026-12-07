@@ -36,7 +36,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "ve
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
-           "promises": "promises.py"}
+           "promises": "promises.py", "overlap": "overlap.py"}
 PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -237,6 +237,10 @@ HELP = (
             "a merged or closed PR gets one end notice per non-declined subscriber, sent by its Owner through the "
             "cos-actions session of the subscriber's machine as a wake is, but never resuming a gone session; a "
             "notice that machine replies `unknown` to or never answers goes again at the next read",
+            "right after a subscriber is told, its Owner asks that machine to close the task it leads on the PR "
+            "(`cos help close`); a merge approved through `cos decide` (cos queue, the asker) hands PR.observe a "
+            "read of that PR at once, so its end notice does not wait for the poller, and a failed read leaves it "
+            "to the next poll",
             "once every such subscriber is told, the PR leaves its owner's Poller, and a read of an ended PR removes "
             "it again: a push re-adds it through its branch and `cos watch` reads it again, so a reopened PR wakes "
             "again, but a reopen with neither goes unseen",
@@ -318,13 +322,34 @@ HELP = (
         ("start", "<lead> <flags>", "start a lead: task, worktree, terms and launch", "wL", (
             "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
             "[--harness <spec> --why <reason>] [--account <name>|default] [--requires <skills>] [--check <cmd>] "
-            "[--code-mode] [--dry-run]",
+            "[--code-mode] [--after <task>] [--beside <task>]... [--dry-run]",
             "start --recover <lead> [--dry-run]"), (
             "task, worktree, terms and launch in one step, safe to run again; `--dry-run` shows what a start would do",
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
-            "and its text and `decides:` lead, chief or human) and `## Scope`: a line per problem, then the template; "
-            "`--recover` relaunches a task whatever its brief holds",
+            "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
+            "file or directory the lead changes, split by spaces or commas, continued on indented lines up to a "
+            "fence, outside a fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?<>`, "
+            "while `[id]` names a route): a line per problem, then the template; `--recover` relaunches a task "
+            "whatever its brief holds",
+            "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already, "
+            "skips it and records neither flag, saying so), while an open task of the repo on the ledger shares a "
+            "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
+            "committed on its branch or uncommitted in its worktree, until each task is answered, or while a git read "
+            "of the repo or such a task's work fails; it prints the lines `cos overlap` prints, one per task with the "
+            "shared paths and their sources, refused or not",
+            "`--after <task>` orders the lead's merge after that task's PR (after=<task>, as `ledger set` records it; "
+            "one task, so order after the one that merges last); `--beside <task>`, repeatable, runs it beside the task "
+            "(beside=<task>[,<task>] on the new task, which `ledger show` prints); a rerun keeps both fields and the "
+            "newest answer wins, so `--after` takes its task out of beside= and `--beside` clears an after= of its "
+            "task, and only a field that changes is written; only the lead's answers count, so answer a task whose "
+            "own after= names the lead with `--beside`; a name that is no task name or no open task that shares a "
+            "path (a done or dropped one's included), one task under both, or an after= that leads back to the lead "
+            "through the open tasks' after= fields (none of those PRs could merge first), is refused; `--recover` "
+            "checks nothing and takes neither",
+            "an `other:` line, a worktree on a branch no task of the repo names, is printed and needs no answer; one "
+            "git cannot read, and an open task whose repo is a folder git cannot read, are left out with a warning, "
+            "never a refusal",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
@@ -398,6 +423,27 @@ HELP = (
             "or a lead resumed from a record made before this shim; its gh runs as the account that owns the "
             "-R/--repo or GH_REPO repo, else the worktree's origin, and plain gh for `gh auth`, under a set GH_TOKEN "
             "or GITHUB_TOKEN, or with no repo to read")),
+        ("overlap", "[--repo <dir>] --brief <file> | <path>...", "which open work of a repo touches a brief's files",
+         "r", ("overlap [--repo <dir>] --brief <file>", "overlap [--repo <dir>] <path>..."), (
+            "the lookup `cos start` refuses on, from any session, before you write or start a brief: the brief's "
+            "`files:` line, or repo-relative paths read as that line's words, against each open task of the repo "
+            "(its brief's `files:`, its branch's commits since the default branch or every file of its tip when the "
+            "two share no history (none in a shallow clone), and the uncommitted files of its worktree when that is "
+            "registered on its branch, less those a merge in progress there brings in unchanged) and each worktree on "
+            "a branch no task of the repo names (`other:`); a task whose repo is no folder of this repository is not "
+            "read",
+            "a line per task or other that shares a path, `<task>: <path> (<sources>), ...`; a directory covers what "
+            "lies under it, and a path that exists nowhere yet matches as text; with `--brief` the task whose brief "
+            "is that file, or a `.recover-<n>.md` brief written from it, is left out",
+            "the ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), "
+            "as `cos flag` resolves a directory, whatever LEDGER_DIR says; git and the ledger only, no fetch, nothing "
+            "written",
+            "exits 0 with no line, 1 with one (task or `other:`), 2 for a usage error, a bad path, a brief with no "
+            "`files:` line, no ledger or several, a board it cannot read or a failed git read of the repo or a task's "
+            "work; an open task whose repo is a folder git cannot read, a worktree no task names that git cannot "
+            "read or reads as another repository, and a branch with no merge base in a shallow clone, print a warning "
+            "on stderr and are left out",
+            "it finds two tasks that edit one file, not two that change one behaviour from different files")),
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (
             "`cos profile` opens claude or codex in this directory, as the poteto lead on its default harness "
@@ -803,7 +849,10 @@ HELP = (
             "`<subagent_type> <file>:<line>`, else `none in <transcript>` and exit 1; cos evidence asks it for the "
             "brief check")),
         ("close", "<task>", "close a lead whose PR merged or closed", "wL", ("close <task>",), (
-            "the poller runs it on the lead's machine an ack delay after the lead's end notice (README's Auto-close)",
+            "the poller runs it on the lead's machine right after the lead's end notice when the lead's pane, as "
+            "`cos board` reads it, does not read working; for a working, hung or unreadable pane the machine "
+            "answers busy and is asked again every 60 s until COS_ACK_MIN minutes (15) after the notice, when it runs whatever the pane "
+            "reads (README's Auto-close)",
             "sets the task done for a merge, dropped for a close; refuses an open PR or a dirty worktree, and when "
             "the owner has more than one live worker named for the lead",
             "stops what is left of the lead, TERM then KILL, never its own caller: its Claude Code process (the "

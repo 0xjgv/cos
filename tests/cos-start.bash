@@ -276,8 +276,10 @@ brief_of() {
     i=$((i + 1))
   done
 }
+# A fixture brief's Scope: text, then the files: line cos start compares with the files of the ledger's open tasks.
+scope=$'This repo.\nfiles: notes.md'
 # spec <line>: a brief in that shape, <line> first.
-spec() { printf '%s\n\n' "$1"; brief_of "Ship it." "- It works. proof: a test." "(none)" "This repo."; }
+spec() { printf '%s\n\n' "$1"; brief_of "Ship it." "- It works. proof: a test." "(none)" "$scope"; }
 spec 'Do the thing.' >"$tmp/brief a.md"
 spec 'Do the other thing.' >"$tmp/brief b.md"
 sha=cos-$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$root/__init__.py")

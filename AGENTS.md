@@ -92,7 +92,8 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   Nothing supervises a lead but `cos watchdog --auto`,
   which `cos serve` runs each minute to subscribe a PR task's lead whose push went unseen and to file and ring the chief with a PR wake no live session takes (README's PR tasks),
   and `PR.report`,
-  which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) an ack delay after its end notice;
+  which closes a lead (`Owner.reap`, then `cos close` through its machine's deliver) once its end notice went and its pane does not read working,
+  or whatever it reads once an ack delay after the notice has passed;
   the chief runs `cos evidence` by hand, and `cos close` after a refusal.
   Nothing brings a dead session back by itself but a PR wake, which resumes its gone lead (`deliver`): no periodic sweep reopens anything;
   a human or the chief runs `cos revive` for a dead lead, `LEDGER_DIR=<ledger> cos chief` for a dead chief and `cos asker` on the account and directory the chief would use for a dead asker (README's Revive on demand).
@@ -114,3 +115,372 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
   A change that cannot, as #134's reply channel could not, says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it (#132).
+
+## Guidelines
+
+ALWAYS follow these guidelines in the lines you write.
+Each entry shows a bad form and a good form from this repo's history.
+Before you report a unit done, run the Check of each entry your change touches.
+A violation in code your task does not touch is a finding to report, not an edit to make.
+
+### git-bytes: read git's path output as NUL-separated bytes
+
+A path may hold a newline, a quote or a byte that is not UTF-8.
+Without `-z` git C-quotes such a path, and a helper that decodes git's output as text raises on it or changes it.
+Call the module's own `git` helper asked for bytes; a module whose helper returns only text grows a bytes mode before it reads paths.
+
+Bad:
+
+```python
+def names(where, *args):
+    """The NUL-separated paths git prints for args in where; none when it fails."""
+    ok, out, _ = effects.git(where, *args)
+    return set(filter(None, out.split("\0"))) if ok else set()
+```
+
+Good:
+
+```python
+def entries(v, tree):
+    """{path, its bytes as git stores them: (mode, blob or commit id)} for each file and submodule in tree, a tree or
+    commit, read in the verifier's repo v."""
+    found = {}
+    for line in git(v, "ls-tree", "-r", "-z", "--full-tree", tree, raw=True)[1].split(b"\0"):
+        if line:
+            meta, path = line.split(b"\t", 1)
+            mode, _, oid = meta.split()
+            found[path] = (mode, oid)
+    return found
+```
+
+Check: commit `$'a\nb'` and `$'c\xff'` to a scratch repo, run the code on it, and see both paths come back as the bytes git stores.
+
+### escape-text: escape text from outside before you print it
+
+A title, a post, an actor or a path written by another session can hold a control or bidirectional format character, which moves the cursor, clears the screen, reorders the line or starts a line that reads as a row of its own.
+Escape every field that came from outside, and decide by what can be shown (`str.isprintable`), not by a list of the characters you thought of.
+
+Bad:
+
+```python
+def render_post(e):
+    actor = re.sub(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", lambda m: ascii(m.group())[1:-1],
+                   e.get('actor') or '-')
+    return f"{e['at'][:10]} {actor}: {e['text']}"
+```
+
+Good:
+
+```python
+def shown(path):
+    """path, bytes, on one line: quoted and escaped, as git quotes a path, when it holds a character not printable."""
+    text = path.decode(errors="backslashreplace")
+    return text if text.isprintable() else json.dumps(text)
+```
+
+Check: pass each outside field the value `$'x\n\e[2J\u061c'`, and see it printed on one line with no raw control or format character (`shown` prints `"x\n\u001b[2J\u061c"`).
+
+### torn-tail: a reader of an append-only log survives a torn tail, and the next append never joins it
+
+A writer can die mid-record, and in the ledger's `events.jsonl` a record counts once its newline lands, so the reader sets the bytes after the last newline aside and the next append cuts them off under the lock held across the read.
+The teammate log keeps a complete object that lacks its newline, and its writer starts the next record on a new line.
+A line before the tail that does not parse follows the format's rule too: the ledger raises `Corrupt`, the teammate log counts a nonblank one as skipped.
+
+Bad:
+
+```python
+def entries(log):
+    return [json.loads(line) for line in log.read_text().splitlines() if line.strip()] if log.exists() else []
+```
+
+Good:
+
+```python
+class Store:
+    def __init__(self, root):
+        self.root = Path(root)
+        self.log = self.root / "events.jsonl"
+
+    @contextlib.contextmanager
+    def lock(self):
+        self.root.mkdir(parents=True, exist_ok=True)
+        with open(self.root / "lock", "a") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+
+    def read(self):
+        if not self.log.exists():
+            return [], 0
+        lines = self.log.read_bytes().split(b"\n")
+        tail = lines.pop()
+        events = []
+        for n, line in enumerate(lines, 1):
+            try:
+                event = json.loads(line)
+            except ValueError:
+                raise Corrupt(f"malformed line {n}") from None
+            if event.get("seq") != len(events) + 1:
+                raise Corrupt(f"sequence gap at line {n}")
+            if event.get("v") != 3:
+                raise Corrupt(f"line {n} (seq {event['seq']}) is not a v3 event")
+            events.append(event)
+        return events, len(tail)
+
+    def append(self, events, torn, event):
+        if torn:
+            with open(self.log, "r+b") as fh:
+                fh.truncate(self.log.stat().st_size - torn)
+                os.fsync(fh.fileno())
+            event = dict(event, repaired_torn_bytes=torn)
+        event = {"seq": len(events) + 1, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **event}
+        with open(self.log, "ab") as fh:
+            fh.write(json.dumps(event, sort_keys=True).encode() + b"\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        return event
+```
+
+```python
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+```
+
+Check: end a scratch ledger with half a JSON object and no newline, then read, append and read again, and see every complete record and the new one come back; then put a nonblank line that is not JSON before the last record and see the reader raise `Corrupt`.
+
+### check-under-lock: a check and the write it guards run under one lock
+
+A value read before the lock is taken can be stale by the time the write lands, and a lock that no other writer of the file takes guards nothing.
+Check the condition again inside the lock every writer of that file takes.
+
+Bad:
+
+```python
+    with open(Path(ledger) / "deliver.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        shown = due(env, tid, field, value, key)
+        if shown is None:
+            return None
+        message = text(shown)
+        ok, out, err = effects.run("ledger", "ask", tid, message, "--to", "driver", "--as", "cos", "--json",
+                                   "--key", key, env=env)
+```
+
+Good:
+
+```python
+def write(store, actor, build):
+    with store.lock():
+        s, events, torn = load(store)
+        fields = build(s)
+        return None if fields is None else store.append(events, torn, {"v": 3, "actor": actor, **fields})
+```
+
+```python
+def cmd_answer(store, a):
+    def build(s):
+        item = item_of(s, a.item)
+        need(item["status"] == "open", "item_closed", f"#{a.item} is {item['status']}: {item['answer']}")
+        return {"kind": "answer", "item": a.item, "task": item["task"], "text": a.text}
+    write(store, a.actor, build)
+    return {"item": a.item}, f"#{a.item} answered"
+```
+
+Check: for each write you add, name the condition it depends on, and find that condition checked inside the lock every writer of the file takes (for the ledger, in the `build` that `write` runs).
+
+### one-reader: one reader per file format
+
+Two parsers of one file drift apart, and a file one of them accepts the other refuses.
+Call the reader that exists and handle every result it returns; when there is none, write one module that every caller uses, Python by import and shell through its command line.
+
+Bad:
+
+```python
+    try:
+        lines = (Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes().decode(errors="surrogateescape").split("\n")
+    except (OSError, ValueError):
+        return missing
+    if lines[:1] != [f"# sha: {item['sha']}"]:
+        return missing
+```
+
+Good:
+
+```python
+def unasked(item):
+    """What ready item's merge question says of the rules its head's brief check marks UNASKED, read from
+    <worktree>/.cos/brief-check/<head>.md by briefcheck.py, as cos evidence reads it. It names each id once, the first 3
+    each on one line and cut to 80 characters, an ellipsis ending a cut one, and how many more its PR body holds; ""
+    with none. When the lead's terms ask for brief checks (cos evidence's gate) and no file at this head lists its rules
+    in a shape cos evidence takes, it says so, after the rules that did parse; a lead whose terms predate them gets "".
+    A lead writes them, so they go before the PR the question shows, as its title does: dialog takes the last PR, base
+    and head in the text."""
+    fields = (item.get("t") or {}).get("fields") or {}
+    brief, worktree = fields.get("brief"), fields.get("worktree")
+    missing = " No brief check names this head's rules."
+    if brief is None:
+        return ""
+    if not isinstance(brief, str):  # a stored brief that is no string, 0 included, may be gated; say so, never stop
+        return missing  # the others
+    try:  # gated as cos evidence gates: the terms file cos start wrote beside the brief asks for brief checks
+        gated = bool(brief) and b".cos/brief-check/" in Path(brief.removesuffix(".md") + ".terms.md").read_bytes()
+    except (OSError, ValueError):
+        gated = False
+    if not gated:
+        return ""
+    # Path("") is the chief's own directory, which may hold another task's file for this head; a stored worktree that is
+    # no string must not stop the other items' questions.
+    if not isinstance(worktree, str) or not worktree:
+        return missing
+    try:
+        events = briefcheck.parse((Path(worktree) / ".cos/brief-check" / f"{item['sha']}.md").read_bytes(), item["sha"])
+    except (OSError, ValueError):
+        return missing
+    rules = {}
+    for kind, *ev in events:
+        if kind == "unasked":
+            rule = prstate.one_line(ev[1])
+            rules.setdefault(ev[0], rule if len(rule) <= 80 else rule[:79] + "…")
+    incomplete = any(kind in ("head", "problem") for kind, *_ in events)
+    if not rules:
+        return missing if incomplete else ""
+    shown = list(rules.values())[:3]
+    more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
+    partial = " Its brief check is incomplete, so there may be more." if incomplete else ""
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
+            f"{'; '.join(shown)}{more}.{partial}")
+```
+
+Check: `git grep -n '<the file name>' -- cos scripts`, and see every hit that reads the file go through the one reader (`cos-evidence` runs `briefcheck.py <file> <head>`).
+
+### distinct-fixtures: give each input a test must tell apart its own value
+
+A test passes for the wrong reason when two inputs the code must tell apart carry the same value, or when another rule already gives the answer the test expects.
+Here the row meant for the hooks-path rule ended in `auth.json`, which the file-name rule refuses anyway; the fix ends it in `run.py`, which only the hooks-path rule refuses.
+
+Bad:
+
+```python
+                             (".codex/hooks/x/.codex/hooks/y/auth.json", True)):  # \u017f, long s, casefolds to s
+```
+
+Good:
+
+```python
+    def test_a_codex_or_agy_teammate_is_refused_a_repo_that_holds_a_file_a_home_dir_deny_names(self):
+        # A dotfiles repo: the ~/.netrc deny names a path in the home dir, so a file is refused by its name or its
+        # path in the repo, committed or only staged.
+        for path, commit in ((".netrc", True), ("fixtures/.netrc", True), (".ssh/config", True),
+                             (".aws/credentials", False), (".codex/auth.json", True), (".env", True),
+                             ("id_rsa.pem", False), (".config/gh/hosts.yml", True), (".codex/config.toml", True),
+                             (".codex/history.jsonl", True), (".codex/hooks/.aws/credentials", True),
+                             (".codex/hooks/AUTH.JSON", True), ("SECRETS/Prod.PEM", True),
+                             (".codex/hooks/stop/.aws/credentials", True), (".codex/.env.example", True),
+                             (".\u017fsh/config", True), (".env.d/setting", True),
+                             (".codex/hooks/x/.codex/hooks/y/run.py", True),
+                             (".env.EXAMPLE", True), (".codex/HOOKS.JSON", True), (".codex/HOOKS/x.sh", True),
+                             (".codex/hooks/stop/.env.d/.env.sample", True), (".ssh/.env.example", True)):  # \u017f, long s, casefolds to s
+            (self.repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.repo / path).write_text("machine x login y password z\n")
+            self.git("add", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", path, cwd=self.repo)
+            for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+                with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(self.repo / path))}"):
+                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.git("rm", "-q", "-f", "--", path, cwd=self.repo)
+            if commit:
+                self.git("commit", "-qm", f"no {path}", cwd=self.repo)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+```
+
+Check: break the code so it reads the other input, or revert the rule under test, and see the test fail.
+
+### docs-match-code: docs and help text say what the code does
+
+README, `AGENTS.md`, `tests/*.md`, `cos help` and a script's usage line are read as the contract, and a reader trusts them over the code.
+Change them in the commit that changes the behaviour, and let a test compare each literal usage or output line with what the code prints.
+
+Bad:
+
+```python
+            "start <lead> --repo <dir> --branch <branch> --title <title> --brief <file> --done <text> "
+            "[--profile <name>|default] [--harness <spec>] [--requires <skills>] [--check <cmd>] [--code-mode] [--dry-run]",
+```
+
+Good:
+
+```python
+    def test_bad_usage(self):
+        for argv in (["--bogus"], ["--auto", "--auto"], ["x"]):
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(watchdog.main(argv), 2, argv)
+            self.assertEqual(err.getvalue(), "usage: cos watchdog [--auto]\n")
+        self.assertEqual(self.sent(), [])
+```
+
+Check: for each command, flag or output you change, find every doc and usage line that names it, run the invocation each one shows, and see it do what the line says; a literal output example matches exactly.
+
+### path-identity: compare paths by the file they name, not as typed
+
+One folder has many spellings: `/var` and `/private/var`, a symlink, another case on a case-insensitive disk.
+String equality, even of two `realpath` results, calls one folder two.
+
+Bad:
+
+```python
+    top, _, gitdir = git(where, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir") \
+        .partition("\n")
+    return os.path.realpath(top) == os.path.realpath(where) and os.path.realpath(gitdir.rstrip("\n")) == mine
+```
+
+Good:
+
+```python
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+```
+
+Check: see a symlink and its target (`/var` and `/private/var` on macOS) count as one folder, two distinct folders as two, and on a case-insensitive disk one folder in two cases as one.
+
+### report-failure: a failure is reported as a failure
+
+A call that fails and returns what an empty result returns, or drops its cause, lets its caller report success or a failure nobody can act on.
+Return or raise the failure with its cause, and tell it apart from a case the caller lets pass on purpose, as `listed` tells a runner that predates `--list` apart.
+
+Bad:
+
+```python
+def listed(runner, tree):
+    """The unit names runner lists in tree, else None when it cannot list them."""
+    done = subprocess.run([PYTHON, str(runner), "--list", "--root", str(tree)], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return done.stdout.split() if done.returncode == 0 else None
+```
+
+Good:
+
+```python
+def listed(runner, tree, whose):
+    """(the unit names runner, B's checkout, lists in tree, None), else (None, why it cannot, naming whose units they
+    are): PREDATES when its scripts/test.py refuses --list as argparse does."""
+    done = subprocess.run([PYTHON, str(runner / "scripts/test.py"), "--list", "--root", str(tree)], cwd=runner,
+                          capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env())
+    last = (done.stderr.strip().splitlines() or ["no output"])[-1]
+    if done.returncode == 2 and REFUSES_LIST.match(last):
+        return None, PREDATES
+    if done.returncode:
+        return None, f"the base's runner could not list {whose} units: {last}"
+    return done.stdout.split(), None
+```
+
+Check: make each call you added fail for real (a missing repo, a nonzero exit, a timeout) and see the caller report the failure with its cause; for each case it lets pass on purpose, assert the result where it is decided (`listed` returns `(None, PREDATES)` for a runner that predates `--list`).

@@ -1,5 +1,7 @@
 """Owner, one per session cos wakes, keyed by its conversation (claude-code:<id>, codex:<id>)."""
+import math
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import restate
@@ -172,25 +174,36 @@ async def retire(ctx: restate.ObjectContext, arg: dict) -> None:
         ctx.clear_all()
 
 
-# A reap whose close got no answer goes again an ack delay later, this many times in all, then pops up the human.
+# A reap whose close got no answer goes again at the bound, or from the bound on an ack delay later, this many times in
+# all, then pops up the human.
 REAPS = 3
+# A close the lead's machine answered busy (its pane may be mid-turn) is asked again this much later, until the bound.
+BUSY = timedelta(seconds=60)
 
 
 @owner.handler()
 async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
-    """PR.report's delayed send, an ack delay after this session was told its PR ended, {pr, told, notice, try}:
-    while the PR still reads merged or closed and still counts this session told at told, the cos-actions session of
-    the machine its subscriber entry names now closes the ledger task it leads on the PR (cos close), if any. The
-    reply is kept as close. An unknown reply reaps again, up to REAPS in all; the last one, an entry that names no
-    machine, or a host too old to know a close request pops up the human. A refusal is the host's to report: it asks
-    the task's driver. A close already answered delivered or failed for that told, or tried as often, is not asked
-    again."""
+    """PR.report's send once this session was told its PR ended, {pr, told, notice, try, busy, by}: while the PR still
+    reads merged or closed and still counts this session told at told, the cos-actions session of the machine its
+    subscriber entry names closes the ledger task it leads on the PR (cos close), if any. by, the bound (epoch
+    seconds), is set by PR.report, an ack delay after it took the notice, and carried by every retry; a reap with no
+    by, which an earlier build scheduled an ack delay after told, is at the bound. Before the bound the request is
+    close_idle, which that machine answers busy while the lead's pane may be mid-turn: a busy answer reaps again BUSY
+    later, the last time at the bound, and a host too old to know close_idle (bad request) or an entry that names no
+    machine reaps again at the bound; none of these is kept or uses up a try. From the bound on the request is close,
+    which closes whatever the pane reads. Any other reply is kept as close. An unknown reply reaps again at the bound,
+    or from the bound on an ack delay later, up to REAPS in all; the last one, an entry that names no machine, or a
+    host too old to know a close request pops up the human. A refusal is the host's to report: it asks the task's
+    driver. A close already answered delivered or failed for that told, or tried as often, is not asked again."""
     session_key(ctx.key(), "reap")
-    url, told, tried = (arg.get(k) for k in ("pr", "told", "try")) if isinstance(arg, dict) else (None,) * 3
+    url, told, tried, busy, by = (arg.get(k) for k in ("pr", "told", "try", "busy", "by")) \
+        if isinstance(arg, dict) else (None,) * 5
+    # by: no bool, and finite and small enough for a delay (nan, inf and an int too big for a float fail too).
     if not is_pr(url) or change_key(url) != url or not isinstance(told, str) \
-            or arg.get("notice", "missed") not in NOTICES or not isinstance(tried or 1, int):
-        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, notice, try}}")
-    me, tried, state = ctx.key(), tried or 1, await ctx.object_call(pr_get, key=url, arg=None)
+            or arg.get("notice", "missed") not in NOTICES or not isinstance(tried or 1, int) \
+            or not isinstance(busy or 0, int) or by is not None and not (type(by) in (int, float) and abs(by) < 1e11):
+        raise restate.TerminalError(f"Owner.reap: {arg!r} is not {{pr, told, notice, try, busy, by}}")
+    me, tried, busy, state = ctx.key(), tried or 1, busy or 0, await ctx.object_call(pr_get, key=url, arg=None)
     prs = await ctx.get("prs", type_hint=dict) or {}
     done = (prs.get(url) or {}).get("close") or {}
     answered = done.get("told") == told \
@@ -200,17 +213,28 @@ async def reap(ctx: restate.ObjectContext, arg: dict) -> None:
         return
     entry = next((s for s in subscribers(state) if s["owner"] == me), {})
     person = entry.get("person") or ""
-    request = {"id": ctx.request().id, "conv": me, "close": url, "notice": arg.get("notice", "missed"),
-               "pane": entry.get("pane") or None, "end": told}
+    now = await ctx.time()
+    by = now if by is None else by
+    idle = now < by
+    request = {"id": ctx.request().id, "conv": me, "close_idle" if idle else "close": url,
+               "notice": arg.get("notice", "missed"), "pane": entry.get("pane") or None, "end": told}
     reply = await deliver(ctx, person, request) if person else \
         {"id": request["id"], "result": "failed", "why": "its subscriber entry names no machine"}
-    close = {**reply, "to": person, "told": told, "try": tried, "at": int(await ctx.time())}
+    now = await ctx.time()
+    old = reply["result"] == "failed" and reply["why"].startswith("bad request")
+    # Whole seconds, rounded up: a delay cut to Restate's milliseconds could wake it just short of the bound.
+    left = timedelta(seconds=max(math.ceil(by - now), 0))
+    if idle and (reply["result"] == "busy" or old or not person):
+        ctx.object_send(reap, key=me, arg={**arg, "busy": busy + 1, "by": by},
+                        send_delay=min(BUSY, left) if reply["result"] == "busy" else left,
+                        idempotency_key=f"reap:{url}:{me}:{told}:{tried}:busy{busy + 1}")
+        return
+    close = {**reply, "to": person, "told": told, "try": tried, "at": int(now)}
     ctx.set("prs", {**prs, url: dict(prs.get(url) or {}, close=close)})
     if reply["result"] == "unknown" and tried < REAPS:
-        ctx.object_send(reap, key=me, arg={**arg, "try": tried + 1}, send_delay=ack_delay(),
+        ctx.object_send(reap, key=me, arg={**arg, "try": tried + 1, "by": by}, send_delay=left if idle else ack_delay(),
                         idempotency_key=f"reap:{url}:{me}:{told}:{tried + 1}")
-    elif reply["result"] == "unknown" or not person \
-            or reply["result"] == "failed" and reply["why"].startswith("bad request"):
+    elif reply["result"] == "unknown" or not person or old:
         await ctx.run_typed("reap-popup", popup, RUN,
                             f"cos {pr_label(url)}: {url} ended, and the task {me} leads on it was not closed on "
                             f"{person or 'its machine'}: {reply['why']}; run cos close <task> there by hand")
