@@ -1167,7 +1167,7 @@ A `/restart` in place while it is pending keeps the old conversation, so it does
 A chief back on the old conversation, on one `chief.json` does not record, or not back within 30 seconds pops you up with the line to run by hand, which carries `--fresh` and the handoff.
 So does a chief that has not exited 30 seconds after `/exit`, the pop-up saying to run the line once its pane shows its shell.
 The receipt of a fresh start is filed under the new conversation, so a plain `cos restart-me` from there is refused while nothing it reloads changed, and `--force` asks anyway.
-The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and `chief.json`'s `previous` names it.
+The new conversation has the terms, the shared memory folder and the ledger (`cos board`, `ledger inbox`), and none of the old one's context; the old transcript stays on disk, and the first prompt names it.
 
 **PR tasks.** `cos watchdog --auto` keeps each lead with a PR on its PR's wakes and brings the chief a wake no live session takes.
 `cos serve` runs it each minute on every machine unless `cos machine --write --auto-watchdog off` (read each minute, so with no restart) or `COS_AUTO_WATCHDOG=0` in its environment switches it off; `COS_AUTO_WATCHDOG=1` keeps it on whatever `machine.json` says.
