@@ -37,7 +37,7 @@ chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
-L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt"
+L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt" "repo=$tmp/wt"
 # A ledger that never answers holds the push once 30 s are up: that push runs beside the rest, and the end waits for it.
 mkdir -p "$tmp/slow"
 printf '#!/bin/sh\nexec sleep 60\n' >"$tmp/slow/ledger"
@@ -139,6 +139,7 @@ for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-su
   push push "${o[@]}" origin feat
   refused "git push $opts" "$(unready refs/heads/feat "$one")"
 done
+# The task's worktree gone, a push from its repo is held, its refusal naming the worktree on one line.
 L set h-lead "worktree=$tmp/gone"$'\n'"dir"
 push push origin feat
 refused "a worktree path with a newline, escaped in one line" \
@@ -322,6 +323,11 @@ scratch_pushed() {  # scratch_pushed <label> <branch>: the last push passed and 
   [[ $status -eq 0 && -n $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify "refs/heads/$2") ]] ||
     fail "$1: exited $status: $out"
 }
+# With the task's worktree gone its repository is its repo's, so a push from another one still passes.
+L set h-lead "worktree=$tmp/gone"
+in=$tmp/scratch push push "$tmp/scratch-remote.git" main:refs/heads/gone-worktree
+scratch_pushed "a push from another repository, the task's worktree gone" gone-worktree
+L set h-lead "worktree=$wt"
 # --no-verify, which skips cos's hook, and a git before 2.54, which runs none in its config, are refused only on a push
 # cos holds: one from another repository passes, while one from there into the task's worktree with -C does not.
 in=$tmp/scratch push push --no-verify "$tmp/scratch-remote.git" main:refs/heads/no-verify

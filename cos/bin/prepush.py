@@ -11,12 +11,12 @@ before it and the file-backed one after it, whatever it decides, and fails the p
 
 Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
 names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A push is held when readiness
-holds that task (it has a check field or a brief) and the push is from the task's worktree's repository. A ledger with
-events but no task named $LEDGER_AS (a test's own, one holding only requests) holds nothing. One with no event at all,
-one it cannot read and one that gives no answer in 30 s hold the push, since in a lead's session that is a lost ledger;
-a push for which git gives no ref update reads no ledger. For a held task a delete (a local sha of zeros) and an object
-that points at no commit (a tag of a tree) are refused, and so is a commit readiness gives a reason against, a tag read
-as its commit.
+holds that task (it has a check field or a brief) and the push is from the task's repository (its worktree's, or its
+repo's once the worktree is gone). A ledger with events but no task named $LEDGER_AS (a test's own, one holding only
+requests) holds nothing. One with no event at all, one it cannot read and one that gives no answer in 30 s hold the
+push, since in a lead's session that is a lost ledger; a push for which git gives no ref update reads no ledger. For a
+held task a delete (a local sha of zeros) and an object that points at no commit (a tag of a tree) are refused, and so
+is a commit readiness gives a reason against, a tag read as its commit.
 """
 import json
 import os
@@ -64,16 +64,18 @@ def common_dir(args, env):
     return done.stdout[:-1] if done.returncode == 0 and done.stdout.endswith(b"\n") else None
 
 
-def other_repository(wt, opts):
-    """Whether the push, git run with opts before `push`, is from another repository than worktree wt's (a test's
-    scratch repository, say): each one's common git directory is another file; False when either cannot be read, so a
-    gone worktree is held."""
-    if not isinstance(wt, str) or not wt:
-        return False
+def other_repository(fields, opts):
+    """Whether the push, git run with opts before `push`, is from another repository than the task's with fields (a
+    test's scratch repository, say): each one's common git directory is another file. The task's is its worktree's, or
+    its repo's once the worktree is gone; False when either side cannot be read, so a task with neither is held."""
     plain = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
-    here, there = common_dir(opts, os.environ), common_dir(["-C", wt], plain)
+    paths = [p for p in (fields.get("worktree"), fields.get("repo")) if isinstance(p, str) and p]
+    there = next(filter(None, (common_dir(["-C", p], plain) for p in paths)), None)
+    if there is None:
+        return False
+    here = common_dir(opts, os.environ)
     try:
-        return here is not None and there is not None and not os.path.samefile(here, there)
+        return here is not None and not os.path.samefile(here, there)
     except OSError:
         return False
 
@@ -93,9 +95,9 @@ def holds(fields):
 
 
 def exempt(t, opts):
-    """Whether the push of task t's lead, git run with opts before `push`, is not held: t is None (a ledger with tasks
-    but none of the lead's), readiness does not hold it, or the push is from another repository than its worktree's."""
-    return t is None or not holds(t["fields"]) or other_repository(t["fields"].get("worktree"), opts)
+    """Whether the push of task t's lead, git run with opts before `push`, is not held: t is None (a ledger with events
+    but no task of the lead's), readiness does not hold it, or the push is from another repository than the task's."""
+    return t is None or not holds(t["fields"]) or other_repository(t["fields"], opts)
 
 
 def refused(fields, data):
