@@ -87,7 +87,9 @@ shows another base (`its base is release on GitHub, not main as shown`) or head 
 a merge the ledger would refuse (a call whose state names no ids) refused before it merges, nothing recorded, and its question handed again by `cos asker --wait`;
 two `PostToolUse` runs at once on one call (cos's hook installed twice, both started while the test holds the call's state lock and released once each notes it waits on it) recording the answer once, the other saying and recording nothing, and leaving the call neither cleared nor answering;
 an asker whose conversation changed (`/clear`) moving `asker.json` to the new one at its next cleared question, so its answer records;
-a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker, `asker.json` unchanged and nothing recorded, the chief told of the first two and not of the one `ps` cannot read;
+a tagged question from outside the process `asker.json` records (another pid, a `claude` nested under the asker in a `ps` stub's table, or a `ps` that fails) denied as not the ledger's recorded asker,
+`asker.json` unchanged and nothing recorded,
+the chief told of the first two and not of the one `ps` cannot read;
 with a live chief,
 a question cleared in the recorded asker filing no inbox item and ringing no one,
 then two denied from that conversation once `asker.json` records another pid,
