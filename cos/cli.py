@@ -751,7 +751,7 @@ HELP = (
             "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
             "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
             "(<decision>): <rule>` per UNASKED rule; each problem prints as `rules: <problem>`, the file named "
-            "relative to the worktree, or `rules: worktree <worktree> is gone`",
+            "relative to the worktree, or `rules: worktree <worktree> is gone` when the evidence file lives outside it",
             "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail, whatever its "
             "evidence's `rules` hold",
             "on a pass it prints the places to review first and what the lead left unproven",

@@ -24,6 +24,7 @@ Runs under the system python3 (3.9); stdlib only.
 """
 import os
 import re
+import stat
 import sys
 
 HEADERS = ("## Rules", "## Writers", "## Deleting paths")
@@ -46,14 +47,20 @@ def at_head(brief, worktree, head):
     # Path("") is the cwd, which may hold another task's file for this head.
     if not isinstance(worktree, str) or not worktree:
         return [("problem", "the task names no worktree")]
-    if not os.path.isdir(worktree):
+    try:
+        os.stat(worktree)
+    except FileNotFoundError:
         return [("problem", f"worktree {worktree} is gone")]
+    except (OSError, ValueError) as e:  # a worktree there but unreadable is not gone
+        return [("problem", f"worktree {worktree}: {getattr(e, 'strerror', None) or e}")]
     name = f".cos/brief-check/{head}.md"  # what a problem names: the lead knows its worktree, and an ask stays short
     path = os.path.join(worktree, name)
-    if os.path.exists(path) and not os.path.isfile(path):  # a FIFO would block open(), and with it cos queue
-        return [("problem", f"{name} is not a file")]
-    try:
-        with open(path, "rb") as f:
+    try:  # opened once, never blocking: a FIFO put there would stop cos queue, so only a regular file is read
+        fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            os.close(fd)
+            return [("problem", f"{name} is not a file")]
+        with os.fdopen(fd, "rb") as f:
             data = f.read()
     except FileNotFoundError:
         return [("problem", f"{name} is missing")]

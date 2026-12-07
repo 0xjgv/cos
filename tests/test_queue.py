@@ -1632,6 +1632,34 @@ class Queue(unittest.TestCase):
         self.assertIn("cos-x:ready:r: its chief sent it back (held); nothing recorded", said["additionalContext"])
         self.assertEqual((self.merges(), self.decisions()), ([], []))
 
+    def test_a_merge_whose_brief_check_named_other_rules_when_asked_is_refused(self):
+        # The brief check is rewritten at the same head while the human reads the dialog, adding a rule that deletes
+        # data: the merge the old question offered records nothing, and the question asked again names the rule.
+        wt, sha = self.tmp / "wt r", "1" * 40
+        (wt / ".cos/brief-check").mkdir(parents=True)
+        self.append(kind="set", task="r", fields={"worktree": str(wt), "brief": str(self.tmp / "brief r.md")})
+
+        def brief_check(*rules):
+            (wt / f".cos/brief-check/{sha}.md").write_text("\n".join(
+                [f"# sha: {sha}", "## Rules", *rules, "## Writers", "(none)", "## Deleting paths", "(none)", ""]))
+
+        brief_check('- R1: a retry waits 2s | asked by: "retry a 503"')
+        r = self.question("cos-x:ready:r")
+        self.assertIsNone(self.ask("PreToolUse", [r], "t1"))
+        brief_check('- R1: a retry waits 2s | asked by: "retry a 503"', "- R2: a 404 drops the row | UNASKED, deletes data")
+        said = self.ask("PostToolUse", [r], "t1", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
+        self.assertIn("cos-x:ready:r: its brief check's rules changed since it was asked; nothing recorded",
+                      said["additionalContext"])
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+        r = self.question("cos-x:ready:r")
+        self.assertIn("Adds 1 rule the ticket did not ask for: a 404 drops the row.", r["question"])
+        # So is one whose question named a rule the brief check no longer lists.
+        self.assertIsNone(self.ask("PreToolUse", [r], "t2"))
+        brief_check('- R1: a retry waits 2s | asked by: "retry a 503"')
+        said = self.ask("PostToolUse", [r], "t2", {r["question"]: "Merge #1 @1111111"})["hookSpecificOutput"]
+        self.assertIn("its brief check's rules changed since it was asked", said["additionalContext"])
+        self.assertEqual((self.merges(), self.decisions()), ([], []))
+
     def test_a_dialog_on_a_pr_its_task_left_at_the_same_head_records_nothing(self):
         # A ready PR's question shows its PR, base and whole head. r and g move to new PRs at the same heads while
         # the human reads the dialog: neither its merge nor its send-back reaches them.
@@ -1820,6 +1848,15 @@ class BriefCheck(unittest.TestCase):
         os.chdir(cwd)
         gone = self.wt / "gone"
         self.assertEqual(self.at_head(worktree=str(gone)), [("problem", f"worktree {gone} is gone")])
+        # A worktree there but unreadable is no gone one.
+        locked = self.wt / "locked"
+        (locked / "wt").mkdir(parents=True)
+        locked.chmod(0)
+        try:
+            self.assertEqual(self.at_head(worktree=str(locked / "wt")),
+                             [("problem", f"worktree {locked / 'wt'}: Permission denied")])
+        finally:
+            locked.chmod(0o755)
         self.bcf.unlink()
         self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is missing")])
         # Only a regular file is read: a directory, or a FIFO that would block open() and every cos queue read, is not.

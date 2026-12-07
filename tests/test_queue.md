@@ -82,6 +82,7 @@ a cleared call's answers recorded as the human's (`via: dialog`) and told to eac
 a question not exactly as cos gave it (another ledger's id, a relabelled option, swapped descriptions, multiSelect, one decided meanwhile) denied;
 a `PreToolUse` whose input has `answers` denied, and its `PostToolUse`, one whose `PreToolUse` never ran and a second of a cleared one recording nothing;
 a dialog answered after its item was decided in a terminal recording nothing;
+a merge answered on a question whose rules the brief check at the same head has since changed (a rule that deletes data added, or a named rule dropped) refused with `its brief check's rules changed since it was asked`, nothing merged or recorded, and the question asked again naming the new rule;
 a dialog closed with no `PostToolUse` (dismissed) not handed again in that conversation, recording nothing, even from a late answer once the next dialog is cleared;
 a Bash command in the asker that names `ledger decide` or `cos decide` denied, `cos asker --wait` let through, and in the chief a `ledger decide` left to the human check;
 a tagged call in the chief (`COS_ROLE=chief`) or in a session with no `COS_ROLE` denied, naming `cos asker`, and recording nothing, an untagged one let through in both, and the chief's prompt filed as a request with no decision handed to it;
@@ -134,7 +135,7 @@ A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, ba
 Stubbed rex, rex-agents and reason-network, temp state roots.
 `BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file that `cos queue` and `cos evidence` both gate on.
 A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head;
-a worktree that is gone, a missing file, a path that is no regular file (a directory or a FIFO, `is not a file`, so no read blocks) and a file for another head each read as that one problem.
+a worktree that is gone, a missing file, a worktree there but unreadable (`worktree <wt>: Permission denied`, never `is gone`), a path that is no regular file (a directory or a FIFO, `is not a file`, opened once without blocking) and a file for another head each read as that one problem.
 A brief is a non-empty string: `None`, `""`, `0`, `7` and a list hold no task.
 A file reads its asked and UNASKED rules in file order, an UNASKED line under `## Writers` not counted, and an UNASKED rule marked `deletes data` carries the mark; a mark cut short, with no space after its comma, capitalized or after an `asked by` is a Rules line of another shape.
 `(none)`, an asked rule, a literal U+FFFD in a rule, and headings with trailing blanks or a CR read with no problem.

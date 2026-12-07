@@ -141,6 +141,8 @@ MERGE = re.compile(r"Merge #\d+ @([0-9a-f]{7,40})")
 # What a ready PR's question shows its answer acts on: its PR, base and whole head (questions).
 # Its trailing space is looked at, not taken, so a rule sentence that ends in a look-alike leaves the real one whole.
 SHOWN = re.compile(r" (https://\S+) into (\S+) at ([0-9a-f]{40})\.(?= )")
+# What a ready PR's question says before the UNASKED rules it names (unasked).
+RULES_SAID = " the ticket did not ask for: "
 
 
 def lead_pane(t, live, reads, env=None):
@@ -674,7 +676,7 @@ def unasked(item):
         return ""
     shown = [rule if len(rule) <= 80 else rule[:79] + "…" for rule in rules[:3]]
     more = f" (+{len(rules) - 3} more in the PR body)" if len(rules) > 3 else ""
-    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''} the ticket did not ask for: "
+    return (f" Adds {len(rules)} rule{'s' if len(rules) > 1 else ''}{RULES_SAID}"
             f"{'; '.join(shown)}{more}.")
 
 
@@ -725,6 +727,10 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     if not askable(item):
         return 1, f"cos: {qid} is no question the asker asks now ({item['ask']}); nothing recorded"
     if item["kind"] == "ready":
+        # The rules its question named must be the head's now: a brief check rewritten at the same head can add one.
+        said = unasked(item)
+        if said not in (question or "") or not said and RULES_SAID in (question or ""):
+            return 1, f"cos: {qid}: its brief check's rules changed since it was asked; nothing recorded"
         # The last: the PR's title, before it, may hold anything.
         saw = [m.groups() for m in SHOWN.finditer(question or "")]
         if not saw:

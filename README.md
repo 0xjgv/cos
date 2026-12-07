@@ -1294,7 +1294,7 @@ The lead carries each UNASKED rule into the evidence's `rules` by its id,
 `{"id": "R2", "rule": "<text>", "decision": "<d>"}`,
 its decision `asked <item>` (a product rule it asked its chief),
 `assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
-`cos evidence` fails when the worktree is gone,
+`cos evidence` fails when the worktree is gone (its evidence kept outside it, else `no evidence file` comes first),
 when that file is missing at the head or is no regular file,
 names another head,
 lacks one of the three headers,
