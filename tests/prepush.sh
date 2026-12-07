@@ -42,16 +42,21 @@ lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
 L set h-lead "brief=/briefs/h.md" "check=make test" "worktree=$tmp/wt" "repo=$tmp/wt"
-# A ledger that never answers holds the push once 30 s are up: that push runs beside the rest, and the end waits for it.
+# A ledger that never answers passes the push once 30 s are up, well before the fake's 90 s: that push runs beside the
+# rest, and the end waits for it.
 mkdir -p "$tmp/slow"
-printf '#!/bin/sh\nexec sleep 60\n' >"$tmp/slow/ledger"
+printf '#!/bin/sh\nexec sleep 90\n' >"$tmp/slow/ledger"
 chmod +x "$tmp/slow/ledger"
 git init -q --bare "$tmp/slow-remote.git"
 git init -q -b main "$tmp/slow-wt"
 git -C "$tmp/slow-wt" commit -q --allow-empty -m slow
 set -m  # the push gets a process group of its own, which cleanup ends
-(cd "$tmp/slow-wt" && LEDGER_AS=h-lead COS_ROLE=lead PATH=$tmp/slow:$lead_path git push "$tmp/slow-remote.git" main ||
-  echo "exit $?") </dev/null >"$tmp/slow.out" 2>&1 &
+(
+  cd "$tmp/slow-wt"
+  start=$SECONDS st=0
+  LEDGER_AS=h-lead COS_ROLE=lead PATH=$tmp/slow:$lead_path git push "$tmp/slow-remote.git" main || st=$?
+  echo "exit $st after $((SECONDS - start)) s"
+) </dev/null >"$tmp/slow.out" 2>&1 &
 slow=$!
 set +m
 
@@ -143,12 +148,15 @@ for opts in "--recurse-submodules=only --recurse-submodules=check" "--recurse-su
   push push "${o[@]}" origin feat
   refused "git push $opts" "$(unready refs/heads/feat "$one")"
 done
-# The task's worktree gone, a push from its repo is held, its refusal naming the worktree on one line.
-L set h-lead "worktree=$tmp/gone"$'\n'"dir"
-push push origin feat
-refused "a worktree path with a newline, escaped in one line" \
-  "cos: refs/heads/feat at ${one:0:7} is not ready: not verified at ${one:0:7}: no record; rules not checked at ${one:0:7}: worktree $tmp/gone\\ndir is gone. Run cos verify and the brief check (step 3 of your terms) at it, then push again; cos holds a lead's push until its head is ready, and there is no bypass"
+# The task's worktree gone, a push from its repo is not one cos knows for the lead's, so it passes (cos queue stalls the
+# PR).
+L set h-lead "worktree=$tmp/gone"
+push push origin feat:refs/heads/gone
+pushed "a push from the task's repo, its worktree gone" gone "$one"
 L set h-lead "worktree=$wt"
+# Each refused ref is one line, a character that does not print (a newline in the name the caller gave) escaped.
+push push origin "HEAD@{0 seconds"$'\n'"ago}:refs/heads/feat"
+refused "an unready commit named with a newline, escaped in one line" "$(unready 'HEAD@{0 seconds\nago}' "$one")"
 push push origin HEAD:refs/heads/feat
 refused "HEAD by refspec" "$(unready HEAD "$one")"
 for opt in --no-verify --no-veri; do
@@ -245,12 +253,6 @@ git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
 push push -- --exempt feat:refs/heads/dash
 pushed "a ready head to a remote named --exempt" dash "$one"
 git -C "$wt" config --remove-section remote.--exempt
-# Input the hook cannot read as git's records holds the push, and the refusal names the plain form.
-status=0
-out=$(cd "$wt" && printf 'x\n' | LEDGER_AS=h-lead PATH=$lead_path "$root/bin/prepush.py" hook origin "$tmp/remote.git" 2>&1) ||
-  status=$?
-refused "input the hook cannot read" \
-  "cos: cannot read git's input x\\n, so cos holds this push; there is no bypass. Push in the plain form: git push origin HEAD:refs/heads/<branch>"
 # A branch whose name has a no-break space, which git takes, and a local ref with ASCII spaces (a reflog lookup).
 nbsp=nb$'\xc2\xa0'sp
 git -C "$wt" branch -q "$nbsp" "$one"
@@ -366,11 +368,6 @@ scratch_pushed() {  # scratch_pushed <label> <branch>: the last push passed and 
   [[ $status -eq 0 && -n $(git --git-dir="$tmp/scratch-remote.git" rev-parse -q --verify "refs/heads/$2") ]] ||
     fail "$1: exited $status: $out"
 }
-# With the task's worktree gone its repository is its repo's, so a push from another one still passes.
-L set h-lead "worktree=$tmp/gone"
-in=$tmp/scratch push push "$tmp/scratch-remote.git" main:refs/heads/gone-worktree
-scratch_pushed "a push from another repository, the task's worktree gone" gone-worktree
-L set h-lead "worktree=$wt"
 # --no-verify, which skips cos's hook, and a git before 2.54, which runs none in its config, are refused only on a push
 # cos holds: one from another repository passes, while one from there into the task's worktree with -C does not.
 in=$tmp/scratch push push --no-verify "$tmp/scratch-remote.git" main:refs/heads/no-verify
@@ -444,30 +441,27 @@ pushed "a chief's push by refspec" r1 "$one"
 as=chief role=chief push push origin :r1
 pushed "a chief's delete" r1 ""
 [[ ! -s $tmp/ledger.log ]] || fail "a chief's push read the ledger: $(cat "$tmp/ledger.log")"
-mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
-commit held-by-missing >/dev/null
-push push origin feat
-refused "a ledger with no events.jsonl" \
-  "cos: cannot read task h-lead from the ledger (ledger board --all --json: it has no events), so cos holds this push; there is no bypass"
-[[ $(remote feat) == "$seven" ]] || fail "a ledger with no events.jsonl let the push through"
-# A push for which git gives no ref update (of what the remote has already) reads no ledger.
-push push origin "$seven:refs/heads/feat"
-[[ $status -eq 0 ]] || fail "a push of what the remote has, with no events.jsonl: exited $status: $out"
-mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
-# A ledger with events but no task, one holding only a request, is a healthy one with no task of the lead's.
-LEDGER_DIR=$tmp/requests L request "a human's request"
-LEDGER_DIR=$tmp/requests push push origin feat:refs/heads/req
-pushed "a ledger holding only a request" req "$(git -C "$wt" rev-parse HEAD)"
 
+# A ledger that does not name the lead's task passes its push, and the shim its --no-verify (cos queue stalls the PR):
+# one with no events.jsonl, one that cannot be read, and one that gives no answer in 30 s (the slow push above).
 L set h-lead "check=make test"
-echo garbage >>"$LEDGER_DIR/events.jsonl"
-eight=$(commit eight)
+mv "$LEDGER_DIR/events.jsonl" "$tmp/events.keep"
+missing=$(commit missing)
 push push origin feat
-[[ $status -ne 0 && $out == "cos: cannot read task h-lead from the ledger (ledger board --all --json: "*"), so cos holds this push; there is no bypass"* ]] ||
-  fail "an unreadable ledger: exited $status: $out"
-[[ $(remote feat) == "$seven" ]] || fail "an unreadable ledger let the push through"
-push push --no-verify origin feat
-refused "--no-verify while the ledger cannot be read" "git: cos holds a lead's push to its pre-push hook, which --no-verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
+pushed "a ledger with no events.jsonl" feat "$missing"
+# A push for which git gives no ref update (of what the remote has already) reads no ledger.
+: >"$tmp/ledger.log"
+push push origin feat
+[[ $status -eq 0 && ! -s $tmp/ledger.log ]] ||
+  fail "a push of what the remote has: exited $status, ledger calls: $(cat "$tmp/ledger.log"): $out"
+mv "$tmp/events.keep" "$LEDGER_DIR/events.jsonl"
+echo garbage >>"$LEDGER_DIR/events.jsonl"
+garbled=$(commit garbled)
+push push origin feat
+pushed "an unreadable ledger" feat "$garbled"
+push push --no-verify origin feat:refs/heads/no-verify-unread
+pushed "--no-verify while the ledger cannot be read" no-verify-unread "$garbled"
+eight=$(commit eight)
 
 # With no LEDGER_AS the push runs no cos check, and the repo's own hook (here its core.hooksPath, relative) still runs;
 # the hook left in .git/hooks, which git no longer reads, would fail it.
@@ -479,7 +473,7 @@ rm -f "$tmp/own.log"
 as= push push origin feat
 pushed "a push with no LEDGER_AS" feat "$eight"
 [[ ! -s $tmp/ledger.log ]] || fail "a push with no LEDGER_AS read the ledger: $(cat "$tmp/ledger.log")"
-grep -qx "refs/heads/feat $eight refs/heads/feat $seven" "$tmp/own.log" || fail "the repo's hook did not run: $out"
+grep -qx "refs/heads/feat $eight refs/heads/feat $garbled" "$tmp/own.log" || fail "the repo's hook did not run: $out"
 # A lead's push runs that hook too, after cos's.
 sed '$d' "$LEDGER_DIR/events.jsonl" >"$tmp/events" && mv "$tmp/events" "$LEDGER_DIR/events.jsonl"
 L set h-lead check=
@@ -491,8 +485,9 @@ grep -qx "refs/heads/feat $nine refs/heads/feat $eight" "$tmp/own.log" || fail "
 
 wait "$slow"
 slow=
-grep -qxF "cos: cannot read task h-lead from the ledger (ledger board --all --json: no answer in 30 s), so cos holds this push; there is no bypass" "$tmp/slow.out" &&
-  grep -qx "exit 1" "$tmp/slow.out" && [[ -z $(git --git-dir="$tmp/slow-remote.git" rev-parse -q --verify refs/heads/main) ]] ||
+secs=$(sed -n 's/^exit 0 after \([0-9]*\) s$/\1/p' "$tmp/slow.out")
+[[ -n $secs ]] && ((secs < 60)) &&
+  [[ $(git --git-dir="$tmp/slow-remote.git" rev-parse -q --verify refs/heads/main) == $(git -C "$tmp/slow-wt" rev-parse HEAD) ]] ||
   fail "a ledger that never answers: $(cat "$tmp/slow.out")"
 
 echo "prepush: ok"

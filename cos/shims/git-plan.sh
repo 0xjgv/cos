@@ -72,8 +72,8 @@ case $major/$minor in *[!0-9/]*|/*|*/) major=0 ;; esac
   why="git: cos holds a lead's push with a pre-push hook in git's config, which needs git >= 2.54; $bin is ${v:-a git that does not say its version}."
 [ -n "$why" ] || [ -z "$no_verify" ] ||
   why="git: cos holds a lead's push to its pre-push hook, which $no_verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
-# Only a push cos holds is refused: prepush.py reads its task, and its repository with the caller's options before
-# push.
+# Only a push prepush.py --exempt identifies as the lead's is refused, its repository read with the caller's options
+# before push; any other passes as git would.
 if [ -n "$why" ]; then
   printf '%s --exempt' "$(q "$hook")"
   i=1

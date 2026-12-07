@@ -9,14 +9,13 @@ before it and the file-backed one after it, whatever it decides, and fails the p
   argv: --exempt [<git option>...]: exit 0 when the push, git run with those options before `push`, is not held, else
   1; the shim asks it before it passes on an option that skips this hook.
 
-Its task is $LEDGER_AS in the ledger `ledger` reads ($LEDGER_DIR's), looked up in `ledger board --all --json`, which
-names a task unambiguously where `ledger show` reads an all-digit name as an inbox item. A push is held when readiness
-holds that task (it has a check field or a brief) and the push is from the task's repository (its worktree's, or its
-repo's once the worktree is gone). A ledger with events but no task named $LEDGER_AS (a test's own, one holding only
-requests) holds nothing. One with no event at all, one it cannot read and one that gives no answer in 30 s hold the
-push, since in a lead's session that is a lost ledger; a push for which git gives no ref update reads no ledger. For a
-held task a delete (a local sha of zeros) and an object that points at no commit (a tag of a tree) are refused, and so
-is a commit readiness gives a reason against, a tag read as its commit.
+The hold stops a lead's mistake and is no boundary: it holds only a push it identifies as the lead's, and passes any
+other as git would (cos queue still holds the PR). It identifies one when the ledger `ledger` reads ($LEDGER_DIR's)
+names the task $LEDGER_AS within 30 s, in `ledger board --all --json` (which names a task unambiguously where `ledger
+show` reads an all-digit name as an inbox item), readiness holds that task (it has a check field or a brief), and the
+push is from the repository of the task's worktree, which exists; a push for which git gives no ref update reads no
+ledger. For such a push a delete (a local sha of zeros) and an object that points at no commit (a tag of a tree) are
+refused, and so is a commit readiness gives a reason against, a tag read as its commit.
 """
 import json
 import os
@@ -36,24 +35,15 @@ RECORD = re.compile(rb"(.*?) ([0-9a-f]{40}|[0-9a-f]{64}) ([^ \n]+) ([0-9a-f]{40}
 
 
 def task(name):
-    """The task called name, None when the ledger has events but no task called name (a test's own ledger, one holding
-    only requests); raises ValueError when the ledger cannot be read, gives no answer in 30 s or has no event at all
-    (its board's head is 0), which in a lead's session is a lost ledger."""
+    """The fields of the task called name; None when the ledger names no such task, cannot be read or gives no answer
+    in 30 s."""
     try:
         done = subprocess.run(["ledger", "board", "--all", "--json"], capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=30)
-    except subprocess.TimeoutExpired:
-        raise ValueError("no answer in 30 s") from None
-    except OSError as e:
-        raise ValueError(e) from None
-    try:
-        board = json.loads(done.stdout) if done.returncode == 0 else None
-        head, found = board["head"], next((t for t in board["tasks"] if t["id"] == name), None)
-    except (ValueError, KeyError, TypeError):
-        raise ValueError((done.stderr.strip().splitlines() or [f"exit {done.returncode}"])[-1]) from None
-    if not head:
-        raise ValueError("it has no events")
-    return found
+        tasks = json.loads(done.stdout)["tasks"] if done.returncode == 0 else []
+        return next((t["fields"] for t in tasks if t["id"] == name), None)
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, TypeError):
+        return None
 
 
 def common_dir(args, env):
@@ -64,18 +54,18 @@ def common_dir(args, env):
     return done.stdout[:-1] if done.returncode == 0 and done.stdout.endswith(b"\n") else None
 
 
-def other_repository(fields, opts):
-    """Whether the push, git run with opts before `push`, is from another repository than the task's with fields (a
-    test's scratch repository, say): each one's common git directory is another file. The task's is its worktree's, or
-    its repo's once the worktree is gone; False when either side cannot be read, so a task with neither is held."""
+def own_repository(worktree, opts):
+    """Whether the push, git run with opts before `push`, is from the repository of the task's worktree, which exists:
+    each one's common git directory is the same file. False when either cannot be read."""
+    if not isinstance(worktree, str) or not worktree:  # git -C "" runs in the push's own directory
+        return False
     plain = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")}
-    paths = [p for p in (fields.get("worktree"), fields.get("repo")) if isinstance(p, str) and p]
-    there = next(filter(None, (common_dir(["-C", p], plain) for p in paths)), None)
+    there = common_dir(["-C", worktree], plain)
     if there is None:
         return False
     here = common_dir(opts, os.environ)
     try:
-        return here is not None and not os.path.samefile(here, there)
+        return here is not None and os.path.samefile(here, there)
     except OSError:
         return False
 
@@ -94,17 +84,17 @@ def holds(fields):
     return bool(review_queue.readiness(fields, ZERO)[0])
 
 
-def exempt(t, opts):
-    """Whether the push of task t's lead, git run with opts before `push`, is not held: t is None (a ledger with events
-    but no task of the lead's), readiness does not hold it, or the push is from another repository than the task's."""
-    return t is None or not holds(t["fields"]) or other_repository(t["fields"], opts)
+def exempt(fields, opts):
+    """Whether the push, git run with opts before `push`, of the lead of a task with fields is not held: fields is None
+    (the ledger names no such task), readiness does not hold the task, or the push is not from its worktree's
+    repository (own_repository)."""
+    return fields is None or not holds(fields) or not own_repository(fields.get("worktree"), opts)
 
 
 def refused(fields, data):
     """One line per ref of data (git's pre-push input) that the lead of a held task with fields may not push."""
-    found, end = [], 0
+    found = []
     for m in RECORD.finditer(data):
-        end = m.end()
         local_ref, sha, remote_ref = (f.decode("utf-8", "backslashreplace") for f in m.groups()[:3])
         if not sha.strip("0"):
             found.append(f"cos: a lead does not delete a remote branch ({remote_ref}); ask your chief")
@@ -119,9 +109,6 @@ def refused(fields, data):
             runs = " and ".join(run for gate, run in RUNS if any(w.startswith(gate) for w in why))
             found.append(f"cos: {local_ref} at {commit[:7]} is not ready: {'; '.join(why)}. Run {runs} at it, then push "
                          "again; cos holds a lead's push until its head is ready, and there is no bypass")
-    if end != len(data):
-        found.append(f"cos: cannot read git's input {data[end:].decode('utf-8', 'backslashreplace')}, so cos holds this "
-                     "push; there is no bypass. Push in the plain form: git push origin HEAD:refs/heads/<branch>")
     return found
 
 
@@ -136,21 +123,14 @@ def refuse(lines):
 def main():
     lead = os.environ.get("LEDGER_AS", "")
     if sys.argv[1:2] == ["--exempt"]:
-        try:
-            return 0 if exempt(task(lead), sys.argv[2:]) else 1
-        except ValueError:
-            return 1
+        return 0 if exempt(task(lead), sys.argv[2:]) else 1
     if sys.argv[1:2] != ["hook"]:
         sys.exit("usage: prepush.py hook <remote> <url>, or prepush.py --exempt [<git option>...]")
     data = sys.stdin.buffer.read()
     if not data:
         return 0
-    try:
-        t = task(lead)
-    except ValueError as e:
-        return refuse([f"cos: cannot read task {lead} from the ledger (ledger board --all --json: {e}), so cos holds "
-                       "this push; there is no bypass"])
-    found = [] if exempt(t, []) else refused(t["fields"], data)
+    fields = task(lead)
+    found = [] if exempt(fields, []) else refused(fields, data)
     return refuse(found) if found else 0
 
 
