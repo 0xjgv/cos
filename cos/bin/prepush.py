@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""cos's pre-push hook for a lead's git push, which cos/shims/git runs as git's config-defined hook `cos-push-hold`
-(hook.cos-push-hold.command): the push leaves only when each commit it sends is ready, as cos queue asks of a ready PR
-(review_queue.readiness). git runs the repo's own pre-push hooks after it, whatever it decides, and fails the push when
-any of them fails.
+"""cos's pre-push hook for a lead's git push, which cos/shims/git runs as git's config-defined hook
+cos-push-hold-<the shim's pid> (hook.cos-push-hold-<pid>.command): the push leaves only when each commit it sends is
+ready, as cos queue asks of a ready PR (review_queue.readiness). git runs the repo's own configured pre-push hooks
+before it and the file-backed one after it, whatever it decides, and fails the push when any of them fails.
 
   argv: hook <remote> <url> (the mode first, so no remote name selects another); stdin: `<local ref> <local sha>
   <remote ref> <remote sha>` and a line end per ref the push updates. Each refusal is one line on stderr, exit 1.

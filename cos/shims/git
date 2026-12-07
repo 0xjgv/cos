@@ -28,9 +28,11 @@ case $stash in
 esac
 . "${0%/*}/next-path.sh"
 # A lead's push (COS_ROLE=lead and LEDGER_AS, as cos start launches a lead) runs cos's pre-push hook (cos/bin/prepush.py)
-# as git's config-defined hook `cos-push-hold`, which holds it until each commit it sends is ready; git runs the repo's own
-# pre-push hooks after it. Its -c goes right before `push`, after all of the caller's options, so it outranks any -c of
-# theirs (a -c include.path= among them) and any config file that would turn it off or replace it.
+# as git's config-defined hook cos-push-hold-<this shell's pid>, a name of its own on each push, so it replaces no hook
+# the repo or the caller configures; it holds the push until each commit it sends is ready. Its -c goes right before
+# `push`, after all of the caller's options, so it outranks any -c of theirs (a -c include.path= among them) and any
+# config file that would turn it off or replace it. git runs config-defined hooks in the order it meets their event
+# lines, so the repo's own run before cos's, and the file-backed pre-push hook runs last.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
   # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning, and the last of
   # --no-verify and --verify (--no-no-verify too): git takes any unambiguous prefix of a long one (--no-verify from
@@ -82,12 +84,12 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
     exit 1
   fi
   # git runs the command with the shell, its own arguments after it: the path goes in single quotes, the mode after it.
-  q=$(printf %s "$hook" | sed "s/'/'\\\\''/g")
+  q=$(printf %s "$hook" | sed "s/'/'\\\\''/g") h=hook.cos-push-hold-$$
   i=0
   for a in "$@"; do
     shift
     i=$((i + 1))
-    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos-push-hold.command='$q' hook" -c hook.cos-push-hold.event=pre-push -c hook.cos-push-hold.enabled=true
+    [ "$i" != "$n" ] || set -- "$@" -c "$h.command='$q' hook" -c "$h.event=pre-push" -c "$h.enabled=true"
     set -- "$@" "$a"
   done
 fi

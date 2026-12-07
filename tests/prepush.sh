@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook, git's config-defined hook
-# `cos`, holds it until each commit it sends is ready, and the repo's own pre-push hook runs after it.
+# A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook, a config-defined hook that
+# the git shim names for each push, holds it until each commit it sends is ready, and the repo's own pre-push hooks run too.
 set -euo pipefail
 # A caller's git environment would point the fixture's git commands at the caller's repository or config files, so each
 # reads only the fixture's: no repository-local variable (git rev-parse --local-env-vars) and no global or system config.
@@ -74,10 +74,10 @@ own_hook "$wt/.git/hooks"
 # A hook git does not run for the repo: if cos ran it, it would fail the push.
 wrong_hook() { rm -f "$1/pre-push"; printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
 
-push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
+push() {  # push <git args...>: $git (git) in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
   status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
   out=$(cd "${in-$wt}" && { [[ -z ${as-h-lead} ]] || export LEDGER_AS=${as-h-lead} COS_ROLE=${role-lead}; } &&
-    PATH=$lead_path git "$@" 2>&1) || status=$?
+    PATH=$lead_path "${git-git}" "$@" 2>&1) || status=$?
 }
 remote() { git --git-dir="$tmp/remote.git" rev-parse -q --verify "refs/heads/$1" || true; }
 refused() {  # refused <label> <line>: the last push failed, with line in its output
@@ -144,27 +144,42 @@ for opts in "--no-verify --verify" "--no-veri --no-no-v"; do
   refused "$opts" "$(unready refs/heads/feat "$one")"
 done
 # No config of the caller's turns cos's hook off or replaces it: not its own -c (a -c include.path= among them),
-# --config-env, GIT_CONFIG_COUNT nor the repo's config, and not a hooks dir of its own.
+# --config-env nor GIT_CONFIG_COUNT, and not a hooks dir of its own. The shim names the hook cos-push-hold-<its pid>,
+# and a caller that execs git keeps its pid for the shim, as this one does: @H@ in an argument or a GIT_CONFIG_KEY_<n>
+# reads as that name, and the inc.cfg it writes turns that hook off.
+cat >"$tmp/named-git" <<'SH'
+#!/usr/bin/env bash
+h=cos-push-hold-$$
+printf '[hook "%s"]\n\tenabled = false\n' "$h" >"${0%/*}/inc.cfg"
+for k in ${!GIT_CONFIG_KEY_*}; do export "$k=${!k//@H@/$h}"; done
+exec git "${@//@H@/$h}"
+SH
+chmod +x "$tmp/named-git"
 not_off() {  # not_off <git options...>: a push with those options before push still meets cos's refusal
-  push "$@" push origin feat
+  git=$tmp/named-git push "$@" push origin feat
   refused "a caller's $*" "$(unready refs/heads/feat "$one")"
 }
 not_off -c "core.hooksPath=$tmp/x"
 not_off -c core.hooksPath=/dev/null
-not_off -c hook.cos-push-hold.enabled=false
-not_off -c hook.cos-push-hold.command=true
-not_off -c hook.cos-push-hold.event=
-OFF=false not_off --config-env=hook.cos-push-hold.enabled=OFF
-printf '[hook "cos-push-hold"]\n\tenabled = false\n' >"$tmp/inc.cfg"
+not_off -c hook.@H@.enabled=false
+not_off -c hook.@H@.command=true
+not_off -c hook.@H@.event=
+OFF=false not_off --config-env=hook.@H@.enabled=OFF
 not_off -c "include.path=$tmp/inc.cfg"
-GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.cos-push-hold.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.cos-push-hold.event \
-  GIT_CONFIG_VALUE_1= push push origin feat
+GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.@H@.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.@H@.event \
+  GIT_CONFIG_VALUE_1= git=$tmp/named-git push push origin feat
 refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
-git -C "$wt" config hook.cos-push-hold.enabled false
-git -C "$wt" config hook.cos-push-hold.command true
+# The repo's own config hooks named cos-push-hold and cos (cos's earlier names), each for pre-push and another event,
+# stay the repo's: cos still refuses, and on a ready push below both run for each event.
+printf '#!/bin/sh\necho "$*" >>"%s/named.log"\ncat >/dev/null\n' "$tmp" >"$tmp/named"
+chmod +x "$tmp/named"
+for h in cos-push-hold cos; do
+  git -C "$wt" config "hook.$h.command" "'$tmp/named' $h"
+  git -C "$wt" config --add "hook.$h.event" pre-push
+  git -C "$wt" config --add "hook.$h.event" reference-transaction
+done
 push push origin feat
-refused "the repo's config" "$(unready refs/heads/feat "$one")"
-git -C "$wt" config --remove-section hook.cos-push-hold
+refused "the repo's config hooks named cos-push-hold and cos" "$(unready refs/heads/feat "$one")"
 [[ -z $(remote feat) ]] || fail "a refused push reached the remote: $out"
 
 verified "$one"
@@ -174,12 +189,17 @@ checked "$one"
 touch "$tmp/own.fail"
 push push origin feat
 [[ $status -ne 0 && -z $(remote feat) ]] || fail "the repo's failing hook let a ready head through: $out"
-rm "$tmp/own.fail" "$tmp/own.log"
+rm "$tmp/own.fail" "$tmp/own.log" "$tmp/named.log"
 push push -u origin feat
 pushed "a ready head" feat "$one"
 [[ $(cat "$tmp/own.log") == "argv: origin $tmp/remote.git
 refs/heads/feat $one refs/heads/feat 0000000000000000000000000000000000000000" ]] ||
   fail "the repo's hook did not get git's argv and stdin: $(cat "$tmp/own.log")"
+for h in cos-push-hold cos; do
+  grep -qxF "$h origin $tmp/remote.git" "$tmp/named.log" && grep -qx "$h committed" "$tmp/named.log" ||
+    fail "the repo's config hook $h did not run for pre-push and reference-transaction: $(cat "$tmp/named.log")"
+  git -C "$wt" config --remove-section "hook.$h"
+done
 # A remote named --exempt, which git takes, reaches cos's hook as git's argument, not as a mode of its own.
 git -C "$wt" config remote.--exempt.url "$tmp/remote.git"
 push push -- --exempt feat:refs/heads/dash
