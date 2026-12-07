@@ -258,11 +258,10 @@ def render_post(e):
 
 def cmd_channel(store, a):
     need(a.last > 0, "bad_count", "--last must be positive.")
-    events = read_events(store)[0]
-    posts = channel_posts(events, a.last, a.text or "")
+    posts = channel_posts(read_events(store)[0], a.last, a.text or "")
     if posts:
         return posts, "\n".join(map(render_post, posts))
-    return posts, "No channel post matches." if channel_posts(events, 1) else "No channel posts."
+    return posts, "No channel post matches." if a.text else "No channel posts."
 
 
 def keyed(s, key, task, to):

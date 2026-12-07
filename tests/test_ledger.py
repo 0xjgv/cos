@@ -273,6 +273,7 @@ class Ledger(unittest.TestCase):
 
     def test_channel_posts_and_reads(self):
         self.assertEqual(self.run_l("channel").stdout.strip(), "No channel posts.")
+        self.assertEqual(self.run_l("channel", "unmatched").stdout.strip(), "No channel post matches.")
         self.run_l("post", "chief learning", who="driver")
         self.run_l("post", "lead learning", who="ana")
         for i in range(10):
