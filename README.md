@@ -155,13 +155,16 @@ and the chief's launch against a stub `claude`.
 | Clean exit (`cos revive`, wake hand-off) | `SessionEnd` with any reason but `other` | any `SessionEnd`: Codex fires it (reason `other`) on `/quit` and Ctrl-C, never on SIGTERM, SIGHUP or a closed pane | none |
 | Transcript | `~/.claude/projects/<project>/<id>.jsonl` | `~/.codex/sessions/<y>/<m>/<d>/rollout-<time>-<id>.jsonl` | `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl` |
 
-`cos chief` runs `claude` on `opus` at `--effort xhigh` with the `Concise` output style,
+`cos chief` runs `claude` on `fable` at `--effort high` with the `Concise` output style,
 the terms in `--append-system-prompt`,
 `--dangerously-skip-permissions`,
 a `--session-id` it names at launch,
 and cos's hooks on every event,
 `PreCompact` too,
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
+A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
+a `--model` or `--effort` the caller gives replaces the recorded one, and a reopen of an exited chief records it;
+`--continue`, the picker, `--fresh` and `--session-id` keep none.
 Every launch argument is per session: a chief writes nothing under `~/.claude`.
 `cos chief --harness` is refused, whatever its value; a `chief.json` that an earlier cos's Codex or agy chief wrote (`harness: codex` or `agy`) is never resumed, and its ledger stays that chief's ([Two chiefs for one repo](#two-chiefs-for-one-repo)).
 `cos decide` hands the answer to a task-less ask to the ledger's live chief: its conversation comes from its session registry, or, for such a Codex or agy chief, from `chief.json`, which names none (`conv: null`) until that chief's first prompt;

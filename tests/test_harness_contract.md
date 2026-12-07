@@ -1,7 +1,7 @@
 `tests/test_harness_contract.py`: the harness contract, its hook cases run over each record of `identities.HARNESSES` (Claude Code, Codex, agy), so a new harness is a row the suite covers.
 Launch cases run `cos chief` against a stub `claude` from a shell that carries another session's identity.
 The terms reach the chief as `--append-system-prompt` after Claude Code's preface (`cos/agents/harness/claude-code.md`);
-the chief runs at xhigh effort with low verbosity, set per session (`--effort xhigh` and the `Concise` output style), and nothing appears under the fake HOME;
+the chief runs on Fable at high effort with low verbosity, set per session (`--model fable --effort high` and the `Concise` output style), and nothing appears under the fake HOME;
 `--dangerously-skip-permissions` is passed;
 every hook cos passes runs `cos claim-hook --harness claude-code || true`, and the chief's `SessionStart` runs `cos terms --hook || true` after it, on exactly the events cos owns (all six, `UserPromptSubmit` included, and `PreCompact`);
 the chief also registers the ledger session-start hook.
