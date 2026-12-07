@@ -27,8 +27,9 @@ a request carrying a check and a worktree,
 a relative worktree run from the folder it names,
 a bare repository recorded as the worktree and run in,
 another checkout of the repo,
-and the task's worktree run with the other checkout's `GIT_DIR` and `GIT_WORK_TREE`;
-the other checkout run with the task worktree's `GIT_DIR` and `GIT_WORK_TREE` is held at that worktree's HEAD, and a worktree recorded through a symlink is the same folder, so it is held.
+and any gh run with `GIT_DIR`,
+`GIT_WORK_TREE` or `GIT_COMMON_DIR` set (the task's worktree with another checkout's, or another checkout with the task worktree's);
+a worktree recorded through a symlink is the same folder, so it is held.
 A `COS_HUNG_MIN` that does not parse prints nothing with no `LEDGER_AS`, with `--help` or out of scope.
 A task with a brief is held until a brief check at the head reads clean: with a passing record the refusal names only `rules not checked at <sha7>: .cos/brief-check/<head>.md is missing` and the brief check,
 and with a failed record whose reason holds a newline,

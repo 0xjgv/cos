@@ -197,10 +197,14 @@ task "$tmp/bare.git"
 passed "$tmp/bare.git" gh pr create
 task "$tmp/wt"
 passed "$tmp/repo" gh pr create
+# GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR set can point gh at another repository than the cwd's root, so gh runs
+# unheld: from the task worktree with another checkout's, with another checkout's GIT_DIR alone (git then takes the
+# cwd as the root), and from another checkout with the task worktree's.
 passed "$tmp/wt" env GIT_DIR="$tmp/repo/.git" GIT_WORK_TREE="$tmp/repo" gh pr create
-# The other checkout run with the task worktree's GIT_DIR and GIT_WORK_TREE is held at that worktree's HEAD, and a
-# worktree recorded through a symlink names the same folder.
-held "$tmp/repo" env GIT_DIR="$wt_git" GIT_WORK_TREE="$tmp/wt" gh pr create
+passed "$tmp/wt" env GIT_DIR="$tmp/repo/.git" gh pr create
+passed "$tmp/wt" env GIT_COMMON_DIR="$tmp/repo/.git" gh pr create
+passed "$tmp/repo" env GIT_DIR="$wt_git" GIT_WORK_TREE="$tmp/wt" gh pr create
+# A worktree recorded through a symlink names the same folder.
 task "$tmp/link"
 held "$tmp/wt" gh pr create
 # A cos setting that does not parse is the hold's concern only once it checks a head: with no LEDGER_AS, help asked

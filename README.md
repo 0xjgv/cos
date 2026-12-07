@@ -1594,9 +1594,11 @@ or no brief check at it that reads clean for a task with a brief (Rules list and
 It holds gh only in the lead's own worktree: `$LEDGER_AS` names a task that `ledger show --json` gives led by `$LEDGER_AS`,
 as `cos start` leaves it,
 in an open state (`todo`, `active`, `blocked` or `review`) and not a request,
-and its `worktree` field is an absolute path that names the worktree root git finds for gh,
-compared by file identity;
-it judges the HEAD git finds for gh too, both read with the caller's `GIT_DIR` and `GIT_WORK_TREE`.
+and its `worktree` field is an absolute path that names the worktree root git finds in the cwd,
+compared by file identity,
+with no `GIT_DIR`,
+`GIT_WORK_TREE` or `GIT_COMMON_DIR` set,
+which could point gh at another repository.
 A refusal exits 1 and prints each reason (`not verified at <sha7>: <why>`, `rules not checked at <sha7>: <problem>`), a character that does not print escaped, then which of `cos verify` and the brief check to run.
 The shim runs the check with its stdin from `/dev/null` and its stderr dropped, and the check sets no variable, so gh gets the caller's stdin, arguments and environment.
 The whole check answers within 30 s.
@@ -1606,7 +1608,7 @@ The hold stops a lead's mistake;
 it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;
 `gh api`, `gh pr edit` and every other gh command;
 `gh pr create` with `-R`/`--repo` or `-H`/`--head` (or `GH_REPO` set), `--dry-run` or help, and `gh pr ready` with any argument (a PR number, URL or branch, `--undo`), since the hold judges only the cwd's HEAD;
-no `LEDGER_AS`, another checkout (or `GIT_DIR` and `GIT_WORK_TREE` that pick one), a relative or bare `worktree`, a task led by another or by no one, done, dropped, in no open state or unknown to the ledger, and a request;
+no `LEDGER_AS`, another checkout, any gh run with `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` set, a relative or bare `worktree`, a task led by another or by no one, done, dropped, in no open state or unknown to the ledger, and a request;
 and gh outside the shim (by absolute path, a gh alias, a session without `cos/shims` on its `PATH`).
 `cos queue` refuses an unchecked head anyway.
 
