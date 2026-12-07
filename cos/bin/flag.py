@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shlex
+import stat
 import sys
 from pathlib import Path
 
@@ -39,38 +40,76 @@ def chief_cwd(ledger):
     return cwd if isinstance(cwd, str) and os.path.isdir(cwd) else None
 
 
+def repo_ledgers(directory, registered=False):
+    """Each ledger whose chief.json cwd shares directory's main checkout; with registered, also a folder of the state
+    root holding chief.json but no events.jsonl yet, since `cos chief` registers its chief before the ledger's first
+    write (`cos handoff`, which must not tell a thread to build where a chief works); there, when none matches, an OSError
+    naming the first entry whose chief.json it could not stat, since that entry may be the repo's. None when directory is no folder git
+    reads."""
+    main = effects.main_checkout(directory) if os.path.isdir(directory) else None
+    if not main:
+        return None
+    root = effects.state_root()
+    if not registered:
+        dirs = effects.ledgers()[1]
+        return [d for d in dirs if (cwd := chief_cwd(d)) and effects.main_checkout(cwd) == main]
+    try:
+        names = sorted(n for n in os.listdir(root) if not n.startswith("."))
+    except FileNotFoundError:
+        names = []
+    # Each name on its own, so one entry the scan cannot read hides no other.
+    found, unread = [], []
+    for n in names:
+        try:
+            regular = stat.S_ISREG(os.stat(f"{root}/{n}/chief.json").st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError as e:
+            unread.append(e)
+            continue
+        if regular and (cwd := chief_cwd(f"{root}/{n}")) and effects.main_checkout(cwd) == main:
+            found.append(f"{root}/{n}")
+    if not found and unread:
+        raise unread[0]
+    return found
+
+
+def several(target, found):
+    """The refusal of target, the repo of each ledger of found, two or more."""
+    return f"{target} is the repo of {len(found)} ledgers, {', '.join(Path(d).name for d in found)}: name one"
+
+
 def resolve(target):
     """(the ledger directory target names, None), or (None, why not)."""
     root, dirs = effects.ledgers()
     names = {Path(d).name: d for d in dirs}
-    cwds = {d: chief_cwd(d) for d in dirs}
     # A repo on disk is the most explicit target: it names its own ledger or none, never one it shares a name with.
-    main = effects.main_checkout(target) if os.path.isdir(target) else None
-    found = [d for d, cwd in cwds.items() if main and cwd and effects.main_checkout(cwd) == main]
-    for name in () if main else (target, f"cos-{target}"):
-        if name in names:
-            return names[name], None
-    if not found and not main:
+    found = repo_ledgers(target)
+    if found is None:
+        for name in (target, f"cos-{target}"):
+            if name in names:
+                return names[name], None
         m = claim.GITHUB.search(target)
         repo = (f"{m[1]}/{m[2]}" if m else target).lower()
-        found = [d for d, cwd in cwds.items() if cwd and claim.github_repo(cwd, "origin") == repo] \
+        found = [d for d in dirs if (cwd := chief_cwd(d)) and claim.github_repo(cwd, "origin") == repo] \
             if claim.REPO.fullmatch(repo) else []
     if len(found) == 1:
         return found[0], None
     if found:
-        return None, f"{target} is the repo of {len(found)} ledgers, {', '.join(Path(d).name for d in found)}: name one"
+        return None, several(target, found)
     return None, (f"no ledger for {target} on this machine ({root}); a ledger lives on its chief's machine, so run cos "
                   f"flag there or message its chief over Reason. Ledgers here: {', '.join(names) or 'none'}")
 
 
 def sender():
-    """(who: <ledger>/<task>, the item's first words: FLAG from <who> (<conversation>) in <repo> @ <branch> <sha7>)."""
+    """(who: <ledger>/<task>, the words that name the sender: from <who> (<conversation>) in <repo> @ <branch> <sha7>),
+    which start a flag's item after FLAG and a hand-off's request after HANDOFF."""
     ledger, here = os.environ.get("LEDGER_DIR"), os.getcwd()
     who = f"{Path(ledger).name if ledger else '-'}/{os.environ.get('LEDGER_AS') or '-'}"
     top = claim.git(here, "rev-parse", "--show-toplevel") or here
     branch = claim.git(here, "branch", "--show-current") or "-"
     sha = claim.git(here, "rev-parse", "--short=7", "HEAD") or "-"
-    return who, f"FLAG from {who} ({identities.current() or '-'}) in {top} @ {branch} {sha}"
+    return who, f"from {who} ({identities.current() or '-'}) in {top} @ {branch} {sha}"
 
 
 def normal(issue):
@@ -109,7 +148,7 @@ def main(argv):
         return 2
     name = Path(ledger).name
     who, head = sender()
-    text = f"{head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
+    text = f"FLAG {head}: {issue}" + (f"\nevidence: {' '.join(shlex.quote(p) for p in paths)}" if paths else "")
     key = a.key or "flag:" + hashlib.sha256("\n".join([name, normal(issue)]).encode()).hexdigest()[:16]
     ok, out, err = effects.run("ledger", "ask", "-", text, "--to", "driver", "--as", "flag", "--json", "--key", key,
                                env=dict(os.environ, LEDGER_DIR=ledger))

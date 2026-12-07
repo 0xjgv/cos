@@ -85,10 +85,11 @@ Two dirty builds of one commit read as the same build.
 
 One install gives two commands from one wheel, `cos` and `ledger`, at one version.
 It also uninstalls a standalone `ledger` uv tool if one is left: that tool's record still claims the `ledger` command, so uninstalling it later would delete cos's `ledger`.
-It links the `teammates` skill it ships into `${CLAUDE_CONFIG_DIR:-~/.claude}/skills/teammates`, and into `$COS_LEAD_CONFIG`'s when that is set, so Claude Code sessions and leads can load it, an up-to-date rerun included.
+It links each skill it ships, a folder of `cos/skills/` holding `SKILL.md` (`teammates`, `handoff`), into `skills/<name>` of each Claude Code config cos launches from, an up-to-date rerun included.
+Those are `${CLAUDE_CONFIG_DIR:-~/.claude}`, `~/.claude`, `$COS_LEAD_CONFIG` when set, and each account, a `~/.claude-<name>` holding `.claude.json`, so sessions and leads on any account can load them.
 It renews a link into a cos install or a dangling one, leaves your own directory or link there alone, and only warns when it cannot link.
 
-`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME` and `CLAUDE_CONFIG_DIR`, so a trial install can go to a throwaway directory.
+`make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR`, `COS_HOME`, `CLAUDE_CONFIG_DIR` and `HOME`, so a trial install can go to a throwaway directory.
 It points the installer's `COS_DOWNLOAD_BASE` (the release base URL, or a directory holding the assets) at `dist/`, and a directory is always installed, since a rebuilt wheel may keep its version.
 The wheel's version is the latest `v*` tag reachable from HEAD (`make release` tags the next one; there is no version commit): `cos start` records it on every task.
 
@@ -104,6 +105,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos unwatch <PR url>` | Declines the PR's wakes for this session |
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
+| `cos handoff <brief> \| --where <name>` | Hands a thread's brief to its repo's chief as a request and rings that chief ([Hand-offs](#leads)) |
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
 | `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
@@ -1354,6 +1356,23 @@ Reason is the doorbell; the ledger is the mailbox.
 With no subscriber left to take a wake, you get one pop-up per head listing each subscriber's resume line (`claude --resume <id>` or `codex resume <id>`).
 `cos unwatch <PR url>` declines it, and another session takes it over with `cos watch <PR url> --take`.
 The `solo` ledger that `cos watch` wrote before stays as history: `cos directory` shows its tasks, and with no open task it gives the other commands nothing to act on.
+
+**Hand-offs.** A session you open outside any lead (a thread) hands a brief it wrote to its repo's chief with `cos handoff <brief> [--repo <dir>] [--evidence <path>]...`, which files it as one request on the repo's ledger, so a lead builds it under the chief's gates.
+`cos handoff --where <name>` prints where to write first, `<ledger>/briefs/<name>.md` and `<ledger>/briefs/evidence/<name>/`, then the brief's template from `cos/bin/spec.py`; it writes nothing.
+A brief and its evidence live there, never in a session's scratchpad, which is cleared.
+`--where` refuses (exit 2) a name whose brief exists, so no thread writes over another's, and an evidence folder whose real path lies outside `<ledger>/briefs/` (a link to a scratchpad).
+It finds the ledger from `--repo` (default: the current directory) as `cos flag` resolves a directory, whatever `LEDGER_DIR` says, a ledger whose chief `cos chief` registered before its first write included.
+Before any write it refuses (exit 2) a folder git cannot read, or whose main checkout it cannot read;
+a repo two ledgers share;
+a brief or evidence path that is missing, holds a newline or no UTF-8, or whose real path lies outside `<ledger>/briefs/`;
+a brief in a subfolder of `<ledger>/briefs/` or not named `*.md`, since its stem keys the request;
+a brief whose evidence holds no folder, where the chief and the thread write answers (default evidence: `<ledger>/briefs/evidence/<brief stem>/` when it exists);
+and a brief out of the spec's shape, with `spec.py`'s lines and template.
+It runs `cos overlap`'s lookup on the brief's `files:` line against every open task, one started from this brief included, and prints each hit as `overlap: <line>`; a hit never refuses, since the chief answers it at `cos start`, and a lookup that fails goes into the request as such.
+The request names the brief, its evidence, the sender as `cos flag` names one and the overlap lines; its key is `handoff:<brief stem>`, or `handoff#<hash of the stem>` for a stem past 112 characters or holding a character a key cannot, so a second run finds it and rings no one.
+A new request rings the ledger's live chief; with none it waits on the board for the chief's next start.
+It exits 0 once the request is filed or found, 1 when the ledger refuses the write, 2 when refused, and 3 with one line when the repo has no ledger on this machine.
+The command cannot tell whether you asked for the hand-off: the `handoff` skill (`cos/skills/handoff/`) carries that rule, with when a thread hands off and when it builds the change itself.
 
 PRs of a repo whose owner is a logged-in gh account are read with that account's token (`cos/bin/cos-gh`).
 It takes the owner from an https, scp-style or ssh-alias (`git@github.com-work:<owner>/…`) GitHub URL.
