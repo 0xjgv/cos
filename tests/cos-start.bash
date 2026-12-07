@@ -30,7 +30,7 @@ guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: fals
   permissions: {deny: ["Edit(/\($s)/memory/**)", "Edit(/\($s)/profiles/*/memory/**)"]}} |
   .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
   .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}] |
-  .hooks.SessionStart += [{hooks: [{type: "command", command: "ledger _hook session-start || true"}]}] |
+  .hooks.SessionStart += [{hooks: [{type: "command", command: "ledger _hook session-start --channel-only || true"}]}] |
   .remoteControlAtStartup = false' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in
@@ -85,7 +85,8 @@ mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/home/.reason/bin"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 case "$1" in
-  _hook) exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "$COS_TEST_SOURCE" "$@" ;;
+  _hook) [ "${LEDGER_AS:-}" = "${COS_TEST_EXPECT_ACTOR:-}" ] || exit 1
+         exec python3.13 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from cos.ledger.cli import main; sys.exit(main())' "$COS_TEST_SOURCE" "$@" ;;
   new) [ "$2 $4" = "--lead --" ] || exit 2
        [ -e "$STUB/tasks/$5" ] && { echo "ledger: Task $5 exists." >&2; exit 1; }
        echo todo >"$STUB/tasks/$5" ;;

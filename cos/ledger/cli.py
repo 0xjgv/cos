@@ -536,7 +536,7 @@ def render_event(e):
     return f"#{e['seq']} {e['at']} {e.get('actor') or '-'}: {text}".rstrip()
 
 
-def hook_session_start():
+def hook_session_start(channel_only=False):
     try:
         name = os.environ.get("LEDGER_AS")
         if not name:
@@ -545,11 +545,15 @@ def hook_session_start():
         store = open_store(payload.get("cwd"))
         if not store.log.exists():
             return 0
-        s, events, _ = load(store)
-        mine = [f"{t['id']} ({t['state']})" for t in s.tasks.values()
-                if t["lead"] == name and t["state"] not in model.ENDED]
-        text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
-                f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
+        text = ""
+        if channel_only:
+            events, _ = read_events(store)
+        else:
+            s, events, _ = load(store)
+            mine = [f"{t['id']} ({t['state']})" for t in s.tasks.values()
+                    if t["lead"] == name and t["state"] not in model.ENDED]
+            text = (f"Ledger: you are {name}. Your tasks: {', '.join(mine) or 'none'}. "
+                    f"Open inbox items for you: {len(s.inbox(name))} (`ledger inbox`).")
         posts = channel_posts(events, 5)
         if posts:
             lines = [render_post(e) for e in posts]
@@ -558,8 +562,9 @@ def hook_session_start():
             if sum(map(len, lines)) > budget:
                 limit = max(n for n in range(1, budget + 1) if sum(min(len(line), n) for line in lines) <= budget)
                 lines = [line if len(line) <= limit else line[:limit - 1] + "…" for line in lines]
-            text += "\n" + heading + "\n".join(lines)
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+            text += ("\n" if text else "") + heading + "\n".join(lines)
+        if text:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     except Exception:  # noqa: S110 - a missing ledger context never fails a session's start, and this file has no log
         pass
     return 0
@@ -631,7 +636,7 @@ def parser():
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
     if argv[:2] == ["_hook", "session-start"]:
-        return hook_session_start()
+        return hook_session_start(channel_only=argv[2:] == ["--channel-only"])
     args = parser().parse_args(argv)
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:

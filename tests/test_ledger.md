@@ -106,3 +106,4 @@ filing a `cos-app/qa` promise though the target's own `qa` is todo.
 Channel posts record their author and time, read in bounded order with filtering, reject long or multiline text, and appear within the session-start limit.
 The hook preserves complete posts when they fit and escapes line breaks in actors from stored events.
 Its channel budget includes the separator before the heading.
+The channel-only startup hook reads posts without folding task state and prints nothing when the channel is empty.

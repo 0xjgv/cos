@@ -73,13 +73,13 @@ print(json.dumps({"hooks": hooks, "path": next(p[len("PATH="):] for p in pairs i
 PY
 )
 [[ $(jq -c '.hooks | keys' <<<"$hooks") == '["PostToolUse","PreToolUse","SessionEnd","SessionStart","Stop"]' ]] &&
-  [[ $(jq -r '[(.hooks.SessionStart | length), (.hooks.SessionStart[1] | contains("ledger _hook session-start"))] | @json' <<<"$hooks") == '[2,true]' ]] || fail "codex hooks: $hooks"
+  [[ $(jq -r '[(.hooks.SessionStart | length), (.hooks.SessionStart[1] | contains("ledger _hook session-start --channel-only"))] | @json' <<<"$hooks") == '[2,true]' ]] || fail "codex hooks: $hooks"
 cmd=$(jq -r '.hooks.Stop[0]' <<<"$hooks")
 [[ $cmd == "PATH="*" cos claim-hook --harness codex || true" ]] || fail "codex hook: $cmd"
 echo "export PATH=$tmp/decoy:\$PATH" >"$tmp/startup"
 got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}; printf %s \"\$PATH\"")
 [[ $got == "$(jq -r .path <<<"$hooks")" ]] || fail "codex hook: PATH '$got', want the lead's: $hooks"
-export COS_TEST_SOURCE="${root%/cos}"
+export COS_TEST_SOURCE="${root%/cos}" COS_TEST_EXPECT_ACTOR=v
 mkdir -p "$LEDGER_DIR" "$tmp/other-ledger"
 mv "$LEDGER_DIR/events.jsonl" "$tmp/saved-events.jsonl"
 PYTHONPATH="$COS_TEST_SOURCE" LEDGER_AS=driver python3.13 -c 'from cos.ledger.cli import main; main(["post", "right ledger"])'
@@ -87,7 +87,7 @@ PYTHONPATH="$COS_TEST_SOURCE" LEDGER_DIR="$tmp/other-ledger" LEDGER_AS=driver py
 printf 'export LEDGER_DIR=%q LEDGER_AS=other\n' "$tmp/other-ledger" >"$tmp/startup"
 cmd=$(jq -r '.hooks.SessionStart[1]' <<<"$hooks")
 got=$(BASH_ENV=$tmp/startup bash -c "$cmd" <<< '{}')
-[[ $got == *'right ledger'* && $got == *'you are v.'* && $got != *'wrong ledger'* ]] || fail "codex ledger hook: $got"
+[[ $got == *'right ledger'* && $got != *'wrong ledger'* ]] || fail "codex ledger hook: $got"
 mv "$tmp/saved-events.jsonl" "$LEDGER_DIR/events.jsonl"
 touch "$tmp/no-config"
 printf '%s\n' "$repo" >"$tmp/plugin-cwd"

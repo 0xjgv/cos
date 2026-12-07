@@ -1,4 +1,5 @@
 import json
+import io
 import os
 import subprocess
 import sys
@@ -9,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cos.ledger import model  # noqa: E402
+from cos.ledger import cli, model  # noqa: E402
 LEDGER = [sys.executable, "-c",
           f"import sys; sys.path.insert(0, {str(ROOT)!r}); from cos.ledger.cli import main; sys.exit(main())"]
 MARKERS = ("LEDGER_AS", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID", "COS_ROLE")
@@ -327,6 +328,21 @@ class Ledger(unittest.TestCase):
         for size in (300, 300, 300, 209):
             self.run_l("post", "x" * size, who="ana")
         self.assertLessEqual(len(context()) - len(before), 1200)
+
+    def test_channel_only_hook_never_folds_tasks(self):
+        self.run_l("new", "x", "X")
+        def hook():
+            output = io.StringIO()
+            with unittest.mock.patch.dict(os.environ, dict(self.env, LEDGER_AS="ana"), clear=True), \
+                    unittest.mock.patch.object(sys, "stdin", io.StringIO("{}")), \
+                    unittest.mock.patch.object(sys, "stdout", output), \
+                    unittest.mock.patch.object(model, "fold", side_effect=AssertionError("unexpected fold")):
+                cli.hook_session_start(channel_only=True)
+            return output.getvalue()
+        self.assertEqual(hook(), "")
+        self.run_l("post", "a learning")
+        text = json.loads(hook())["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("a learning", text)
 
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")
