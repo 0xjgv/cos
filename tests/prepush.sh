@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook holds it until each commit
-# it sends is ready, then runs the repo's own pre-push hook.
+# A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook, git's config-defined hook
+# `cos`, holds it until each commit it sends is ready, and the repo's own pre-push hook runs after it.
 set -euo pipefail
 unset LEDGER_AS COS_ROLE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export COS_STATE=$tmp/state LEDGER_DIR=$tmp/ledger
-mkdir -p "$tmp/bin" "$tmp/ghbin" "$tmp/guard" "$COS_STATE"
+mkdir -p "$tmp/bin" "$tmp/ghbin" "$COS_STATE"
 # This tree's ledger, each call logged.
 cat >"$tmp/bin/ledger" <<SH
 #!/bin/sh
@@ -21,13 +21,7 @@ SH
 # gh pr create with no --head pushes the branch with the git on its PATH, as this fake does.
 printf '#!/bin/sh\nexec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' \
   >"$tmp/ghbin/gh"
-# python3 that fails inside cos's hook, so a hook that runs itself fails the push instead of forking forever.
-cat >"$tmp/guard/python3" <<SH
-#!/bin/sh
-[ -z "\${IN_COS_HOOK:-}" ] || { echo "cos's hook ran itself" >&2; exit 1; }
-IN_COS_HOOK=1 exec "$(command -v python3)" "\$@"
-SH
-chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh" "$tmp/guard/python3"
+chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
@@ -54,11 +48,10 @@ git -C "$wt" checkout -q -b feat
 commit() { git -C "$wt" commit -q --allow-empty -m "$1" && git -C "$wt" rev-parse HEAD; }
 one=$(commit one)
 # The repo's own pre-push hook logs its argv and stdin, and fails while own.fail exists.
-own_hook() {  # own_hook <hooks dir> [no-shebang]: with no-shebang, a script with no #! line, which git runs with /bin/sh
+own_hook() {  # own_hook <hooks dir>
   mkdir -p "$1"
-  { [[ -n ${2-} ]] || echo '#!/bin/sh'
-    printf 'echo "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp"
-  } >"$1/pre-push"
+  printf '#!/bin/sh\necho "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp" \
+    >"$1/pre-push"
   chmod +x "$1/pre-push"
 }
 own_hook "$wt/.git/hooks"
@@ -66,9 +59,9 @@ own_hook "$wt/.git/hooks"
 wrong_hook() { printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
 
 push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
-  status=0  # with COS_ROLE=$role (lead), as cos start launches a lead, and directory $first before that PATH
+  status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
   out=$(cd "${in-$wt}" && { [[ -z ${as-h-lead} ]] || export LEDGER_AS=${as-h-lead} COS_ROLE=${role-lead}; } &&
-    PATH=${first:+$first:}$lead_path git "$@" 2>&1) || status=$?
+    PATH=$lead_path git "$@" 2>&1) || status=$?
 }
 remote() { git --git-dir="$tmp/remote.git" rev-parse -q --verify "refs/heads/$1" || true; }
 refused() {  # refused <label> <line>: the last push failed, with line in its output
@@ -102,8 +95,13 @@ unready() {  # unready <local ref> <sha> [verify|brief]: the hook's line for it,
 
 push push -u origin feat
 refused "an unready head" "$(unready refs/heads/feat "$one")"
-[[ -z $(remote feat) && ! -e $tmp/own.log ]] || fail "an unready head reached the remote or the repo's hook: $out"
+[[ -z $(remote feat) ]] || fail "an unready head reached the remote: $out"
+# The command git runs is the hook's path in single quotes: cos/shims under a path with a space and a quote holds too.
+ln -s "$root" "$tmp/it's cos"
+lead_path=$tmp/it\'s\ cos/shims:${lead_path#*:} push push origin feat
+refused "an unready head, cos at a path with a space and a quote" "$(unready refs/heads/feat "$one")"
 # A dry run publishes nothing: it runs the repo's own hook as git would, not cos's.
+rm -f "$tmp/own.log"
 for opt in --dry-run -nv; do
   push push "$opt" origin feat
   [[ $status -eq 0 && -z $(remote feat) ]] || fail "a dry run ($opt) of an unready head: exited $status: $out"
@@ -123,18 +121,25 @@ for opt in --no-verify --no-veri; do
   push push "$opt" origin feat
   refused "$opt" "git: cos holds a lead's push to its pre-push hook, which $opt would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
 done
-caller_hooks() {  # caller_hooks <git options...>: the shim refuses a push whose options set core.hooksPath
-  push "$@" push origin feat
-  refused "a caller's $*" "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass."
-}
-caller_hooks -c "core.hooksPath=$tmp/x"
-caller_hooks -c "CORE.HOOKSPATH=$tmp/x"
-caller_hooks --config-env=core.hooksPath=HOME
-caller_hooks --config-env core.hookspath=HOME
-printf '[core]\n\thooksPath = %s/x\n' "$tmp" >"$tmp/inc.cfg"
-push -c include.path="$tmp/inc.cfg" push origin feat
-refused "a hooks dir set through -c include.path" "$(unready refs/heads/feat "$one")"
-[[ -z $(remote feat) && ! -e $tmp/own.log ]] || fail "a refused push reached the remote or the repo's hook: $out"
+# No config of the caller's turns cos's hook off or replaces it: not its own -c (a -c include.path= among them),
+# --config-env, GIT_CONFIG_COUNT nor the repo's config, and not a hooks dir of its own.
+printf '[hook "cos"]\n\tenabled = false\n' >"$tmp/inc.cfg"
+export OFF=false
+for opts in "-c core.hooksPath=$tmp/x" "-c core.hooksPath=/dev/null" "-c hook.cos.enabled=false" "-c hook.cos.command=true" \
+  "-c hook.cos.event=" "--config-env=hook.cos.enabled=OFF" "-c include.path=$tmp/inc.cfg"; do
+  read -ra o <<<"$opts"
+  push "${o[@]}" push origin feat
+  refused "a caller's $opts" "$(unready refs/heads/feat "$one")"
+done
+GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.cos.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.cos.event \
+  GIT_CONFIG_VALUE_1= push push origin feat
+refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
+git -C "$wt" config hook.cos.enabled false
+git -C "$wt" config hook.cos.command true
+push push origin feat
+refused "the repo's config" "$(unready refs/heads/feat "$one")"
+git -C "$wt" config --remove-section hook.cos
+[[ -z $(remote feat) ]] || fail "a refused push reached the remote: $out"
 
 verified "$one"
 push push origin feat
@@ -298,7 +303,7 @@ as= push push origin feat
 pushed "a push with no LEDGER_AS" feat "$eight"
 [[ ! -s $tmp/ledger.log ]] || fail "a push with no LEDGER_AS read the ledger: $(cat "$tmp/ledger.log")"
 grep -qx "refs/heads/feat $eight refs/heads/feat $seven" "$tmp/own.log" || fail "the repo's hook did not run: $out"
-# A lead's push chains to that hook too.
+# A lead's push runs that hook too, after cos's.
 sed '$d' "$LEDGER_DIR/events.jsonl" >"$tmp/events" && mv "$tmp/events" "$LEDGER_DIR/events.jsonl"
 L set h-lead check=
 rm -f "$tmp/own.log"
@@ -306,25 +311,6 @@ nine=$(commit nine)
 push push origin feat
 pushed "a lead's push, the repo's core.hooksPath set" feat "$nine"
 grep -qx "refs/heads/feat $nine refs/heads/feat $eight" "$tmp/own.log" || fail "the repo's core.hooksPath hook did not run"
-# A hooks dir whose name ends in a space is the repo's, not the one without that space.
-git -C "$wt" config core.hooksPath ".own-hooks "
-own_hook "$wt/.own-hooks "
-wrong_hook "$wt/.own-hooks"
-rm -f "$tmp/own.log"
-ten=$(commit ten)
-push push origin feat
-pushed "a lead's push, the repo's hooks dir ending in a space" feat "$ten"
-grep -qx "refs/heads/feat $ten refs/heads/feat $nine" "$tmp/own.log" || fail "the hook in the dir ending in a space did not run"
-own_hook "$wt/.own-hooks " no-shebang
-rm -f "$tmp/own.log"
-eleven=$(commit eleven)
-push push origin feat
-pushed "a lead's push, the repo's hook with no #! line" feat "$eleven"
-grep -qx "refs/heads/feat $eleven refs/heads/feat $ten" "$tmp/own.log" || fail "the repo's hook with no #! line did not run"
-git -C "$wt" config core.hooksPath "$root/hooks"
-twelve=$(commit twelve)
-first=$tmp/guard push push origin feat
-pushed "a lead's push, the repo's hooks dir cos's own" feat "$twelve"
 
 wait "$slow"
 grep -qxF "cos: cannot read task h-lead from the ledger (ledger board --all --json: no answer in 30 s), so cos holds this push; there is no bypass" "$tmp/slow.out" &&

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""cos's pre-push hook for a lead's git push, which cos/hooks/pre-push runs (cos/shims/git points a lead's push at that
-directory with core.hooksPath): the push leaves only when each commit it sends is ready, as cos queue asks of a ready
-PR (review_queue.readiness), and then the repo's own pre-push hook decides.
+"""cos's pre-push hook for a lead's git push, which cos/shims/git runs as git's config-defined hook `cos`
+(hook.cos.command): the push leaves only when each commit it sends is ready, as cos queue asks of a ready PR
+(review_queue.readiness). git runs the repo's own pre-push hooks after it, whatever it decides, and fails the push when
+any of them fails.
 
   argv: <remote> <url>; stdin: one `<local ref> <local sha> <remote ref> <remote sha>` line per ref the push updates
 
@@ -13,7 +14,6 @@ held. For a task readiness holds, a delete (a local sha of zeros) and an object 
 are refused, and so is a commit readiness gives a reason against, a tag read as its commit. Each refusal is one line on
 stderr, exit 1.
 """
-import errno
 import json
 import os
 import subprocess
@@ -114,30 +114,7 @@ def main():
         return refuse([f"cos: task {lead} is not in the ledger (ledger board --all --json), so cos holds this push; "
                        "there is no bypass"])
     found = [] if other_repository(t["fields"].get("worktree")) else held(t, data)
-    if found:
-        return refuse(found)
-    # shortcut: of the hooks git runs in a push only pre-push is chained, so a repo's reference-transaction hook does
-    # not run for a lead's push; chain it too when a repo needs it.
-    # The hooks directory the repo uses without the shim's -c (git passes it in GIT_CONFIG_PARAMETERS), relative to the
-    # directory git runs hooks in, this hook's cwd; a name may end in a space, so only git's line end comes off.
-    # shortcut: all of GIT_CONFIG_PARAMETERS goes, so a hooks directory the caller's own -c (an include.path=) selects is
-    # not seen, and the repo's hook still sees cos's core.hooksPath in its config; carry the caller's -c over when a
-    # repo needs either.
-    env = {k: v for k, v in os.environ.items() if k != "GIT_CONFIG_PARAMETERS"}
-    hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], env=env, capture_output=True,
-                           stdin=subprocess.DEVNULL, check=True).stdout
-    own = os.path.join(os.fsdecode(hooks.removesuffix(b"\n")), "pre-push")
-    # cos's own hook as the repo's (its core.hooksPath at cos's hooks) would run this hook again, forever.
-    mine = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "pre-push")
-    if not (os.path.isfile(own) and os.access(own, os.X_OK)) or os.path.samefile(own, mine):
-        return 0
-    args = [own, *sys.argv[1:]]
-    try:
-        return subprocess.run(args, input=data).returncode
-    except OSError as e:  # a script with no #! line, which git runs with /bin/sh
-        if e.errno != errno.ENOEXEC:
-            raise
-        return subprocess.run(["/bin/sh", *args], input=data).returncode
+    return refuse(found) if found else 0
 
 
 if __name__ == "__main__":

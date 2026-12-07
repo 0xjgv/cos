@@ -6,19 +6,13 @@
 # (gh pr create's push included, through the gh shim): git by absolute path or
 # without this directory on PATH, an alias and git send-pack push unchecked, and
 # cos queue still holds the PR.
-skip=0 stash= n=0 sub= own_hooks=
+skip=0 stash= n=0 sub=
 for a in "$@"; do
   if [ -n "$stash" ]; then stash=$a; break; fi
   n=$((n + 1))
-  if [ "$skip" = c ]; then
-    case $(printf %s "$a" | tr '[:upper:]' '[:lower:]') in core.hookspath|core.hookspath=*) own_hooks=1 ;; esac
-  fi
-  if [ "$skip" != 0 ]; then skip=0; continue; fi
+  if [ "$skip" = 1 ]; then skip=0; continue; fi
   case $a in
-    -c|--config-env) skip=c ;;
-    -C|--git-dir|--work-tree|--namespace|--attr-source|--shallow-file) skip=1 ;;
-    --config-env=*)
-      case $(printf %s "${a#*=}" | tr '[:upper:]' '[:lower:]') in core.hookspath=*) own_hooks=1 ;; esac ;;
+    -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source|--shallow-file) skip=1 ;;
     --help) break ;;
     -*) ;;
     stash) stash=push ;;
@@ -33,9 +27,10 @@ case $stash in
     exit 1 ;;
 esac
 . "${0%/*}/next-path.sh"
-# A lead's push (COS_ROLE=lead and LEDGER_AS, as cos start launches a lead) runs cos's pre-push hook (cos/bin/prepush.py), which holds it until each commit it sends is ready. Its
-# -c goes right before `push`, after all of the caller's options, so none of them (a -c include.path= among them) can
-# point hooks elsewhere.
+# A lead's push (COS_ROLE=lead and LEDGER_AS, as cos start launches a lead) runs cos's pre-push hook (cos/bin/prepush.py)
+# as git's config-defined hook `cos`, which holds it until each commit it sends is ready; git runs the repo's own
+# pre-push hooks after it. Its -c goes right before `push`, after all of the caller's options, so it outranks any -c of
+# theirs (a -c include.path= among them) and any config file that would turn it off or replace it.
 if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; then
   # The push's options, the last of --dry-run (-n, in a short cluster too) and --no-dry-run winning: git takes any
   # unambiguous prefix of a long one (--no-verify from --no-veri). An option's operand (-o <value>, as the last of a
@@ -60,19 +55,17 @@ if [ "$sub" = push ] && [ -n "${LEDGER_AS:-}" ] && [ "${COS_ROLE:-}" = lead ]; t
   done
   # A dry run publishes nothing: git runs it with the repo's own hooks, as it runs anyone's.
   [ -z "$dry" ] || exec "$bin" "$@"
-  if [ -n "$own_hooks" ]; then
-    echo "git: cos holds a lead's push to its own pre-push hook, so a push may not set core.hooksPath; there is no bypass." >&2
-    exit 1
-  fi
   if [ -n "$no_verify" ]; then
     echo "git: cos holds a lead's push to its pre-push hook, which $no_verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it." >&2
     exit 1
   fi
+  # git runs the command with the shell: the path goes in single quotes.
+  hook=$(printf %s "${0%/*}/../bin/prepush.py" | sed "s/'/'\\\\''/g")
   i=0
   for a in "$@"; do
     shift
     i=$((i + 1))
-    [ "$i" != "$n" ] || set -- "$@" -c "core.hooksPath=${0%/*}/../hooks"
+    [ "$i" != "$n" ] || set -- "$@" -c "hook.cos.command='$hook'" -c hook.cos.event=pre-push -c hook.cos.enabled=true
     set -- "$@" "$a"
   done
 fi

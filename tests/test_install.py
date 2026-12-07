@@ -104,7 +104,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.version("cos"), self.version("ledger")), (self.cos_shows, self.cos_version))
         pkg = list((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
         self.assertEqual(len(pkg), 1, pkg)
-        for name in ("shims/git", "shims/gh", "bin/cos-gh", "hooks/pre-push", "bin/prepush.py"):
+        for name in ("shims/git", "shims/gh", "bin/cos-gh", "bin/prepush.py"):
             self.assertTrue(os.access(pkg[0] / name, os.X_OK), name)
         self.assertTrue((pkg[0] / "shims/next-path.sh").is_file())
 

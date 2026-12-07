@@ -9,7 +9,7 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `machine.py` and `effects.py` (the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback, which imports `leadpane.py` and `claim.py`),
 `cos claim-hook` runs `claim.py` (which imports `ingress.py`, and `review_queue.py` for the asker's AskUserQuestion calls, with `human.py` for the process table and `effects.py` to tell the chief of a session it refuses as not the recorded asker),
 a lead's `git push` runs `prepush.py`,
-through `cos/shims/git` and `cos/hooks/pre-push` (it imports `review_queue.py` for its `readiness`, the check `cos queue` holds a ready PR to),
+as the pre-push hook `cos/shims/git` gives a lead's push in git's config (it imports `review_queue.py` for its `readiness`, the check `cos queue` holds a ready PR to),
 `cos asker` runs `asker.py` (which imports `claim.py`, `leadpane.py`, `profiles.py` for the state root its pane's command names and `review_queue.py`; `cos chief` imports it to open its pane),
 `cos start` runs `spec.py` (the one reader of a brief's four sections) and `leadpane.py` (which places `rex-agents launch` and `resume` in the Rex session `<ledger>-leads`, the ledger's playground; `revive.py` imports it, `deliver.py` and `profiles.py`),
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`),

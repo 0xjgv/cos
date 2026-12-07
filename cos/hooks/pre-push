@@ -1,3 +1,0 @@
-#!/bin/sh
-# git runs this for a lead's push: cos/shims/git points core.hooksPath at this directory.
-exec python3 "${0%/*}/../bin/prepush.py" "$@"
