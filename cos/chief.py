@@ -377,6 +377,8 @@ def launch(args):
         # cos's when they differ from these, whose digest is COS_TERMS.
         settings["hooks"]["SessionStart"].append(
             {"hooks": [{"type": "command", "command": "cos terms --hook || true", "timeout": 30}]})
+        settings["hooks"]["SessionStart"].append(
+            {"hooks": [{"type": "command", "command": "ledger _hook session-start || true"}]})
         # Claude Code takes a PreCompact hook's stdout as instructions for the summary: cos's keeps ids, drops payloads.
         settings["hooks"]["PreCompact"] = [{"hooks": [hook]}]
         env["COS_TERMS"] = digest(prompt)

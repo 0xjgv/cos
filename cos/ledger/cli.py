@@ -57,11 +57,16 @@ def open_store(cwd=None):
     return Store(Path(r.stdout.strip()) / "ledger")
 
 
-def load(store):
+def read_events(store):
     try:
         events, torn = store.read()
     except Corrupt as exc:
         raise Refuse("corrupt_log", f"{store.log}: {exc}") from None
+    return events, torn
+
+
+def load(store):
+    events, torn = read_events(store)
     return model.fold(events), events, torn
 
 
@@ -219,17 +224,24 @@ def cmd_post(store, a):
 
 
 def channel_posts(events, last, text=""):
-    posts = [e for e in events if e.get("kind") == "post" and text.lower() in e.get("text", "").lower()]
-    return posts[-last:] if last else []
+    posts = []
+    for event in reversed(events):
+        if event.get("kind") == "post" and text.lower() in event.get("text", "").lower():
+            posts.append(event)
+            if len(posts) == last:
+                break
+    return list(reversed(posts)) if last else []
 
 
 def render_post(e):
-    return f"{e['at'][:10]} {e.get('actor') or '-'}: {e['text']}"
+    actor = re.sub(r"[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]", lambda m: ascii(m.group())[1:-1],
+                   e.get('actor') or '-')
+    return f"{e['at'][:10]} {actor}: {e['text']}"
 
 
 def cmd_channel(store, a):
     need(a.last > 0, "bad_count", "--last must be positive.")
-    posts = channel_posts(load(store)[1], a.last, a.text or "")
+    posts = channel_posts(read_events(store)[0], a.last, a.text or "")
     return posts, "\n".join(map(render_post, posts)) or "No channel posts."
 
 
@@ -541,8 +553,12 @@ def hook_session_start():
         posts = channel_posts(events, 5)
         if posts:
             lines = [render_post(e) for e in posts]
-            channel = "\n".join(line if len(line) <= 230 else line[:229] + "…" for line in lines)
-            text += "\nChannel (recent posts):\n" + channel
+            heading = "Channel (recent posts):\n"
+            budget = 1200 - len(heading) - len(lines) + 1
+            if sum(map(len, lines)) > budget:
+                limit = max(n for n in range(1, budget + 1) if sum(min(len(line), n) for line in lines) <= budget)
+                lines = [line if len(line) <= limit else line[:limit - 1] + "…" for line in lines]
+            text += "\n" + heading + "\n".join(lines)
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
     except Exception:  # noqa: S110 - a missing ledger context never fails a session's start, and this file has no log
         pass
@@ -619,7 +635,7 @@ def main(argv=None):
     args = parser().parse_args(argv)
     args.actor = args.actor or os.environ.get("LEDGER_AS") or "driver"
     try:
-        need(NAME.match(args.actor), "bad_name", f"Bad name: {args.actor}")
+        need(NAME.fullmatch(args.actor), "bad_name", f"Bad name: {args.actor}")
         data, text = args.fn(None if args.command == "version" else open_store(), args)
     except Refuse as exc:
         print(json.dumps({"error": exc.code, "message": str(exc)}) if args.json else f"ledger: {exc}",

@@ -30,6 +30,7 @@ guarded() { jq -c --arg s "$HOME/.local/state/cos" '. + {autoMemoryEnabled: fals
   permissions: {deny: ["Edit(/\($s)/memory/**)", "Edit(/\($s)/profiles/*/memory/**)"]}} |
   .hooks.PreToolUse += [{matcher: "Bash", hooks: [{type: "command", command: "cos claim-hook --harness claude-code || true"}]}] |
   .hooks.SessionStart += [{hooks: [{type: "command", command: "cos terms --hook || true", timeout: 30}]}] |
+  .hooks.SessionStart += [{hooks: [{type: "command", command: "ledger _hook session-start || true"}]}] |
   .remoteControlAtStartup = false' <<<"$1"; }
 digest() { shasum -a 256 <"$1" | cut -c 1-16; }
 # cos terms renders a lead's terms from the fields cos start records on its task (the stub ledger keeps them in

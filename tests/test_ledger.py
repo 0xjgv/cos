@@ -296,11 +296,27 @@ class Ledger(unittest.TestCase):
             return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
         before = context()
         self.assertNotIn("Channel", before)
+        self.run_l("post", "x" * 300, who="ana")
+        self.assertIn("x" * 300, context())
         for i in range(6):
             self.run_l("post", f"{i}" + "x" * 299, who="ana")
         channel = context().split("\nChannel (recent posts):\n", 1)[1]
         self.assertLessEqual(len(channel), 1200)
         self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
+
+    def test_channel_actor_newlines(self):
+        self.run_l("post", "bad", who="ana\n", ok=False)
+        self.assertFalse((self.repo / ".git/ledger/events.jsonl").exists())
+        self.run_l("post", "ok", who="ana")
+        log = self.log()
+        log[-1]["actor"] = "ana\n"
+        (self.repo / ".git/ledger/events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in log))
+        self.assertIn(r"ana\n: ok", self.run_l("channel").stdout)
+        self.assertEqual(self.json("channel")[0]["actor"], "ana\n")
+        hook = subprocess.run([*LEDGER, "_hook", "session-start"], input="{}", capture_output=True, text=True,
+                              env=dict(self.env, LEDGER_AS="ana"))
+        context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(r"ana\n: ok", context)
 
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")

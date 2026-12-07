@@ -60,15 +60,14 @@ hooks=$(python3 - "$tmp/launch.jsonl" <<'PY'
 import json, re, sys
 argv = json.loads(open(sys.argv[1]).readlines()[-1])
 pairs = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--config", "--env")]
-hooks = {k[len("hooks."):]: json.loads(re.fullmatch(r'\[\{matcher="\*",hooks=\[\{type="command",command=("(?:[^"\\]|\\.)*"),'
-                                                     r'timeout=10\}\]\}\]', v).group(1))
+hooks = {k[len("hooks."):]: [json.loads(c) for c in re.findall(r'command=("(?:[^"\\]|\\.)*")', v)]
          for k, v in (p.split("=", 1) for p in pairs) if k.startswith("hooks.")}
 print(json.dumps({"hooks": hooks, "path": next(p[len("PATH="):] for p in pairs if p.startswith("PATH="))}))
 PY
 )
 [[ $(jq -c '.hooks | keys' <<<"$hooks") == '["PostToolUse","PreToolUse","SessionEnd","SessionStart","Stop"]' ]] &&
-  [[ $(jq -r '[.hooks[]] | unique | length' <<<"$hooks") == 1 ]] || fail "codex hooks: $hooks"
-cmd=$(jq -r .hooks.Stop <<<"$hooks")
+  [[ $(jq -r '[(.hooks.SessionStart | length), (.hooks.SessionStart[1] | contains("ledger _hook session-start"))] | @json' <<<"$hooks") == '[2,true]' ]] || fail "codex hooks: $hooks"
+cmd=$(jq -r '.hooks.Stop[0]' <<<"$hooks")
 [[ $cmd == "PATH="*" cos claim-hook --harness codex || true" ]] || fail "codex hook: $cmd"
 echo "export PATH=$tmp/decoy:\$PATH" >"$tmp/startup"
 got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}; printf %s \"\$PATH\"")

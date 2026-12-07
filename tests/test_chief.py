@@ -371,7 +371,8 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(json.loads(args[args.index("--settings") + 1])["hooks"], {
             **{e: [{"matcher": "Bash", "hooks": [hook]}] for e in ("PreToolUse", "PostToolUse")},
             **{e: [{"hooks": [hook]}] for e in ("UserPromptSubmit", "Stop", "SessionEnd", "PreCompact")},
-            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]}]})
+            "SessionStart": [{"hooks": [hook]}, {"hooks": [reload]},
+                             {"hooks": [{"type": "command", "command": "ledger _hook session-start || true"}]}]})
         rec = self.recorded()
         self.assertEqual(rec["conv"], args[args.index("--session-id") + 1])
         self.assertEqual(rec["args"], args[args.index("--name") + 2:args.index("--settings")], "its own flags")

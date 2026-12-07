@@ -10,6 +10,7 @@ no `COS_PROFILE` and `cos claim-hook --harness claude-code || true` on every eve
 the tool events matching `Bash`,
 a second `SessionStart` hook,
 `cos terms --hook || true` with a 30-second timeout,
+and the ledger session-start hook for channel context,
 `PreCompact` among those events,
 its appended prompt `cos terms`' chief render and `COS_TERMS` its digest,
 over an inherited one,
