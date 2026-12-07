@@ -26,10 +26,11 @@ an open choice with nothing before its `default:` and `decides:`,
 an open choice without a `decides:` of exactly one of lead,
 chief or human (the template's `lead|chief|human` and `lead/human` included),
 `(none)` beside a choice,
-a Scope with no `files:` line (none, one listing no path or only a comma and empty backticks, one indented, one spelled `Files:`),
+a Scope with no `files:` line (none, one listing no path or only a comma and empty backticks, one indented, one spelled `Files:`, one inside a fenced block),
 a `files:` path that is absolute,
 climbs out with `..`,
 or is the repo itself (`.` or a backticked `./`),
+a `files:` word that is a glob or placeholder (`*`, `?`, `[x]`, `<path>`),
 a line each,
 a branch named for a wt-impl subcommand,
 a terms file beside the brief without the lead terms,
@@ -53,7 +54,8 @@ one followed by a full stop,
 and a `files:` line of backticked,
 `./`-led and `/`-ended paths split by commas and blanks,
 continued on lines indented by a tab or spaces up to an unindented line,
-with one path twice and one that exists nowhere.
+with one path twice and one that exists nowhere,
+after a fenced block whose `files:` line is no list.
 `COS_QUEUE_MAX` PRs waiting on the human in `cos queue`,
 read from a stub admin `/query`,
 refuse the start,
@@ -77,10 +79,12 @@ A done task, another repo's task, another branch and the task itself on rerun le
 An open task of the repo on the ledger that shares a path with the brief's `files:` refuses the start before any change,
 under `--dry-run` too,
 with a line per task naming the shared paths and their sources (a stub board: a task whose brief declares `README.md`, and one whose worktree holds an untracked `src/x.py` under the brief's `src/`),
-then the `other:` line of a worktree on an unmerged branch no task names,
+then the `other:` line of a worktree on a branch no task names,
 then how to answer;
 another repo's task, a done task and one whose brief shares nothing print nothing.
-`--after` on one task still refuses naming the other, and a name that overlaps nothing, one task under both flags, a second `--after`, and either flag with `--recover` each refuse.
-Answered (`--after` one and `--beside` the other, or `--beside` both), a dry run passes, prints the `other:` line as a note on stderr, and its fields step records `after=<task>` and `beside=<task>,<task>`;
-a rerun keeps the `after=` or `beside=` the board shows on the lead's task and adds to it, a start on the other line's own branch prints no note, and a real start records the answers with the task's fields.
-A ledger whose board cannot be read refuses.
+`--after` on one task still refuses naming the other; a name no task has and a task that shares nothing each refuse with every line, as do one task under both flags, a second `--after`, a flag value that is no task name, and either flag with `--recover`.
+Answered (`--after` one and `--beside` the other, or `--beside` both, a flag naming a done task among them, which is dropped), a dry run passes, prints every line under a note naming each answer on stderr, and its fields step records `after=<task>` and `beside=<task>,<task>`.
+A rerun reads the `after=` and `beside=` the board shows on the lead's task, lets the newest answer win (`--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task) and records only the fields that change, none with no flag;
+a task whose own `after=` names the lead, and one whose `beside=` lists it, are answered.
+A start on the other line's own branch prints no `other:` line, a live worker of the lead's owned by this conversation starts nothing and refuses nothing, and a real start records the answers with the task's fields.
+A task whose worktree git cannot read refuses, naming the task and the folder, and records nothing; a ledger whose board cannot be read refuses.

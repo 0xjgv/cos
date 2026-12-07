@@ -680,18 +680,21 @@ There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under t
 A lead is for work that ends in a PR.
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
-`## Goal` and `## Scope` hold text, and `## Scope` a line that starts `files:` listing each repo-relative file or directory the lead changes, separated by spaces or commas and continued on indented lines;
+`## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
 `## Done criteria` holds list items (`- ` or `<n>. `), each with `proof:` and the command, test or capture that shows it met;
 `## Open choices` holds `(none)` alone, or list items, each with `default:` and what the lead builds on, and `decides:` with `lead`, `chief` or `human`.
 A brief out of that shape is refused before any change, `--dry-run` included, with one line per problem and the template; `--recover` relaunches a task whatever its brief holds.
 
-`cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time), what its branch committed since the default branch, and what its worktree holds uncommitted, less what a merge in progress there brings in.
+`cos start` then compares the brief's files with each open task of the same repo on its ledger: what its brief declares (read at check time), what its branch committed since the default branch, and what its worktree holds uncommitted, less each file a merge in progress there brings in unchanged.
 A directory covers the files under it, and a path that exists nowhere yet is fine.
 While a task shares a path, `cos start` refuses before any change, `--dry-run` included, printing one line per task with the shared paths and where each came from (`declared`, `committed`, `uncommitted`), until the chief answers each task.
+A git read of that work that fails refuses too, naming the task or worktree.
 `--after <task>` orders the lead's merge after that task's PR and records `after=<task>`, which holds one task, so the chief orders after the one that merges last; `--beside <task>`, repeatable, runs the lead beside it and records `beside=` on the new task.
-A rerun keeps both fields; a name that shares no path, or one task under both flags, is refused.
-A worktree on an unmerged branch that no task names prints as `other:` and needs no answer.
-`cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 on a task line and writes nothing.
+A rerun keeps both fields and the newest answer wins: `--after` takes its task out of `beside=`, `--beside` clears an `after=` of its task, and only a field that changes is written.
+A task whose own `after=` or `beside=` names the lead counts as answered.
+A name that shares no path, or one task under both flags, is refused; a done or dropped task's name is dropped, so a held rerun whose task has merged since still runs.
+A worktree on a branch that no task of the repo names prints as `other:` and needs no answer.
+`cos overlap --brief <file>`, or `cos overlap <path>...`, prints the same lines from any session while a brief is drafted: it finds the ledger from the repo as `cos flag` resolves a directory, exits 1 when it prints a line and writes nothing.
 It finds two tasks that edit one file, not two tasks that change one behaviour from different files.
 
 `cos start` holds a new lead in two cases, and prints the promise to file; once the hold lifts, `cos promises --auto` (which `cos serve` runs) files a `FIRED` item for the chief, who reruns the line the promise holds.

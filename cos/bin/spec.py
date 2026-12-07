@@ -10,9 +10,11 @@ A brief is markdown holding these four `## ` headings, spelled so, in any order,
   ## Open choices    `(none)` alone, or list items each holding the choice, then `default:` and text, and
                      `decides:` and one of lead, chief or human, ending the item or followed by a blank or one of
                      .,;:!?
-  ## Scope           text, and a line that starts `files:` listing each repo-relative file or directory the lead
-                     changes, split by blanks or commas and continued on the indented lines after it (files());
-                     backticks, a leading ./ and a trailing / are dropped; none may be absolute, `.` or hold `..`
+  ## Scope           text, and a line outside a fenced code block that starts `files:` listing each repo-relative
+                     file or directory the lead changes, split by blanks or commas (so no path can hold one) and
+                     continued on the indented lines after it (files()); backticks, a leading ./ and a trailing / are
+                     dropped; none may be absolute, `.`, hold `..` or hold one of *?[]<> (a glob or a placeholder,
+                     which matches no file)
 "Text" is anything not all blanks.
 A section runs to the next `# ` or `## ` heading outside a fenced code block; of two sections with one heading, the
 first counts.
@@ -41,6 +43,7 @@ HEADING = re.compile(r"##? (.*\S)\s*$")
 FENCE = re.compile(r"\s*(```|~~~)")
 ITEM = re.compile(r"(?:- |[0-9]+\. )(.*)")
 DECIDER = re.compile(r"\s*(?:lead|chief|human)(?:$|[\s.,;:!?])")
+PATTERN = re.compile(r"[*?\[\]<>]")
 
 
 def sections(text):
@@ -99,7 +102,9 @@ def paths(text):
     found, bad = [], []
     for word in filter(None, (w.strip("`") for w in re.split(r"[\s,]+", text))):
         path = None if word.startswith("/") or ".." in word.split("/") else posixpath.normpath(word)
-        if path in (None, "."):
+        if PATTERN.search(word):
+            bad.append(f'"files:" names {word}, a glob or placeholder that matches no file: list each path')
+        elif path in (None, "."):
             bad.append(f'"files:" names {word}, not a path inside the repo')
         elif path not in found:
             found.append(path)
@@ -107,10 +112,16 @@ def paths(text):
 
 
 def files(text):
-    """paths() of the first `files:` line in `## Scope` and the lines after it that start with a blank, up to the first
-    other line; a problem line instead when there is no such line or it names no path."""
+    """paths() of the first `files:` line outside a fenced code block in `## Scope` and the lines after it that start
+    with a blank, up to the first other line; a problem line instead when there is no such line or it names no path."""
     lines = sections(text).get("Scope") or []
-    start = next((i for i, line in enumerate(lines) if line.startswith("files:")), None)
+    fenced, start = False, None
+    for i, line in enumerate(lines):
+        if FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and line.startswith("files:"):
+            start = i
+            break
     listed = []
     if start is not None:
         listed.append(lines[start][len("files:"):])

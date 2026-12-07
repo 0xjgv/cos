@@ -320,19 +320,22 @@ HELP = (
             "refused before any change, `--dry-run` included, for a brief without `## Goal`, `## Done criteria` (list "
             "items, each with `proof:` and its text), `## Open choices` (`(none)` alone, or items each with `default:` "
             "and its text and `decides:` lead, chief or human) and `## Scope` with a `files:` line (each repo-relative "
-            "file or directory the lead changes, split by spaces or commas, continued on indented lines; none "
-            "absolute, `.` or with `..`): a line per problem, then the template; `--recover` relaunches a task "
-            "whatever its brief holds",
-            "refused before any change, `--dry-run` included, while an open task of the repo on the ledger shares a "
-            "path with the brief's `files:` (a directory covers what lies under it), as declared in its brief, "
-            "committed on its branch or uncommitted in its worktree: it prints the lines `cos overlap` prints, one per "
-            "task with the shared paths and their sources, until each task is answered",
+            "file or directory the lead changes, split by spaces or commas, continued on indented lines, outside a "
+            "fenced block; none absolute, `.`, with `..` or a glob or placeholder character `*?[]<>`): a line per "
+            "problem, then the template; `--recover` relaunches a task whatever its brief holds",
+            "refused before any change, `--dry-run` included (a lead with a live worker of yours is started already "
+            "and skips it), while an open task of the repo on the ledger shares a path with the brief's `files:` (a "
+            "directory covers what lies under it), as declared in its brief, committed on its branch or uncommitted "
+            "in its worktree, until each task is answered, or while a git read of that work fails; it prints the "
+            "lines `cos overlap` prints, one per task with the shared paths and their sources, refused or not",
             "`--after <task>` orders the lead's merge after that task's PR (after=<task>, as `ledger set` records it; "
             "one task, so order after the one that merges last); `--beside <task>`, repeatable, runs it beside the task "
-            "(beside=<task>[,<task>] on the new task, which `ledger show` prints); a rerun keeps both fields; naming a "
-            "task that shares no path, or one task under both, is refused; `--recover` checks nothing and takes "
-            "neither",
-            "an `other:` line, a worktree on an unmerged branch no task names, is printed and needs no answer",
+            "(beside=<task>[,<task>] on the new task, which `ledger show` prints); a rerun keeps both fields and the "
+            "newest answer wins, so `--after` takes its task out of beside= and `--beside` clears an after= of its "
+            "task, and only a field that changes is written; a task whose own after= or beside= names the lead is "
+            "answered; a name that is no task name, a task that shares no path, or one task under both, is refused, "
+            "and a done or dropped task's is dropped; `--recover` checks nothing and takes neither",
+            "an `other:` line, a worktree on a branch no task of the repo names, is printed and needs no answer",
             "the lead is a pane in the ledger's playground, the Rex session <ledger>-leads (README's Lead panes), its "
             "terms its appended system prompt: x.terms.md beside brief x.md, or the end of the brief when rex-agents "
             "lacks --append-system-prompt-file; a terms file beside the brief that lacks the lead terms is refused, "
@@ -411,15 +414,16 @@ HELP = (
             "the lookup `cos start` refuses on, from any session, before you write or start a brief: the brief's "
             "`files:` line, or repo-relative paths read as that line's words, against each open task of the repo "
             "(its brief's `files:`, its branch's commits since the default branch, its worktree's uncommitted files "
-            "less a merge in progress there) and each worktree on an unmerged branch no task names (`other:`)",
+            "less those a merge in progress there brings in unchanged) and each worktree on a branch no task of the "
+            "repo names (`other:`)",
             "a line per task or other that shares a path, `<task>: <path> (<sources>), ...`; a directory covers what "
             "lies under it, and a path that exists nowhere yet matches as text; with `--brief` the task whose brief "
-            "is that file is left out",
+            "is that file, or a `.recover-<n>.md` brief written from it, is left out",
             "the ledger: the one whose chief.json cwd shares --repo's main checkout (default: the current directory), "
             "as `cos flag` resolves a directory, whatever LEDGER_DIR says; git and the ledger only, no fetch, nothing "
             "written",
-            "exits 0 with no task line (`other:` lines alone too), 1 with one, 2 for a usage error, a bad path, a "
-            "brief with no `files:` line, no ledger or several, or a board it cannot read",
+            "exits 0 with no line, 1 with one (task or `other:`), 2 for a usage error, a bad path, a brief with no "
+            "`files:` line, no ledger or several, a board it cannot read or a git read that fails",
             "it finds two tasks that edit one file, not two that change one behaviour from different files")),
         ("profile", "[--harness <spec>]", "open an interactive session as the poteto lead, here", "w",
          ("profile [--harness <spec>]",), (

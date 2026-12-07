@@ -1,8 +1,10 @@
-A brief's `## Scope` now holds a line that starts `files:`, listing each repo-relative file or directory the lead changes.
+A brief's `## Scope` now holds a line that starts `files:`, outside a fenced block, listing each repo-relative file or directory the lead changes, with no glob or placeholder.
 `cos start` refuses a brief without one before any change, `--dry-run` included, with the template that shows it; `cos start --recover` still relaunches a task whose brief has none.
-`cos start` then refuses a lead while an open task of the same repo on its ledger shares a path with those files, as declared in that task's brief, committed on its branch or uncommitted in its worktree, printing one line per task with the shared paths and their sources.
-The chief answers each task with `--after <task>`, which records `after=<task>` as `ledger set` does, or `--beside <task>`, which records `beside=` on the new task; a worktree on an unmerged branch no task names prints as `other:` and needs no answer.
-`cos overlap --brief <file>` or `cos overlap <path>...` prints the same lines from any session, finding the ledger from the repo as `cos flag` does, and writes nothing.
+`cos start` then refuses a lead while an open task of the same repo on its ledger shares a path with those files, as declared in that task's brief, committed on its branch or uncommitted in its worktree, printing one line per task with the shared paths and their sources;
+a git read of that work that fails refuses too.
+The chief answers each task with `--after <task>`, which records `after=<task>` as `ledger set` does, or `--beside <task>`, which records `beside=` on the new task; a rerun's newest answer replaces the old, and a task whose own `after=` or `beside=` names the lead needs no answer.
+A worktree on a branch no task of the repo names prints as `other:` and needs no answer.
+`cos overlap --brief <file>` or `cos overlap <path>...` prints the same lines from any session, finding the ledger from the repo as `cos flag` does, exits 1 when it prints one and writes nothing.
 The chief's Overlap rule names the command and the two answers in place of comparing files by reading, and its Brief rule names the `files:` line.
 A brief started before this release keeps working under `--recover`, but a fresh `cos start` of it needs the `files:` line first.
 The check finds two tasks that edit one file, not two tasks that change one behaviour from different files.
