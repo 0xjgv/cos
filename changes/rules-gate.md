@@ -1,0 +1,20 @@
+A ready PR whose task has a brief now reaches the human's merge question only once the brief check's file at its head, `<worktree>/.cos/brief-check/<head>.md`, reads with no problem.
+Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <problem>: <line>`, beside the `cos verify` gate, and one stalled item joins both reasons with `; ` when both fail.
+A task with no brief is held to no brief check, as before.
+A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
+A file without marks reads as before.
+The merge question no longer says `No brief check names this head's rules.` or `Its brief check is incomplete, so there may be more.`, since such a PR is stalled, not asked.
+`cos evidence` drops the old-terms exemption.
+A task with a brief is held to the file and the evidence's `rules` whatever its terms file says, and a task with no brief prints `unverified: rules: <task> has no brief` and does not fail.
+Its rules problems name the file relative to the worktree (`rules: .cos/brief-check/<head>.md is missing`), and a worktree that is gone prints `rules: worktree <worktree> is gone`.
+`briefcheck.py` takes `<brief> <worktree> <head>` in place of `<file> <head>`, prints `unheld` for a task with no brief, and gives an `unasked` event the mark as a fourth field.
+Its `head` event is now a `problem`.
+The brief check's prompt (`cos/agents/lead.md` step 3) asks for the `deletes data` mark, and limits an `asked by` line to the cases its quoted line names, a rule that goes further split with the rest UNASKED.
+
+At the deploy, every ready PR of a lead whose task has a brief, and whose head has no brief-check file or one with a problem, drops to stalled, `rules not checked at <sha7>: ...`.
+For each, the chief tells its lead to restart with `cos restart-me`, so `cos terms --hook` loads the new terms.
+A Codex lead, or one launched before the hook, gets the current step-3 prompt pasted instead.
+The lead then runs the brief check at its head, carries each UNASKED id into the evidence's `rules`, updates the PR body, and runs `cos evidence`.
+No push is needed, since the file lives in the worktree.
+A lead whose worktree is gone shows `worktree <worktree> is gone`.
+The chief revives that lead to rebuild the worktree, or the human merges the stalled PR on GitHub.

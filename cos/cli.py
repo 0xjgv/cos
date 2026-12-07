@@ -514,6 +514,10 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
+            "a ready PR is stalled while its task has a check field and no passing `cos verify` record at its head, "
+            "`not verified at <sha7>: <why>`, or a brief and a brief check at its head that does not read clean, "
+            "`rules not checked at <sha7>: <why>` (README's Rules list); both reasons joined by `; ` when both fail; "
+            "a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -738,15 +742,18 @@ HELP = (
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
-            "it fails unless the brief check's file at the PR head (.cos/brief-check/<head>.md: a `# sha: <head>` "
+            "on a task with a brief, it fails unless the brief check's file at the PR head "
+            "(.cos/brief-check/<head>.md: a `# sha: <head>` "
             "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
             "gives its Rules as `(none)` or lines `- R<n>: "
-            "<rule> | asked by: \"<line>\"` or `- R<n>: <rule> | UNASKED`, each id once, and the evidence file's "
+            "<rule> | asked by: \"<line>\"`, `- R<n>: <rule> | UNASKED` or `- R<n>: <rule> | UNASKED, deletes data` "
+            "(an UNASKED rule that deletes or overwrites stored data), each id once, and the evidence file's "
             "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
             "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
-            "(<decision>): <rule>` per UNASKED rule",
-            "a lead whose terms file (<brief>.terms.md) predates the rules list prints `unverified: rules: <task>'s "
-            "terms predate the rules list` and does not fail, whatever its evidence's `rules` hold",
+            "(<decision>): <rule>` per UNASKED rule; each problem prints as `rules: <problem>`, the file named "
+            "relative to the worktree, or `rules: worktree <worktree> is gone`",
+            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail, whatever its "
+            "evidence's `rules` hold",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "

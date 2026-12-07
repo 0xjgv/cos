@@ -12,6 +12,13 @@ a failed one (its first why, or `failed` when that is empty),
 one for another command,
 or a run in progress there though the record there passed;
 ready once a passing record is there, its ask and its merge question's title ending `(removed in diff: <units>; <n> tests skipped)` when the record lists removed units and skipped tests;
+a ready PR whose task has a brief listed stalled as `rules not checked at <sha7>: <problem>: <line>` while the brief check's file at its head is missing,
+names another head,
+holds a Rules line of another shape,
+or its worktree is gone,
+and ready once the file reads with no problem,
+while a task with no brief stays ready;
+with the `check` field set too, one stalled item naming both reasons, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>: <line>`;
 in this process, with the record read first as such a pass and then as a failure with neither, the ready item's ask still ends with them, both taken from the one read that passed it;
 a pass that names its base and `default_branch` `main` ends the ask with `verified on main@<base7>, 2 behind` after those notes while the task's worktree, a repo of the test's own, has `origin/main` 2 commits past the base, and the merge question's title with the notes alone;
 with `origin/main` at the base, or the worktree gone, `verified on main@<base7>` alone, and a record with no `default_branch`, from before cos verify merged onto the base, no such note;
@@ -99,14 +106,13 @@ an answer whose record raises (the state folder unlistable, so reading the queue
 a merge of a PR the chief held after the question was asked refused with nothing merged;
 a dialog's merge and send-back refused with nothing recorded and nothing merged once each task moved to another PR at the same head (`its PR is <new> now, not <old> as shown`), and the new PR's question then merging it;
 a send-back from a dialog left open while the PR came to wait for another (after=) refused as no question the asker asks now, nothing recorded;
-a ready PR's question naming the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
-before the PR it shows: `Adds 1 rule the ticket did not ask for: <rule>.` with ` Its brief check is incomplete, so there may be more.` for one id on two lines (one with trailing blanks and a CR) beside an asked rule,
-and for 5 the first 3 joined by `; `,
-each on one line and cut to 80 characters,
-a cut one ending in `…`,
-then `(+2 more in the PR body)`,
+a ready PR's item carrying as `rules` the rules the brief check's file at its head (`<worktree>/.cos/brief-check/<head>.md`) marks UNASKED,
+those marked `deletes data` first,
+each group in the file's order,
+and its question naming them before the PR it shows,
+for 5 the first 3 joined by `; ` then `(+2 more in the PR body)`,
 an UNASKED line under `## Writers` not counted;
-` No brief check names this head's rules.` when the lead's terms ask for brief checks and its worktree holds one that names another head, or none at all;
+a file with no mark keeping the file's order, an asked rule left out, and a file of asked rules alone adding nothing to the question;
 and a `ledger board` read that fails once (`board-fails`) while Restate is up keeping every question asked, so the next wait hands the next decision, not the first again.
 The hooks run there as the asker's do, under `claude` with no terminal (the fixture `ps`'s `FAKE_PS_AGENT` and `FAKE_PS_TTY`), that `claude` the process `asker.json` records (this test's own pid, as `FAKE_PS_AGENT_PID`).
 `questions()`'s shapes: Approve and Reject for no option,
@@ -121,17 +127,22 @@ each ready PR's text showing the PR,
 base and whole head its answer acts on,
 and the head a merge label names,
 as the merge pattern reads it.
-A ready PR's question adds nothing for its rules when its task names no brief, or its terms predate the brief check's file (its evidence's `rules` and any brief check go unread), or the file at its head holds `(none)`, asked rules alone, or an UNASKED line only under `## Writers`.
+A ready PR's question adds nothing for its rules when its item carries none (a task with no brief, a `cos watch` PR); with rules, it names the first 3, each on one line and cut to 80 characters, a cut one ending in `…`, then how many more the PR body holds.
+A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, base and head the dialog reads the question's own.
 `--next`'s press recording, for two options that share an id, the option the human picked, not the first with its id, with or without a typed reason.
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
-A gated lead's question says ` No brief check names this head's rules.` when the file at its head has an empty Rules section, a line of another shape (a lowercase `unasked`, an empty citation, a blank rule), a missing header or `(none)` beside a rule, or when its task names no worktree;
-with a valid UNASKED rule beside a line of another shape, it names the rule and adds ` Its brief check is incomplete, so there may be more.`;
-a brief path with a NUL reads no rules and still asks;
-the terms marker is read as bytes, so terms that are not UTF-8 still gate.
-A second `## Rules` line warns; one id on two Rules lines names the rule once and marks the count incomplete; a literal U+FFFD is a rule like any other.
-A file whose first heading is not `## Rules` gets ` No brief check names this head's rules.` Headings are read stripped too: a `## Writers ` header counts, and `## Rules ` (or with a CR) beside another `## Rules` warns; a byte that is no UTF-8 under Writers marks the count incomplete.
-It reads the file with `briefcheck.py`, as `cos evidence` does: a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL) warns, and so does rule text that is only a no-break space or a zero-width space, or a citation that is a NUL alone;
-an empty `worktree` warns too, never reading the chief's own directory, as does a terminal escape in a Rules line;
-a `worktree` or `brief` that is no string warns for its own item and leaves the other items' questions be.
-A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, base and head the dialog reads the question's own.
+`BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file that `cos queue` and `cos evidence` both gate on.
+A task whose brief is `None`, empty or `0` is held to nothing, and any other stored brief, `7` included, holds it.
+A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head; a worktree that is gone, a missing file, a file that is a directory (`Is a directory`) and a file for another head each read as that one problem.
+A file reads its asked and UNASKED rules in file order, an UNASKED line under `## Writers` not counted, and an UNASKED rule marked `deletes data` carries the mark; a mark cut short, with no space after its comma, capitalized or after an `asked by` is a Rules line of another shape.
+`(none)`, an asked rule, a literal U+FFFD in a rule, and headings with trailing blanks or a CR read with no problem.
+A file that could hide a rule holds a problem: an empty Rules section;
+a line of another shape beside a valid one or not (a lowercase `unasked`, an empty citation, a blank rule);
+rule text or a citation that is only a no-break space or a zero-width space, or that holds a NUL or a terminal escape;
+one id on two lines;
+`(none)` beside a rule;
+a second `## Rules` heading, one with a trailing blank or a CR included, or one behind a fenced example under Writers;
+a heading after Rules other than `## Writers` (`## Rules` with a no-break space, `## Writers` with a NUL);
+missing headers;
+and a byte that is no UTF-8, under Writers or in a citation (`is not UTF-8`).
