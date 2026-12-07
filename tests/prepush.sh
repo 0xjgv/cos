@@ -353,6 +353,8 @@ push push origin feat
 [[ $status -ne 0 && $out == "cos: cannot read task h-lead from the ledger (ledger board --all --json: "*"), so cos holds this push; there is no bypass"* ]] ||
   fail "an unreadable ledger: exited $status: $out"
 [[ $(remote feat) == "$seven" ]] || fail "an unreadable ledger let the push through"
+push push --no-verify origin feat
+refused "--no-verify while the ledger cannot be read" "git: cos holds a lead's push to its pre-push hook, which --no-verify would skip; there is no bypass. Make the head ready (cos verify; the brief check, step 3 of your terms), then push without it."
 
 # With no LEDGER_AS the push runs no cos check, and the repo's own hook (here its core.hooksPath, relative) still runs;
 # the hook left in .git/hooks, which git no longer reads, would fail it.

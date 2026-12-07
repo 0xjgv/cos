@@ -27,6 +27,6 @@ The git dir named in another case, on a case-insensitive disk, is the task's rep
 A task with a check field and no brief is held to its record alone, its refusal naming only `cos verify`.
 A task with neither field pushes, deletes and pushes with `--no-verify`, and an all-digit task id is read as that task.
 A `LEDGER_AS` that names no task in a ledger with tasks pushes.
-A ledger with no `events.jsonl`, one that cannot be read, and one that gives no answer in 30 s (a fake that sleeps, its push run beside the rest in a process group that the test's exit ends on every path) hold the push.
+A ledger with no `events.jsonl`, one that cannot be read, and one that gives no answer in 30 s (a fake that sleeps, its push run beside the rest in a process group that the test's exit ends on every path) hold the push, and the shim refuses `--no-verify` while the ledger cannot be read.
 A chief's push (`COS_ROLE=chief`) reads no ledger, and pushes and deletes.
 With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs; a lead's push runs that hook too.
