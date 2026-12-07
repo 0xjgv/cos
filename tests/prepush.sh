@@ -191,8 +191,9 @@ refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
 # stay the repo's: cos still refuses, and on a ready push below both run for each event.
 printf '#!/bin/sh\necho "$*" >>"%s/named.log"\ncat >/dev/null\n' "$tmp" >"$tmp/named"
 chmod +x "$tmp/named"
+sq() { local q="'" e="'\\''"; printf "'%s'" "${1//$q/$e}"; }  # sq <word>: the word quoted for the shell git runs it in
 for h in cos-push-hold cos; do
-  git -C "$wt" config "hook.$h.command" "'$tmp/named' $h"
+  git -C "$wt" config "hook.$h.command" "$(sq "$tmp/named") $h"
   git -C "$wt" config --add "hook.$h.event" pre-push
   git -C "$wt" config --add "hook.$h.event" reference-transaction
 done
