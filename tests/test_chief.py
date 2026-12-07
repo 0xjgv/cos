@@ -631,8 +631,17 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
     def test_resuming_another_conversation_keeps_no_recorded_model(self):
         self.record(live=False, args=["--model", "opus"])
         self.assertNotIn("opus", self.launched(self.cli("chief", "--report", "--resume", "other")))
+        for fresh in (("--fresh",), ("--fresh", "--resume", "old-chief")):
+            self.record(live=False, args=["--model", "opus"])
+            self.assertNotIn("opus", self.launched(self.cli("chief", "--report", *fresh)))
+
+    def test_a_malformed_record_or_override_reaches_claude_as_it_is(self):
+        self.record(live=False, args=["--model", "opus", None])
+        self.assertNotIn("opus", self.launched(self.cli("chief", "--report")))
         self.record(live=False, args=["--model", "opus"])
-        self.assertNotIn("opus", self.launched(self.cli("chief", "--report", "--fresh")))
+        args = self.launched(self.cli("chief", "--report", "--effort=", "--resume", "old-chief"))
+        self.assertEqual(args[6:9], ["--model", "opus", "--report"])
+        self.assertIn("--effort=", args)
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
         self.record()

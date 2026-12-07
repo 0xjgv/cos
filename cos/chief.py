@@ -192,29 +192,32 @@ def reopens(ledger, rec, convs):
             f"its conversation was not recorded, `{plain[1]}` lists it")
 
 
-def pinned(rec, args):
-    """args with the chief's --model and --effort first: the last of each in rec's args (chief.json, a record cos
-    chief wrote), then in args, which win, so a reopen keeps the model and effort its chief ran on and records each
-    once. Each takes one value; other recorded flags are not replayed, since a reopen cannot tell an option's value
-    from a prompt."""
-    pins = {}
-    for given in (rec.get("args") if isinstance(rec.get("args"), list) else [], args):
-        opts = given[:given.index("--")] if "--" in given else given
-        for i, a in enumerate(opts):
-            key = a.split("=", 1)[0]
-            if key in ("--model", "--effort"):
-                value = a.split("=", 1)[1] if "=" in a else opts[i + 1] if i + 1 < len(opts) else None
-                if isinstance(value, str) and value and not value.startswith("-"):
-                    pins[key] = value
-    end, rest, i = args.index("--") if "--" in args else len(args), [], 0
+def split_pins(args):
+    """(the last valid value of each of --model and --effort before `--`, args less those occurrences). An
+    occurrence with no value stays in args, for claude to refuse."""
+    end, pins, rest, i = args.index("--") if "--" in args else len(args), {}, [], 0
     while i < len(args):
-        a = args[i]
-        if i < end and a.split("=", 1)[0] in pins:
-            i += 1 if "=" in a or i + 1 >= end or args[i + 1].startswith("-") else 2
-        else:
-            rest.append(a)
-            i += 1
-    return [x for key, value in pins.items() for x in (key, value)] + rest
+        key, eq, value = args[i].partition("=")
+        if i < end and key in ("--model", "--effort"):
+            if not eq:
+                value = args[i + 1] if i + 1 < end else ""
+            if value and not value.startswith("-"):
+                pins[key] = value
+                i += 1 if eq else 2
+                continue
+        rest.append(args[i])
+        i += 1
+    return pins, rest
+
+
+def pinned(rec, args):
+    """args with the chief's --model and --effort first: rec's (chief.json, a record cos chief wrote), then the
+    caller's, which win, so a reopen keeps the model and effort its chief ran on and records each once. Each takes
+    one value; other recorded flags are not replayed, since a reopen cannot tell an option's value from a prompt."""
+    saved = rec.get("args")
+    old = split_pins(saved)[0] if isinstance(saved, list) and all(isinstance(a, str) for a in saved) else {}
+    new, rest = split_pins(args)
+    return [x for key, value in {**old, **new}.items() for x in (key, value)] + rest
 
 
 def resumed(ledger, args):
@@ -357,8 +360,11 @@ def launch(args):
                       "--resume is refused", file=sys.stderr)
                 return 2
             verdict = check(ledger, conv)
-            if rec and harness(rec) == "claude" and conv and (conv == rec.get("conv") or verdict == "join"):
-                # A reopen of the recorded chief, or another process of the live one, keeps its model and effort.
+            # A resume of the recorded chief's conversation, which check may have just repaired, or another process
+            # of the live one keeps its model and effort; a new conversation, --fresh or --session-id, keeps none.
+            rec = recorded(ledger)
+            new = "--fresh" in own or any(a.startswith("--session-id") for a in args)
+            if not new and rec and harness(rec) == "claude" and conv and (conv == rec.get("conv") or verdict == "join"):
                 args = pinned(rec, args)
             if verdict not in (None, "join", "unrecorded"):
                 if os.environ.get("COS_CHIEF_FORCE") != "1":
