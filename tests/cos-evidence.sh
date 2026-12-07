@@ -479,13 +479,18 @@ rules "a task with no brief" "unverified: rules: a has no brief"
 retask '.fields.brief = 0'
 rules "a brief stored as a number" "unverified: rules: a has no brief"
 # The reader gets the brief as JSON, so one of a newline alone, which $(...) would strip to none, holds the task.
+evidence
 retask '.fields.brief = "\n"'
-"$root/bin/cos-evidence" a >/dev/null 2>"$tmp/err" && fail "a brief of one newline: passed as no brief"
-grep -qF "cos-evidence: a: rules: needs a list of {id, rule, decision}" "$tmp/err" ||
-  fail "a brief of one newline: $(cat "$tmp/err")"
-for arg in brief.md NaN -Infinity; do
-  python3 "$root/bin/briefcheck.py" "$arg" '"x"' "$sha" >/dev/null 2>&1 && fail "a brief that is no JSON ($arg): exited 0"
+refuses "a brief of one newline" "cos-evidence: a: rules: the evidence's rules lack UNASKED R2: a 404 drops the row"
+for arg in brief.md NaN Infinity -Infinity; do
+  status=0
+  python3 "$root/bin/briefcheck.py" "$arg" '"x"' "$sha" >/dev/null 2>&1 || status=$?
+  [[ $status == 2 ]] || fail "a brief that is no JSON ($arg): exited $status, want 2"
 done
+# A worktree stored as no string is none, as cos queue reads it: never a directory named after it.
+retask '.fields.worktree = 7'
+out=$("$root/bin/cos-evidence" a 2>&1) && fail "a worktree stored as a number: passed"
+[[ $out == "cos-evidence: a: needs fields pr, worktree and evidence" ]] || fail "a worktree stored as a number: '$out'"
 rm -r "${bcf%/*}"
 task
 evidence
