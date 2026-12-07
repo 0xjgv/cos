@@ -114,11 +114,20 @@ sys.stdin.readline()
                             ({"config": str(self.root / "home" / ".claude")}, bare),
                             ({}, self.env), ({"config": {"dir": "x"}}, self.env)):
             with self.subTest(config=config):
+                pid, start = self.detached()
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
-                    {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c",
-                     "pane": "block:x", **config}))
+                    {"procs": [{"pid": pid, "start": start}], "conv": "c", "pane": "block:x", **config}))
                 self.launched(self.cli("chief", "--report", "--fresh", env=env))
-                self.assertEqual(self.splits(), [])
+                self.assertEqual((self.splits(), self.ps_start(pid)), ([], start))
+
+    def detached(self):
+        """(pid, start time) of a stand-in asker no test process is the parent of, so it is gone once it exits; killed
+        at cleanup while it is still that process."""
+        pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
+                                 text=True).stdout)
+        start = self.ps_start(pid)
+        self.addCleanup(lambda: start and self.ps_start(pid) == start and os.kill(pid, 9))
+        return pid, start
 
     def test_a_chief_opens_a_dead_asker_on_its_own_account_whatever_asker_json_records(self):
         ledger, work, personal = (str((self.root / "ledger").resolve()), str(self.root / "work-account"),
@@ -147,11 +156,7 @@ sys.stdin.readline()
     def test_a_chief_moves_a_live_asker_on_another_account_to_its_own(self):
         ledger, work = str((self.root / "ledger").resolve()), str(self.root / "work-account")
         state = f"COS_STATE={self.root / 'home/.local/state/cos'}"
-        # The live asker: a process no test process is the parent of, so it is gone once it exits.
-        pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
-                                 text=True).stdout)
-        start = self.ps_start(pid)
-        self.addCleanup(lambda: start and self.ps_start(pid) == start and os.kill(pid, 9))
+        pid, start = self.detached()
         (self.root / "ledger").mkdir()
         (self.root / "ledger" / "asker.json").write_text(json.dumps(
             {"procs": [{"pid": pid, "start": start}], "conv": "c", "pane": "block:old", "config": work}))
