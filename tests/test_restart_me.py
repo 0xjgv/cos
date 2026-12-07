@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_restart import NEW, PINNED, REAL_REGISTRY, Base  # noqa: E402  (it puts cos/bin on the path)
 import effects  # noqa: E402
 import restart  # noqa: E402
+import revive  # noqa: E402
 
 REAL_TRANSCRIPT = restart.transcript
 CONV = "claude-code:5e551011-0000-4000-8000-000000000001"
@@ -352,6 +353,13 @@ class Pass(Me):
         self.assertEqual((self.request()["note"], self.request().get("fresh")), (HANDOFF, True))
         self.assertEqual(self.ask("--force", "again")[0], 0)
         self.assertEqual((self.request()["note"], self.request().get("fresh")), ("again", None))
+
+    def test_a_fresh_line_names_no_conversation_a_chief_was_launched_on_with_an_attached_resume(self):
+        for spelling in (f"-r{self.c.sid}", f"-r={self.c.sid}"):
+            with self.subTest(spelling):
+                line = revive.chief_line("/l", {"cwd": "/", "args": [spelling, "--model", "opus"]}, None, "hi", "")
+                argv = shlex.split(line.split(" && ", 1)[1])
+                self.assertEqual(argv[argv.index("chief") + 1:], ["--model", "opus", "--fresh"])
 
     def test_a_request_reopens_an_idle_chief_on_its_conversation_with_its_note(self):
         self.assertEqual(self.ask(NOTE)[0], 0)

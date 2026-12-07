@@ -28,8 +28,8 @@ LEADING = ("active", "review", "blocked")  # a task whose lead is at work on it
 
 def flags(args):
     """The chief's own launch flags from chief.json (--model, --settings, ...), less the ones that name its
-    conversation, which a reopen gives as --resume or --fresh, and `--` with what follows it, since claude reads no
-    option after it; [] for a record from before cos kept them."""
+    conversation (-r<id> and -r=<id> too), which a reopen gives as --resume or --fresh, and `--` with what follows it,
+    since claude reads no option after it; [] for a record from before cos kept them."""
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         return []
     out, skip = [], False
@@ -38,7 +38,7 @@ def flags(args):
             skip = False
         elif a in ("--resume", "-r", "--session-id"):
             skip = True
-        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=")):
+        elif a not in ("--continue", "-c", "--fork-session") and not a.startswith(("--resume=", "--session-id=", "-r")):
             skip = False
             out.append(a)
     return out
