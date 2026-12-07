@@ -16,4 +16,6 @@ A task with a check field and no brief is held to its record alone, its refusal 
 A chief's push (`COS_ROLE=chief`) reads no ledger, and pushes and deletes.
 A push with `COS_ROLE` other than `lead` (a unit under `scripts/test.py`, whose `LEDGER_AS` and `LEDGER_DIR` are junk) and a lead's push from another repository than its task's worktree (a test's scratch repository) are not held, while the lead's unready head still is.
 With no `LEDGER_AS` the push reads no ledger and the repo's own hook (its relative `core.hooksPath`) runs, and a lead's push chains to that hook, not the one left in `.git/hooks`,
-and to one in a hooks dir whose name ends in a space, not the one without that space.
+to one in a hooks dir whose name ends in a space, not the one without that space,
+and to a hook with no `#!` line, run with `/bin/sh` as git runs it.
+A repo whose hooks dir is cos's own pushes, its hook not run again (a `python3` that fails inside cos's hook shows it).

@@ -13,6 +13,7 @@ held. For a task readiness holds, a delete (a local sha of zeros) and an object 
 are refused, and so is a commit readiness gives a reason against, a tag read as its commit. Each refusal is one line on
 stderr, exit 1.
 """
+import errno
 import json
 import os
 import subprocess
@@ -123,9 +124,17 @@ def main():
     hooks = subprocess.run(["git", "rev-parse", "--git-path", "hooks"], env=env, capture_output=True,
                            stdin=subprocess.DEVNULL, check=True).stdout
     own = os.path.join(os.fsdecode(hooks.removesuffix(b"\n")), "pre-push")
-    if not (os.path.isfile(own) and os.access(own, os.X_OK)):
+    # cos's own hook as the repo's (its core.hooksPath at cos's hooks) would run this hook again, forever.
+    mine = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hooks", "pre-push")
+    if not (os.path.isfile(own) and os.access(own, os.X_OK)) or os.path.samefile(own, mine):
         return 0
-    return subprocess.run([own, *sys.argv[1:]], input=data).returncode
+    args = [own, *sys.argv[1:]]
+    try:
+        return subprocess.run(args, input=data).returncode
+    except OSError as e:  # a script with no #! line, which git runs with /bin/sh
+        if e.errno != errno.ENOEXEC:
+            raise
+        return subprocess.run(["/bin/sh", *args], input=data).returncode
 
 
 if __name__ == "__main__":

@@ -11,7 +11,7 @@ trap 'rm -rf "$tmp"' EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export COS_STATE=$tmp/state LEDGER_DIR=$tmp/ledger
-mkdir -p "$tmp/bin" "$tmp/ghbin" "$COS_STATE"
+mkdir -p "$tmp/bin" "$tmp/ghbin" "$tmp/guard" "$COS_STATE"
 # This tree's ledger, each call logged.
 cat >"$tmp/bin/ledger" <<SH
 #!/bin/sh
@@ -21,7 +21,13 @@ SH
 # gh pr create with no --head pushes the branch with the git on its PATH, as this fake does.
 printf '#!/bin/sh\nexec git push -q --set-upstream origin "HEAD:refs/heads/$(git branch --show-current)-pr"\n' \
   >"$tmp/ghbin/gh"
-chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh"
+# python3 that fails inside cos's hook, so a hook that runs itself fails the push instead of forking forever.
+cat >"$tmp/guard/python3" <<SH
+#!/bin/sh
+[ -z "\${IN_COS_HOOK:-}" ] || { echo "cos's hook ran itself" >&2; exit 1; }
+IN_COS_HOOK=1 exec "$(command -v python3)" "\$@"
+SH
+chmod +x "$tmp/bin/ledger" "$tmp/ghbin/gh" "$tmp/guard/python3"
 lead_path=$root/shims:$tmp/ghbin:$tmp/bin:$PATH
 L() { LEDGER_AS=driver "$tmp/bin/ledger" "$@" >/dev/null; }
 L new h-lead "the lead's task"
@@ -37,10 +43,11 @@ git -C "$wt" checkout -q -b feat
 commit() { git -C "$wt" commit -q --allow-empty -m "$1" && git -C "$wt" rev-parse HEAD; }
 one=$(commit one)
 # The repo's own pre-push hook logs its argv and stdin, and fails while own.fail exists.
-own_hook() {  # own_hook <hooks dir>
+own_hook() {  # own_hook <hooks dir> [no-shebang]: with no-shebang, a script with no #! line, which git runs with /bin/sh
   mkdir -p "$1"
-  printf '#!/bin/sh\necho "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp" \
-    >"$1/pre-push"
+  { [[ -n ${2-} ]] || echo '#!/bin/sh'
+    printf 'echo "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp"
+  } >"$1/pre-push"
   chmod +x "$1/pre-push"
 }
 own_hook "$wt/.git/hooks"
@@ -48,9 +55,9 @@ own_hook "$wt/.git/hooks"
 wrong_hook() { printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
 
 push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
-  status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
+  status=0  # with COS_ROLE=$role (lead), as cos start launches a lead, and directory $first before that PATH
   out=$(cd "${in-$wt}" && { [[ -z ${as-h-lead} ]] || export LEDGER_AS=${as-h-lead} COS_ROLE=${role-lead}; } &&
-    PATH=$lead_path git "$@" 2>&1) || status=$?
+    PATH=${first:+$first:}$lead_path git "$@" 2>&1) || status=$?
 }
 remote() { git --git-dir="$tmp/remote.git" rev-parse -q --verify "refs/heads/$1" || true; }
 refused() {  # refused <label> <line>: the last push failed, with line in its output
@@ -288,5 +295,15 @@ ten=$(commit ten)
 push push origin feat
 pushed "a lead's push, the repo's hooks dir ending in a space" feat "$ten"
 grep -qx "refs/heads/feat $ten refs/heads/feat $nine" "$tmp/own.log" || fail "the hook in the dir ending in a space did not run"
+own_hook "$wt/.own-hooks " no-shebang
+rm -f "$tmp/own.log"
+eleven=$(commit eleven)
+push push origin feat
+pushed "a lead's push, the repo's hook with no #! line" feat "$eleven"
+grep -qx "refs/heads/feat $eleven refs/heads/feat $ten" "$tmp/own.log" || fail "the repo's hook with no #! line did not run"
+git -C "$wt" config core.hooksPath "$root/hooks"
+twelve=$(commit twelve)
+first=$tmp/guard push push origin feat
+pushed "a lead's push, the repo's hooks dir cos's own" feat "$twelve"
 
 echo "prepush: ok"
