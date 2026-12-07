@@ -708,9 +708,9 @@ def dialog(qid, answer, tid=None, question="", offered=()):
     as_human: (code, text) as decide's. An ask's option label approves with that option, Approve and Reject decide
     so, and anything else, the human's own text, approves with it as the reason, which reaches the asker. A ready
     PR's merge label merges at the head it names, and anything else sends it back with the text, each refused unless
-    the PR, base and whole head its question's text shows are the item's still; Hold records nothing; a held PR is
-    refused, as is a label the question offered that is neither (an option an earlier cos offered, in a dialog cleared
-    then). An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing.
+    the PR, base and whole head its question's text shows, and the UNASKED rules it names, are the item's still; Hold
+    records nothing; a held PR is refused, as is a label the question offered that is neither (an option an earlier
+    cos offered, in a dialog cleared then). An item the asker no longer asks (askable: an after= one, say) is refused. No answer records nothing.
     offered, the option labels the question showed. tid, the AskUserQuestion call its PreToolUse hook cleared: inside
     the asker, ledger decide records the answer only while that call is cleared (--dialog)."""
     answer = answer.strip() if isinstance(answer, str) else ""

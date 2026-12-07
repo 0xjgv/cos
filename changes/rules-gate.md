@@ -3,7 +3,7 @@ Until then `cos queue` lists it as stalled, `rules not checked at <sha7>: <probl
 A task with no brief is held to no brief check, as before.
 A Rules line may end `| UNASKED, deletes data` for an UNASKED rule that deletes or overwrites stored data, and the merge question names those rules first.
 A file without marks reads as before.
-A merge answered on a question whose rules differ from those the brief check at the head lists now is refused, nothing recorded, and asked again.
+An answer to a ready PR's question, a merge or a send-back, whose rules differ from those the brief check at the head lists now is refused, nothing recorded, and the question asked again.
 The merge question no longer says `No brief check names this head's rules.` or `Its brief check is incomplete, so there may be more.`, since such a PR is stalled, not asked.
 `cos evidence` drops the old-terms exemption.
 A task with a brief is held to the file and the evidence's `rules` whatever its terms file says, and a task with no brief prints `unverified: rules: <task> has no brief` and does not fail.
