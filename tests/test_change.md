@@ -14,7 +14,15 @@ or that is `HEAD` (`feat/HEAD` and `HEADx` kept).
 They refuse, strict or not, a URL holding a backslash, which a browser reads as `/` (`/pull/12\..\13`), in its path, query or a compare key's ref.
 With `strict`, `change_ref` takes a PR URL exactly as GitHub writes one and a compare key, and refuses every other spelling a reader takes (capitals in its scheme and host, a trailing `/`, a query, a fragment, a sub-path, a leading zero, an owner with an underscore or a dot).
 `prstate.github_facts`, the GitHub source of a change's facts, returns exactly `FACTS` (the test PR 2's land source reuses) for an open, a merged and a bare open node, `number` None for one with none;
-`prstate.check_facts`, the one check of facts, passes them through, and refuses (`ValueError`) facts with no lifecycle (state None or not one of `PR_STATES`), no head (sha None), a missing fact or no object, so `github_facts` refuses a node with a head but no lifecycle;
+`prstate.check_facts`,
+the one check of facts,
+returns them as `FACTS` alone,
+and refuses (`ValueError`) facts with no lifecycle (state None or not one of `PR_STATES`),
+no head (sha None or empty),
+a missing fact or no object,
+so `github_facts` refuses a node with a head but no lifecycle,
+or with an empty head;
+facts carrying derived fields and other keys (`ready`, `flags`, an old `no_checks_since` on a head with checks, a `flags_since` with no flags, `read_at`, `viewer`) pass as the facts alone, and `derive` makes none of those fields from them;
 the state holds each fact by its name;
 `base_oid` is GitHub's `baseRefOid` and `base_sha` the base branch's head;
 `changes_on_head` is one boolean, from each reviewer's latest opinion on the head, else the review decision, and drives `changes-requested`.
@@ -29,6 +37,8 @@ none with no flags.
 `change.read` derives as the PR object's observe does from the same facts, prior (last read and wait) and clock (flags, `ready`, `next`, `wake_key`), for a green, a no-checks, a conflicting and a merged PR, passing its `timeout` to `gh`;
 a partial reply keeps each PR that parsed, None for a null one and for one `github_facts` cannot parse, which stderr names;
 a node with a head but no lifecycle reads None from `prstate.states` and from `change.read`, which stderr names, the other keys kept;
+`change.read` derives from a source's facts alone, so an old flag age or wait the source's facts carry on a clean head derives no `flags_since` or `no_checks_since`;
+a branch's read takes the first of its PRs that reads open at a head, past one with no lifecycle, another state, an empty head or a head that is no string, and None when none does;
 `prstate.states` reads a PR in capitals through the real `cos-gh` (a stub `gh` behind `COS_GH_BIN`) with its owner's account (`auth token --user o`), its state kept under the spelling asked;
 as `cos.bin.prstate`, with an unrelated top-level `keys` module loaded, `prstate.states` still reads a PR;
 a compare key reads None with nothing asked of GitHub, one whose branch spells a PR's URL too, and a failed read None;

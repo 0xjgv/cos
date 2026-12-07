@@ -13,7 +13,7 @@ from restate.serde import BytesSerde
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
 from ..bin.keys import change_key, change_ref, is_pr
-from ..bin.prstate import check_facts, derive, prior, wake_due
+from ..bin.prstate import check_facts, derive, prior, superseded, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -553,10 +553,10 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
         raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "
                                     f"it derives a state from: {exc!r}") from None
-    # A merged PR never reopens: a read taken before its merge that lands after a later one (cos queue's) is stale.
-    if (last or {}).get("state") == "MERGED" and s["state"] != "MERGED":
+    if superseded(last, s):
         return
-    ctx.set("last", dict(s, read_at=iso(now)))
+    # Beside the state, derived from the facts alone: when it was read, and the login that read it (states' viewer).
+    ctx.set("last", dict(s, read_at=iso(now), **({"viewer": facts["viewer"]} if "viewer" in facts else {})))
     # The head's no-checks wait: an open read with no checks keeps it (a new head's starts over), one with checks ends
     # it, and a merged or closed read leaves it, so a PR reopened at its head resumes it.
     if s["state"] == "OPEN" and "no_checks_since" in s:

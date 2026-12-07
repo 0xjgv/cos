@@ -712,8 +712,13 @@ requested reviewers,
 unresolved threads,
 check rollup,
 the actionable flags and the next action.
-`PR.observe` keeps each read in the PR's `last`.
-`cos/bin/change.py`'s `read` is the same read and the same `derive`, for `cos pr`, `cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives), `cos evidence`, `cos close`, `cos start --recover` and the resume checks' `effects.pr_state`;
+`PR.observe` keeps each read in the PR's `last`, but a read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`).
+`cos/bin/change.py`'s `read` is the same read and the same `derive`,
+for `cos pr`,
+`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later read that is not merged),
+`cos evidence`,
+`cos close`,
+`cos start --recover` and the resume checks' `effects.pr_state`;
 `python3 cos/bin/change.py read <key>` prints one state as JSON.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 

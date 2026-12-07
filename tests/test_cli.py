@@ -427,16 +427,20 @@ class PrTests(unittest.TestCase):
         self.assertEqual((got.returncode, got.stderr.strip()),
                          (2, f"cos pr: no task {compare} with a PR in {self.tmp}; pass the PR URL"))
         self.assertFalse((self.tmp / "gh.log").exists(), "nothing read")
-        for target in ("HTTPS://GITHUB.COM/O/R/PULL/2838", "github.com/o/r/pull/2838"):
+        for target in ("HTTPS://GITHUB.COM/O/R/PULL/2838", "github.com/o/r/pull/2838", "GitHub.com/o/r/pull/2838/"):
             got = cos(["pr", target], env=self.env)
             self.assertEqual((got.returncode, got.stdout, got.stderr), (0, self.TEXT + "\n", ""), target)
 
     def test_a_url_the_parser_refuses_names_no_pr_whatever_it_holds(self):
-        # A browser opens #2838 at /pull/2/../2838; a compare URL with no fragment is no key. Only a target with no
-        # scheme has a PR URL found inside it.
+        # A browser opens #2838 at /pull/2/../2838; a compare URL with no fragment is no key. A target is read whole,
+        # https:// put before one that starts with github.com/: no PR URL is found inside another, nor a scheme the
+        # parser refuses read as another.
         for target in ("https://github.com/o/r/pull/2/../2838", "HTTPS://github.com/o/r/pull/2/../2838",
                        "https://github.com/o/r/compare/main...x/github.com/o/r/pull/2838",
-                       "http://github.com/o/r/pull/2838"):
+                       "http://github.com/o/r/pull/2838", "github.com/o/r/pull/2/../2838",
+                       "github.com/a/b/compare/main...x/github.com/o/r/pull/2838",
+                       "ftp://github.com/o/r/pull/2838", "see https://github.com/o/r/pull/2838",
+                       "x.github.com/o/r/pull/2838", "www.github.com/o/r/pull/2838"):
             got = cos(["pr", target], env=self.env)
             self.assertEqual((got.returncode, got.stderr.strip()),
                              (2, f"cos pr: no task {target} with a PR in {self.tmp}; pass the PR URL"), target)
@@ -444,6 +448,15 @@ class PrTests(unittest.TestCase):
                 got = cos(verb, env=self.env)
                 self.assertEqual((got.returncode, got.stderr), (2, cli.usage(verb[0]) + "\n"), verb)
         self.assertFalse((self.tmp / "gh.log").exists(), "nothing read")
+
+    def test_the_packaged_cli_reads_with_its_own_keys_module(self):
+        # As the installed cos runs it: change and its siblings are cos.bin's, whatever top-level keys is loaded.
+        code = (f"import sys, types; sys.modules['keys'] = types.ModuleType('keys'); sys.path.insert(0, {str(ROOT)!r}); "
+                f"from cos import cli; sys.exit(cli.main(['pr', {self.PR['url']!r}]))")
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
 
     def test_a_url_finds_the_task_that_recorded_it_as_given_else_the_one_task_with_its_key(self):
         old = {"id": "old", "lead": "old", "state": "done", "fields": {"pr": "https://github.com/O/R/pull/2838"}}

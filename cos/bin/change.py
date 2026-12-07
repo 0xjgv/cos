@@ -13,20 +13,28 @@ import json
 import sys
 import time
 
-from keys import change_key, change_ref
+try:
+    from .keys import change_key, change_ref  # as cos.bin.change: its sibling, never a top-level keys module
+except ImportError:
+    from keys import change_key, change_ref
 
 
 def read(keys, priors=None, now=None, timeout=60):
-    """{key: state or None} for keys: each one's facts derived with priors' entry for it as its prior (prstate.prior's;
-    {} for none) at now (epoch seconds, the clock's once the facts are read by default); None for a key unread, or one
-    whose facts derive no state, which stderr names. gh waits timeout seconds for each read."""
-    import prstate  # here, not at load: its import reads the poller's settings, which `change.py key` never needs
+    """{key: state or None} for keys: each one's facts (as prstate.check_facts passes them) derived with priors' entry
+    for it as its prior (prstate.prior's; {} for none) at now (epoch seconds, the clock's once the facts are read by
+    default); None for a key unread, or one whose facts derive no state, which stderr names. gh waits timeout seconds
+    for each read."""
+    # Here, not at load: prstate's import reads the poller's settings, which `change.py key` never needs.
+    try:
+        from . import prstate
+    except ImportError:
+        import prstate
     found = prstate.states(keys, timeout)
     now = time.time() if now is None else now
     got = {}
     for key, facts in found.items():
         try:
-            got[key] = facts and prstate.derive(facts, (priors or {}).get(key) or {}, now)
+            got[key] = facts and prstate.derive(prstate.check_facts(facts), (priors or {}).get(key) or {}, now)
         except Exception as exc:
             print(f"change: {key}: {exc!r}", file=sys.stderr)
             got[key] = None

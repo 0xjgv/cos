@@ -20,7 +20,7 @@ from pathlib import Path
 from . import __commit__, __version__
 from . import serve as serve_loop
 from . import teammate as teammate_loop
-from .bin import ingress, keys, prstate, waiting
+from .bin import change, ingress, keys, prstate, waiting
 from .bin import profiles as profile_config
 from .bin import identities
 from .bin.identities import conversation
@@ -1173,8 +1173,6 @@ def pr(args):
         where = f"no task {target} with a PR in {ledger_dir}" if ledger_dir else "LEDGER_DIR is not set"
         print(f"cos pr: {where}; pass the PR URL", file=sys.stderr)
         return 2
-    sys.path.insert(0, str(PKG / "bin"))
-    import change
     s = change.read([url])[url]
     if s is None:
         print(f"cos pr: gh read of {url} failed", file=sys.stderr)
@@ -1188,13 +1186,12 @@ def _conv():
 
 
 def _pr(target):
-    """target's PR key: target whole as keys.change_ref reads it (None for a compare key, and for a URL with a scheme
-    it refuses), else, for a target with no scheme, the PR URL inside it (github.com/o/r/pull/3, say); None for none."""
-    ref = keys.change_ref(target)
-    if ref or target.lower().startswith(("http://", "https://")):
-        return keys.change_key(target) if ref and ref[0] == "pr" else None
-    m = prstate.URL.search(target)
-    return m and keys.change_key("https://github.com/{}/{}/pull/{}".format(*m.groups()))
+    """target's PR key: target whole as keys.change_ref reads it, a target with no scheme (<letters>://) that starts with
+    github.com/ or www.github.com/ (any case) read with https:// before it; None for a compare key, a URL the parser
+    refuses and any other target."""
+    if not re.match(r"[A-Za-z]+://", target):
+        target = "https://" + target if target.lower().startswith(("github.com/", "www.github.com/")) else ""
+    return keys.change_key(target) if keys.is_pr(target) else None
 
 
 def watch(args):

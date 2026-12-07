@@ -3,7 +3,7 @@
   <task>, <ledger>/<task>   that task is done or dropped (a ledger here, by its directory name: cos-app.codex too)
   <PR url>                  https://github.com/<owner>/<repo>/pull/<n> is merged or closed; kept as its change key
                             (keys.change_key), which drops a trailing /, sub-path (/files), ?query or #fragment
-                            pasted with it; a . or .. segment and PR 0 refused
+                            pasted with it; a backslash, a . or .. segment and PR 0 refused
   <UTC time>                2026-12-03T15:00Z or 2026-12-03T15:00:30Z has passed
   queue<N                   fewer than N PRs wait on the human in cos queue
   leads<N                   fewer than N open tasks with a lead in this ledger
@@ -46,9 +46,10 @@ def term(text):
         key = keys.change_key(text)
         return Term("pr", key, key)
     if m := keys.PR.fullmatch(text):
-        # A browser resolves a . or .. segment (%2e too), so /pull/12/../13 is #13 and /o/../pull/12 no PR: refuse it
-        # anywhere in the path rather than guess.
-        raise ValueError(f"{text}: " + ("a PR URL holds no . or .. segment" if int(m[3]) else "no PR is numbered 0"))
+        # A browser reads a backslash as a /, and resolves a . or .. segment (%2e too), so /pull/12/../13 is #13 and
+        # /o/../pull/12 no PR: refuse it anywhere rather than guess.
+        raise ValueError(f"{text}: " + ("a PR URL holds no backslash" if "\\" in text else
+                                        "no PR is numbered 0" if not int(m[3]) else "a PR URL holds no . or .. segment"))
     if TIME.fullmatch(text):
         try:
             at = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ" if text.count(":") == 2 else "%Y-%m-%dT%H:%MZ")

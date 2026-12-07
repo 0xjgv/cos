@@ -447,6 +447,24 @@ class Board(unittest.TestCase):
         self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=NONE review=APPROVED threads=0 "
                       "worker=working next: human merges", got.stdout.splitlines())
 
+    def test_live_keeps_a_merged_last_read_over_a_later_one_that_is_not_and_a_closed_one_reopens(self):
+        # b's PR object read it merged an hour ago, then read it open: a merged PR never reopens, so that open read was
+        # taken before the merge, and the board shows the merged read, as PR.observe keeps it. a's read closed, then
+        # open: it reopened, and shows open.
+        self.restate()
+        merged, closed = last(2, read_s=3600, state="MERGED"), last(1, read_s=3600, state="CLOSED")
+        self.admin.rows = [r for r in self.admin.rows if r["service_key"] not in (URL.format(1), URL.format(2))] \
+            + rows("PR", URL.format(1), last=closed) + rows("PR", URL.format(2), last=merged)
+        (self.tmp / "graphql.json").write_text(json.dumps({"data": {f"p{i}": {"pullRequest": node(n)}
+                                                                    for i, n in enumerate((1, 2, 5, 7))}}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(self.ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        lines = got.stdout.splitlines()
+        self.assertIn(f"  b b2 active [#2 PR 2]({URL.format(2)}) ci=SUCCESS review=APPROVED threads=0 "
+                      "worker=idle next: close", lines)
+        self.assertIn(f"  a b1 active [#1 PR 1]({URL.format(1)}) ci=SUCCESS review=APPROVED threads=0 "
+                      "worker=working next: human merges", lines)
+
     def delta(self, conv, *args, ledger=None):
         """cos board --delta from conversation conv's shell."""
         return self.cos("board", "--delta", *args,

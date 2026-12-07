@@ -395,11 +395,16 @@ class Guards(unittest.TestCase):
         (self.tmp / "state").write_text("MERGED")
         self.prs({"url": PR, "state": "OPEN", "headRefOid": "0" * 40})
         self.assertEqual(effects.lead_pr(self.task()), (PR, "OPEN"))
-        # A listed state that is none of GitHub's three is unknown, so the lead is not resumed on it.
+        # A row of its repository listing a state that is none of GitHub's three could be its open PR, at a head its
+        # worktree holds or not: whose PR it is stays unknown, so the lead is not resumed. A fork's such row is not one.
         for state in ("", None, "DRAFT"):
-            self.prs({"url": PR, "state": state, "headRefOid": self.pushed})
-            self.assertEqual(effects.lead_pr(self.task()), (PR, None), state)
-            self.assertEqual(effects.pr_refusal(self.task()), ("unknown", "a's PR state cannot be read, so it is not resumed"))
+            for head in (self.pushed, "0" * 40):
+                self.prs({"url": PR, "state": state, "headRefOid": head})
+                self.assertEqual(effects.lead_pr(self.task()), (None, None), (state, head))
+                self.assertEqual(effects.pr_refusal(self.task()),
+                                 ("unknown", "a's PR state cannot be read, so it is not resumed"))
+        self.prs({"url": PR, "state": "", "headRefOid": "0" * 40, "headRepositoryOwner": {"login": "someone"}})
+        self.assertEqual(effects.lead_pr(self.task()), (None, "NONE"))
         self.assertNotIn("api graphql", (self.tmp / "gh.log").read_text(), "no second read")
 
     def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):

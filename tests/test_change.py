@@ -139,14 +139,25 @@ class Facts(unittest.TestCase):
     def test_facts_with_no_lifecycle_or_head_are_refused(self):
         # One check for every source of facts and PR.observe: derive trusts what it passes.
         good = prstate.github_facts(node())
-        self.assertIs(prstate.check_facts(good), good)
-        for pr in ({"headRefOid": "s9"}, node(state=None), node(state="DRAFT")):
+        self.assertEqual(prstate.check_facts(good), good)
+        for pr in ({"headRefOid": "s9"}, node(state=None), node(state="DRAFT"), node(headRefOid="")):
             with self.subTest(pr), self.assertRaises(ValueError):
                 prstate.github_facts(pr)
-        for facts in (dict(good, state=None), dict(good, state="DRAFT"), dict(good, sha=None),
+        for facts in (dict(good, state=None), dict(good, state="DRAFT"), dict(good, sha=None), dict(good, sha=""),
                       {k: v for k, v in good.items() if k != "checks"}, None, [good]):
             with self.subTest(facts=facts), self.assertRaises(ValueError):
                 prstate.check_facts(facts)
+
+    def test_facts_pass_as_facts_alone_so_no_derived_field_seeds_derive(self):
+        # An envelope's ready, wait or flag age is derive's to make: an old no_checks_since on a head with checks, or a
+        # flags_since with no flags, is dropped with any other key, before derive.
+        good = prstate.github_facts(node())
+        old = {"ready": False, "next": "x", "flags": ["conflict"], "no_checks_since": at(0), "flags_since": at(0),
+               "wake_key": "x/y/z", "read_at": at(0), "viewer": "me"}
+        self.assertEqual(prstate.check_facts(dict(good, **old)), good)
+        s = prstate.derive(prstate.check_facts(dict(good, **old)), {}, T)
+        self.assertEqual((s["ready"], s["flags"]), (True, []))
+        self.assertEqual([k for k in ("no_checks_since", "flags_since", "read_at", "viewer") if k in s], [])
 
     def test_base_oid_is_githubs_base_ref_oid_and_base_sha_the_bases_head(self):
         facts = prstate.github_facts(node(baseRef={"target": {"oid": "b2"}}))
@@ -293,6 +304,27 @@ class Read(unittest.TestCase):
             prstate.states([tree])
         self.assertEqual(asked, [{"o0": "o", "r0": "r", "n0": "1"}, {"o0": "o", "r0": "r", "h0": "x/github.com/a/b/pull/3"}],
                          "a PR URL in any case is read; a tree URL is its branch's, whatever the branch holds")
+
+    def test_a_live_read_derives_from_its_facts_alone(self):
+        # A source's facts with an old flag age on a clean head: change.read derives none, as PR.observe derives none.
+        facts = dict(prstate.github_facts(node()), flags_since=at(0), no_checks_since=at(0), ready=False)
+        with mock.patch.object(prstate, "states", lambda keys, timeout=60: {PR: facts}):
+            s = change.read([PR], now=T)[PR]
+        self.assertEqual((s["ready"], [k for k in ("flags_since", "no_checks_since") if k in s]), (True, []))
+
+    def test_a_branch_read_takes_the_first_of_its_prs_read_open_at_a_head(self):
+        # Its query asks for open PRs: one with no lifecycle, another state or no head answers nothing (find_pr would
+        # promote the branch on it), and the next does.
+        tree = "https://github.com/o/r/tree/feat"
+        mine = {"headRepository": {"nameWithOwner": "o/r"}, "headRefName": "feat", "number": 1,
+                "url": "https://github.com/o/r/pull/1"}
+        good = dict(mine, state="OPEN", number=2, url="https://github.com/o/r/pull/2", headRefOid="s2")
+        for bad in (dict(mine, headRefOid="s1"), dict(mine, state="CLOSED", headRefOid="s1"),
+                    dict(mine, state="OPEN", headRefOid=""), dict(mine, state="OPEN", headRefOid=["s1"])):
+            for nodes, want in (([bad, good], good["url"]), ([bad], None)):
+                reply = json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequests": {"nodes": nodes}}}})
+                with self.subTest(bad=bad, nodes=len(nodes)), mock.patch.object(prstate, "gh", lambda *a, **k: reply):
+                    self.assertEqual((prstate.states([tree])[tree] or {}).get("url"), want)
 
     def test_a_node_with_a_head_but_no_lifecycle_is_unread_and_the_others_kept(self):
         # Its facts are no change's: the poller counts it unread, so it neither passes as a read nor promotes a branch.

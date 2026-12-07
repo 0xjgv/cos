@@ -736,11 +736,12 @@ class Grammar(unittest.TestCase):
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
 
-    def test_a_pr_url_with_a_dot_segment_or_pr_0_says_so(self):
+    def test_a_pr_url_with_a_dot_segment_a_backslash_or_pr_0_says_so(self):
         import when
         for text, why in (("https://github.com/o/r/pull/12/../13", "a PR URL holds no . or .. segment"),
                           ("https://github.com/o/r/pull/12/%2E%2e/13", "a PR URL holds no . or .. segment"),
                           ("https://github.com/o/../pull/12", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/r/pull/12#notes\\text", "a PR URL holds no backslash"),
                           ("https://github.com/o/r/pull/0", "no PR is numbered 0")):
             with self.subTest(text), self.assertRaises(ValueError) as caught:
                 when.parse(text)

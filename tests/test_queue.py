@@ -104,17 +104,19 @@ class Queue(unittest.TestCase):
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
         # A PR's state read (prstate.states, alias p0 for PR n0) fails once while read-fails-<n> exists, taking it; else,
-        # once PR n was merged here, it is the read right after the merge, as the poller reads PR n: read-<n>.json, else
-        # nothing; before, MERGED once pr-merged exists, else OPEN.
+        # once a merge of PR n succeeded here (merged-<n>, which only a merge that exits 0 writes), it is the read right
+        # after the merge, as the poller reads PR n: read-<n>.json, else nothing; before, MERGED once pr-merged exists,
+        # else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
                          f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
-                         f'[ -n "$p" ] && grep -q "^pr merge https://github.com/o/r/pull/$p " {t}/gh.log && exec cat {t}/read-$p.json; '
+                         f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
                          f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
-                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
+                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
+                         f'touch {t}/merged-${{3##*/}} ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -797,11 +799,15 @@ class Queue(unittest.TestCase):
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")
+        url, _ = self.read_after_merge(1)
         before = len(self.log())
         out = self.decide("cos-x:ready:r", "approve", code=1)
         self.assertIn("https://github.com/o/r/pull/1 was not merged, nothing recorded: head commit does not match", out)
         self.assertEqual(len(self.log()), before)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
+        # The merge GitHub refused leaves the PR open there: a read of it now is no read after a merge.
+        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
+        self.assertIn(" · open · ", self.cos("pr", url).stdout)
 
     def test_approve_a_stalled_pr_prints_it_and_tells_its_lead(self):
         # s has a pane but no known conversation: its answer waits as an inbox item, and you are told to tell it.

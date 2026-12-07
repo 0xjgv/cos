@@ -54,6 +54,7 @@ a reason for a lead no session of its reaches,
 recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<n>` exists),
 and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
+a merge GitHub refuses (the stub `gh pr merge` exiting 1 while `merge-fails` exists) recording nothing, keeping its item and sending no read, the PR open to the next read (`cos pr`), since the stub answers the read after a merge only once a merge of that PR exited 0 (`merged-<n>`);
 the delivery item filed in the decide write closed once sent,
 one left by a crash between the record and the send delivered once by the next run,
 and an earlier build's heartbeat `decision:` item left alone,

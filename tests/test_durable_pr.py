@@ -278,6 +278,37 @@ class PRWakeTests(Wakes, unittest.TestCase):
             st = self.state(n)
             self.assertEqual((st["last"]["ready"], st["last"]["no_checks_since"], st["no_checks"]), (True, hour_ago, wait))
 
+    def test_a_read_that_is_not_merged_after_a_merged_one_keeps_it_and_one_after_a_closed_one_reopens(self):
+        # A merged PR never reopens: an open read stored after its merged read was taken before the merge, so last, its
+        # read_at and the wait stay, as cos board --live shows them (prstate.superseded). After a closed read it is
+        # the PR reopened at its head, and the wait resumes.
+        none = {"flags": (), "review": "APPROVED", "checks": {"rollup": "NONE"}}
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        merged = dict(prstate.derive(pr_facts(198, state="MERGED", flags=()), {}, time.time() - 3600), read_at=hour_ago)
+        wait = {"sha": "aaaaaaa1", "no_checks_since": hour_ago}
+        self.put(198, lambda st: st.update(last=merged, no_checks=wait))
+        self.observe(198, "c1", **none)
+        st = self.state(198)
+        self.assertEqual((st["last"], st["no_checks"]), (merged, wait))
+        self.put(198, lambda st: st.update(last=dict(merged, state="CLOSED")))
+        self.observe(198, "c2", **none)
+        st = self.state(198)
+        self.assertEqual((st["last"]["state"], st["last"]["ready"], st["last"]["no_checks_since"]), ("OPEN", True, hour_ago))
+
+    def test_a_derived_field_the_facts_carry_derives_nothing(self):
+        # Only facts reach derive: an old no_checks_since on an open head with checks starts no wait, so the next read
+        # with none waits its grace from that read; a flags_since with no flags is kept nowhere. Who read it is kept.
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        self.observe(199, "c1", flags=(), review="APPROVED", no_checks_since=hour_ago, flags_since=hour_ago, ready=False,
+                     viewer="me")
+        st = self.state(199)
+        self.assertNotIn("no_checks", st)
+        self.assertEqual(([k for k in ("no_checks_since", "flags_since") if k in st["last"]], st["last"]["ready"],
+                          st["last"]["viewer"]), ([], True, "me"))
+        self.observe(199, "c2", flags=(), review="APPROVED", checks={"rollup": "NONE"})
+        st = self.state(199)
+        self.assertEqual((st["last"]["ready"], st["no_checks"]["no_checks_since"] != hour_ago), (False, True))
+
     def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
         self.observe(190)
         self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
@@ -323,13 +354,21 @@ class PRWakeTests(Wakes, unittest.TestCase):
         for arg in ({"facts": {k: v for k, v in facts.items() if k != "checks"}, "cycle": "c1"},
                     {"facts": dict(facts, checks="none"), "cycle": "c1"},
                     {"facts": dict(facts, state=None), "cycle": "c1"}, {"facts": dict(facts, state="DRAFT"), "cycle": "c1"},
-                    {"facts": dict(facts, sha=None), "cycle": "c1"},
+                    {"facts": dict(facts, sha=None), "cycle": "c1"}, {"facts": dict(facts, sha=""), "cycle": "c1"},
                     {"s": pr_state(124), "cycle": "c1"}):  # an earlier build's derived state: the next tick resends
             with self.subTest(arg=arg), self.assertRaises(durable_harness.ingress.Error):
                 self.call(124, "observe", arg)
         self.assertNotIn("last", self.state(124))
         self.observe(124)
         self.assertEqual(self.state(124)["last"]["flags"], ["ci-failed"])
+        # A read with no head after a good one: last, its read_at and the head's no-checks wait stay as they were.
+        self.observe(124, "c2", flags=(), checks={"rollup": "NONE"})
+        before = self.state(124)
+        self.assertEqual(before["no_checks"]["sha"], "aaaaaaa1")
+        with self.assertRaises(durable_harness.ingress.Error):
+            self.call(124, "observe", {"facts": pr_facts(124, sha="", flags=(), checks={"rollup": "NONE"}), "cycle": "c3"})
+        after = self.state(124)
+        self.assertEqual({k: after.get(k) for k in ("last", "no_checks")}, {k: before[k] for k in ("last", "no_checks")})
 
     def test_a_subscriber_its_machine_cannot_reach_or_resume_is_offline(self):
         self.subscribe(110, 1)

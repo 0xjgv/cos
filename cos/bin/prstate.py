@@ -59,7 +59,6 @@ NO_CHECKS_S = int(os.environ.get("COS_NO_CHECKS_S") or 120)
 SETTLE_MAX_S = float(os.environ.get("COS_SETTLE_MAX_MIN") or 10) * 60
 POLL_S = max(1, int(os.environ.get("COS_POLL_S") or 330))  # seconds between the poller's reads of an owner's PRs
 PR_STATES = ("OPEN", "CLOSED", "MERGED")
-URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
 TREE = re.compile(r"https://github\.com/([^/]+)/([^/]+)/tree/(.+)")
@@ -157,14 +156,23 @@ def github_facts(pr):
 
 
 def check_facts(facts):
-    """facts, when they are a change's: an object holding every FACTS key, with a lifecycle (state one of PR_STATES)
-    and a head (sha a string); else ValueError. Every source of facts and PR.observe ask it, so derive trusts its
-    input."""
+    """facts as FACTS alone, when they are a change's: an object holding every FACTS key, with a lifecycle (state one
+    of PR_STATES) and a head (sha a non-empty string); else ValueError. Every source of facts, PR.observe and
+    change.read ask it, so derive trusts its input and no derived field an envelope carries (ready, no_checks_since,
+    flags_since) reaches it."""
     if not isinstance(facts, dict) or any(k not in facts for k in FACTS):
         raise ValueError(f"no change's facts in {facts!r}")
-    if facts["state"] not in PR_STATES or not isinstance(facts["sha"], str):
+    if facts["state"] not in PR_STATES or not isinstance(facts["sha"], str) or not facts["sha"]:
         raise ValueError(f"no state of facts with state {facts['state']!r} and sha {facts['sha']!r}")
-    return facts
+    return {k: facts[k] for k in FACTS}
+
+
+def superseded(last, read):
+    """Whether last, a PR object's stored last read (None for none), supersedes read, a later read's facts or state:
+    last found it merged and read does not. A merged PR never reopens, so such a read was taken before the merge and
+    landed after it (a poll racing cos queue's read); PR.observe stores nothing for it, and cos board --live shows
+    last."""
+    return (last or {}).get("state") == "MERGED" and read["state"] != "MERGED"
 
 
 def prior(last=None, no_checks=None):
@@ -267,10 +275,11 @@ def own(nodes, repo):
 
 
 def states(urls, timeout=60):
-    """{url: facts or None}: the FACTS (github_facts) of a url keys.change_ref reads whole as a PR's, the open PR's head
-    (head) of a url TREE matches whole, from one GraphQL read per CHUNK URLs of an owner whose partial reply keeps each
-    PR that parsed; None for one unread, one that is neither (a compare key: nothing reads one yet), or one that does
-    not parse or check_facts refuses (a head with no lifecycle, say), which stderr names."""
+    """{url: facts or None}: the FACTS (github_facts) of a url keys.change_ref reads whole as a PR's, the head (head) of
+    the first of its branch's PRs that reads open at a head for a url TREE matches whole, from one GraphQL read per
+    CHUNK URLs of an owner whose partial reply keeps each PR that parsed; None for one unread, one that is neither (a
+    compare key: nothing reads one yet), or one that does not parse or check_facts refuses (a head with no lifecycle,
+    say), which stderr names."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
@@ -311,7 +320,11 @@ def states(urls, timeout=60):
                 try:
                     got = data[f"p{i}"]
                     if kind == "tree":
-                        pr = next(iter(own(got["pullRequests"]["nodes"], f"{owner}/{repo}")), None)
+                        # The query asks for open PRs: a node that does not read open at a head answers nothing, and
+                        # the next may.
+                        pr = next((n for n in own(got["pullRequests"]["nodes"], f"{owner}/{repo}")
+                                   if n.get("state") == "OPEN" and n.get("headRefOid")
+                                   and isinstance(n["headRefOid"], str)), None)
                     else:
                         pr = got["pullRequest"]
                 except (TypeError, KeyError):

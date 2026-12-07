@@ -9,11 +9,12 @@ pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, 
 admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
 grouped by owner, come from the ledger alone. No gh call and no write;
 when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
-open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
-exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
-section each. --delta prints, past the header lines and needs the human in full, only the rows that changed since this
-conversation's last --delta read, then the ids no longer open and a count of the rows left out, and writes its cursor
-(cursor()), the one write.
+open tasks' PRs from GitHub instead, and Restate only for what each PR object derives with, its last read and its
+head's no-checks wait, and keeps a merged last read over a later one that is not merged, as the object does (left
+out, with one line and exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the
+state root, one section each. --delta prints, past the header lines and needs the human in full, only the rows that
+changed since this conversation's last --delta read, then the ids no longer open and a count of the rows left out, and
+writes its cursor (cursor()), the one write.
 
 The Restate readers cos queue and cos watches share live here too.
 
@@ -239,6 +240,8 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
             if s is None:
                 prs[t["id"]] = {"url": url, "task_url": url, "read_failed": True}
                 continue
+            if prstate.superseded(raw_last(objects or {}, url), s):
+                continue  # its object's merged read stays, as reads() put it, with its read_at
             prs[t["id"]] = task_read(s, t, url, now)
         print("live: PRs from GitHub, read now")
     else:
