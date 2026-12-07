@@ -94,23 +94,44 @@ def command(ledger, config):
     return ["env", *env, f"COS_STATE={profiles.state_root()}", f"LEDGER_DIR={ledger}", "cos", "asker"]
 
 
-def stop(ledger, procs, keep):
-    """Ends the recorded asker: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, then closes
-    the Rex pane asker.json records, if Rex still has it and it is not keep, the chief's. A process ps cannot read
-    counts as running."""
+def account(config):
+    """config as one account: None for the default (unset, or ~/.claude, which the chief records as None), else its
+    real path; a config that is no string, from a damaged record, is no account (False)."""
+    if config is not None and not isinstance(config, str):
+        return False
+    real = os.path.realpath(config) if config else None
+    return None if real == os.path.realpath(Path.home() / ".claude") else real
+
+
+def recording(ledger, rec):
+    """Whether the recorded asker's hook is recording an answer now (claim.asks' answering): a merge's record, which
+    a stop would lose."""
+    try:
+        state = json.loads(claim.asks_path(ledger, f"claude-code:{rec.get('conv')}").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(state, dict) and bool(state.get("answering"))
+
+
+def stop(procs, pane, keep):
+    """Ends the recorded asker: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, each signal
+    only to a pid ps shows with its recorded start time, then closes pane, its recorded Rex pane, unless it is keep,
+    the chief's. Raises leadpane.Error when one still runs or ps cannot say."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in procs:
-            try:
-                os.kill(p["pid"], sig)
-            except ProcessLookupError:
-                pass
+            if lstart(p["pid"], timeout=10) == p["start"]:
+                try:
+                    os.kill(p["pid"], sig)
+                except ProcessLookupError:
+                    pass
         deadline = time.monotonic() + STOP_S
         while procs and time.monotonic() < deadline:
             time.sleep(0.2)
             procs = [p for p in procs if lstart(p["pid"], timeout=10) in (None, p["start"])]
         if not procs:
             break
-    pane = (recorded(ledger) or {}).get("pane")
+    else:
+        raise leadpane.Error(f"the asker on another account still runs (pid {', '.join(str(p['pid']) for p in procs)})")
     if pane and pane != keep:
         try:
             leadpane.rex("block", "close", "-s", pane, pane, parse=False)
@@ -122,18 +143,20 @@ def open_pane(ledger, block, cwd, config):
     """(the asker's block, opened | reused | replaced | moved) on the right of block, the chief's pane, a third of it,
     running command() on config, the chief's Claude Code config (None: the default account), in cwd, where Claude
     Code already trusts the folder (leadpane.beside). A recorded asker that runs on another account is stopped first
-    (moved); (None, "running") while it runs on config, or on an account asker.json does not record. Raises
-    leadpane.Error when Rex cannot do it."""
+    (moved); (None, "running") while it runs on config's, or on an account asker.json does not record; (None,
+    "recording") while one on another account records an answer. Raises leadpane.Error when Rex cannot do it, or the
+    asker it stops still runs."""
     procs, rec = live(ledger), recorded(ledger) or {}
-    same = lambda a, b: a == b or bool(a and b) and os.path.realpath(a) == os.path.realpath(b)
-    moved = bool(procs) and "config" in rec and not same(rec["config"], config)
+    moved = bool(procs) and account(rec.get("config", False)) not in (False, account(config))
     if procs and not moved:
         return None, "running"
     if moved:
-        stop(ledger, procs, block)
+        if recording(ledger, rec):
+            return None, "recording"
+        stop(procs, rec.get("pane"), block)
     got, how = leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
                                "--cwd", cwd)
-    return got, "moved" if moved else how
+    return got, "moved" if moved and how != "reused" else how
 
 
 def launch(ledger):

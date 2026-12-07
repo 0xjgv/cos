@@ -276,14 +276,22 @@ def check(ledger, conv):
 def open_asker(ledger, block, config):
     """`cos asker` beside the chief's Rex pane block on config, the chief's Claude Code config (None: the default
     account), unless the ledger's asker runs there; one that runs on another account is moved to it (README's The
-    asker): asker.open_pane's (its block, how). Raises leadpane.Error when Rex cannot do it."""
+    asker): asker.open_pane's (its block, how). Raises RuntimeError naming the line that starts it by hand when Rex
+    cannot do it."""
     sys.path.insert(0, str(PKG / "bin"))
     import asker
     old = (asker.recorded(ledger) or {}).get("config")
-    got, how = asker.open_pane(str(ledger), block, os.getcwd(), config)
+    name = lambda c: c or "the default account"
+    try:
+        got, how = asker.open_pane(str(ledger), block, os.getcwd(), config)
+    except Exception as exc:  # the line that starts it by hand, on the chief's account
+        raise RuntimeError(f"{exc}; `cd {shlex.quote(os.getcwd())} && {shlex.join(asker.command(str(ledger), config))}`"
+                           " starts it") from exc
     if how == "moved":
-        name = lambda c: c or "the default account"
         print(f"cos chief: moved {ledger.name}'s asker from {name(old)} to {name(config)}", file=sys.stderr)
+    elif how == "recording":
+        print(f"cos chief: {ledger.name}'s asker on {name(old)} is recording an answer, so it stays there; the next "
+              "`cos chief` moves it", file=sys.stderr)
     return got, how
 
 
@@ -385,8 +393,7 @@ def launch(args):
                 try:
                     open_asker(ledger, os.environ["REX_BLOCK"], config)
                 except Exception as exc:  # nothing about the pane may stop a chief: `cos asker` starts it by hand
-                    print(f"cos chief: warning: no asker pane: {exc}; `LEDGER_DIR={shlex.quote(str(ledger))} "
-                          "cos asker` starts it", file=sys.stderr)
+                    print(f"cos chief: warning: no asker pane: {exc}", file=sys.stderr)
         # A harness hands its tool shells what it inherited: another session's id there would name the wrong caller.
         env = {k: v for k, v in env.items() if k not in (*SESSION_ENV, *REASON_ENV)}
         env.update(LEDGER_DIR=str(ledger), LEDGER_AS=os.environ.get("LEDGER_AS") or "driver", COS_ROLE="chief")

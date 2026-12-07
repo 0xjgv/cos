@@ -106,14 +106,18 @@ sys.stdin.readline()
 
     def test_a_chief_opens_no_asker_while_the_ledgers_asker_runs_on_its_account_or_an_unrecorded_one(self):
         (self.root / "ledger").mkdir()
-        # The chief's own account, spelled as it is or with a trailing slash; an asker.json from before asker.json
-        # recorded one (no config key).
-        for config in ({"config": str(self.root / "config")}, {"config": f"{self.root / 'config'}/"}, {}):
+        bare = {k: v for k, v in self.env.items() if k != "CLAUDE_CONFIG_DIR"}
+        # The chief's own account, spelled as it is or with a trailing slash; ~/.claude for a default-account chief;
+        # an asker.json from before asker.json recorded one (no config key), or with a config that is no path.
+        for config, env in (({"config": str(self.root / "config")}, self.env),
+                            ({"config": f"{self.root / 'config'}/"}, self.env),
+                            ({"config": str(self.root / "home" / ".claude")}, bare),
+                            ({}, self.env), ({"config": {"dir": "x"}}, self.env)):
             with self.subTest(config=config):
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
                     {"procs": [{"pid": os.getpid(), "start": self.ps_start(os.getpid())}], "conv": "c",
                      "pane": "block:x", **config}))
-                self.launched(self.cli("chief", "--report", "--fresh"))
+                self.launched(self.cli("chief", "--report", "--fresh", env=env))
                 self.assertEqual(self.splits(), [])
 
     def test_a_chief_opens_a_dead_asker_on_its_own_account_whatever_asker_json_records(self):
@@ -133,7 +137,9 @@ sys.stdin.readline()
             with self.subTest(recorded=recorded, want=want):
                 (self.root / "ledger" / "asker.json").write_text(json.dumps(
                     {"procs": [{"pid": 4194306, "start": "x"}], "conv": "c", "pane": "block:x", **recorded}))
+                before = len(self.splits())
                 self.launched(self.cli("chief", "--report", "--fresh", env=env))
+                self.assertEqual(len(self.splits()), before + 1)
                 asker = self.splits()[-1]
                 self.assertEqual(asker[asker.index("--"):],
                                  ["--", "env", *want, state, f"LEDGER_DIR={ledger}", "cos", "asker"])
@@ -144,15 +150,26 @@ sys.stdin.readline()
         # The live asker: a process no test process is the parent of, so it is gone once it exits.
         pid = int(subprocess.run(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"], capture_output=True,
                                  text=True).stdout)
-        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(pid)], capture_output=True))
+        start = self.ps_start(pid)
+        self.addCleanup(lambda: self.ps_start(pid) == start and os.kill(pid, 9))
         (self.root / "ledger").mkdir()
         (self.root / "ledger" / "asker.json").write_text(json.dumps(
-            {"procs": [{"pid": pid, "start": self.ps_start(pid)}], "conv": "c", "pane": "block:old", "config": work}))
+            {"procs": [{"pid": pid, "start": start}], "conv": "c", "pane": "block:old", "config": work}))
         self.rex_tab()
         blocks = {"block:chief": {"label": "chief", "fg": "claude"},
                   "block:old": {"label": "cos-asker:ledger", "fg": "claude"}}
         self.rex_state.write_text(json.dumps({"blocks": blocks, "log": []}))
-        result = self.cli("chief", "--report", env=dict(self.env, REX_BLOCK="block:chief"))
+        # While its hook records an answer (a merge's), it stays where it is.
+        (self.root / "ledger" / "asks").mkdir()
+        answering = self.root / "ledger" / "asks" / "c.json"
+        answering.write_text(json.dumps({"cleared": ["t"], "answering": ["t"], "ids": {}, "asked": []}))
+        result = self.cli("chief", "--report", "--fresh", env=dict(self.env, REX_BLOCK="block:chief"))
+        self.launched(result)
+        self.assertEqual((self.ps_start(pid), self.rex_calls("split")), (start, []))
+        self.assertIn(f"cos chief: ledger's asker on {work} is recording an answer, so it stays there; the next "
+                      "`cos chief` moves it\n", result.stderr)
+        answering.unlink()
+        result = self.cli("chief", "--report", "--fresh", env=dict(self.env, REX_BLOCK="block:chief"))
         self.launched(result)
         self.assertEqual(self.ps_start(pid), "")
         self.assertEqual(self.rex_calls("block", "close"), [["block", "close", "-s", "block:old", "block:old"]])
@@ -168,8 +185,10 @@ sys.stdin.readline()
         result = self.cli("chief", "--report")
         self.launched(result)
         self.assertIn("cos chief: warning: no asker pane: ", result.stderr)
-        ledger = shlex.quote(str((self.root / "ledger").resolve()))
-        self.assertIn(f"`LEDGER_DIR={ledger} cos asker` starts it", result.stderr)
+        # The line that starts it by hand runs it on the chief's account.
+        command = ["env", f"CLAUDE_CONFIG_DIR={self.root / 'config'}", f"COS_STATE={self.root / 'home/.local/state/cos'}",
+                   f"LEDGER_DIR={(self.root / 'ledger').resolve()}", "cos", "asker"]
+        self.assertIn(f"`cd {shlex.quote(str(self.root.resolve()))} && {shlex.join(command)}` starts it", result.stderr)
 
     def rex_tab(self):
         """tests/test_asker.py's fake Rex: one tab holding the chief's pane, block:chief; each call is logged in its
@@ -617,6 +636,7 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
                 # The caller's account, untouched; its asker opens there too.
                 self.assertEqual(self.reported()["CLAUDE_CONFIG_DIR"], given)
                 self.assertEqual(self.recorded()["config"], given)
+                self.assertIn(f"CLAUDE_CONFIG_DIR={given}" if given else "-u", self.splits()[-1])
                 self.assertIn(f"cos chief: ledger's last chief, on {account}, has exited; `cd {shlex.quote(str(self.root))}"
                               f" && {home} LEDGER_DIR={ledger} cos chief --resume old-chief` reopens it. "
                               "Starting a new chief.\n", result.stderr)

@@ -223,11 +223,12 @@ Rex pane,
 directory and `CLAUDE_CONFIG_DIR` (null for the default account): a second `cos asker` is refused while that process runs,
 saying where it runs,
 and `cos chief` then opens no pane when that asker runs on the chief's account or on one `asker.json` does not record.
-When it runs on another account, `cos chief` stops it (SIGTERM to its recorded processes, SIGKILL to any still running 10 seconds later, then closes its recorded Rex pane), opens a new one on the chief's account and says so in one line;
+When it runs on another account, `cos chief` stops it (SIGTERM to its recorded processes, SIGKILL to any still running 10 seconds later, each only while `ps` shows it with its recorded start time, then closes its recorded Rex pane), opens a new one on the chief's account and says so in one line;
+while its hook records an answer (a merge's record) it stays where it is, saying so, and an asker that outlives SIGKILL costs the same warning as a pane Rex cannot open;
 a question the stopped asker was showing is asked again, since what an asker has asked is kept per conversation.
 `cos asker` refuses to start when `ps` cannot read its own start time, since a record without one matches no process.
 When `claude` fails to start, `cos asker` puts back the record it replaced.
-A Rex that cannot open the pane costs the chief a warning naming that command, never the chief.
+A Rex that cannot open the pane costs the chief a warning naming the line that starts it on the chief's account, never the chief.
 Once its process is gone, a pane you closed included, nothing reopens the asker while the chief runs: `cos chief` opens it only when it starts a chief.
 Start it by hand as `cos chief` would, in a Rex pane beside the chief: `cd <chief.json's cwd> && env CLAUDE_CONFIG_DIR=<chief.json's config> COS_STATE=<the chief's state root> LEDGER_DIR=<ledger> cos asker`, with `env -u CLAUDE_CONFIG_DIR` when `chief.json`'s `config` is null (the default account).
 Run any other way, `cos asker` records the caller's directory and `CLAUDE_CONFIG_DIR` in `asker.json` and reads the queue under the caller's state root; the next `cos chief` on another account moves it to its own.

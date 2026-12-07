@@ -294,8 +294,9 @@ HELP = (
             "before `--` are refused, and so is `--resume` of a Codex or agy chief's conversation",
             "COS_CHIEF_FORCE=1 starts a chief anyway; past a live chief it joins that chief's record, and the "
             "ledger stays held until both exit",
-            "in Rex it opens `cos asker` on the chief's right, a third of its tab, unless the ledger's asker runs; a "
-            "pane Rex cannot open costs a warning, never the chief",
+            "in Rex it opens `cos asker` on the chief's right, a third of its tab, on the chief's account, unless "
+            "the ledger's asker runs there; one running on another account is stopped and opened again on the "
+            "chief's; a pane Rex cannot open costs a warning naming the line that starts it, never the chief",
             "its memory is the repo's ~/.local/state/cos/memory/<owner>-<repo> (its origin remote, else "
             "cos-<main checkout dir>, so a chief in any worktree of the repo and its leads share it), shared by "
             "every chief of the repo on any Claude Code account, as its autoMemoryDirectory",
