@@ -554,7 +554,7 @@ def hook_session_start():
         if posts:
             lines = [render_post(e) for e in posts]
             heading = "Channel (recent posts):\n"
-            budget = 1200 - len(heading) - len(lines) + 1
+            budget = 1200 - 1 - len(heading) - len(lines) + 1
             if sum(map(len, lines)) > budget:
                 limit = max(n for n in range(1, budget + 1) if sum(min(len(line), n) for line in lines) <= budget)
                 lines = [line if len(line) <= limit else line[:limit - 1] + "…" for line in lines]

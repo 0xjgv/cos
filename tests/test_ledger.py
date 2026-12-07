@@ -303,6 +303,7 @@ class Ledger(unittest.TestCase):
         channel = context().split("\nChannel (recent posts):\n", 1)[1]
         self.assertLessEqual(len(channel), 1200)
         self.assertEqual([line.split(": ")[1][0] for line in channel.splitlines()], list("12345"))
+        self.assertLessEqual(len(context()) - len(before), 1200)
 
     def test_channel_actor_newlines(self):
         self.run_l("post", "ok", who="ana")
@@ -315,6 +316,17 @@ class Ledger(unittest.TestCase):
                               env=dict(self.env, LEDGER_AS="ana"))
         context = json.loads(hook.stdout)["hookSpecificOutput"]["additionalContext"]
         self.assertIn(r"ana\n: ok", context)
+
+    def test_hook_channel_budget_includes_separator(self):
+        self.run_l("new", "x", "X")
+        def context():
+            r = subprocess.run([*LEDGER, "_hook", "session-start"], input="{}", capture_output=True, text=True,
+                               env=dict(self.env, LEDGER_AS="ana"))
+            return json.loads(r.stdout)["hookSpecificOutput"]["additionalContext"]
+        before = context()
+        for size in (300, 300, 300, 209):
+            self.run_l("post", "x" * size, who="ana")
+        self.assertLessEqual(len(context()) - len(before), 1200)
 
     def test_recall_reads_tagged_notes_only(self):
         self.run_l("new", "login", "Fix login")

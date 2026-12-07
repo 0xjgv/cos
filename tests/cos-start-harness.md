@@ -7,6 +7,7 @@ A codex harness launches with no Claude flags, its terms the Codex preface (`cos
 it gets cos's hook on each event as `--config hooks.<Event>=`,
 its command `PATH=<the lead's PATH> cos claim-hook --harness codex || true`,
 with the ledger session-start hook alongside the Codex SessionStart hook,
+whose pinned ledger and actor survive a shell startup file that sets different values,
 and `--config memories.generate_memories=false`,
 so it writes none of Codex's shared memories,
 which keeps that PATH under a startup file (`BASH_ENV`) that puts a decoy first,

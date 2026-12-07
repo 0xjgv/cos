@@ -56,12 +56,19 @@ cmp -s "$tmp/brief v.terms.md" <(lead_terms me/cos-chief-home codex) ||
 # A Codex lead gets cos's hook on each event it reads through rex-agents launch --config, and no lead without it.
 # Codex runs a hook with zsh -c, which reads ~/.zshenv first: the hook names the lead's PATH, so a startup file (here
 # bash's BASH_ENV) that puts another cos first does not pick it.
-hooks=$(python3 - "$tmp/launch.jsonl" <<'PY'
-import json, re, sys
+hooks=$(python3.13 - "$tmp/launch.jsonl" <<'PY'
+import json, sys, tomllib
 argv = json.loads(open(sys.argv[1]).readlines()[-1])
 pairs = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a in ("--config", "--env")]
-hooks = {k[len("hooks."):]: [json.loads(c) for c in re.findall(r'command=("(?:[^"\\]|\\.)*")', v)]
-         for k, v in (p.split("=", 1) for p in pairs) if k.startswith("hooks.")}
+configs = {k[len("hooks."):]: tomllib.loads("value=" + v)["value"]
+           for k, v in (p.split("=", 1) for p in pairs) if k.startswith("hooks.")}
+for event, groups in configs.items():
+    assert len(groups) == 1 and groups[0]["matcher"] == "*"
+    assert all(set(h) == {"type", "command", "timeout"} and h["type"] == "command" and h["timeout"] == 10
+               for h in groups[0]["hooks"])
+    assert len(groups[0]["hooks"]) == (2 if event == "SessionStart" else 1)
+hooks = {event: [h["command"] for h in groups[0]["hooks"]] for event, groups in configs.items()}
+assert len({hooks[e][0] for e in hooks}) == 1
 print(json.dumps({"hooks": hooks, "path": next(p[len("PATH="):] for p in pairs if p.startswith("PATH="))}))
 PY
 )
@@ -72,6 +79,16 @@ cmd=$(jq -r '.hooks.Stop[0]' <<<"$hooks")
 echo "export PATH=$tmp/decoy:\$PATH" >"$tmp/startup"
 got=$(BASH_ENV=$tmp/startup PATH=/usr/bin:/bin bash -c "${cmd%% cos claim-hook*}; printf %s \"\$PATH\"")
 [[ $got == "$(jq -r .path <<<"$hooks")" ]] || fail "codex hook: PATH '$got', want the lead's: $hooks"
+export COS_TEST_SOURCE="${root%/cos}"
+mkdir -p "$LEDGER_DIR" "$tmp/other-ledger"
+mv "$LEDGER_DIR/events.jsonl" "$tmp/saved-events.jsonl"
+PYTHONPATH="$COS_TEST_SOURCE" LEDGER_AS=driver python3.13 -c 'from cos.ledger.cli import main; main(["post", "right ledger"])'
+PYTHONPATH="$COS_TEST_SOURCE" LEDGER_DIR="$tmp/other-ledger" LEDGER_AS=driver python3.13 -c 'from cos.ledger.cli import main; main(["post", "wrong ledger"])'
+printf 'export LEDGER_DIR=%q LEDGER_AS=other\n' "$tmp/other-ledger" >"$tmp/startup"
+cmd=$(jq -r '.hooks.SessionStart[1]' <<<"$hooks")
+got=$(BASH_ENV=$tmp/startup bash -c "$cmd" <<< '{}')
+[[ $got == *'right ledger'* && $got == *'you are v.'* && $got != *'wrong ledger'* ]] || fail "codex ledger hook: $got"
+mv "$tmp/saved-events.jsonl" "$LEDGER_DIR/events.jsonl"
 touch "$tmp/no-config"
 printf '%s\n' "$repo" >"$tmp/plugin-cwd"
 printf 'Try codex hooks.\n' >"$tmp/brief vh.md"
