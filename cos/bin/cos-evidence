@@ -10,7 +10,8 @@ t=$(ledger show --json "$id" 2>/dev/null) &&
 field() { jq -r "$1 // \"\"" <<<"$t"; }
 pr=$(field .fields.pr) ev=$(field .fields.evidence)
 # The worktree as the task stores it, a trailing newline kept and no other type taken, as cos queue reads it.
-wt=$(jq -j '.fields.worktree | strings' <<<"$t" && printf .) wt=${wt%.}
+wt=$(jq -j '.fields.worktree | strings' <<<"$t" && printf .) || die "$id: its worktree could not be read"
+wt=${wt%.}
 [[ -n $pr && -n $wt && -n $ev ]] || die "$id: needs fields pr, worktree and evidence"
 [[ $ev == /* ]] || ev="$wt/$ev"
 

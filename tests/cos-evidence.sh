@@ -487,6 +487,12 @@ for arg in brief.md NaN Infinity -Infinity; do
   python3 "$root/bin/briefcheck.py" "$arg" '"x"' "$sha" >/dev/null 2>&1 || status=$?
   [[ $status == 2 ]] || fail "a brief that is no JSON ($arg): exited $status, want 2"
 done
+# A worktree that ends in a newline is read whole, as cos queue reads it: never the sibling without the newline, which
+# holds the head's brief check here (the evidence kept outside both).
+jq --arg w "$wt"$'\n' --arg e "$ev" '.fields.worktree = $w | .fields.evidence = $e' "$tmp/task.json" >"$tmp/t" &&
+  mv "$tmp/t" "$tmp/task.json"
+"$root/bin/cos-evidence" a >/dev/null 2>"$tmp/err" && fail "a worktree ending in a newline: read the sibling"
+grep -qF " is gone" "$tmp/err" || fail "a worktree ending in a newline: $(cat "$tmp/err")"
 # A worktree stored as no string is none, as cos queue reads it: never a directory named after it.
 retask '.fields.worktree = 7'
 out=$("$root/bin/cos-evidence" a 2>&1) && fail "a worktree stored as a number: passed"
