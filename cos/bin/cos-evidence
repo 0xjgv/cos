@@ -78,9 +78,12 @@ fi
 # and the brief or ticket line that asks for it, else UNASKED; the evidence's rules carry each UNASKED one by its id,
 # never its text, which a later brief check may reword. A task with a brief is held to that file and to its evidence's
 # rules, one entry per id; briefcheck.py decides which and reads the file, as cos queue does.
-brief=$(field .fields.brief) rules=
-read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$brief" "$wt" "$head" 2>&1)
-read_status=$?
+brief=$(field '.fields.brief | strings') rules=
+# Its stderr stays out of the report, so a warning cannot turn a task with no brief into one held.
+rerr=$(mktemp) || die "mktemp failed"
+read_rules=$(python3 "$(dirname "$(realpath "$0")")/briefcheck.py" "$brief" "$wt" "$head" 2>"$rerr")
+read_status=$? read_err=$(tail -n 1 "$rerr")
+rm -f "$rerr"
 if [[ $read_status == 0 && $read_rules == $'unheld\nend\x1f1' ]]; then
   rules="unverified: rules: $id has no brief"$'\n'
 else
@@ -94,7 +97,7 @@ else
     [[ -z $twice ]] || problem "rules: the evidence's rules hold $twice more than once"
   fi
   if [[ $read_status != 0 ]]; then
-    problem "rules: $read_rules"
+    problem "rules: briefcheck.py exited $read_status: $read_err"
   else
     # What follows judges the file's rules, as briefcheck.py reports them, against the evidence.
     asked=0 unasked=0 events=0 ended=

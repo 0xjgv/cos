@@ -133,8 +133,9 @@ A rule that ends in a look-alike `<URL> into <base> at <head>` leaves the PR, ba
 `keystroke()` on a pseudo-terminal leaving a pasted key's rest for the reason prompt.
 Stubbed rex, rex-agents and reason-network, temp state roots.
 `BriefCheck` tests `briefcheck.at_head`, the one reader of a brief check's file that `cos queue` and `cos evidence` both gate on.
-A task whose brief is `None`, empty or `0` is held to nothing, and any other stored brief, `7` included, holds it.
-A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head; a worktree that is gone, a missing file, a file that is a directory (`Is a directory`) and a file for another head each read as that one problem.
+A worktree that is empty, `None` or no string is `the task names no worktree`, never the cwd, which may hold another task's file for the head;
+a worktree that is gone, a missing file, a path that is no regular file (a directory or a FIFO, `is not a file`, so no read blocks) and a file for another head each read as that one problem.
+A brief is a non-empty string: `None`, `""`, `0`, `7` and a list hold no task.
 A file reads its asked and UNASKED rules in file order, an UNASKED line under `## Writers` not counted, and an UNASKED rule marked `deletes data` carries the mark; a mark cut short, with no space after its comma, capitalized or after an `asked by` is a Rules line of another shape.
 `(none)`, an asked rule, a literal U+FFFD in a rule, and headings with trailing blanks or a CR read with no problem.
 A file that could hide a rule holds a problem: an empty Rules section;

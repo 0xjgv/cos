@@ -41,7 +41,7 @@ def visible(s):
 def at_head(brief, worktree, head):
     """None when the task has no brief, so no brief check holds it; else the events of its brief check's file at head,
     as the module docstring says, each problem a whole sentence."""
-    if not brief:
+    if not isinstance(brief, str) or not brief:
         return None
     # Path("") is the cwd, which may hold another task's file for this head.
     if not isinstance(worktree, str) or not worktree:
@@ -50,6 +50,8 @@ def at_head(brief, worktree, head):
         return [("problem", f"worktree {worktree} is gone")]
     name = f".cos/brief-check/{head}.md"  # what a problem names: the lead knows its worktree, and an ask stays short
     path = os.path.join(worktree, name)
+    if os.path.exists(path) and not os.path.isfile(path):  # a FIFO would block open(), and with it cos queue
+        return [("problem", f"{name} is not a file")]
     try:
         with open(path, "rb") as f:
             data = f.read()

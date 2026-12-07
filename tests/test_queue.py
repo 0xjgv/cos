@@ -1802,14 +1802,13 @@ class BriefCheck(unittest.TestCase):
         return self.at_head()
 
     def test_a_task_with_a_brief_is_held_to_its_brief_check_at_the_head_and_one_with_none_is_not(self):
-        for brief in (None, "", 0):
+        # A brief is a non-empty string, as cos evidence reads it (jq's strings): no other stored value holds a task.
+        for brief in (None, "", 0, 7, ["b.md"]):
             self.assertIsNone(self.at_head(brief, worktree=""), brief)
         self.assertEqual(self.read('- R1: a retry waits 2s | asked by: "retry a 503"\n'
                                    "- R2: a 404 drops the row | UNASKED"),
                          [("asked", "R1"), ("unasked", "R2", "a 404 drops the row", "")])
         self.assertEqual(self.read("(none)\n## Writers\n- R2: a 404 drops the row | UNASKED"), [])
-        # Any brief the task stores is one, and holds it.
-        self.assertEqual(self.at_head(7), [])
         # A worktree no string names, or an empty one, is none: never the cwd, which may hold another task's file.
         import briefcheck
         cwd = os.getcwd()
@@ -1823,9 +1822,13 @@ class BriefCheck(unittest.TestCase):
         self.assertEqual(self.at_head(worktree=str(gone)), [("problem", f"worktree {gone} is gone")])
         self.bcf.unlink()
         self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is missing")])
+        # Only a regular file is read: a directory, or a FIFO that would block open() and every cos queue read, is not.
         self.bcf.mkdir()
-        self.assertEqual(self.at_head(), [("problem", f"{self.bcn}: Is a directory")])
+        self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is not a file")])
         self.bcf.rmdir()
+        os.mkfifo(self.bcf)
+        self.assertEqual(self.at_head(), [("problem", f"{self.bcn} is not a file")])
+        self.bcf.unlink()
         self.assertEqual(self.read(text=f"# sha: {'3' * 40}\n## Rules\n(none)\n## Writers\n## Deleting paths\n"),
                          [("problem", f"{self.bcn} is for another head, not 1111111; rerun the brief check")])
 

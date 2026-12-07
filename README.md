@@ -1295,7 +1295,7 @@ The lead carries each UNASKED rule into the evidence's `rules` by its id,
 its decision `asked <item>` (a product rule it asked its chief),
 `assumption` (a mechanism choice, listed under its assumptions too) or `removed` (taken out of the diff, the brief check run again).
 `cos evidence` fails when the worktree is gone,
-when that file is missing at the head,
+when that file is missing at the head or is no regular file,
 names another head,
 lacks one of the three headers,
 is not UTF-8,
@@ -1309,7 +1309,7 @@ it matches by id, never by text, so a brief check that rewords a rule keeps its 
 It reads the Writers and Deleting paths sections' headers alone, not what they say.
 Each problem prints as `rules: <problem>`, the file named relative to the worktree (`rules: .cos/brief-check/<head>.md is missing`).
 `briefcheck.py` reads the file for `cos evidence` and `cos queue` alike, and decides which tasks the file holds.
-A task with a brief (its `brief` field set) is held to the file and to the evidence's `rules`.
+A task with a brief (its `brief` field a non-empty string) is held to the file and to the evidence's `rules`.
 A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
 `cos queue` holds a ready PR to the same reading.
 On a task with a brief, it lists the PR as stalled, `rules not checked at <sha7>: <problem>: <line>`, until the file at its head reads with no problem.

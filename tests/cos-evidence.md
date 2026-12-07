@@ -48,6 +48,7 @@ a rule marked `UNASKED, deletes data`, the mark no part of its text;
 and a file whose Rules hold `(none)`.
 A held task's `rules` list in the evidence that is not of objects with string `id`, `rule` and `decision`, the decision `asked <item>`, `assumption` or `removed` (not `maybe`, a bare `asked`, nor one with a trailing newline), or `null`, is refused.
 A task with no brief passes with `unverified: rules: <task> has no brief`, its brief check's file and its evidence's `rules` unread (`["legacy note"]` passes), as the cases outside the rules list do (their tasks have no brief).
+A brief stored as a number is none too, as `cos queue` reads it.
 With a `check` field (each record it writes beside `<sha>.running`, the marker a run makes before its record) it refuses a PR head with no `cos verify` record under `COS_STATE`,
 a failed record (its first why),
 a record for another command,

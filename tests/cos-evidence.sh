@@ -475,6 +475,9 @@ briefcheck "- R2: a 404 drops the row | UNASKED"
 evidence '.rules = ["legacy note"]'
 retask 'del(.fields.brief)'
 rules "a task with no brief" "unverified: rules: a has no brief"
+# A brief is a non-empty string, as cos queue reads it: a stored number is none.
+retask '.fields.brief = 0'
+rules "a brief stored as a number" "unverified: rules: a has no brief"
 rm -r "${bcf%/*}"
 task
 evidence
