@@ -83,7 +83,7 @@ running `env CLAUDE_CONFIG_DIR=<the chief's> COS_STATE=<the chief's state root> 
 with `env -u CLAUDE_CONFIG_DIR` instead when the chief has none set),
 and records its own pane,
 not the asker's;
-no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time) on the chief's account (its path with a trailing slash too), with no `config` recorded or one that is no path;
+no asker opens while the ledger's `asker.json` names a live process (the test's own pid with its start time) on the chief's account (its path with a trailing slash too, `~/.claude` for a default-account chief), with no `config` recorded or one that is no path;
 a dead asker opens on the chief's account whatever `asker.json` records (work to personal, `null` to personal, work to the default account, none recorded to personal);
 a live one on another account (a detached `sleep` recorded with its start time) stays while its `asks` state shows an answer being recorded,
 printing the line that moves it,

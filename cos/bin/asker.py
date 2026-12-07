@@ -95,11 +95,12 @@ def command(ledger, config):
 
 
 def account(config):
-    """config as one account: None for the default (unset), else its real path; a config that is no string, from a
-    damaged record, is no account (False)."""
+    """config as one account: None for the default (unset, or ~/.claude, as the chief records it), else its real
+    path; a config that is no string, from a damaged record, is no account (False)."""
     if config is not None and not isinstance(config, str):
         return False
-    return os.path.realpath(config) if config else None
+    real = os.path.realpath(config) if config else None
+    return None if real == os.path.realpath(Path.home() / ".claude") else real
 
 
 def recording(ledger, rec):
@@ -114,16 +115,16 @@ def recording(ledger, rec):
     return not isinstance(state, dict) or bool(state.get("answering"))
 
 
-def stop(procs, pane, keep):
-    """Ends the recorded asker: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, each signal
-    only to a pid ps shows with its recorded start time, then closes pane, its recorded Rex pane, unless it is keep,
-    the chief's. Raises leadpane.Error when one still runs or ps cannot say."""
+def stop(ledger, rec, procs, keep):
+    """Ends the asker rec records: SIGTERM to procs (live's), SIGKILL to any that still runs STOP_S later, each signal
+    only to a pid ps shows with its recorded start time, then closes its recorded Rex pane, unless it is keep, the
+    chief's, or asker.json names another asker by then. Raises leadpane.Error when one still runs or ps cannot say."""
     for sig in (signal.SIGTERM, signal.SIGKILL):
         for p in procs:
             now = lstart(p["pid"], timeout=10)
             if now is None:
-                raise leadpane.Error(f"cannot read whether the asker on another account runs (ps failed), so it "
-                                     f"was {'left running' if sig == signal.SIGTERM else 'sent SIGTERM only'}")
+                raise leadpane.Error(f"cannot read whether pid {p['pid']} of the asker on another account runs (ps "
+                                     f"failed): its stop halted at {signal.Signals(sig).name}")
             if now == p["start"]:
                 try:
                     os.kill(p["pid"], sig)
@@ -137,7 +138,8 @@ def stop(procs, pane, keep):
             break
     else:
         raise leadpane.Error(f"the asker on another account still runs (pid {', '.join(str(p['pid']) for p in procs)})")
-    if pane and pane != keep:
+    pane = rec.get("pane")
+    if pane and pane != keep and (recorded(ledger) or {}).get("procs") == rec.get("procs"):
         try:
             leadpane.rex("block", "close", "-s", pane, pane, parse=False)
         except leadpane.Error:
@@ -159,7 +161,7 @@ def open_pane(ledger, block, cwd, config):
     if moved:
         if recording(ledger, rec):
             return None, "recording"
-        stop(procs, rec.get("pane"), block)
+        stop(ledger, rec, procs, block)
     got, how = leadpane.beside(block, label(ledger), command(ledger, config), "--split=right", "--ratio", RATIO,
                                "--cwd", cwd)
     return got, "moved" if moved and how != "reused" else how
