@@ -51,7 +51,7 @@ that read sent on every exit after a merge,
 the exit 1 kept,
 after the try that ends it: a ledger record refused after the merge (the stub `ledger decide --json` failing while `decide-fails` exists, its arguments logged to `refused`),
 a reason for a lead no session of its reaches,
-recorded and left waiting as an inbox item,
+recorded and left waiting as an inbox item (the read of its PR that would find it merged, so the line moot, failing once while `read-fails-<n>` exists),
 and a `cos watch` PR whose `PR.decide` answers `recorded: false`;
 with a read GitHub answers malformed (a list for `data`) or no ingress to send it to, the merge still recorded with exit 0;
 the delivery item filed in the decide write closed once sent,

@@ -103,12 +103,14 @@ class Queue(unittest.TestCase):
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
         # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
-        # A PR's state read (prstate.states, alias p0 for PR n0): once PR n was merged here, the read right after it,
-        # as the poller reads PR n: read-<n>.json, else nothing; before, MERGED once pr-merged exists, else OPEN.
+        # A PR's state read (prstate.states, alias p0 for PR n0) fails once while read-fails-<n> exists, taking it; else,
+        # once PR n was merged here, it is the read right after the merge, as the poller reads PR n: read-<n>.json, else
+        # nothing; before, MERGED once pr-merged exists, else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
         state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
                          f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
+                         f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
                          f'[ -n "$p" ] && grep -q "^pr merge https://github.com/o/r/pull/$p " {t}/gh.log && exec cat {t}/read-$p.json; '
                          f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
                          f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
@@ -762,10 +764,13 @@ class Queue(unittest.TestCase):
                       self.decide("cos-x:ready:g", "approve", code=1))
         self.assertEqual(before, [(observe(url), 1, [])])
         # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
-        # an inbox item, exit 1, and the read after the record.
+        # an inbox item, exit 1, and the read after the record. Read, its PR is merged by now and the line moot, so the
+        # read that would say so fails.
         (self.tmp / "decide-fails").unlink()
+        (self.tmp / "read-fails-2").touch()
         self.assertIn("cos decide: g was not reached (left as inbox item",
                       self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
+        self.assertFalse((self.tmp / "read-fails-2").exists())
         self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
         # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
         self.watch(watched(7))
