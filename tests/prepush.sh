@@ -210,8 +210,9 @@ push push origin feat
 rm "$tmp/own.fail" "$tmp/own.log" "$tmp/named.log"
 push push -u origin feat
 pushed "a ready head" feat "$one"
+# The remote had no feat, so its object id is git's zero id, as long as any other (40 digits, 64 under sha256).
 [[ $(cat "$tmp/own.log") == "argv: origin $tmp/remote.git
-refs/heads/feat $one refs/heads/feat 0000000000000000000000000000000000000000" ]] ||
+refs/heads/feat $one refs/heads/feat ${one//?/0}" ]] ||
   fail "the repo's hook did not get git's argv and stdin: $(cat "$tmp/own.log")"
 for h in cos-push-hold cos; do
   grep -qxF "$h origin $tmp/remote.git" "$tmp/named.log" && grep -qx "$h committed" "$tmp/named.log" ||
