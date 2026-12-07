@@ -29,10 +29,10 @@ leaves a session with a request alone. `cos restart-me --fresh "<handoff>"`, a c
 RECEIPTS shows, has the pass reopen it with `cos chief --fresh` instead, its first prompt naming the conversation it
 left, that one's transcript and the handoff; it is done once the pane's Claude Code runs the new conversation its
 chief.json records, and a /restart in place does not do it; while another process its chief.json records runs, it
-is given up with no key, since cos chief --fresh would refuse to start. A restart reloads the Claude Code binary, plugins, skills, settings files and
-hook code; /restart keeps the appended system prompt (a lead's terms) as launched, and a session cos launched with `cos
-terms --hook` is pointed at its current terms on restart and compaction when they changed; a chief's reopen renders its
-terms anew."""
+is given up with no key, since cos chief --fresh would refuse to start. A restart reloads the Claude Code binary,
+plugins, skills, settings files and hook code; /restart keeps the appended system prompt (a lead's terms) as launched,
+and a session cos launched with `cos terms --hook` is pointed at its current terms on restart and compaction when they
+changed; a chief's reopen renders its terms anew."""
 import fcntl
 import json
 import os
