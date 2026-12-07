@@ -29,7 +29,7 @@ a shell in another time zone still sees the chief live;
 a reopen by hand of the recorded chief's conversation passes its recorded `--model` and `--effort` after cos's and before the caller's flags,
 and no other recorded flag nor its first prompt,
 a caller's `--effort` replaces the recorded one and keeps its model,
-each is recorded once across reopens,
+a reopen adds no second copy of either,
 a `--resume` of another conversation or `--fresh` keeps none,
 a record whose `args` hold a non-string keeps none,
 and the caller's flags reach claude as given,

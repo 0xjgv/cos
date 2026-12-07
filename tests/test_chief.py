@@ -618,12 +618,13 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         first = self.recorded()["args"]
         self.assertEqual(first, ["--model", "opus", "--effort", "medium", "--resume", "old-chief", "--report"])
         # A plain reopen, then cos restart-stale's line, which passes the recorded flags itself.
-        for reopen in (("--report",), ("--report", "--model", "opus", "--effort", "medium", "--resume", "old-chief")):
+        restart = ["--report", "--model", "opus", "--effort", "medium", "--resume", "old-chief"]
+        for reopen, want in ((["--report"], first), (restart, restart)):
             with self.subTest(reopen=reopen):
                 self.record(live=False, args=first)
                 args = self.launched(self.cli("chief", *reopen))
-                self.assertEqual((args.count("opus"), args.count("medium")), (1, 1), "each flag reaches claude once")
-                self.assertEqual(sorted(self.recorded()["args"]), sorted(first), "and is recorded once")
+                self.assertEqual(args[6:6 + len(want)], want, "a reopen adds no second copy")
+                self.assertEqual(self.recorded()["args"], want)
         self.record(live=False, args=first)
         args = self.launched(self.cli("chief", "--report", "--effort", "low", "--resume", "old-chief"))
         self.assertEqual(args[6:11], ["--model", "opus", "--report", "--effort", "low"])
@@ -645,9 +646,9 @@ print(json.dumps({{"sessions": [{{"is_me": True, "status": "online", "address": 
         self.assertEqual(args[6:13], given)
         self.assertNotIn("medium", args)
         self.assertEqual(self.recorded()["args"], given)
-        # A prompt after `--` that reads like --session-id names no new conversation.
+        # A word after `--`, --session-id even, names no new conversation.
         self.record(live=False, args=["--model", "opus"])
-        args = self.launched(self.cli("chief", "--report", "--resume", "old-chief", "--", "--session-id, explained"))
+        args = self.launched(self.cli("chief", "--report", "--resume", "old-chief", "--", "--session-id"))
         self.assertEqual(args[6:8], ["--model", "opus"])
 
     def test_anything_else_is_refused_while_the_chief_runs(self):
