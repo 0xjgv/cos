@@ -138,14 +138,18 @@ for opts in "--no-verify --verify" "--no-veri --no-no-v"; do
 done
 # No config of the caller's turns cos's hook off or replaces it: not its own -c (a -c include.path= among them),
 # --config-env, GIT_CONFIG_COUNT nor the repo's config, and not a hooks dir of its own.
+not_off() {  # not_off <git options...>: a push with those options before push still meets cos's refusal
+  push "$@" push origin feat
+  refused "a caller's $*" "$(unready refs/heads/feat "$one")"
+}
+not_off -c "core.hooksPath=$tmp/x"
+not_off -c core.hooksPath=/dev/null
+not_off -c hook.cos.enabled=false
+not_off -c hook.cos.command=true
+not_off -c hook.cos.event=
+OFF=false not_off --config-env=hook.cos.enabled=OFF
 printf '[hook "cos"]\n\tenabled = false\n' >"$tmp/inc.cfg"
-export OFF=false
-for opts in "-c core.hooksPath=$tmp/x" "-c core.hooksPath=/dev/null" "-c hook.cos.enabled=false" "-c hook.cos.command=true" \
-  "-c hook.cos.event=" "--config-env=hook.cos.enabled=OFF" "-c include.path=$tmp/inc.cfg"; do
-  read -ra o <<<"$opts"
-  push "${o[@]}" push origin feat
-  refused "a caller's $opts" "$(unready refs/heads/feat "$one")"
-done
+not_off -c "include.path=$tmp/inc.cfg"
 GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=hook.cos.enabled GIT_CONFIG_VALUE_0=false GIT_CONFIG_KEY_1=hook.cos.event \
   GIT_CONFIG_VALUE_1= push push origin feat
 refused "a caller's GIT_CONFIG_COUNT" "$(unready refs/heads/feat "$one")"
