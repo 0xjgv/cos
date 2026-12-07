@@ -2,9 +2,12 @@
 # A lead's git push on the PATH cos start gives a lead (cos/shims first): cos's pre-push hook, git's config-defined hook
 # `cos`, holds it until each commit it sends is ready, and the repo's own pre-push hook runs after it.
 set -euo pipefail
-# A caller's git repository environment would point the fixture's git commands at the caller's repository.
-unset LEDGER_AS COS_ROLE GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
-  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE
+# A caller's git environment would point the fixture's git commands at the caller's repository or config files, so each
+# reads only the fixture's: no repository-local variable (git rev-parse --local-env-vars) and no global or system config.
+unset LEDGER_AS COS_ROLE GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_DIR GIT_WORK_TREE GIT_IMPLICIT_WORK_TREE \
+  GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_GRAFT_FILE GIT_NO_REPLACE_OBJECTS \
+  GIT_REPLACE_REF_BASE GIT_PREFIX GIT_SHALLOW_FILE GIT_NAMESPACE
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 PATH=$(printf '%s\n' "$PATH" | tr : '\n' | grep -v '/cos/shims$' | paste -sd : -)
 root=$(cd "$(dirname "$0")/../cos" && pwd)
 tmp_raw=$(mktemp -d "${TMPDIR:-/tmp}/prepush-test.XXXXXX")
@@ -18,7 +21,9 @@ trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 export COS_STATE=$tmp/state LEDGER_DIR=$tmp/ledger
-mkdir -p "$tmp/bin" "$tmp/ghbin" "$COS_STATE"
+# Each repository starts from an empty template: a caller's could link a fixture hook to a file of the caller's.
+export GIT_TEMPLATE_DIR=$tmp/template
+mkdir -p "$tmp/bin" "$tmp/ghbin" "$COS_STATE" "$GIT_TEMPLATE_DIR"
 # This tree's ledger, each call logged.
 cat >"$tmp/bin/ledger" <<SH
 #!/bin/sh
@@ -56,16 +61,18 @@ git -C "$wt" push -q origin main
 git -C "$wt" checkout -q -b feat
 commit() { git -C "$wt" commit -q --allow-empty -m "$1" && git -C "$wt" rev-parse HEAD; }
 one=$(commit one)
-# The repo's own pre-push hook logs its argv and stdin, and fails while own.fail exists.
+# The repo's own pre-push hook logs its argv and stdin, and fails while own.fail exists. A hook is written as a new file,
+# never through a link.
 own_hook() {  # own_hook <hooks dir>
   mkdir -p "$1"
+  rm -f "$1/pre-push"
   printf '#!/bin/sh\necho "argv: $*" >>"%s/own.log"\ncat >>"%s/own.log"\n[ ! -e "%s/own.fail" ]\n' "$tmp" "$tmp" "$tmp" \
     >"$1/pre-push"
   chmod +x "$1/pre-push"
 }
 own_hook "$wt/.git/hooks"
 # A hook git does not run for the repo: if cos ran it, it would fail the push.
-wrong_hook() { printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
+wrong_hook() { rm -f "$1/pre-push"; printf '#!/bin/sh\necho "not the repo hook" >&2\nexit 1\n' >"$1/pre-push"; }
 
 push() {  # push <git args...>: git in $in (the worktree) on the lead's PATH as $as (h-lead; empty: no LEDGER_AS)
   status=0  # with COS_ROLE=$role (lead), as cos start launches a lead
