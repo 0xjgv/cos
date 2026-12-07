@@ -841,12 +841,14 @@ def own(ledger, conv):
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             rec = json.loads(record.read_text())
-            pids = {p.get("pid") for p in rec["procs"]}
+            pids = {p["pid"] for p in rec["procs"]}
+            if not all(isinstance(p, int) for p in pids):
+                raise TypeError("a pid that is no number")
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return "cos cannot read <ledger>/asker.json", None
         try:
             rows = human.table()
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, subprocess.TimeoutExpired, UnicodeError):
             rows = None
         if not rows:
             return "cos cannot read the process table (ps)", rec
@@ -895,9 +897,10 @@ def told(ledger, conv, why, rec):
             rang = threading.Thread(target=send, daemon=True)
             rang.start()
             rang.join(RING_S)
-            if got != [True]:
-                cause = (f"took over {RING_S}s" if not got else "reached no live chief" if got[0] is False
-                         else f"{type(got[0]).__name__}: {got[0]}")
+            outcome = got[0] if got else None
+            if outcome is not True:
+                cause = (f"took over {RING_S}s" if outcome is None else "reached no live chief" if outcome is False
+                         else f"{type(outcome).__name__}: {outcome}")
                 log(f"{conv} PreToolUse: ringing the chief for #{n} {cause}; it waits in the inbox")
     except Exception as exc:
         try:
