@@ -103,7 +103,7 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos ack [--ask] <PR url> <reason>` | Answers this session's wake with no push |
 | `cos flag <ledger\|repo> "<issue>"` | Files a defect in another repo's chief's inbox and rings that chief |
 | `cos tell "<message>"` | Sends a lead's message to its ledger's inbox and live chief |
-| `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, and refuses merges and deploys |
+| `cos claim-hook` | The hooks' command: subscribes a session to each branch it pushes, refuses merges and deploys, and holds a lead's push of a head that is not ready |
 | `cos board [--live] [--all] [--delta]` | The board: each PR as Restate last read it, each lead's pane, the open requests; with `--delta`, only what changed since this conversation's last `--delta` read |
 | `cos directory [target]` | Finds the owner and assignment history of a task, PR or lead |
 | `cos queue [--json\|--next\|--serve]` | Everything that needs you across every ledger, ranked: a list, one item at a time, or a page |
@@ -206,6 +206,22 @@ so `gh pr merge`,
 the GitHub page,
 `cos decide` and `cos queue --next` run from the human's own shell pass through no hook,
 and inside an agent `cos decide` and `cos queue --next` refuse by themselves (`review_queue.py`'s `AGENT_MARKERS`) while the guard lets their command line run.
+
+The push hold is the guard's too: a lead's head leaves its machine only once it is ready, as `cos queue` asks of a ready PR, through one check (`review_queue.readiness`).
+In a session whose `LEDGER_AS` names a task with a `check` field or a brief (`LEDGER_DIR` set),
+`cos claim-hook` on `PreToolUse` denies a `git push` or `gh pr create` unless the commit it sends has a passing `cos verify` record of the check and,
+with a brief,
+a brief check at that SHA that reads clean (Local check and Rules list, under [Leads](#leads)).
+Its reason names why, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>`, and what to run.
+The commit is the one the command sends, resolved where it runs (`cd` and `git -C` followed): each refspec's source (`HEAD` with none, `ready` of `+ready:refs/heads/feat`), or a `gh pr create`'s `--head` branch, else `HEAD`.
+A delete (`:branch`, `-d`) sends no commit and runs.
+A push whose commit it cannot name (`--all`, `--branches`, `--mirror`, `--tags`, or a revision git cannot resolve there: a variable or a command substitution as the refspec, a `cd` to a variable, a `--head` that is no local branch) is denied with the plain forms: `git push origin HEAD`,
+`git push -u origin <branch>` and `gh pr create` from the worktree.
+A ledger it cannot read denies too, while a `LEDGER_AS` that names no task (a chief's) and a task with neither field pass.
+There is no bypass.
+It reads the command as the guard does, so a push in `bash -c`, `eval` or behind `timeout` is held, and a heredoc's body that names one is not.
+It does not see a push the hook never reads: one from a script file, Code Mode's `REPL` or a git alias, or from a session whose hooks do not run `cos claim-hook` on `PreToolUse`; `cos queue` still holds such a PR as stalled, so the queue stays the backstop.
+A push with no refspec counts as `HEAD`'s, though `push.default=matching` or a `remote.<name>.push` refspec would send other branches.
 
 ### The asker
 
@@ -954,7 +970,7 @@ never stores the command,
 prints nothing but a resumed session's missed packets,
 in block mode a `Stop` decision,
 a chief's `PreCompact` instructions (see Harnesses),
-and on `PreToolUse` the guard's refusal (a merge, a deploy or a pattern kill),
+and on `PreToolUse` the guard's refusal (a merge, a deploy, a pattern kill or a held push),
 and exits 0 on every error;
 when restate-server fails it appends one line (time, conversation, then repo, branch and sha or the hook event, and the error) to `<state root>/.sessions/hook.log`.
 A Codex session cos did not launch, which runs none of these hooks, subscribes with `cos watch`.
@@ -1369,7 +1385,8 @@ Each problem prints as `rules: <problem>`, the file named relative to the worktr
 `briefcheck.py` reads the file for `cos evidence` and `cos queue` alike, and decides which tasks the file holds.
 A task with a brief (its `brief` field a non-empty string) is held to the file and to the evidence's `rules`.
 A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
-`cos queue` holds a ready PR to the same reading.
+The push hold (Harnesses) holds a lead's `git push` and `gh pr create` to the same reading at the commit it sends, before the PR opens.
+`cos queue` holds a ready PR to it again, for a push the hook did not see.
 On a task with a brief, it lists the PR as stalled, `rules not checked at <sha7>: <problem>: <line>`, until the file at its head reads with no problem.
 When the `cos verify` gate fails too, the one stalled item names both reasons, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>: <line>`.
 The asker does not ask a stalled PR.
@@ -1496,7 +1513,12 @@ no why (an empty one reads `failed`),
 and no unit not run or dropped.
 `cos queue` takes the notes it shows from that same read, and ends a ready PR's row with `verified on <default>@<sha7>`, the record's tip, then `, <n> behind` while the lead worktree's `origin/<default>` is n > 0 commits past it;
 the merge question leaves that note out, since n moves as origin does and a question that changes is asked again.
-Keyed by the SHA alone, a push leaves the record behind: `cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`), and `cos queue` lists a ready PR at such a head as stalled, `not verified at <sha7>: <why>`, so the chief never asks it.
+Keyed by the SHA alone,
+a new commit leaves the record behind: the push hold (Harnesses) refuses a lead's push or `gh pr create` of a head with no passing record,
+`cos evidence` refuses a PR head with no passing record of the task's check (`verify: <why>; run cos verify`),
+and `cos queue` lists a ready PR at such a head as stalled,
+`not verified at <sha7>: <why>`,
+so the chief never asks it.
 `cos check` still runs the check in the worktree itself and writes `.cos/check/<sha>.log`, for development; nothing reads that log as evidence.
 A passing record proves the check passed on the lead's machine, a Mac, not on CI's Linux: a Linux-only break still shows only where Linux runs.
 Open risks: a head whose runner prints a fake `ok` line passes (the diff shows it);

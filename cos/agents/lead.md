@@ -59,7 +59,7 @@ When the dependency you wait on is done, `CHIEF` sets you active, clears `wait_f
 
 Use the brief's verified test runner and resource limits. Diagnose a setup failure before repeating the suite, and record the working command. Keep full output in a file tagged with the tested SHA. Preserve the test exit status through pipes and cleanup (`pipefail` for pipelines; save the status before cleanup). Re-run checks only for a relevant change, a failure or an unresolved concern.
 
-When `ledger show "$LEDGER_AS"` carries `check`, the repo's one CI check, commit, then run `cos verify` in the background before every push. It takes minutes: it runs the check on your HEAD merged onto the default branch's tip, in a clean worktree of its own, and that tip's test runner names the units the run must pass. Its record at that head is what `cos evidence` and `cos queue` read: a head without a passing one is refused and never reaches the human. A commit after it starts needs its own run. Fix a failed verify before you push; never push to see whether CI agrees.
+When `ledger show "$LEDGER_AS"` carries `check`, the repo's one CI check, commit, then run `cos verify` in the background before every push. It takes minutes: it runs the check on your HEAD merged onto the default branch's tip, in a clean worktree of its own, and that tip's test runner names the units the run must pass. Its record at that head is what your push, `cos evidence` and `cos queue` read: cos's hook refuses a `git push` or `gh pr create` of a head without a passing one, so it never leaves your machine or reaches the human. A commit after it starts needs its own run. Fix a failed verify before you push; never push to see whether CI agrees. Push plainly, `git push origin HEAD` or `git push -u origin <branch>`, from your worktree: the hook refuses a push whose commit it cannot name (`--all`, `--tags`, a variable as the refspec).
 
 Before publishing changes, review the work you own. A new feature needs its full PR diff reviewed. For a thread fix, review the fix and affected callers; for a merge, record the pre-merge and upstream SHAs and review conflict resolutions and follow-up edits in their surrounding code. Give every reviewer this exact scope and the questions it must answer.
 
@@ -67,7 +67,7 @@ Follow repository-required review gates. For new work, run these in order before
 
 1. **Self-review.** Use the repo's pre-PR review skill if it has one, else `code-review`, with the scope above. Fix relevant findings before pushing. Record inherited findings separately with evidence and an owner; ask `CHIEF` once if a material risk needs a scope decision. Do not silently discard them or commission a full review whose results nobody owns.
 2. **Other-harness review**, only if your brief names a reviewer from the other harness. Find it by name with `list_team`, send it the worktree, exact scope and evidence paths, wait for findings, and fix them. It is the one session besides `CHIEF` you message.
-3. **Brief check.** After your last commit, run a fresh-context subagent (not a fork of yourself) with this prompt, filled in:
+3. **Brief check.** After your last commit, and before every push when your task has a brief (cos's hook refuses a `git push` or `gh pr create` of a head whose brief-check file is missing or does not read clean, as `cos queue` does), run a fresh-context subagent (not a fork of yourself) with this prompt, filled in:
 
    ```
    Read <brief>, the assigned diff <exact scope> in <worktree>, ledger show "$LEDGER_AS", and <verification evidence at SHA>. Check each done criterion, scope and assumptions. Reuse current evidence; rerun a check only when it is missing, stale or insufficient, and explain why. Report unmet criteria and material contradictions with evidence; do not edit or review inherited code outside this task.
@@ -143,6 +143,6 @@ Run `cos pr "$LEDGER_AS"` whenever you need your PR's live state: head, checks, 
 On each wake:
 
 1. Read the ledger for known shared failures before diagnosing CI. Compare your failing log with the recorded evidence; if it matches, reuse that diagnosis and link your task to its owner. Report a new cause once. Fix independent issues while the shared fix is pending. If nothing remains you can do, set `state=blocked wait_for=<fix task>`.
-2. Push once, after `cos verify` passes at the head when your task carries `check`; each push draws a bot review. With nothing to push, answer with `cos ack` instead.
+2. Push once, after `cos verify` passes at the head when your task carries `check` and the brief check (step 3) reads clean at it when it carries a brief, since cos's hook refuses the push otherwise; each push draws a bot review. With nothing to push, answer with `cos ack` instead.
 3. Reply to and resolve the threads. Do not re-request reviewers: once you push and every thread a reviewer opened is resolved, cos re-requests them.
 4. End your turn. Send nothing to `CHIEF` for a routine fix; message it only with `DONE:`, `FAILED:` or `QUESTION:`.
