@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import change
+import keys
 import leadpane
 import prstate
 from claim import end_mark, github_repo, state_root
@@ -44,7 +45,7 @@ def pr_state(url, timeout=30):
 
 
 def request_reviewers(pr, number, who, timeout=None):
-    ref = prstate.change_ref(pr)
+    ref = keys.change_ref(pr)
     if not ref or ref[0] != "pr":
         return False
     owner, repo, _ = ref[1]
@@ -383,8 +384,9 @@ def lead_pr(t, timeout=30):
     """(url, state) of the lead's PR: its recorded pr, else the one GitHub has from its repository's branch, open or
     ended at a commit its worktree holds (the pushed head or an ancestor of HEAD; a tracking ref pruned after a merge
     and a commit made since change neither), which a lead opens before it records it; (None, "NONE") when it has
-    none, its repository has no GitHub origin, or its task names no worktree and branch. The state is pr_state's,
-    None when it cannot be read."""
+    none, its repository has no GitHub origin, or its task names no worktree and branch; state None when it cannot be
+    read: a recorded pr's from pr_state, a found one's from the listing that found it, so whose PR it is and its
+    state come from one read."""
     f = t.get("fields") or {}
     if f.get("pr"):
         return f["pr"], pr_state(f["pr"], timeout)
@@ -418,9 +420,7 @@ def lead_pr(t, timeout=30):
             f"{(p.get('headRepository') or {}).get('name')}".lower() == repo
             and (p.get("state") == "OPEN" or held(p.get("headRefOid")))]
     found = next((p for p in ours if p.get("state") == "OPEN"), ours[0] if ours else None)
-    if not found:
-        return None, "NONE"
-    return found.get("url"), pr_state(found["url"], timeout) if found.get("url") else None
+    return (found.get("url"), found.get("state")) if found else (None, "NONE")
 
 
 def lead_conversation(t):

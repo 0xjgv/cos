@@ -31,6 +31,7 @@ import change
 import effects
 import identities
 import ingress
+import keys
 import prstate
 import waiting as teammate_waits  # board's waiting() is the human's
 
@@ -44,7 +45,7 @@ def read():
 
 def raw_last(objects, url):
     """url's PR object's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
-    key = prstate.change_key(url)
+    key = keys.change_key(url)
     s = (objects.get(("PR", key)) or {}).get("last") if key else None
     return s if isinstance(s, dict) else None
 
@@ -237,7 +238,7 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
     else:
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
         now = time.time()
-        late = [f"; {t['id']} {why}" for t, *_ in rows if prstate.change_key((t.get("fields") or {}).get("pr"))
+        late = [f"; {t['id']} {why}" for t, *_ in rows if keys.change_key((t.get("fields") or {}).get("pr"))
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)

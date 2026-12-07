@@ -236,6 +236,19 @@ class PRWakeTests(Wakes, unittest.TestCase):
                          {k: live[k] for k in ("flags", "ready", "next", "wake_key", "no_checks_since")})
         self.assertEqual((stored["ready"], stored["no_checks_since"]), (True, prior["no_checks_since"]))
 
+    def test_a_pr_reopened_at_the_head_an_earlier_builds_no_checks_key_waited_on_resumes_its_wait(self):
+        # An earlier build kept a head's wait in its no_checks key, which a closed read left alone: closed at that head
+        # an hour into its wait, reopened there, it is ready, and the key is gone.
+        facts = pr_facts(194, flags=(), review="APPROVED", checks={"rollup": "NONE"})
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        closed = dict(prstate.derive(dict(facts, state="CLOSED"), {}, time.time() - 60), read_at=since)
+        self.put(194, lambda st: st.update(last=closed, no_checks={"sha": facts["sha"], "no_checks_since": since}))
+        self.h.wait_completed(self.h.send("PR", URL.format(194), "observe", {"facts": facts, "cycle": "c1"},
+                                          f"observe:{URL.format(194)}:c1"))
+        st = self.state(194)
+        self.assertEqual((st["last"]["ready"], st["last"]["no_checks_since"]), (True, since))
+        self.assertNotIn("no_checks", st)
+
     def test_the_last_read_keeps_when_its_heads_flags_began_until_a_new_head(self):
         self.observe(190)
         self.assertRegex(self.state(190)["last"]["flags_since"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")

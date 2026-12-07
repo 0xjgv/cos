@@ -480,11 +480,10 @@ c = worker_conversation(sys.argv[2], sys.argv[3]); print(c if c and unwritten(c,
   fi
   if [[ -z $pr ]]; then
     pr_line="PR: none recorded."
-  elif pr_state=$(cd "$wt" && python3 "$pkg/bin/change.py" read "$pr" 2>&1) && pr_state=$(jq -r .state <<<"$pr_state" 2>&1)
-  then
-    pr_line="PR: $pr ($pr_state)"
+  elif pr_json=$(cd "$wt" && python3 "$pkg/bin/change.py" read "$pr" 2>"$errf"); then
+    pr_line="PR: $pr ($(jq -r .state <<<"$pr_json"))"
   else
-    pr_line="PR: $pr (state unknown: $(tail -n 1 <<<"$pr_state"))"
+    pr_line="PR: $pr (state unknown: $(tail -n 1 "$errf"))"
   fi
   # The PR may have ended since the checks above: a relaunch needs it still open.
   ! refused pr || die "$why"

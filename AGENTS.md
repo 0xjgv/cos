@@ -3,6 +3,7 @@
 `cos` is the chief of staff's tools as one Python package (Python >= 3.11, stdlib only but for `cos/durable/`, which imports `restate-sdk`, the package's one dependency).
 The tools are the Bash and Python scripts in `cos/bin/`, all shipped as package data and run by `cos/cli.py` (its `SCRIPTS` table); prompts live in `cos/agents/`.
 Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/durable/` imports `prstate.py`,
+`keys.py` (the one parser of a change's key, which `prstate.py` and every other reader of a key import, and `cos/ledger/` and `when.py` load by its path),
 `identities.py`,
 `ingress.py`,
 `watches.py`,
@@ -22,6 +23,8 @@ its `read` is the one reader of a record, for its `judge` (a record's verdict an
 `cos evidence` runs `judge` as `verify.py --judge`),
 `cos evidence` runs `covers.py` (which imports `effects.py`),
 the one rule for a later head keeping an earlier one's review,
+`cos evidence`,
+`cos close` and `cos start --recover` run `change.py` (the one live read of a change's state, `prstate.states` then `prstate.derive`, which `effects.py`, `board.py` and `cos pr` import too),
 `cos watchdog` runs `watchdog.py` (which imports `review_queue.py`, `revive.py`, `ingress.py` and `waiting.py`, the `cos teammate ask`s in flight, which `cos/teammate.py` writes and `cos doctor` reads too, and which imports no sibling),
 `cos close` runs `restart.py`'s `close` for what is left of a lead (it imports `actions.py`, `deliver.py`, `effects.py`, `identities.py`, `machine.py`, `revive.py` and `claim.py`),
 `cos audit` runs `audit.py` (which imports `actions.py` and `effects.py`),

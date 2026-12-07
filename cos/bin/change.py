@@ -2,7 +2,10 @@
 prstate.derive, the one derivation the PR object's observe runs too.
 
   python3 change.py read <key> [--timeout N]   print the key's state as JSON; exit 1 with one line on stderr when it
-                                               cannot be read, 2 on bad usage
+                                               cannot be read (no change key, or a compare key: nothing reads one
+                                               yet), 2 on bad usage
+  python3 change.py key <url>                  print url's change key (keys.change_key); exit 1 with one line on
+                                               stderr when it is none
 
 Runs under the system python3 (3.9); stdlib only."""
 import argparse
@@ -11,15 +14,17 @@ import sys
 import time
 
 import prstate
+from keys import change_key, change_ref
 
 
 def read(keys, priors=None, now=None, timeout=60):
     """{key: state or None} for keys: each one's facts derived with priors' entry for it as its last state ({} for
-    none) at now (epoch seconds, the clock's by default); None for a key unread, or one whose facts derive no state,
-    which stderr names. gh waits timeout seconds for each read."""
+    none) at now (epoch seconds, the clock's once the facts are read by default); None for a key unread, or one whose
+    facts derive no state, which stderr names. gh waits timeout seconds for each read."""
+    found = prstate.states(keys, timeout)
     now = time.time() if now is None else now
     got = {}
-    for key, facts in prstate.states(keys, timeout).items():
+    for key, facts in found.items():
         try:
             got[key] = facts and prstate.derive(facts, (priors or {}).get(key) or {}, now)
         except Exception as exc:
@@ -30,10 +35,24 @@ def read(keys, priors=None, now=None, timeout=60):
 
 def main(argv):
     parser = argparse.ArgumentParser(prog="change.py")
-    verb = parser.add_subparsers(dest="verb", required=True).add_parser("read")
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    verb = verbs.add_parser("read")
     verb.add_argument("key")
     verb.add_argument("--timeout", type=float, default=60)
+    verbs.add_parser("key").add_argument("url")
     args = parser.parse_args(argv)
+    if args.verb == "key":
+        key = change_key(args.url)
+        if not key:
+            print(f"change: {args.url} is no change key", file=sys.stderr)
+            return 1
+        print(key)
+        return 0
+    ref = change_ref(args.key)
+    if not ref or ref[0] == "compare":
+        print(f"change: {args.key} " + ("is a compare key; nothing reads one yet" if ref else "is no change key"),
+              file=sys.stderr)
+        return 1
     s = read([args.key], timeout=args.timeout)[args.key]
     if s is None:
         print(f"change: no read of {args.key}", file=sys.stderr)

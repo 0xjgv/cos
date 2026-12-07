@@ -62,8 +62,10 @@ others=$(grep -vxF "$rex_owner" <<<"$found")
 [[ -z $others ]] || die "$id: a live worker $lead belongs to another conversation ($others), not $owner"
 [[ $(grep -cxF "$rex_owner" <<<"$found") -le 1 ]] || die "$id: $owner has more than one live worker named $lead"
 
-pr_state=$(python3 "$(dirname "$(realpath "$0")")/change.py" read "$pr" 2>/dev/null | jq -r '.state // empty') &&
-  [[ -n $pr_state ]] || die "$id: gh read of $pr failed"
+err=$(mktemp) || die "$id: mktemp failed"
+trap 'rm -f "$err"' EXIT
+pr_json=$(python3 "$(dirname "$(realpath "$0")")/change.py" read "$pr" 2>"$err") || die "$id: $(tail -n 1 "$err")"
+pr_state=$(jq -r .state <<<"$pr_json")
 case $pr_state in
   MERGED) to=done ;;
   CLOSED) to=dropped ;;

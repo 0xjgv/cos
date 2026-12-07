@@ -60,6 +60,7 @@ a `watch:ready:` approve merging only into the base its `PR` object's `last` rea
 and a merge once GitHub shows that base),
 a change's compare key never reaching `gh pr merge`: a watched `PR` object keyed by one lists no item,
 and `merge` and a `watch:ready:` approve refuse one before any `gh` call,
+as they refuse a PR URL with more to it than GitHub writes (a sub-path, a fragment holding another PR's URL, capitals in its scheme and host),
 a ledger named `watch` deciding in its ledger,
 a stale or unknown id (an earlier build's alert included),
 a missing reason and an agent marker (`CLAUDECODE`) refused with nothing written;

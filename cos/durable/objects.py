@@ -12,7 +12,8 @@ from restate.serde import BytesSerde
 
 from ..bin.identities import conversation
 from ..bin.ingress import Subscriber, deliver_s, subscribers, walk, watched
-from ..bin.prstate import FACTS, change_key, change_ref, derive, wake_due
+from ..bin.keys import change_key, change_ref, is_pr
+from ..bin.prstate import FACTS, derive, wake_due
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "bin"))
 import effects
@@ -428,8 +429,8 @@ async def close(ctx, subs, told, telling, now):
 @pr.handler()
 async def subscribe(ctx: restate.ObjectContext, arg: dict) -> dict:
     url = ctx.key()
-    if change_key(url) != url or not isinstance(arg, dict):
-        raise restate.TerminalError(f"PR.subscribe: {url} is not a change key, or {arg!r} is not an object")
+    if not is_pr(url) or change_key(url) != url or not isinstance(arg, dict):
+        raise restate.TerminalError(f"PR.subscribe: {url} is not a PR's change key, or {arg!r} is not an object")
     new = subscriber(arg.get("sub"), iso(await ctx.time()))
     take = arg.get("take") is True
     subs, ended = await entries_of(ctx), await ctx.get("ended", type_hint=dict)
@@ -540,16 +541,24 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
 async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     facts = arg.get("facts") if isinstance(arg, dict) else None
     key = ctx.key()
-    if not isinstance(facts, dict) or any(k not in facts for k in FACTS) or not isinstance(facts["state"], str) \
-            or not isinstance(facts["sha"], str):
+    if not isinstance(facts, dict) or any(k not in facts for k in FACTS):
         raise restate.TerminalError(f"PR.observe: {arg!r} is not {{facts, cycle}} with a change's facts")
     last, now = await ctx.get("last", type_hint=dict) or {}, await ctx.time()
+    # An earlier build kept a head's no-checks wait in its own key, which a merged or closed read left alone: a PR
+    # reopened at that head resumes it. PR.prune clears the key with the rest, so this read can go once each object an
+    # earlier build wrote is pruned, 8 days after the update.
+    waited, prior = await ctx.get("no_checks", type_hint=dict), last
+    if isinstance(waited, dict) and waited.get("no_checks_since") and "no_checks_since" not in last \
+            and waited.get("sha") == last.get("sha"):
+        prior = dict(last, no_checks_since=waited["no_checks_since"])
     try:
-        s = derive(facts, last, now)
+        s = derive(facts, prior, now)
     except Exception as exc:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
         raise restate.TerminalError(f"PR.observe: {key}: no state from {arg!r}: {exc!r}") from None
     ctx.set("last", dict(s, read_at=iso(now)))
+    if waited is not None:
+        ctx.clear("no_checks")
     if s["state"] == "OPEN" and not s["flags"]:
         ctx.clear("settle")
     cycle = arg.get("cycle") if isinstance(arg.get("cycle"), str) else ctx.request().id
@@ -827,8 +836,8 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
     key = arg.get("key") if isinstance(arg, dict) else None
-    if not isinstance(key, str) or change_key(key) != key and not TREE_KEY.fullmatch(key):
-        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <change key or tree URL>}}")
+    if not isinstance(key, str) or not (is_pr(key) and change_key(key) == key or TREE_KEY.fullmatch(key)):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <a PR's change key or tree URL>}}")
     keys = await ctx.get("keys", type_hint=list) or []
     if key not in keys:
         ctx.set("keys", sorted([*keys, key]))

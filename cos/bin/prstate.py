@@ -6,7 +6,11 @@ import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import unquote
+
+try:
+    import keys
+except ImportError:
+    from . import keys
 
 HERE = Path(__file__).resolve().parent
 FRAGMENT = """fragment pr on PullRequest{
@@ -58,13 +62,7 @@ PR_STATES = ("OPEN", "CLOSED", "MERGED")
 URL = re.compile(r"github\.com/([^/]+)/([^/]+)/pull/([0-9]+)")
 CSI = r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
 OSC = r"(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c|$)"
-TREE = re.compile(r"github\.com/([^/]+)/([^/]+)/tree/(.+)$")
-PR_KEY = re.compile(r"https://github\.com/([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+)/pull/([0-9]{1,10})(/[^?#\s]*)?(?:[?#].*)?",
-                    re.IGNORECASE | re.ASCII)
-# base and branch are git refs from a strict charset; ledger is a ledger's directory name (when.py's) and task the
-# ledger's task name (cos/ledger/cli.py's NAME).
-COMPARE_KEY = re.compile(r"https://github\.com/([a-z0-9_-]+)/([a-z0-9._-]+)/compare/([A-Za-z0-9._/-]+?)\.\.\."
-                         r"([A-Za-z0-9._/-]+)#([A-Za-z0-9][A-Za-z0-9._-]{0,254})/([a-z0-9][a-z0-9_-]{0,62})", re.ASCII)
+TREE = re.compile(r"https://github\.com/([^/]+)/([^/]+)/tree/(.+)")
 
 
 # partial keeps the stdout of a failed call: a GraphQL error on one alias fails gh.
@@ -162,8 +160,12 @@ def derive(facts, prior, now):
     earlier build's lifecycle-only read with no sha included), and now, the read's time in epoch seconds: its flags,
     settle's ready and next, the no-checks grace, flags_since and wake_key. The grace: an open change whose head has no
     checks, or only checks GitHub never started (BLOCKED), counts as green NO_CHECKS_S after that head was first read
-    so; no_checks_since holds when, kept while each read of the head since was so. flags_since holds when the head was
-    first read with flags, kept while it keeps flags; neither is set without its condition."""
+    so; no_checks_since holds when, kept while each read of the head since was so, and kept, unsettled, while that head
+    reads merged or closed, so a change reopened at it resumes its wait. flags_since holds when the head was first read
+    with flags, kept while it keeps flags; neither is set without its condition. ValueError for facts with no lifecycle
+    (state not one of PR_STATES) or no head (sha not a string)."""
+    if facts.get("state") not in PR_STATES or not isinstance(facts.get("sha"), str):
+        raise ValueError(f"no state of facts with state {facts.get('state')!r} and sha {facts.get('sha')!r}")
     s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
     ci, same = s["checks"]["rollup"], prior.get("sha") == s["sha"]
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
@@ -175,6 +177,8 @@ def derive(facts, prior, now):
         s["no_checks_since"] = (same and prior.get("no_checks_since")) or at
         if now - (epoch(s["no_checks_since"]) or now) >= NO_CHECKS_S:
             settle(s, True)
+    elif s["state"] != "OPEN" and same and prior.get("no_checks_since"):
+        s["no_checks_since"] = prior["no_checks_since"]
     if s["flags"]:
         s["flags_since"] = (same and prior.get("flags") and prior.get("flags_since")) or at
     s["wake_key"] = wake_key(s)
@@ -248,54 +252,57 @@ def own(nodes, repo):
 
 
 def states(urls, timeout=60):
-    """{url: facts or None}: a PR URL's FACTS (github_facts), a tree URL's open PR's head (head), from one GraphQL read
-    per CHUNK URLs of an owner whose partial reply keeps each PR that parsed; None for one unread, or one that does not
-    parse, which stderr names."""
+    """{url: facts or None}: the FACTS (github_facts) of a url keys.change_ref reads whole as a PR's, the open PR's head
+    (head) of a url TREE matches whole, from one GraphQL read per CHUNK URLs of an owner whose partial reply keeps each
+    PR that parsed; None for one unread, one that is neither (a compare key: nothing reads one yet), or one that does
+    not parse, which stderr names."""
     found = dict.fromkeys(urls)
     owners = {}
     for url in found:
-        m = URL.search(url) or TREE.search(url)
-        if m:
-            owners.setdefault(m[1].lower(), []).append((url, m))
+        ref, m = keys.change_ref(url), isinstance(url, str) and TREE.fullmatch(url)
+        if ref and ref[0] == "pr":
+            owners.setdefault(ref[1][0], []).append((url, "pr", ref[1]))
+        elif m:
+            owners.setdefault(m[1].lower(), []).append((url, "tree", m.groups()))
     for prs in owners.values():
         for start in range(0, len(prs), CHUNK):
             batch = prs[start:start + CHUNK]
             args, decl, aliases = [], [], []
-            for i, (url, m) in enumerate(batch):
-                args += ["-f", f"o{i}={m[1]}", "-f", f"r{i}={m[2]}"]
-                if m.re is TREE:
-                    args += ["-f", f"h{i}={m[3]}"]
+            for i, (url, kind, (owner, repo, x)) in enumerate(batch):
+                args += ["-f", f"o{i}={owner}", "-f", f"r{i}={repo}"]
+                if kind == "tree":
+                    args += ["-f", f"h{i}={x}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$h{i}:String!")
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{"
                                    f"pullRequests(headRefName:$h{i},states:OPEN,first:10){{nodes{{{HEAD}}}}}}}")
                 else:
-                    args += ["-F", f"n{i}={m[3]}"]
+                    args += ["-F", f"n{i}={x}"]
                     decl.append(f"$o{i}:String!,$r{i}:String!,$n{i}:Int!")
                     aliases.append(f"p{i}:repository(owner:$o{i},name:$r{i}){{pullRequest(number:$n{i}){{...pr}}}}")
             query = f"query({','.join(decl)}){{v:viewer{{login}} {' '.join(aliases)}}}"
-            if any(m.re is URL for _, m in batch):
+            if any(kind == "pr" for _, kind, _ in batch):
                 query += f"\n{FRAGMENT}"
             out = gh(batch[0][0], "api", "graphql", *args, "-f", f"query={query}", timeout=timeout, partial=True)
             try:
                 data = json.loads(out)["data"]
             except (TypeError, ValueError, KeyError):
                 if len(batch) > 1:
-                    found.update((url, state(url, timeout)) for url, _ in batch)
+                    found.update((url, state(url, timeout)) for url, _, _ in batch)
                 continue
             viewer = ((data or {}).get("v") or {}).get("login") or ""
-            for i, (url, m) in enumerate(batch):
+            for i, (url, kind, (owner, repo, _)) in enumerate(batch):
                 try:
-                    repo = data[f"p{i}"]
-                    if m.re is TREE:
-                        pr = next(iter(own(repo["pullRequests"]["nodes"], f"{m[1]}/{m[2]}")), None)
+                    got = data[f"p{i}"]
+                    if kind == "tree":
+                        pr = next(iter(own(got["pullRequests"]["nodes"], f"{owner}/{repo}")), None)
                     else:
-                        pr = repo["pullRequest"]
+                        pr = got["pullRequest"]
                 except (TypeError, KeyError):
                     continue
                 if not isinstance(pr, dict) or not pr.get("headRefOid"):
                     continue
                 try:
-                    s = head(pr) if m.re is TREE else github_facts(pr)
+                    s = head(pr) if kind == "tree" else github_facts(pr)
                 except Exception as exc:
                     print(f"prstate: {url}: {exc!r}", file=sys.stderr)
                     continue
@@ -342,44 +349,15 @@ def stale(s, now):
     return f"not read {ago(now - at)}" if now - at >= 2 * POLL_S else None
 
 
-def change_ref(url):
-    """(kind, parts) of a change key, owner and repo lowercase: ("pr", (owner, repo, number)) for a PR URL as any caller
-    takes one (any case, with a trailing /, a sub-path such as /files, a ?query or a #fragment; a . or .. segment
-    refused, %2e too, since a browser resolves it), ("compare", (owner, repo, base, branch, ledger, task)) for a compare
-    key in its canonical form alone, https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>; else
-    None."""
-    if not isinstance(url, str):
-        return None
-    m = PR_KEY.fullmatch(url)
-    if m and int(m[3]) and not any(unquote(seg) in (".", "..") for seg in (m[2] + (m[4] or "")).split("/")):
-        return "pr", (m[1].lower(), m[2].lower(), int(m[3]))
-    m = COMPARE_KEY.fullmatch(url)
-    if m and m[2] not in (".", "..") and all(
-            ".." not in ref and "//" not in ref and ref[0] not in "/." and ref[-1] not in "/." for ref in (m[3], m[4])):
-        return "compare", m.groups()
-    return None
-
-
-def change_key(url):
-    """url's change key, the one form every reader and writer keeps a change by: change_ref's parts written back; None
-    when change_ref refuses url."""
-    ref = change_ref(url)
-    if not ref:
-        return None
-    kind, p = ref
-    return f"https://github.com/{p[0]}/{p[1]}/pull/{p[2]}" if kind == "pr" else \
-        f"https://github.com/{p[0]}/{p[1]}/compare/{p[2]}...{p[3]}#{p[4]}/{p[5]}"
-
-
 def owner_marks(state, url):
     prs = state.get("prs") if isinstance(state, dict) else None
-    e = prs.get(change_key(url)) if isinstance(prs, dict) else None
+    e = prs.get(keys.change_key(url)) if isinstance(prs, dict) else None
     return e if isinstance(e, dict) else {}
 
 
 def log_tail(url, check_url, budget):
     m = re.search(r"/actions/runs/([0-9]+)/job/([0-9]+)", check_url or "")
-    ref = change_ref(url)
+    ref = keys.change_ref(url)
     if not m or not ref or ref[0] != "pr" or budget <= 0:
         return []
     out = gh(url, "run", "view", m[1], "--job", m[2], "--log-failed", "-R", "{}/{}".format(*ref[1][:2])) or ""

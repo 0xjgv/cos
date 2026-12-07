@@ -736,6 +736,24 @@ class Grammar(unittest.TestCase):
                     when.parse(text)
                 self.assertIn(why, str(caught.exception))
 
+    def test_a_pr_url_with_a_dot_segment_or_pr_0_says_so(self):
+        import when
+        for text, why in (("https://github.com/o/r/pull/12/../13", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/r/pull/12/%2E%2e/13", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/../pull/12", "a PR URL holds no . or .. segment"),
+                          ("https://github.com/o/r/pull/0", "no PR is numbered 0")):
+            with self.subTest(text), self.assertRaises(ValueError) as caught:
+                when.parse(text)
+            self.assertEqual(str(caught.exception), f"{text}: {why}")
+
+    def test_a_term_an_earlier_build_stored_still_parses(self):
+        # It kept a PR URL as written: up to 20 digits, leading zeros included, and a dotted owner.
+        import when
+        for text, key in (("https://github.com/o/r/pull/00000000001", "https://github.com/o/r/pull/1"),
+                          ("https://github.com/o.x/r/pull/7", "https://github.com/o.x/r/pull/7")):
+            with self.subTest(text):
+                self.assertEqual(when.parse(text)[0].value, key)
+
     def test_a_ledger_name_may_hold_a_dot(self):
         import when
         self.assertEqual(when.parse("cos-app.codex/qa")[0].value, ("cos-app.codex", "qa"))

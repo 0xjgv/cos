@@ -325,12 +325,9 @@ class Guards(unittest.TestCase):
         (self.tmp / "bin").mkdir()
         gh = self.tmp / "bin" / "gh"
         gh.write_text('#!/bin/sh\necho "$*" >>"$BOX/gh.log"\n[ "$1 $2" = "auth token" ] && exit 1\n'
-                      # A PR read answers the state prs.json lists for PR n, else the one in $BOX/state.
+                      # A PR's read (change.read) answers the state in $BOX/state; any other call lists prs.json.
                       'if [ "$1 $2" = "api graphql" ]; then\n'
-                      '  for a; do case $a in n0=*) n=${a#n0=} ;; esac; done\n'
-                      '  s=$(jq -r --arg u "/pull/$n" \'map(select(.url | endswith($u)))[0].state // empty\' '
-                      '"$BOX/prs.json" 2>/dev/null)\n'
-                      '  [ -n "$s" ] || s=$(cat "$BOX/state") || exit 1\n'
+                      '  s=$(cat "$BOX/state") || exit 1\n'
                       '  printf \'{"data": {"p0": {"pullRequest": {"state": "%s", "headRefOid": "a1"}}}}\' "$s"; exit\n'
                       'fi\n'
                       '[ -e "$BOX/prs.json" ] && cat "$BOX/prs.json" || exit 1\n')
@@ -390,6 +387,13 @@ class Guards(unittest.TestCase):
             self.assertEqual(effects.lead_pr(self.task()), want, prs)
         (self.tmp / "prs.json").unlink()
         self.assertEqual(effects.lead_pr(self.task()), (None, None))
+
+    def test_lead_pr_takes_a_found_prs_state_from_the_listing_that_found_it(self):
+        # Its head made it the lead's in that listing: a second read could find another state, MERGED here.
+        (self.tmp / "state").write_text("MERGED")
+        self.prs({"url": PR, "state": "OPEN", "headRefOid": "0" * 40})
+        self.assertEqual(effects.lead_pr(self.task()), (PR, "OPEN"))
+        self.assertNotIn("api graphql", (self.tmp / "gh.log").read_text(), "no second read")
 
     def test_lead_conversation_refuses_a_malformed_or_disputed_one(self):
         self.assertEqual(effects.lead_conversation(self.task()), LEAD)

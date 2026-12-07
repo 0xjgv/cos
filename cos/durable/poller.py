@@ -7,7 +7,7 @@ import restate
 
 from ..bin import prstate
 from ..bin.ingress import subscribers
-from ..bin.prstate import change_key, change_ref
+from ..bin.keys import change_key, change_ref, is_pr
 from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove,
                       subscribe, as_sub)
 
@@ -18,11 +18,6 @@ POLL = timedelta(seconds=prstate.POLL_S)
 HOT = min(POLL, timedelta(seconds=max(1, int(os.environ.get("COS_POLL_HOT_S") or 60))))
 FRESH_S = 30 * 60
 RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), initial_retry_interval=timedelta(seconds=1))
-
-
-def is_pr(key):
-    ref = change_ref(key)
-    return bool(ref) and ref[0] == "pr"
 
 
 def read(keys) -> dict:
@@ -78,7 +73,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
                 ctx.object_send(observe, key=key, arg={"facts": s, "cycle": f"{owner}:{slot}"},
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
-        m = prstate.TREE.search(key)
+        m = prstate.TREE.fullmatch(key)
         if not m:
             continue
         repo = f"{m[1]}/{m[2]}".lower()

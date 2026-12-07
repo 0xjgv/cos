@@ -105,6 +105,13 @@ grep -qF 'pull/7 (state unknown: change: no read of https://github.com/o/r/pull/
 refuses "recover unread PR" "cos-start: r's PR state cannot be read, so it is not resumed" --recover r
 touch "$tmp/owner-login"
 grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: PR not read with the owner's token"
+# A line change.py writes to stderr beside a state it read is no part of that state.
+real=$(command -v python3)
+printf '#!/bin/sh\ncase "$1" in */change.py) "%s" "$@"; s=$?; echo warning >&2; exit $s ;; esac\nexec "%s" "$@"\n' \
+  "$real" "$real" >"$tmp/bin/python3"
+chmod +x "$tmp/bin/python3"
+grep -qF 'pull/7 (OPEN)' <<<"$(recover --dry-run)" || fail "recover: change.py's stderr read as its state"
+rm "$tmp/bin/python3"
 rm "$tmp/owner-only" "$tmp/owner-login"
 
 printf 'my notes\n' >"$rbrief.recover-1.terms.md"

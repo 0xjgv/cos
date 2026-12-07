@@ -32,7 +32,7 @@ No gh call and no write. Ranked:
               verified at <sha7>: <why>: <line>
 An open PR whose task's history cannot be read is a stalled item, its history could not be read: ..., ready or
 not, and so is a PR with no good read (its history could not be read: <url>). A decision counts for the
-PR it names alone, keyed by its change key (prstate.change_key: owner and repo in lowercase).
+PR it names alone, keyed by its change key (keys.change_key: owner and repo in lowercase).
 An item's id is <ledger>:<kind>:<task or #n>; it stands while the item does.
 An ask carries its options and its whole text; on the page each option is a button (or its number
 key) that approves the ask with that option's id as the reason.
@@ -126,6 +126,7 @@ import briefcheck
 import effects
 import human
 import ingress
+import keys
 import prstate
 import restart
 import verify
@@ -310,8 +311,8 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
     for t, after, _, _ in effects.open_rows(found, prs):
         try:
             f = t.get("fields") or {}
-            if claimed is not None and prstate.change_key(f.get("pr")):
-                claimed.add(prstate.change_key(f.get("pr")))
+            if claimed is not None and keys.change_key(f.get("pr")):
+                claimed.add(keys.change_key(f.get("pr")))
             if live is not None:
                 mine, records = lead_pane(t, live, reads, env)
                 if records is not None and effects.classify(records, time.time()) == "waiting_input":
@@ -353,7 +354,7 @@ def ledger_items(ledger, live, reads, objects, claimed=None):
                 on = verify.verified_on(r, f.get("worktree") or "") if r else None
                 noted = f" ({'; '.join(notes)})" if notes else ""
                 shown = f" ({'; '.join(notes + [on])})" if on else noted
-                ref = prstate.change_ref(url)
+                ref = keys.change_ref(url, strict=True)
                 add("ready", t["id"], t, s.get("committed_at") or s.get("updated_at"),
                     f"merge {line}" + (f" after {after}" if after else "") + shown, sha=s["sha"],
                     held=held(f, s["sha"]), title=title + noted, after=after, base=s.get("base") or "",
@@ -385,7 +386,7 @@ def watch_items(objects, claimed=()):
         if kind != "PR" or url in claimed:
             continue
         try:
-            r, m = st.get("ready"), prstate.change_ref(url)
+            r, m = st.get("ready"), keys.change_ref(url)
             if not m or m[0] != "pr" or not isinstance(r, dict) or not r.get("sha") \
                     or not ingress.watched(ingress.subscribers(st)) \
                     or any(d.get("sha") == r["sha"] and d.get("verdict") in ("approve", "reject")
@@ -566,7 +567,7 @@ def verdicts(sha, pr, events):
     by that PR (its change key) or by none; a decision event with standing true decides no head."""
     return {e.get("verdict") for e in events
             if e.get("kind") == "decision" and e.get("sha") == sha and not e.get("standing")
-            and (not e.get("pr") or prstate.change_key(e["pr"]) == prstate.change_key(pr))}
+            and (not e.get("pr") or keys.change_key(e["pr"]) == keys.change_key(pr))}
 
 
 def after_hint(item):
@@ -843,15 +844,14 @@ def in_ledger(ledger):
 def merge(item):
     """Merge a ready PR at the head the human saw, by the repo's default merge method, read here with the PR's base and
     head on GitHub: refused unless each is the item's, an item with no base included, since Restate's read may predate
-    a retarget or a push, and unless the item names a PR (a change's compare key has no PR to merge), which it merges
-    by its change key. Returns (merged, method or why not)."""
-    ref, gh = prstate.change_ref(item["pr"]), str(prstate.HERE / "cos-gh")
+    a retarget or a push. Returns (merged, method or why not)."""
+    ref, gh = keys.change_ref(item["pr"], strict=True), str(prstate.HERE / "cos-gh")
     if not ref or ref[0] != "pr" or not item["sha"]:
-        return False, f"no PR URL and head to merge: {item['pr'] or '-'}"
+        return False, f"no PR URL as GitHub writes one and head to merge: {item['pr'] or '-'}"
     if not item.get("base"):
         return False, "cannot check its base: none was read"
-    (o, r, n), url = ref[1], prstate.change_key(item["pr"])
-    ok, out, err = run(gh, url, "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
+    o, r, n = ref[1]
+    ok, out, err = run(gh, item["pr"], "api", "graphql", "-f", f"o={o}", "-f", f"r={r}", "-F", f"n={n}",
                        "-f", "query=query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){"
                        "viewerDefaultMergeMethod pullRequest(number:$n){baseRefName headRefOid}}}", timeout=60)
     try:
@@ -866,7 +866,8 @@ def merge(item):
             return False, f"its {what} is {now[what]} on GitHub, not {was} as shown"
     if method not in ("merge", "squash", "rebase"):
         return False, f"unknown merge method {method!r}"
-    ok, out, err = run(gh, url, "pr", "merge", url, f"--{method}", "--match-head-commit", item["sha"], timeout=120)
+    ok, out, err = run(gh, item["pr"], "pr", "merge", item["pr"], f"--{method}", "--match-head-commit", item["sha"],
+                       timeout=120)
     return (True, method) if ok else (False, (err or out).strip() or "gh pr merge failed")
 
 
@@ -913,7 +914,7 @@ def act(item, qid, verdict, reason, live, tid=None):
     args += ["--answer", str(item["n"])] if answered else []
     args += [f"--dialog={tid}"] if tid is not None else []
     # A PR's decisions are keyed by its task and URL, from its ready item or its stalled one.
-    args += ["--pr", item["pr"]] if kind in ("ready", "stalled") and prstate.change_key(item["pr"]) else []
+    args += ["--pr", item["pr"]] if kind in ("ready", "stalled") and keys.change_ref(item["pr"], strict=True) else []
     merged = None
     if kind == "ready" and verdict == "approve":
         # The ledger's refusal (not the human's, decided already) comes before the merge, never after it.
@@ -1432,7 +1433,7 @@ def focus(item):
 
 def ref(item):
     """#<PR number> from the item's PR URL, else its task."""
-    ref = prstate.change_ref(item.get("pr"))
+    ref = keys.change_ref(item.get("pr"))
     return f"#{ref[1][2]}" if ref and ref[0] == "pr" else item.get("task") or item["id"]
 
 

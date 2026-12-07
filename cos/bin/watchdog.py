@@ -24,6 +24,7 @@ from pathlib import Path
 
 import effects
 import ingress
+import keys
 import prstate
 import review_queue
 import revive
@@ -65,7 +66,9 @@ def follow(ledger, tasks, live, recs, save, items, auto):
     an orphan item on the task's history but not among them was answered."""
     env, label = dict(os.environ, LEDGER_DIR=ledger), Path(ledger).name
     for t in tasks:
-        url = prstate.change_key((t.get("fields") or {}).get("pr"))
+        pr = (t.get("fields") or {}).get("pr")
+        # A compare key has no PR object to subscribe to: nothing reads one yet.
+        url = keys.change_key(pr) if keys.is_pr(pr) else None
         if t.get("state") in ("done", "dropped") or not url:
             continue
         key = f"{label}/{t.get('id')}"

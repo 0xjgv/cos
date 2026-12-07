@@ -716,6 +716,8 @@ class Deliver(unittest.TestCase):
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
         reply, calls, _ = self.close(close="https://github.com/o/r/issues/7", id="c-2")
         self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
+        reply, calls, _ = self.close(close="https://github.com/o/r/compare/main...feat#L1/a", id="c-4")
+        self.assertEqual((reply["result"], reply["why"], calls), ("failed", "bad request: close must be a PR URL", []))
 
     def test_a_gone_lead_whose_pr_ended_is_never_resumed(self):
         self.record()

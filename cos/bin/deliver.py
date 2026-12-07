@@ -59,7 +59,7 @@ import ingress
 import leadpane
 import machine
 from claim import end_mark, state_root
-from prstate import change_key
+from keys import change_key, is_pr
 
 SESSION = "cos-actions"
 SESSIONS = "cos-sessions"
@@ -72,8 +72,7 @@ def parse(r):
     conv = ("conv", identities.conversation(r.get("conv")), "claude-code:<id> or codex:<id>")
     reply = ("reply", isinstance(r.get("reply"), str) and r["reply"], "an awakeable id")
     if "close" in r:
-        checks = (conv, ("close", isinstance(r["close"], str) and change_key(r["close"]) == r["close"], "a PR URL"),
-                  reply)
+        checks = (conv, ("close", is_pr(r["close"]) and change_key(r["close"]) == r["close"], "a PR URL"), reply)
     else:
         checks = (conv,
                   ("pane", pane is None or isinstance(pane, str) and pane.startswith("block:"),

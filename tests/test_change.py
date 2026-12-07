@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import change  # noqa: E402
+import keys  # noqa: E402
 import prstate  # noqa: E402
 
 PR = "https://github.com/o/r.js/pull/12"
@@ -38,33 +39,54 @@ def at(t):
 
 
 class ChangeKey(unittest.TestCase):
-    """prstate.change_key and change_ref, the one parser of a change's key."""
+    """keys.change_key and change_ref, the one parser of a change's key."""
 
-    def test_a_pr_url_in_each_spelling_a_caller_takes_has_one_key(self):
+    def test_a_pr_url_in_each_spelling_a_reader_takes_has_one_key(self):
         for url in (PR, "https://github.com/O/R.js/pull/12", "HTTPS://GITHUB.COM/o/r.js/PULL/12", PR + "/",
                     PR + "?w=1", PR + "#issuecomment-1", PR + "#https://github.com/x/y/pull/3", PR + "/files",
-                    PR + "/files#diff-1", PR + "/commits/abc?x=1", "https://github.com/o/r.js/pull/012"):
+                    PR + "/files#diff-1", PR + "/commits/abc?x=1", "https://github.com/o/r.js/pull/012",
+                    "https://github.com/o/r.js/pull/" + "0" * 18 + "12"):
             with self.subTest(url):
-                self.assertEqual(prstate.change_key(url), PR)
-                self.assertEqual(prstate.change_ref(url), ("pr", ("o", "r.js", 12)))
-        self.assertEqual(prstate.change_key("https://github.com/Some_Org-1/R/pull/9999999999"),
-                         "https://github.com/some_org-1/r/pull/9999999999", "an underscore, ten digits")
+                self.assertEqual(keys.change_key(url), PR)
+                self.assertEqual(keys.change_ref(url), ("pr", ("o", "r.js", 12)))
+        # What prstate.pr_key took before keys.py, a key a delayed Owner.reap or a stored when term still carries.
+        for url, key in (("https://github.com/Some_Org-1/R/pull/9999999999", "https://github.com/some_org-1/r/pull/9999999999"),
+                         ("https://github.com/o.x/r/pull/1", "https://github.com/o.x/r/pull/1"),
+                         ("https://github.com/o/r/pull/" + "9" * 20, "https://github.com/o/r/pull/" + "9" * 20),
+                         ("https://github.com/o/r/pull/00000000001", "https://github.com/o/r/pull/1")):
+            with self.subTest(url):
+                self.assertEqual(keys.change_key(url), key)
+
+    def test_strict_takes_a_pr_url_exactly_as_github_writes_one_and_a_compare_key(self):
+        self.assertEqual(keys.change_ref("https://github.com/O-1/R.js/pull/12", strict=True), ("pr", ("o-1", "r.js", 12)))
+        self.assertEqual(keys.change_ref(COMPARE, strict=True), keys.change_ref(COMPARE))
+        for url in ("HTTPS://GITHUB.COM/o/r.js/PULL/12", PR + "/", PR + "?w=1", PR + "#https://github.com/x/y/pull/3",
+                    PR + "/files", "https://github.com/o/r.js/pull/012", "https://github.com/o_x/r/pull/1",
+                    "https://github.com/o.x/r/pull/1", "https://github.com/o/../pull/1", "https://github.com/o/r/pull/0",
+                    "https://github.com/o/r/pull/12345678901", None, COMPARE.split("#")[0]):
+            with self.subTest(url):
+                self.assertIsNone(keys.change_ref(url, strict=True))
 
     def test_a_compare_key_is_its_own_canonical_form_with_its_parts(self):
-        self.assertEqual(prstate.change_key(COMPARE), COMPARE)
-        self.assertEqual(prstate.change_ref(COMPARE),
+        self.assertEqual(keys.change_key(COMPARE), COMPARE)
+        self.assertEqual(keys.change_ref(COMPARE),
                          ("compare", ("0xjgv", "cos", "main", "feat/direct-land", "cos-cos", "cos-direct-land")))
         branchy = "https://github.com/o/r/compare/release/1.2...Feat_X/a.b-c#cos-app.codex/t-1"
-        self.assertEqual(prstate.change_ref(branchy),
+        self.assertEqual(keys.change_ref(branchy),
                          ("compare", ("o", "r", "release/1.2", "Feat_X/a.b-c", "cos-app.codex", "t-1")),
                          "base and branch keep their case; a ledger name may hold a dot")
+        for ref in ("topic/sub.lockx", "a/b.c/d", "x/github.com/a/b/pull/3", "v1.2/rc_1-x"):
+            with self.subTest(ref):
+                self.assertEqual(keys.change_ref(COMPARE.replace("feat/direct-land", ref))[1][3], ref,
+                                 "a nested ref git takes")
 
     def test_what_names_no_change_is_refused(self):
         for url in (None, 12, "", PR.replace("https", "http"), "github.com/o/r.js/pull/12", PR + " ",
-                    "https://github.com/o/r/pull/0", "https://github.com/o/r/pull/00000000000",
-                    "https://github.com/o/r/pull/12345678901", "https://github.com/o.x/r/pull/1",
+                    "https://github.com/o/r/pull/0", "https://github.com/o/r/pull/" + "0" * 20,
+                    "https://github.com/o/r/pull/" + "1" * 21, "https://github.com/o+x/r/pull/1",
                     "https://github.com/o/./pull/1", "https://github.com/o/../pull/1", "https://github.com/../r/pull/1",
-                    PR + "/../13", PR + "/./files", PR + "/%2E%2e/13", "https://github.com/o/%2e%2e/pull/1",
+                    "https://github.com/./r/pull/1", PR + "/../13", PR + "/./files", PR + "/%2E%2e/13",
+                    "https://github.com/o/%2e%2e/pull/1",
                     "https://github.com/o/r/issues/7", "https://github.com/o/r/tree/main",
                     "https://gitlab.com/o/r/pull/1", "https://github.com/o/r/pull/1x",
                     # compare keys: canonical form alone, a fragment naming one ledger's task, refs from the strict set.
@@ -77,10 +99,13 @@ class ChangeKey(unittest.TestCase):
                     COMPARE.replace("main...", "/main..."), COMPARE.replace("...feat", "...feat#2"),
                     COMPARE.replace("...feat", "...feat+x"), COMPARE.replace("...feat", "...feat@x"),
                     COMPARE.replace("main...", ""), COMPARE.replace("https://", "http://"),
-                    "https://github.com/o/../compare/main...b#l/t", "https://github.com/o.x/r/compare/main...b#l/t"):
+                    "https://github.com/o/../compare/main...b#l/t", "https://github.com/o.x/r/compare/main...b#l/t",
+                    # a ref git refuses: a part that is empty, starts with a dot or ends in .lock.
+                    COMPARE.replace("feat/direct-land", "topic/./sub"), COMPARE.replace("feat/direct-land", "topic/.draft/sub"),
+                    COMPARE.replace("feat/direct-land", "topic/archive.lock"), COMPARE.replace("main...", "main.lock...")):
             with self.subTest(url):
-                self.assertIsNone(prstate.change_ref(url))
-                self.assertIsNone(prstate.change_key(url))
+                self.assertIsNone(keys.change_ref(url))
+                self.assertIsNone(keys.change_key(url))
 
 
 class Facts(unittest.TestCase):
@@ -145,7 +170,26 @@ class Derive(unittest.TestCase):
         for state in ("MERGED", "CLOSED"):
             with self.subTest(state):
                 s = derive(node(state=state, **NO_CHECKS), graced)
-                self.assertEqual((s["next"], s["ready"], "no_checks_since" in s), ("close", False, False))
+                self.assertEqual((s["next"], s["ready"]), ("close", False))
+                self.assertNotIn("no_checks_since", derive(node(state=state, **NO_CHECKS)), "no wait starts")
+
+    def test_a_change_reopened_at_its_head_resumes_its_wait(self):
+        waiting = derive(node(**NO_CHECKS))
+        closed = derive(node(state="CLOSED", **NO_CHECKS), waiting, T + 60)
+        self.assertEqual((closed["no_checks_since"], closed["ready"]), (at(T), False), "kept, unsettled")
+        reopened = derive(node(**NO_CHECKS), closed, T + prstate.NO_CHECKS_S)
+        self.assertEqual((reopened["no_checks_since"], reopened["ready"]), (at(T), True), "ready, as before it closed")
+        moved = derive(node(state="CLOSED", headRefOid="s2", **NO_CHECKS), waiting, T + 60)
+        self.assertNotIn("no_checks_since", moved, "a closed read of a new head keeps no wait")
+        self.assertEqual(derive(node(**NO_CHECKS), moved, T + 200)["no_checks_since"], at(T + 200))
+        checked = derive(node(), closed, T + 200)
+        self.assertNotIn("no_checks_since", checked, "an open read with checks resets it")
+
+    def test_facts_with_no_lifecycle_or_head_derive_no_state(self):
+        for facts in (dict(prstate.github_facts(node()), state=None), dict(prstate.github_facts(node()), state="DRAFT"),
+                      dict(prstate.github_facts(node()), sha=None)):
+            with self.subTest(facts["state"]), self.assertRaises(ValueError):
+                prstate.derive(facts, {}, T)
 
     def test_the_grace_changes_no_wake_key(self):
         for more, ready in (({}, True), ({"mergeable": "CONFLICTING"}, False),
@@ -206,16 +250,58 @@ class Read(unittest.TestCase):
         self.assertIn(f"prstate: {urls[2]}: AttributeError", err.getvalue())
 
     def test_a_key_with_no_source_and_a_failed_read_are_none(self):
+        embedded = COMPARE.replace("feat/direct-land", "x/github.com/a/b/pull/3")
         with self.gh([]):
-            self.assertEqual(change.read([COMPARE]), {COMPARE: None})
-        self.assertEqual(self.timeouts, [], "a compare key has no source in PR 1: nothing is asked of GitHub")
+            self.assertEqual(change.read([COMPARE, embedded]), {COMPARE: None, embedded: None})
+        self.assertEqual(self.timeouts, [], "a compare key has no source in PR 1, nor a PR URL inside its branch")
         with mock.patch.object(prstate, "gh", lambda *a, **k: None):
             self.assertEqual(change.read([PR]), {PR: None})
 
+    def test_a_key_is_read_by_its_kind_as_a_whole(self):
+        asked = []
+
+        def gh(url, *args, **kwargs):
+            asked.append({a.split("=", 1)[0]: a.split("=", 1)[1] for a in args[3::2] if not a.startswith("query=")})
+            return json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequest": node()}}})
+        upper = "HTTPS://GITHUB.COM/O/R/PULL/1"
+        tree = "https://github.com/o/r/tree/x/github.com/a/b/pull/3"
+        with mock.patch.object(prstate, "gh", gh):
+            self.assertEqual(change.read([upper], now=T)[upper]["sha"], "s1")
+            prstate.states([tree])
+        self.assertEqual(asked, [{"o0": "o", "r0": "r", "n0": "1"}, {"o0": "o", "r0": "r", "h0": "x/github.com/a/b/pull/3"}],
+                         "a PR URL in any case is read; a tree URL is its branch's, whatever the branch holds")
+
+    def test_facts_that_derive_no_state_read_none_and_keep_the_others(self):
+        urls = [f"https://github.com/o/r/pull/{n}" for n in (1, 2)]
+        with self.gh([{"headRefOid": "s9"}, node()]), mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            got = change.read(urls, now=T)
+        self.assertEqual([s and s["sha"] for s in got.values()], [None, "s1"])
+        self.assertIn(f"change: {urls[0]}: ValueError", err.getvalue())
+
+    def test_the_default_clock_is_read_once_the_facts_are(self):
+        clock = [T]
+
+        def gh(url, *args, **kwargs):
+            clock[0] = T + prstate.NO_CHECKS_S  # the read took until the wait was over
+            return json.dumps({"data": {"v": {"login": "me"}, "p0": {"pullRequest": node(**NO_CHECKS)}}})
+        prior = derive(node(**NO_CHECKS), {}, T - 1)
+        with mock.patch.object(prstate, "gh", gh), mock.patch.object(change.time, "time", lambda: clock[0]):
+            self.assertTrue(change.read([PR], {PR: prior})[PR]["ready"])
+        with mock.patch.object(prstate, "gh", gh):
+            self.assertFalse(change.read([PR], {PR: prior}, now=T)[PR]["ready"], "an explicit now is kept")
+
     def test_the_cli_fails_an_unread_key_with_one_stderr_line(self):
         # A read state prints as JSON: cos-close.sh and cos-evidence.sh run it against a stub gh.
-        got = subprocess.run(["python3", change.__file__, "read", COMPARE], capture_output=True, text=True, timeout=60)
-        self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", f"change: no read of {COMPARE}\n"))
+        for key, why in ((COMPARE, f"change: {COMPARE} is a compare key; nothing reads one yet"),
+                         ("7", "change: 7 is no change key")):
+            got = subprocess.run(["python3", change.__file__, "read", key], capture_output=True, text=True, timeout=60)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (1, "", why + "\n"))
+
+    def test_the_cli_prints_a_urls_change_key(self):
+        for url, out in (("https://github.com/O/R/pull/7/files", (0, "https://github.com/o/r/pull/7\n", "")),
+                         (COMPARE, (0, COMPARE + "\n", "")), ("7", (1, "", "change: 7 is no change key\n"))):
+            got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True, timeout=60)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), out)
 
 
 if __name__ == "__main__":

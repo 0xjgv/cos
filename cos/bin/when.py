@@ -2,15 +2,15 @@
 
   <task>, <ledger>/<task>   that task is done or dropped (a ledger here, by its directory name: cos-app.codex too)
   <PR url>                  https://github.com/<owner>/<repo>/pull/<n> is merged or closed; kept as its change key
-                            (prstate.change_key), which drops a trailing /, sub-path (/files), ?query or #fragment
-                            pasted with it and refuses a . or .. segment
+                            (keys.change_key), which drops a trailing /, sub-path (/files), ?query or #fragment
+                            pasted with it; a . or .. segment and PR 0 refused
   <UTC time>                2026-12-03T15:00Z or 2026-12-03T15:00:30Z has passed
   queue<N                   fewer than N PRs wait on the human in cos queue
   leads<N                   fewer than N open tasks with a lead in this ledger
   load<N                    this machine's 1-minute load average is below N
 
 `ledger` (cos/ledger/cli.py, which loads this file by its path) refuses a bad term at filing; `cos promises`
-(promises.py) judges each. Loads prstate.py by its path, as the ledger loads this file, and imports no other sibling.
+(promises.py) judges each. Loads keys.py by its path, as the ledger loads this file, and imports no other sibling.
 Runs under the system python3 (3.9); stdlib only."""
 import importlib.util
 import os
@@ -19,9 +19,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, NamedTuple
 
-_spec = importlib.util.spec_from_file_location("prstate", Path(__file__).resolve().with_name("prstate.py"))
-prstate = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(prstate)
+_spec = importlib.util.spec_from_file_location("keys", Path(__file__).resolve().with_name("keys.py"))
+keys = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(keys)
 
 NAME = r"[a-z0-9][a-z0-9_-]{0,62}"
 # A ledger is a directory, whose name holds up to 255 bytes: cos chief's <cos-<repo dir>>.<harness> outruns 64.
@@ -42,10 +42,13 @@ def term(text):
         if REQUEST.fullmatch(m[2]):
             raise ValueError(f"{text}: {m[2]} is a request; a term names a task")
         return Term("task", text, (m[1], m[2]))
-    ref = prstate.change_ref(text)
-    if ref and ref[0] == "pr":
-        key = prstate.change_key(text)
+    if keys.is_pr(text):
+        key = keys.change_key(text)
         return Term("pr", key, key)
+    if m := keys.PR.fullmatch(text):
+        # A browser resolves a . or .. segment (%2e too), so /pull/12/../13 is #13 and /o/../pull/12 no PR: refuse it
+        # anywhere in the path rather than guess.
+        raise ValueError(f"{text}: " + ("a PR URL holds no . or .. segment" if int(m[3]) else "no PR is numbered 0"))
     if TIME.fullmatch(text):
         try:
             at = datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ" if text.count(":") == 2 else "%Y-%m-%dT%H:%MZ")

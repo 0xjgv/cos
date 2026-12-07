@@ -6,7 +6,10 @@ no review place (none, missing, four, an empty `why`),
 a missing file,
 malformed JSON,
 a schema gap,
-another PR and a task PR that is no PR URL (an old ledger's bare number).
+another PR and a task PR that is no PR URL (an old ledger's bare number),
+and a PR that cannot be read,
+with `change.py read`'s reason;
+evidence naming the task's PR by another spelling of its key (owner and repo in capitals, a trailing slash) is judged as the exact URL is.
 For the brief check it refuses a lead transcript with no fresh-context `Agent` call after the evidence SHA's commit time: none at all, one only before it, one within the commit's second, a `fork` after it, or one only in a subagent's transcript (a review skill's reviewer);
 it passes one after it in the lead's transcript and names it;
 and it passes with an `unverified: brief check` line when the SHA is not a commit in the worktree, the lead's transcript is not on this machine (another conversation, or a Codex lead), the lead runs Code Mode, or `cos audit` fails.

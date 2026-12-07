@@ -584,8 +584,9 @@ class Queue(unittest.TestCase):
         self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
 
-    def test_a_changes_compare_key_never_reaches_gh_pr_merge(self):
-        # A compare key names no PR: a watched object keyed by one lists no item, and merge refuses one before gh.
+    def test_only_a_pr_url_exactly_as_github_writes_one_reaches_gh_pr_merge(self):
+        # A compare key names no PR: a watched object keyed by one lists no item. merge refuses one, and a PR URL with
+        # more to it than GitHub writes, before gh.
         compare = "https://github.com/o/r/compare/main...feat#cos-x/r"
         self.watch([dict(r, service_key=compare) for r in watched(7)])
         r = self.cos("queue", "--json")
@@ -593,12 +594,15 @@ class Queue(unittest.TestCase):
         self.assertNotIn(compare, r.stdout)
         sys.path.insert(0, str(ROOT / "cos/bin"))
         import review_queue
-        item = {"id": "watch:ready:o/r#7", "pr": compare, "sha": "7" * 40, "base": "main"}
-        with mock.patch.object(review_queue, "run") as run:
-            self.assertEqual(review_queue.merge(item), (False, f"no PR URL and head to merge: {compare}"))
-            self.assertEqual(review_queue.act_watch(item, item["id"], "approve", ""), (
-                1, f"cos decide: {compare} was not merged, nothing recorded: no PR URL and head to merge: {compare}"))
-        run.assert_not_called()
+        for pr in (compare, "https://github.com/o/r/pull/7/files",
+                   "https://github.com/o/r/pull/7#https://github.com/x/y/pull/3", "HTTPS://GITHUB.COM/o/r/PULL/7"):
+            item = {"id": "watch:ready:o/r#7", "pr": pr, "sha": "7" * 40, "base": "main"}
+            why = f"no PR URL as GitHub writes one and head to merge: {pr}"
+            with self.subTest(pr), mock.patch.object(review_queue, "run") as run:
+                self.assertEqual(review_queue.merge(item), (False, why))
+                self.assertEqual(review_queue.act_watch(item, item["id"], "approve", ""),
+                                 (1, f"cos decide: {pr} was not merged, nothing recorded: {why}"))
+            run.assert_not_called()
 
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")

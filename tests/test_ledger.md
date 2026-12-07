@@ -39,10 +39,25 @@ refusing without naming the flag another call, an empty one or none, an item the
 an old decision event with `standing: true` (as older ledgers hold) beside a `standing-lapsed:` note loading in `board` and shown as `decision approve`, and holding no head: a plain approve at its head records, and a second one there is `decided`;
 `--pr` on an ask refused with `bad_pr` and nothing written;
 a PR's decisions keyed by its task and URL from its ready row or its stalled one (a stalled row's reject at a head deciding its ready row there), another PR's decisions its own, and its owner and repo in capitals naming the same PR (`decided`);
-a PR kept as its change key (`prstate.change_key`) by `ledger set` and `ledger decide --pr`: a PR URL in capitals, with a trailing slash, a query, a fragment holding another PR's URL, a leading zero or a sub-path stored as `https://github.com/o/r/pull/1`, and a change's compare key stored as given;
-`http`, a `..` segment, PR 0, an owner with a dot, an issue URL, a compare key with no fragment and one in capitals refused with `bad_pr`, its message naming both forms, and nothing written;
+a PR that `ledger set` and `ledger decide --pr` take only exactly as GitHub writes one (`keys.change_ref`, strict) or as a change's compare key, each stored as given, owner and repo in capitals included;
+a query,
+a fragment holding another PR's URL,
+a `..` segment,
+a trailing slash,
+`http`,
+a leading zero,
+a sub-path,
+capitals in its scheme and host,
+an owner with an underscore or a dot,
+PR 0,
+eleven digits,
+an issue URL,
+a compare key with no fragment and one in capitals refused with `bad_pr`,
+its message naming both forms,
+and nothing written;
 an empty one set;
-`ledger set --if pr=` and the replay of a decision whose answer was lost comparing change keys, so an older ledger's spelling in capitals matches its key and the replay finishes the decision).
+`ledger set --if pr=` and the replay of a decision whose answer was lost comparing change keys, so an older ledger's spelling in capitals matches another spelling of its key and the replay finishes the decision);
+a malformed poller setting (`COS_NO_CHECKS_S`, `COS_SETTLE_MAX_MIN`, `COS_POLL_S`) stopping no verb, `ledger --help`, `set pr=` and a `when` PR term included).
 Requests: `ledger request` files task `req-<seq>` with no lead, its text verbatim in `text`, its first line cut to 80 characters as the title and `from: human`, or `from: chief` with `--promise`;
 `-` as the text reads it from stdin, whole past any argv limit (2.7 MB);
 empty text and a hand-made `req-<n>` ID are refused;
