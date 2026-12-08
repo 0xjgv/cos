@@ -339,7 +339,7 @@ A reader takes more spellings (`keys.PR`), among them a sub-path, a query or a f
 So `cos queue` offers a ready PR whose task holds `https://github.com/o/r/pull/12/files`, and an approve of it merges nothing and records nothing (`no PR URL as GitHub writes one and head to merge`).
 Nothing merges a compare key, and nothing reads one, so `cos pr`, `cos close`, `cos evidence` and `cos start --recover` get no state for it.
 Readers compare two by their key (`keys.change_key`, owner and repo in lowercase), so `https://github.com/O/R/pull/1` and `https://github.com/o/r/pull/1` name one PR.
-`cos pr <PR url>` shows the task in `LEDGER_DIR`'s ledger whose `pr` is that URL as you typed it, else the one task whose `pr` has its key.
+`cos pr <PR url>` shows the first task in `ledger board --all` of `LEDGER_DIR`'s ledger whose `pr` is that URL as you typed it, done or dropped ones included, else the one task whose `pr` has its key.
 When two tasks have its key and neither holds it as typed, `cos pr` shows the PR with no `ledger:` line.
 To pick one, pass its task or lead name instead; `cos pr` refuses a name that more than one task matches.
 A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
@@ -794,7 +794,8 @@ It reads them from the ledger alone, so they print even when Restate or Rex does
 
 `cos durable serve` is the one poller: leads do not watch their PRs and the chief does not ask them for status.
 Each repo owner's `Poller` reads every PR and pushed branch a session subscribed to (`cos/bin/prstate.py`),
-one `gh api graphql` call per 20 PRs or branches of one owner (a PR whose read fails fails alone; a reply that does not parse or has no `data` member is retried one PR or branch per call, while a reply whose `data` is `null` leaves all of them unread),
+one `gh api graphql` call per 20 PRs or branches of one owner (a PR whose read fails fails alone;
+a reply that does not parse or has no `data` member is retried one PR or branch per call when its batch held more than one, else leaves that one unread, while a reply whose `data` is `null` leaves all of them unread),
 and sends each PR's facts (`prstate.github_facts`) to `PR.observe`,
 which derives its state from them and the PR's last read (`prstate.derive`): head,
 mergeable,
