@@ -470,6 +470,19 @@ class Refusals(Land):
         self.assertEqual(self.main(), base)
         self.assertFalse((self.tmp / "checked").exists(), "the pass stops before any check")
 
+    def test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass(self):
+        base = self.main()
+        head, q = self.change("feat")
+        before, clone = self.events(), self.home() / "repo.git"
+        for failing, why in (("merge-base", f"git cannot say whether {head[:7]} is in {base[:7]}"),
+                             ("cat-file", f"git cannot read {clone}")):
+            with self.subTest(failing=failing):
+                stub(self.tmp / "bin", "git", f'for a; do [ "$a" = {failing} ] && {{ echo "fatal: bad object" >&2; '
+                                              f'exit 128; }}; done; exec {shutil.which("git")} "$@"')
+                done = self.land("--pass")
+                self.assertEqual((done.returncode, done.stdout), (1, f"cos land: stopped: {why}: fatal: bad object\n"))
+                self.assertEqual((self.main(), self.events(), self.sent()), (base, before, []))
+
     def test_the_lease_refuses_main_moved_unrelated_moved_onto_the_heads_history_or_deleted_before_the_push(self):
         base = self.main()
         self.git(self.work, "checkout", "-q", "-B", "u", base)

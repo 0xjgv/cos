@@ -74,3 +74,4 @@ The review's 9 findings:
 9. A checkout removed under a live check: `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group` and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed`.
 
 Also: `test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths` (`failed:conflict:a.txt,b%20c.txt H B`, a path's space escaped).
+A git that cannot say whether a head is in main (`merge-base --is-ancestor` exiting 128) or whether the clone holds a commit (`cat-file` exiting 128) stops the pass with git's error, no outcome written and nothing pushed: `test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass`.

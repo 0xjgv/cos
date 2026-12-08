@@ -165,9 +165,17 @@ def advertised(clone, e, timeout=REMOTE_S):
     return head, tips
 
 
+def has(clone, oid):
+    """Whether clone holds commit oid; Stop when git cannot say."""
+    done = git(clone, "cat-file", "--batch-check=%(objecttype)", data=f"{oid}\n".encode())
+    if done.returncode:
+        raise Stop(f"git cannot read {clone}: {why(done)}")
+    return done.stdout == b"commit\n"
+
+
 def fetch(clone, e, oid, ref, timeout=REMOTE_S):
     """Whether oid of the remote is in clone, fetched into ref in timeout seconds; why it is not."""
-    if git(clone, "cat-file", "-e", f"{oid}^{{commit}}").returncode == 0:
+    if has(clone, oid):
         done = git(clone, "update-ref", ref, oid)
     else:
         done = git(clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
@@ -176,12 +184,16 @@ def fetch(clone, e, oid, ref, timeout=REMOTE_S):
 
 
 def in_main(clone, head, main):
-    """Whether commit head is in main, both by full OID, as clone holds them; None when clone lacks main."""
-    if git(clone, "cat-file", "-e", f"{main}^{{commit}}").returncode:
+    """Whether commit head is in main, both by full OID, as clone holds them; None when clone lacks main; Stop when
+    git cannot say."""
+    if not has(clone, main):
         return None
-    if git(clone, "cat-file", "-e", f"{head}^{{commit}}").returncode:
+    if not has(clone, head):
         return False  # the clone holds all of main, so a head it lacks is no part of it
-    return git(clone, "merge-base", "--is-ancestor", head, main).returncode == 0
+    done = git(clone, "merge-base", "--is-ancestor", head, main)
+    if done.returncode not in (0, 1):
+        raise Stop(f"git cannot say whether {head[:7]} is in {main[:7]}: {why(done)}")
+    return done.returncode == 0
 
 
 def ledger(e, *args):
@@ -580,7 +592,7 @@ def run_pass(e):
                     found = pull_requests(e, c["branch"])
                     if found:
                         record(e, c, expected, f"refused:pr {c['head']}")
-                    elif found is False and git(clone, "cat-file", "-e", f"{c['head']}^{{commit}}").returncode:
+                    elif found is False and not has(clone, c["head"]):
                         print(f"cos land: {c['task']} #{c['q']}: waits: {c['head'][:7]} is not fetched")
                     elif found is False:
                         base = land_one(e, home, clone, c, t, base) or base

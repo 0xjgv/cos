@@ -572,6 +572,17 @@ class LandRead(test_land.Land):
         self.assertEqual(self.state(key)["state"], "OPEN")
         self.assertEqual(self.git(home / "repo.git", "for-each-ref", "refs/land-read/"), "")
 
+    def test_a_git_that_cannot_say_whether_the_tip_is_in_main_or_held_reads_none(self):
+        head, _ = self.change("feat")
+        key, base, clone = self.key("feat"), self.main(), self.home() / "repo.git"
+        self.assertEqual(self.state(key)["state"], "OPEN")
+        for failing, why in (("merge-base", f"git cannot say whether {head[:7]} is in {base[:7]}"),
+                             ("cat-file", f"git cannot read {clone}")):
+            with self.subTest(failing=failing):
+                test_land.stub(self.tmp / "bin", "git", f'for a; do [ "$a" = {failing} ] && {{ echo "fatal: bad '
+                                                        f'object" >&2; exit 128; }}; done; exec {self.real_git} "$@"')
+                self.assertEqual(self.read(key), ({key: None}, f"cos land: {key}: {why}: fatal: bad object\n"))
+
     def test_the_package_reader_and_cos_pr_read_a_compare_key(self):
         # As cos pr and the durable endpoint load it, cos.bin.prstate, with cos/bin on no path the caller set.
         head, _ = self.change("feat")
