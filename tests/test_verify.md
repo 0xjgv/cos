@@ -75,3 +75,16 @@ It refuses, exit 2, writing no record: a dirty worktree (an edited file; the lea
 while `judge` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `judge` reads the failure;
 a judge's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.
 A head main already holds runs on main's tip: main takes the head, then adds a failing unit, and the record names the tip as `merged` and fails on that unit.
+`RunAt`,
+`verify.run_at` (cos land's check) in a `python3` of its own on a scratch repo of one commit: the check runs in a checkout of that commit at the path it is given,
+removed once it ends,
+as its own process group's leader,
+with stdin at EOF,
+without `GH_TOKEN`,
+`GITHUB_TOKEN`,
+`SSH_AUTH_SOCK` or `GIT_ASKPASS` and with the caller's other variables;
+the leader its caller records (pid, group, start) is the check's own pid;
+its record at the commit names it as `sha`, `base` and `merged`, `main`, the command, exit 0, a pass and its log, and `judge` reads that record as a pass.
+A check past its bound (`0.02` minutes) is killed with the child it started and fails `the check ran past 0.02 min` with exit null;
+a child a check leaves behind dies once the check exits 0, which passes, or 4, which fails `the check exited 4`;
+a caller SIGKILLed while it records the leader leaves a leader that exits and a check that never runs.

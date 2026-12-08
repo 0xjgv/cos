@@ -1,0 +1,73 @@
+`tests/test_land.py`: `cos land` (`cos/bin/land.py`, run as `cos` runs it, under its shebang's `python3`) against a bare remote in a temp dir,
+enrolled by a `machine.json` written by the test with a `file://` remote (`GIT_ALLOW_PROTOCOL=file`) and this machine as the orchestrator,
+a temp state root holding the land ledger `cos-cos`,
+the worktree's own ledger through a `ledger` shim,
+the fixture `ps` so `ledger decide` takes the human's approval,
+`gh` stubbed (`prs-<branch>.json` is what `gh pr list --head <branch>` shows, `gh-fails` fails it),
+`reason-network` stubbed (each pop-up's text in `sent`, and the ledger's last event as it went in `sent-after`),
+and `git` as itself but for a push while `before-push` exists,
+which that script precedes once,
+as another session moving the remote between the lander's last read and its push.
+Each class runs as a unit of its own.
+
+Done criteria:
+- Nothing lands unless enrolled, and only the cos repo enrolls: `test_with_no_valid_entry_or_off_the_orchestrator_a_pass_refuses_and_pushes_nothing` (no entry, another key, a short entry, another machine: exit 2, no clone made, main and the ledger unchanged);
+  `test_cli.LandOptInTests` holds the opt-in's refusals, every other write keeping `land_repos` and `--off` under the land lock.
+- An approved head lands as the pass says: `test_an_approved_head_lands_as_l_onto_b_checked_then_recorded_then_popped_up` reads main (L),
+  L's parents (B, H),
+  the remote's post-receive log (the check's record there and no `land_` field yet as the push lands),
+  the record (L, B, a pass of the entry's check),
+  the task's `land_<q>` (`landed H B L`),
+  the pop-up stub's view of the ledger (its last event the `land_<q>` write) and `told_<q>` (the value told),
+  and L's author,
+  committer and message (title as of q and the three trailers).
+- The default branch is never rewritten and L lands only onto B: `test_the_lease_refuses_main_moved_unrelated_moved_onto_the_heads_history_or_deleted_before_the_push`,
+  `.cos/evidence/lease-probe.out`'s cases right before the push,
+  each leaving the remote as the other session left it and no outcome,
+  then main back at B lands.
+- A killed run is completed or repeated: `test_a_pass_killed_once_l_is_built_is_repeated_by_the_next`,
+  `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group`,
+  `test_a_pass_killed_after_its_push_records_landed_at_the_next`,
+  `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too` (`COS_LAND_KILL_AT` at `built`, `check`, `pushed` and `recorded`: one L on main, one outcome, one pop-up),
+  and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed` (a live process with another start time and a dead pid left alone with their checkouts and named; a record with no leader has its checkout removed).
+- The lander checks L itself: `test_the_check_runs_in_a_fresh_checkout_of_l_in_its_own_group_without_tokens` (a checkout under `work/` at L, removed after, its own group, stdin at EOF, no `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`),
+  `test_a_check_that_fails_or_runs_past_its_bound_is_failed_check_and_lands_nothing` (`exit 3`, and `sleep 30` past `COS_LAND_CHECK_MIN=0.02`),
+  and the killed-check case above,
+  where the test takes the land lock while the orphaned check runs;
+  `test_verify.RunAt` holds the leader that leaves a child.
+- `cos land` only wakes and prints: `test_cos_land_wakes_the_loop_and_prints_each_candidates_state_and_does_nothing_else` (one line per candidate, `wake` touched, no check, main and the ledger unchanged);
+  `--retry` is the human's and releases exactly its failure: `test_one_decisions_failure_and_retry_never_touch_anothers`;
+  `test_serve` holds the loop.
+- Each refusal refuses only what it identifies: a fork's PR with the same branch name does not refuse (`test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`),
+  and url rules that do not prefix the remote do not stop the pass (`test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`).
+- No test touches a real ledger, restate-server, launchctl, GitHub or the cos repo's origin: every remote is `remote.git` in the temp dir, `COS_RESTATE_*` point at a closed port and `gh` and `reason-network` are stubs.
+
+The guarantee table:
+- exactly once: `test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed` (a second pass and a pass after a revert of L land nothing more), the kill-point cases above, and the lease case; a human resetting main past L is not tested, as the table says it can land H again.
+- approval order: `test_candidates_land_in_decision_order_each_onto_the_last` (q's order, not the tasks', each L on the last), `test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld`, and `test_an_after_waits_until_its_tasks_current_tip_is_in_main`.
+- an answer per approval: the first landing case (outcome before pop-up), `test_a_pass_killed_after_its_outcome_pops_it_up_at_the_next_once_the_task_is_closed_too`, `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`, and the `cos land` case for waiting reasons.
+- withdrawal: `test_a_hold_during_the_check_stops_the_push_and_once_lifted_it_lands_on_the_recorded_pass` (held at the final read; once lifted it lands on the recorded pass at L, the check not run again).
+- head pushed after approval: `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent` (never checked, and spent once the branch is back at H) and `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read`;
+  a push completing between the final read and the push is the table's one weaker case and has no test.
+- carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
+- rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
+- a killed run: the kill-point and recovery cases above.
+- one transport per change: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not` and `test_a_failed_gh_read_waits_with_no_outcome`.
+- typed events, dropped: `test_a_land_field_another_session_writes_holds_that_decision_alone`.
+
+The review's 9 findings:
+1. A squash merge, then a revert: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not` (any PR, any state, whose head is the branch refuses).
+2. A vote on another destination: `test_a_decision_on_another_key_or_base_and_a_task_on_another_change_are_no_candidates` (a decision under another base or repo; a task whose key names another base, repo, ledger or task).
+3. A source push before the push to main: `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read` and `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent`.
+4. One slot turning a failure into a retry: `test_one_decisions_failure_and_retry_never_touch_anothers` (a's failure,
+   b's landing,
+   a retry from an agent refused,
+   b with no failure refused,
+   a's retry leaving b's fields as they were) and `test_a_retry_that_fails_the_same_way_pops_up_again_and_one_that_passes_lands`.
+5. Fetch and push to different repos: `test_an_insteadof_or_pushinsteadof_rule_matching_the_remote_stops_the_pass_and_others_do_not`.
+6. An old head closing newer work: `test_an_after_waits_until_its_tasks_current_tip_is_in_main` (a task whose approved head landed but whose tip moved on does not end another's `after=`); the reader's `MERGED` is `tests/test_change.py`'s.
+7. `after=` and `--off` at the final read: `test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done`, `test_land_repos_changed_during_the_check_stops_the_pass` and `test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock`.
+8. One missing branch stranding the rest: `test_one_missing_branch_waits_while_the_others_land`.
+9. A checkout removed under a live check: `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group` and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed`.
+
+Also: `test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths` (`failed:conflict:a.txt,b%20c.txt H B`, a path's space escaped).

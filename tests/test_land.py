@@ -1,5 +1,6 @@
 """Covers cos land (cos/bin/land.py) against a bare scratch remote enrolled by a file:// URL; tests/test_land.md maps
 each case to the done criteria, the guarantee table and the review findings of land-minimal.md."""
+import fcntl
 import json
 import os
 import shutil
@@ -7,13 +8,11 @@ import signal
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LAND = ROOT / "cos/bin/land.py"
-sys.path.insert(0, str(ROOT / "cos/bin"))
 KEY = "0xjgv/cos"
 LEDGER = "cos-cos"
 
@@ -448,7 +447,7 @@ class Refusals(Land):
                 (self.tmp / "gitconfig").write_text(config + f'[url "file:///elsewhere/"]\n\t{rule} = file://\n')
                 done = self.land("--pass")
                 self.assertEqual(done.returncode, 1)
-                self.assertIn(f"stopped: git rewrites the remote by url.*.insteadOf or pushInsteadOf 'file://'",
+                self.assertIn("stopped: git rewrites the remote by url.*.insteadOf or pushInsteadOf 'file://'",
                               done.stdout)
                 self.assertEqual((self.main(), self.events()), (base, before))
         (self.tmp / "gitconfig").write_text(config + '[url "file:///elsewhere/"]\n\tinsteadOf = https://example.com/\n'
@@ -532,6 +531,24 @@ class FinalRead(Land):
         self.assertIn("stopped: land_repos changed during the pass", done.stdout)
         self.assertEqual(self.main(), base)
 
+    def test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock(self):
+        base = self.main()
+        machine = ROOT / "cos/bin/machine.py"
+        self.enroll(check=script(self, "check.sh", f'"{machine}" --write --land 0xjgv/cos --off >"{self.tmp}/off" 2>&1\n'
+                                                   f'echo "exit $?" >>"{self.tmp}/off"\n'
+                                                   f'"{LAND}" --pass >"{self.tmp}/second" 2>&1\n'))
+        head, q = self.change("feat")
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
+        lock = self.home() / "land.lock"
+        self.assertEqual((self.tmp / "off").read_text(),
+                         f"cos machine: a land pass holds {lock}; nothing written, run it again once it ends\nexit 1\n")
+        self.assertEqual((self.tmp / "second").read_text(), "cos land: another pass runs\n")
+        done = subprocess.run([str(machine), "--write", "--land", "0xjgv/cos", "--off"], env=self.env,
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(self.land("--pass").returncode, 2, "off, no pass runs")
+
     def test_an_after_waits_until_its_tasks_current_tip_is_in_main(self):
         base = self.main()
         a, qa = self.change("a")
@@ -589,7 +606,6 @@ class Killed(Land):
         leader, child = int((self.tmp / "leader").read_text()), int((self.tmp / "child").read_text())
         self.assertEqual((attempt["pid"], attempt["group"], attempt["q"]), (leader, leader, q))
         self.assertTrue(alive(leader) and alive(child) and Path(attempt["checkout"]).is_dir())
-        import fcntl
         with open(self.home() / "land.lock", "a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # the check holds no land lock
         out = self.passed()

@@ -174,3 +174,28 @@ an admin API that does not answer restarting with no drain after the cap;
 and on another machine no read at all.
 One commit that two clones abbreviate to different lengths read as the same build, and a clean and a dirty build of it, or a stamped and an unstamped one, as different.
 `cos watch` from an agy session subscribes `antigravity:<id>` with the address Reason gives it when told its agent and conversation.
+`LandOptInTests`,
+`cos machine --write --land` on a temp state root,
+from the human's terminal (the fixture `ps`, no agent marker),
+`git` stubbed for `ls-remote` alone: each GitHub remote form of `0xjgv/cos` (`git@github.com:`, `ssh://git@github.com[:22]/`, `https://github.com/`, with and without `.git`, owner and repo in any case) enrolls it with `main`,
+the stub's HEAD branch,
+as `default` and the other keys kept,
+and `cos machine` prints the entry.
+Refused with exit 1,
+`machine.json` unchanged and no `ls-remote` run: `LEDGER_AS` or `CLAUDECODE` set,
+an agent CLI above it,
+no terminal,
+a key other than `0xjgv/cos` (`o/r` with its own remote too),
+a remote on another host (`github.com.example`, `github.com.evil`, `gitlab.com`),
+another repo or path (`cos2`, `cos/x`, `other`),
+another scheme,
+port or user (`file://`, `http://`, `:2222`, `user@`) or a trailing `/`,
+and a ledger outside the state root,
+missing,
+nested in another ledger,
+a link from the state root to a folder outside it,
+or a file;
+a remote whose HEAD `ls-remote` cannot read is refused with git's last line.
+Every other write (`--notify`, `--stop-gate`, a bare `--write` with Reason down) keeps `land_repos` as the file holds it, valid, malformed (a string, another key, an extra field) or null, while `cos machine` prints only a valid one, and a file with none gets none.
+`--land 0xjgv/cos --off` is refused while the test holds `<state root>/land/0xjgv-cos/land.lock`, from an agent and for another key, then removes `land_repos` and keeps the rest.
+Bad `--land` usage exits 2 with `cos help machine`'s usage, and `land.py --bogus` with `cos help land`'s.

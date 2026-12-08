@@ -323,6 +323,66 @@ sys.exit(serve.main(["--host-only"]))
         wait_for(lambda: count("restart-stale") >= restarts + 3)
         self.assertEqual(count("promises"), stopped, "off in machine.json stops promises with no restart")
 
+    def landing(self, machine, *args, land_s=60, slow=0):
+        """A cos serve whose cos commands log to ran.log, a `land --pass` taking slow seconds first, its minute loops
+        ticking each 0.2 s, the endpoint and host waiting forever; machine.json is machine; the log's lines so far."""
+        (self.dir / "state").mkdir(exist_ok=True)
+        (self.dir / "state/machine.json").write_text(json.dumps(machine))
+        log = self.dir / "ran.log"
+        self.proc = self.spawn(code=f"""import sys, threading, time, types
+from pathlib import Path
+from cos import serve, teammate
+def run(*args):
+    with Path({str(log)!r}).open("a") as f:
+        f.write(" ".join(args) + "\\n")
+    if args[0] == "land":
+        time.sleep({slow})
+    return 0
+app = types.ModuleType("cos.durable.app")
+app.serve = lambda port: threading.Event().wait()
+sys.modules["cos.durable.app"] = app
+serve.cos, serve.DOCTOR_FIRST_S, serve.REVIVE_S, serve.LAND_S = run, 0, 0.2, {land_s}
+teammate.host = lambda: threading.Event().wait()
+sys.exit(serve.main({list(args)!r}))
+""")
+        return lambda: log.read_text().splitlines() if log.exists() else []
+
+    ENROLLED = {"reason": "mini", "person": "p", "orchestrator": "p", "land_repos": {"0xjgv/cos": {
+        "remote": "file:///r", "default": "main", "check": "true", "ledger": "/l/cos-cos"}}}
+
+    def test_the_orchestrator_runs_a_land_pass_at_start_and_within_2_s_of_each_wake(self):
+        lines = self.landing(self.ENROLLED)
+        passes = lambda: lines().count("land --pass")
+        wait_for(lambda: passes() == 1)
+        time.sleep(2)
+        self.assertEqual(passes(), 1, "no pass before LAND_S without a wake")
+        wake = self.dir / "state/land/wake"
+        wake.parent.mkdir(parents=True, exist_ok=True)
+        for n in (2, 3):
+            wake.touch()
+            woke = time.monotonic()
+            wait_for(lambda: passes() == n, timeout=5)
+            self.assertLess(time.monotonic() - woke, 2)
+
+    def test_a_long_land_pass_holds_no_other_loop(self):
+        lines = self.landing(self.ENROLLED, slow=30)
+        wait_for(lambda: "land --pass" in lines())
+        promises = lines().count("promises --auto")
+        wait_for(lambda: lines().count("promises --auto") >= promises + 5)
+        self.assertEqual(lines().count("land --pass"), 1)
+
+    def test_no_land_pass_under_host_only_off_the_orchestrator_or_with_no_land_repos(self):
+        for machine, args in ((self.ENROLLED, ["--host-only"]), (dict(self.ENROLLED, orchestrator="q"), []),
+                              ({k: v for k, v in self.ENROLLED.items() if k != "land_repos"}, [])):
+            with self.subTest(machine=machine, args=args):
+                (self.dir / "ran.log").unlink(missing_ok=True)
+                lines = self.landing(machine, *args, land_s=0.2)
+                wait_for(lambda: lines().count("promises --auto") >= 10)
+                self.assertNotIn("land --pass", lines())
+                self.assertIsNone(self.proc.poll(), "it ran its own loops, not another serve's")
+                self.proc.kill()
+                self.proc.communicate()
+
     def test_bad_usage(self):
         for args in (["--bogus"], ["--host-only", "x"]):
             got = subprocess.run([sys.executable, "-m", "cos.cli", "serve", *args], env=self.env, cwd=ROOT,

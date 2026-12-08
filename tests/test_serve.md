@@ -26,3 +26,6 @@ one pass of `supervise`, its `cos` and `time.sleep` patched, switched on and off
 each loop stamping before its first wait, with no command run yet;
 a stamp that cannot be written printing one line each time while the loop goes on;
 bad usage refused.
+The land loop, its `cos` commands logged and the endpoint and host waiting forever: on the orchestrator with `land_repos` in `machine.json`, `cos land --pass` runs once at start, not again before `LAND_S` with no wake, and within 2 s of each touch of `<state root>/land/wake`;
+a pass that takes 30 s holds back no `cos promises --auto` tick;
+no pass runs under `--host-only`, off the orchestrator or with no `land_repos`, each serve its own process.

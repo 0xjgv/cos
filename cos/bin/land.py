@@ -12,7 +12,8 @@ usage: cos land [--pass | --retry <task>]
   cos land --pass          one pass, as cos serve runs it on the orchestrator each minute and on a wake; it refuses
                            on another machine and with no valid land_repos entry
   cos land --retry <task>  the human's alone: release the task's newest failed landing (failed:check or
-                           failed:conflict) as `retry <n> <head>`, written only while land_<q> still holds that failure
+                           failed:conflict) as `retry <n> <head>`, written only while land_<q> still holds that failure,
+                           and clear told_<q>, so its next outcome pops up even when it is the same
 
 A candidate is a decision q in the entry's ledger (LEDGER_DIR set to it for the ledger CLI, which it reads with ledger
 board --all --json and ledger show --json): by the human, not standing, on a ready item, approve, at a full head H,
@@ -38,8 +39,10 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
 Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
 (deliver.popup), then told_<q>=<outcome>. Every git call takes full OIDs and verify.env(), every remote call a bound.
 
-It prints each outcome and each reason a pass stops; it exits 0, 1 when a pass stops or a read fails, 2 when it
-refuses. Runs under the system python3 (3.9); stdlib only."""
+It prints each outcome, each wait and each reason a pass stops, any text from outside on one line, quoted and escaped
+when it holds a character not printable. It exits 0; 1 when a pass stops, a read fails or a retry finds no failed
+landing; 2 for bad usage, a pass off the orchestrator or with no entry, and a retry from an agent. Runs under the
+system python3 (3.9); stdlib only."""
 import fcntl
 import json
 import os
@@ -113,8 +116,14 @@ def git(clone, *args, timeout=None, extra=None, data=None):
         return subprocess.CompletedProcess(args, -1, b"", str(exc).encode())
 
 
+def shown(text):
+    """text on one line: quoted and escaped when it holds a character not printable."""
+    return text if text.isprintable() else json.dumps(text)
+
+
 def why(done):
-    return (done.stderr.decode(errors="backslashreplace").strip().splitlines() or [f"exit {done.returncode}"])[-1]
+    return shown((done.stderr.decode(errors="backslashreplace").strip().splitlines() or
+                  [f"exit {done.returncode}"])[-1])
 
 
 def ensure_clone(home):
@@ -178,7 +187,7 @@ def ledger(e, *args):
     env["LEDGER_DIR"] = e["ledger"]
     ok, out, err = effects.run("ledger", *args, "--as", "cos", "--json", env=env, timeout=LEDGER_S)
     try:
-        return ok, json.loads(out) if ok else None, err.strip()
+        return ok, json.loads(out) if ok else None, shown(err.strip())
     except ValueError:
         return False, None, f"ledger {args[0]} printed no JSON"
 
@@ -232,16 +241,16 @@ def candidates(e, tasks):
         k = keyed(e, t) if t.get("state") not in ("done", "dropped") else None
         if not k:
             continue
-        shown = show(e, t["id"])
-        if shown is None:
+        full = show(e, t["id"])
+        if full is None:
             continue
-        for ev in shown.get("history") or []:
+        for ev in full.get("history") or []:
             if ev.get("kind") == "decision" and ev.get("by") == "human" and not ev.get("standing") \
                     and ev.get("item_kind") == "ready" and ev.get("verdict") == "approve" \
                     and isinstance(ev.get("sha"), str) and FULL.fullmatch(ev["sha"]) \
                     and keys.change_key(ev.get("pr")) == k[0]:
                 found.append({"task": t["id"], "q": ev["seq"], "head": ev["sha"], "key": k[0], "branch": k[1],
-                              "at": ev["at"], "title": title_at(shown["history"], ev["seq"])})
+                              "at": ev["at"], "title": title_at(full["history"], ev["seq"])})
     return sorted(found, key=lambda c: c["q"])
 
 
@@ -309,7 +318,7 @@ def pull_requests(e, branch):
     except ValueError:
         prs = None
     if not isinstance(prs, list) or not all(isinstance(p, dict) for p in prs):
-        print(f"cos land: gh pr list --head {branch} failed: {(err.strip().splitlines() or ['no list'])[-1]}")
+        print(f"cos land: gh pr list --head {branch} failed: {shown((err.strip().splitlines() or ['no list'])[-1])}")
         return None
     return any(p.get("isCrossRepository") is False for p in prs)
 
@@ -324,7 +333,7 @@ def describe(e, c, value):
             "failed:conflict": f"not landed: it conflicts with {e['default']} on {words[0][len('failed:conflict:'):]}",
             "failed:check": f"not landed: the check failed at {words[3][:7] if len(words) > 3 else '?'} "
                             f"({words[0][len('failed:check:'):]}); `cos land --retry {c['task']}` runs it again"}
-    return f"cos land: {Path(e['ledger']).name}/{c['task']}, your approval #{c['q']} of {head}: {what[kind]}"
+    return shown(f"cos land: {Path(e['ledger']).name}/{c['task']}, your approval #{c['q']} of {head}: {what[kind]}")
 
 
 def tell(e, c, value):
@@ -372,6 +381,8 @@ def remove_checkout(clone, checkout):
     if git(clone, "worktree", "remove", "--force", checkout).returncode and os.path.isdir(checkout):
         shutil.rmtree(checkout, ignore_errors=True)
     git(clone, "worktree", "prune")
+    if os.path.lexists(checkout):
+        print(f"cos land: {checkout} could not be removed")
 
 
 def recover(home):
@@ -438,8 +449,8 @@ def build(e, clone, c, base):
     """(L, None), else (None, the conflict's outcome token)."""
     tree, paths = verify.merge_tree(str(clone), base, c["head"])
     if tree is None:
-        shown = ",".join(quote(p, safe="/") for p in paths[:5]) + (f",+{len(paths) - 5}" if len(paths) > 5 else "")
-        return None, f"failed:conflict:{shown}"
+        named = ",".join(quote(p, safe="/") for p in paths[:5]) + (f",+{len(paths) - 5}" if len(paths) > 5 else "")
+        return None, f"failed:conflict:{named}"
     when = timegm(time.strptime(c["at"], "%Y-%m-%dT%H:%M:%SZ"))
     message = (f"{' '.join(c['title'].split()) or c['task']}\n\nLand-Task: {Path(e['ledger']).name}/{c['task']}\n"
                f"Land-Decision: {c['q']}\nLand-Head: {c['head']}\n")
@@ -506,7 +517,7 @@ def push(e, clone, c, expected, base, sha):
         record(e, c, expected, f"superseded {c['head']}")
         return None
     if waiting:
-        print(f"cos land: {c['task']}: not pushed: {waiting}")
+        print(f"cos land: {c['task']}: not pushed: {shown(waiting)}")
         return None
     done = git(clone, "push", "--no-follow-tags", f"--force-with-lease=refs/heads/{e['default']}:{base}",
                e["remote"], f"{sha}:refs/heads/{e['default']}", timeout=REMOTE_S, extra={"GIT_TERMINAL_PROMPT": "0"})
@@ -559,7 +570,7 @@ def run_pass(e):
                 if kind in ("landed", "superseded"):
                     record(e, c, expected, f"{kind} {c['head']}")
                 elif kind == "wait":
-                    print(f"cos land: {c['task']} #{c['q']}: waits: {detail}")
+                    print(f"cos land: {c['task']} #{c['q']}: waits: {shown(detail)}")
                 elif kind == "ready":
                     found = pull_requests(e, c["branch"])
                     if found:
@@ -568,8 +579,8 @@ def run_pass(e):
                         print(f"cos land: {c['task']} #{c['q']}: waits: {c['head'][:7]} is not fetched")
                     elif found is False:
                         base = land_one(e, home, clone, c, t, base) or base
-        except (Stop, verify.Refused) as exc:
-            print(f"cos land: stopped: {exc}")
+        except (Stop, verify.Refused, OSError) as exc:
+            print(f"cos land: stopped: {shown(str(exc))}")
             return 1
     return 0
 
@@ -588,7 +599,7 @@ def status(e):
             return 0
         head, tips = advertised(clone, e)
     except Stop as exc:
-        print(f"cos land: {exc}")
+        print(f"cos land: {shown(str(exc))}")
         return 1
     base = tips.get(e["default"]) or ""
     if head != f"refs/heads/{e['default']}":
@@ -597,10 +608,10 @@ def status(e):
     tasks = {t["id"]: t for t in data["tasks"]}
     for c in found:
         kind, detail = assess(e, clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
-        shown = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
+        what = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
                  "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
                  "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]
-        print(f"{c['task']} #{c['q']} {c['head'][:7]}: {shown}")
+        print(f"{c['task']} #{c['q']} {c['head'][:7]}: {shown(what)}")
     return 0
 
 
@@ -627,10 +638,10 @@ def retry(e, task):
     ok, _, err = effects.run("ledger", "set", task, "--if", f"land_{q}={value}", f"land_{q}=retry {n} {head}",
                              f"told_{q}=", "--as", "human", env=env, timeout=LEDGER_S)
     if not ok:
-        print(f"cos land: {task}: land_{q} not released: {err.strip()}", file=sys.stderr)
+        print(f"cos land: {task}: land_{q} not released: {shown(err.strip())}", file=sys.stderr)
         return 1
     wake()
-    print(f"cos land: {task}: land_{q} was {value}; now retry {n} {head}, for the next pass")
+    print(shown(f"cos land: {task}: land_{q} was {value}; now retry {n} {head}, for the next pass"))
     return 0
 
 
