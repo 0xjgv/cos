@@ -518,17 +518,18 @@ class OtherHarnessTest(RepoTest):
     def test_each_object_store_is_found_whole_whatever_the_repos_core_quote_path(self):
         # With core.quotePath=false git prints a store's name raw: a line separator (U+2028) in it is no line break,
         # and a quote makes git quote an accented name, which a bytes literal cannot hold raw.
+        # Names as UTF-8 bytes, which any file system encoding passes through.
         shared = self.tmp / "shared"
-        stores = [self.tmp / name / ".git/objects" for name in ("group\u2028two", 'q"caf\u00e9')]
-        for store in stores:
-            self.git("init", "-q", str(store.parent.parent), cwd=self.tmp)
+        repos = [os.fsencode(self.tmp) + b"/" + name for name in ("group\u2028two".encode(), 'q"caf\u00e9'.encode())]
+        for repo in repos:
+            self.git("init", "-q", repo, cwd=self.tmp)
         self.git("clone", "-q", "--shared", str(self.repo), str(shared), cwd=self.tmp)
         self.git("config", "core.quotePath", "false", cwd=shared)
         with (shared / ".git/objects/info/alternates").open("ab") as alternates:
-            alternates.write(b"".join(os.fsencode(store) + b"\n" for store in stores))
+            alternates.write(b"".join(repo + b"/.git/objects\n" for repo in repos))
         found = teammate.git_dirs(shared)
-        for store in stores:
-            self.assertIn(store.resolve(), found)
+        for repo in repos:
+            self.assertIn(Path(os.fsdecode(repo + b"/.git/objects")).resolve(), found)
 
     def test_a_codex_teammate_is_refused_before_it_runs_when_a_path_its_fence_denies_holds_a_char_codex_ignores(self):
         # codex's sandbox ignores a rule on a path with a control or glob character in it (measured on codex-cli

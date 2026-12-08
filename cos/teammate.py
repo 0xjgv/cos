@@ -214,9 +214,11 @@ def git_dirs(repo):
     one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
     common = one("--git-common-dir")
     listed = git(repo, "count-objects", "-v", raw=True).split(b"\n")
-    borrowed = [line[len(b"alternate: "):].decode() for line in listed if line.startswith(b"alternate: ")]
-    # git C-quotes a path that holds a control char, a quote or a byte past ASCII, as a Python bytes literal reads it.
-    borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
+    borrowed = [line[len(b"alternate: "):] for line in listed if line.startswith(b"alternate: ")]
+    # git C-quotes a path that holds a control char or a quote, and one with a byte past ASCII unless core.quotePath is
+    # false, which leaves that byte raw: with each such byte escaped, a Python bytes literal reads it.
+    borrowed = [os.fsdecode(ast.literal_eval("b" + "".join(chr(c) if c < 128 else f"\\x{c:02x}" for c in alt))
+                            if alt.startswith(b'"') else alt) for alt in borrowed]
     return list(dict.fromkeys(Path(d).resolve() for d in (one("--absolute-git-dir"), common, f"{common}/objects",
                                                            *borrowed)))
 
@@ -607,11 +609,10 @@ def snapshots(home, run_dir, repos):
 
 
 def git(repo, *args, raw=False):
-    """git args in repo with its hooks off (a clone runs post-checkout), each path it quotes C-quoted whatever the
-    repo's core.quotePath, and no REPO_ENV: its output, bytes when raw, else RuntimeError."""
-    done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=true",
-                           *args], capture_output=True, text=not raw,
-                          env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
+    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, bytes when raw,
+    else RuntimeError."""
+    done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
+                          text=not raw, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
         err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
         raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(err.split())[-200:]}")
