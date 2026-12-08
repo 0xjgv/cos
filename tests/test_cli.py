@@ -280,7 +280,8 @@ class LandOptInTests(unittest.TestCase):
         (self.dir / "elsewhere").mkdir()
         self.seed({"reason": "mini", "person": "p", "orchestrator": "p", "notify": "phone"})
         self.env = test_land.git_env({k: v for k, v in os.environ.items() if k not in (
-            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")})
+            "LEDGER_DIR", "LEDGER_AS", "COS_ROLE", "CLAUDECODE", "CODEX_THREAD_ID", "ANTIGRAVITY_CONVERSATION_ID")},
+            self.dir / "gitconfig")
         self.env.update(PATH=f"{bin_}:{ROOT / 'tests/fixtures/bin'}:{os.environ['PATH']}", COS_STATE=str(self.state),
                         REASON_NETWORK=str(reason), HOME=str(self.dir / "home"))
 

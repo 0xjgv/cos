@@ -767,8 +767,9 @@ class RunAt(unittest.TestCase):
     def setUp(self):
         self.tmp = t = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, t, True)
-        self.env = test_land.git_env({k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")})
-        self.env.update(COS_STATE=str(t / "state"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+        self.env = test_land.git_env({k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")},
+                                      t / "gitconfig")
+        self.env.update(COS_STATE=str(t / "state"))
         (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n")
         subprocess.run(["git", "init", "-q", str(t / "repo")], env=self.env, check=True)
         (t / "repo/a.txt").write_text("a\n")

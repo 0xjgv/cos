@@ -175,7 +175,7 @@ class RenderTests(Fixture):
 
     def test_no_terms_name_cos_land_for_a_repo_machine_json_does_not_enroll(self):
         repo, git = self.tmp / "repo", ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C"]
-        env = test_land.git_env(os.environ)
+        env = test_land.git_env(os.environ, self.tmp / "gitconfig")
         subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=env)
         subprocess.run([*git, str(repo), "commit", "-q", "--allow-empty", "-m", "init"], check=True, env=env)
         subprocess.run([*git, str(repo), "remote", "add", "origin", "git@github.com:o/r.git"], check=True, env=env)

@@ -490,7 +490,7 @@ class Board(unittest.TestCase):
         def git(cwd, *args):
             return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
                                    "commit.gpgsign=false", *args], check=True, capture_output=True, text=True,
-                                  env=test_land.git_env(os.environ)).stdout
+                                  env=test_land.git_env(os.environ, self.tmp / "gitconfig")).stdout
         git(self.tmp, "init", "-q", "--bare", "-b", "main", str(remote))
         git(self.tmp, "clone", "-q", str(remote), str(work))
         git(work, "commit", "-q", "--allow-empty", "-m", "B")

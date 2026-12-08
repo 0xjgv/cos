@@ -394,8 +394,7 @@ class LandReadTests(unittest.TestCase):
                          f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
         (h.dir / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
                                          "[init]\n\tdefaultBranch = main\n")
-        cls.git_env = dict(test_land.git_env(os.environ), GIT_CONFIG_GLOBAL=str(h.dir / "gitconfig"),
-                           GIT_CONFIG_NOSYSTEM="1")
+        cls.git_env = test_land.git_env(os.environ, h.dir / "gitconfig")
         cls.remote, cls.work, cls.ledger = h.dir / "remote.git", h.dir / "work", h.dir / "state" / "cos-cos"
         cls.git(h.dir, "init", "-q", "--bare", str(cls.remote))
         cls.git(h.dir, "clone", "-q", str(cls.remote), str(cls.work))
