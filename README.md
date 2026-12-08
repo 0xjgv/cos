@@ -1493,6 +1493,8 @@ A pass takes the approvals in decision order.
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
 It then reads the task, the branch and the entry again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.
+The lander trusts the ledger's decision events and `machine.json` as written, as `cos decide` trusts the ledger and `main` takes every session's own `git push`.
+No hook in cos is a security boundary, since every session runs as your OS user with your credentials, so a session that writes either file directly can land a change or switch the check: no more than it can do today by pushing `main`.
 Each approval q gets its outcome in the task's `land_<q>`, written before you are popped up, and `told_<q>` once you were.
 An outcome is `landed`, `superseded` (its branch moved past H, so its new head needs your approval), `refused:pr` (a pull request has its branch), `failed:conflict:<paths>` or `failed:check:<exit-N|timeout>`.
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
@@ -1500,6 +1502,7 @@ A head held at H, an unmet `after=`, a task not in review, a missing branch, a f
 `cos land --retry <task>`, yours alone, releases the task's newest failed landing (a flaky check, a conflict fixed since) for the next pass, whose outcome pops you up again.
 A land change reads through the one reader, from git and the land ledger and never from GitHub, on the machine that enrolls the repo: `python3 cos/bin/change.py read <compare key>`, `cos board --live`, and the Poller, whose `Poller.add` takes a compare key.
 It reads `MERGED` only once its branch's current tip is in `main`, so an older approved head in `main` never closes newer work, and `CLOSED` once its task is dropped with its tip not in `main`.
+Its durable observation ends at its first `MERGED`, as a PR's does, so new work after a change lands goes on a new task and branch, not on the landed branch.
 Its only flags are `conflict` and `ci-failed`, the latter from the `cos verify` record of the task's check at the tip, and it never reads ready to merge.
 One case is weaker than a PR merge: a branch push that completes between the pass's final read and its push lets the approved head H land, where `cos decide`'s `--match-head-commit` refuses a merge after such a push today.
 Only H's approved content lands, and the new head needs its own approval.
