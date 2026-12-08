@@ -582,6 +582,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   Names match in any case.
   A repo's codex hooks, `.codex/hooks.json` and `.codex/hooks/`, are not refused by their path, since they hold that project's hooks; a file under `hooks/` is still refused by its name or path there, and the rest of `.codex/` (`config.toml`, `history.jsonl`) stays refused.
   It refuses a credential or a `.git` in any case (a checkout's dir, or a linked worktree's or submodule's file) in the teammate's folder or its run's copy of `memory/`, a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone too: run that teammate on claude.
+  A dir in either that cannot be listed is refused too, since it could hide one.
   On codex it refuses a path its fence cannot deny (one with a control or glob character) and an `mcp_servers` in `/etc/codex/config.toml` or `managed_config.toml`, which `--ignore-user-config` keeps.
   git runs with no global config, `--thread` resumes (`codex exec <options> resume <id>`, `agy --conversation <id>`), and neither prints a cost, so the log's `cost_usd` is null.
   It prints the final message, then `thread: <id>`, the run's session (Claude Code's session, Codex's thread or agy's conversation).
