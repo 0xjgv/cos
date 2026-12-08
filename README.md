@@ -1,7 +1,7 @@
 # cos
 
 The chief of staff's tools, as one installed package with two commands, `cos` and `ledger`.
-A chief (`cos chief`, also used by `ses cos` in `~/.utils`) drives leads, each a Claude session in its own worktree with one PR, and keeps their state in a [ledger](#ledger) under `${XDG_STATE_HOME:-~/.local/state}/cos/cos-<repo dir>` (`LEDGER_DIR` when set).
+A chief (`cos chief`, also used by `ses cos` in `~/.utils`) drives leads, each a Claude Code or Codex session in its own worktree with one PR, and keeps their state in a [ledger](#ledger) under `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/cos-<repo dir>` (`LEDGER_DIR` when set).
 Chiefs and leads run a versioned, checksummed release of it, not a live dotfiles checkout.
 
 ![How work reaches a merge in cos: you prompt the chief, it starts one lead per PR, Restate wakes the lead its PR needs, leads report through the ledger, and only your approval merges](docs/system.png)
@@ -43,8 +43,11 @@ gh release download -R 0xjgv/cos -p install.sh -O - | COS_VERSION=v0.4.0 sh
 ```
 
 Once installed, `cos update` runs the installer bundled with the installed version for the latest release, and `cos update vX.Y.Z` installs that release.
-When that version is already installed, either only relinks the skills and prints `<bin dir>/cos is already up to date: <version>`.
-On a new machine, run `cos install-launchd` once, and add the Claude Code hook block ([Leads](#leads)) to each Claude Code config by hand: the installer writes neither.
+When `cos` and `ledger` are already at that version and no standalone `ledger` tool is left, either only relinks the skills and prints `<bin dir>/cos is already up to date: <version>`.
+On a new macOS machine,
+record its role first (`cos machine --write --orchestrator <the orchestrator's Reason person>`, which the jobs are generated from),
+then run `cos install-launchd` once,
+and add the Claude Code hook block ([Leads](#leads)) to each Claude Code config by hand: the installer writes neither.
 Every install then runs `cos install-launchd --refresh`: it stops this install's old heartbeat loops and retired commands (such as an old `cos teammate serve`),
 removes launchd jobs that run this cos but that it no longer ships (the distill, durable, teammate host and heartbeat jobs; a LaunchDaemon only once an admin runs the commands it prints),
 and,
@@ -71,9 +74,12 @@ On a machine where no job runs this cos, a refresh only stops those old processe
 Update the orchestrator first, then every other machine.
 A deliver request or reply that changed between two builds can fail between them with no error, as with #134, so `cos doctor` on every other machine reports an orchestrator whose endpoint runs another commit than this machine's install.
 An install into other directories (`COS_BIN_DIR`, `UV_TOOL_DIR`, `COS_HOME`) needs the same variables on `cos update`.
-Uninstalling leaves the launchd jobs and the skill links: first run `launchctl bootout gui/$(id -u)/com.0xjgv.cos`,
+Uninstalling leaves the launchd jobs,
+the hook block and the skill links: first run `launchctl bootout gui/$(id -u)/com.0xjgv.cos`,
 the same for `com.0xjgv.cos-doctor` (and `com.0xjgv.restate-server` on the orchestrator),
-and delete their files in `~/Library/LaunchAgents` and the `skills/teammates` and `skills/handoff` links in each Claude Code config.
+and delete their files in `~/Library/LaunchAgents` (for LaunchDaemons an admin runs `sudo launchctl bootout system/<label>` and removes `/Library/LaunchDaemons/<label>.plist`),
+the `cos claim-hook` entries in each Claude Code config's `settings.json`,
+and each `skills/teammates` and `skills/handoff` link there that points into the cos install.
 Then run `uv tool uninstall cos`; `rm -rf ~/.local/share/cos` drops the kept wheels.
 Releases are not signed: the checksums come from the same release as the wheel.
 
@@ -83,7 +89,7 @@ Each loop stamps `<state root>/.sweeps/<name>` at start and after each pass, and
 It exits 1 when any part stops, so launchd starts it again, and `com.0xjgv.cos-doctor` runs `cos doctor --alert` every 15 minutes outside it, so a hung `cos serve` is seen.
 On the orchestrator `com.0xjgv.restate-server` keeps the restate-server on `PATH` running, its state in `<state root>/.restate`, RocksDB capped at 256 MiB, ingress `127.0.0.1:18080`, admin `:19070` and node `:15122`; with no restate-server on `PATH`, `cos install-launchd` skips that job and exits 1.
 `cos serve` logs to `~/.local/state/cos/cos-launchd.log` and the doctor job to `doctor-launchd.log` beside it.
-cos runs `reason-network` from `REASON_NETWORK`, default `~/.reason/bin/reason-network`.
+cos runs `reason-network` from `REASON_NETWORK`, default `~/.reason/bin/reason-network`, but `cos doctor`'s check and `cos start`'s lookup of the lead's parent use the default path.
 
 Build and install from this checkout:
 
@@ -157,11 +163,12 @@ The wheel's version is the latest `v*` tag reachable from HEAD (`make release` t
 | `cos help [<command>\|env]` | The commands by stage of work, one command's usage and details, or the environment |
 | `cos version` | Prints the version and the commit the install was built from |
 
-launchd keeps `cos serve` running whether or not a chief is live; of its parts only `cos watchdog --auto`, which subscribes a PR task's lead to its PR, and the close of a lead whose PR ended act on a lead ([Leads](#leads)).
+launchd keeps `cos serve` running whether or not a chief is live;
+of its parts only `cos watchdog --auto`, which subscribes a PR task's lead to its PR, `cos restart-stale --auto`, which restarts an idle lead onto the installed Claude Code, and the close of a lead whose PR ended act on a lead ([Leads](#leads)).
 Leads ring their parent over Reason; it reads `ledger inbox` on each wake and runs no wait of its own.
 `cos start` refuses a lead whose brief's files an open task of the same repo touches until the chief orders its merge after that task (`--after`, which records `after=`) or runs it beside it (`--beside`), and the chief can hold the second with `wait_for=` instead ([Leads](#leads)).
 When a parent exits, its leads' panes, worktrees and ledger entries stay.
-`cos queue` lists an open PR with no GitHub activity for `COS_STALLED_MIN` minutes (120) as stalled.
+`cos queue` lists a ledger task's open PR that is neither ready nor flagged and has had no GitHub activity for `COS_STALLED_MIN` minutes (120) as stalled.
 Closing a whole Rex session closes the worker panes it contains.
 
 ### Harnesses
@@ -185,7 +192,7 @@ a `--session-id` it names at launch,
 the repo's shared memory folder as its `autoMemoryDirectory`,
 and cos's hook on each event it reads (`SessionStart`, `UserPromptSubmit`, `PreToolUse` and `PostToolUse` on Bash, `Stop`, `SessionEnd` and `PreCompact`),
 in `--settings` (run twice where the user's settings run them too, which the hook takes).
-`cos chief <claude args>` passes its arguments to claude after cos's own options, which go before a `--` you pass, since claude reads no option after it.
+`cos chief <claude args>` passes its arguments to claude after cos's default model, effort and name and before its `--settings`, terms and other options, all of which go before a `--` you pass, since claude reads no option after it.
 A reopen that names the recorded chief's conversation (plain `cos chief`, `cos chief --resume <its id>`, `cos restart-stale`'s line, or another process of the live chief) launches with the `--model` and `--effort` `chief.json` recorded, after cos's, so a recorded one beats Fable high;
 a `--model` or `--effort` the caller gives replaces the recorded one, and a reopen of an exited chief records it;
 `--continue`, the picker, `--fresh` and `--session-id` keep none.
@@ -199,7 +206,7 @@ The hooks cos passes run `cos claim-hook --harness <kind> || true`, `<kind>` bei
 cos sets `COS_ROLE` (`chief`, `lead`, `profile` or `asker`) and `COS_PROFILE` (`lead` for a lead and a `cos profile` session, unset for the chief) for each session it launches, for a statusline or hook to read.
 Every chief of a repo shares one memory folder, `<state root>/memory/<owner>-<repo>` (from its origin remote, else `cos-<main checkout dir>`), on any account and from any worktree; a lead reads it at the end of its terms and writes none, sending a lesson as a `lesson:` line its chief promotes.
 `cos memory migrate [--config <dir>]...`, run once in the repo by hand, copies each account's Claude Code memory of the repo into that folder, renames each copied dir `memory.pre-cos` and links its path to the folder;
-a file that differs from one there is kept beside it as `<name>.<config dir><ext>`, nothing is deleted, and a second run prints `nothing to migrate`.
+a file that differs from one there is kept beside it as `<name>.<config dir><ext>`, `MEMORY.md` gains the lines it lacks, and a second run prints `nothing to migrate`.
 On `SessionStart`, a Claude Code chief or lead also runs `cos terms --hook || true` (see Terms reload), and the chief and supported leads run `ledger _hook session-start --channel-only || true` for channel context.
 A bare `cos claim-hook`, as the user's Claude Code settings have it, reads a Claude Code payload, or an agy one by its `conversationId`.
 A Claude Code chief's `PreCompact` hook prints the instructions for its compaction summary, which Claude Code takes from the stdout of a `PreCompact` hook that exits 0 (up to 10,000 characters).
@@ -275,7 +282,7 @@ The wait stats the ledger's `events.jsonl` every 2 s and reads the queue again w
 One dialog at a time, with no timeout: it stays open until you answer it, and the chief works on meanwhile, since the open dialog holds the asker's turn, not the chief's.
 The chief cannot call `AskUserQuestion` (`cos chief` launches Claude Code with `--disallowedTools=AskUserQuestion`): it files each decision for you with `ledger ask --to human`, and your answer reaches it as a message from `cos decide`, as any answer does.
 
-An ask shows its whole text and its options as filed, each labelled by its id (the text before its `:`) with the rest as its description, the pick of whoever filed it first and labelled `(Recommended)`;
+An ask shows its whole text and its options as filed, each labelled by its id (the text before its `:`, or its whole text for a later option whose id repeats) with the rest as its description, the pick of whoever filed it first and labelled `(Recommended)`;
 one with a single option offers Reject beside it, one with no options offers Approve and Reject, one with more than 4 names the rest in its text.
 A ready PR offers `Merge #<n> @<sha7>` and `Hold`, and its text shows the PR, base and whole head your answer acts on, `<PR URL> into <base> at <head>.`, and says that typing something sends it back with your words.
 When the brief check at the PR's head marks rules UNASKED,
@@ -511,7 +518,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `design-advisor` answers an open design question with options, trade-offs and a pick (`claude:fable:high`).
   `optimizer` answers a number to move with what limits it and the next change to measure (`agy:gemini-4-neon-xhigh`).
   `reviewer` reviews a finished diff for the defects it adds (`codex:gpt-6.2-astra:max`, the human's pick: the cross-family review experiment measured Astra at high, and max is unmeasured).
-  A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id,
+  A defect that breaks an entry of the repo's `AGENTS.md` Guidelines names that entry's id (a `reviewer` written before keeps its own `PROFILE.md`, which `ask` reads),
   and a question that carries a brief or ticket ends with three lists: the rules no line of it asks for,
   every writer of a field or state transition whose meaning changed,
   and the inputs to each path that deletes or overwrites data.
@@ -583,7 +590,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   a bare repo's worktree logs no `repo`, since the dir that holds the bare repo is no checkout of it.
 - Tidy: `cos teammate tidy <name>`,
   from any directory,
-  for a teammate that has answered on this machine (else it refuses),
+  for a teammate with a `profile.json` on this machine (else it refuses),
   runs the teammate once with `cos/agents/teammate-tidy.md` and the lessons logged since the last tidy,
   as quoted data: it checks each with its own access before it changes a note,
   drops what it cannot verify,
@@ -597,7 +604,11 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `ask --thread`, `tidy`, `--report` and `cos evidence` skip a nonblank `requests.jsonl` line that holds no JSON object, such as a record a killed ask cut short.
   The cursor (`tidy.json`, the lessons handled) moves only after a good run, or with no run once every pending lesson was skipped, to the count read before it.
   A tidy that overlaps another waits on `tidy.lock`, then finds those lessons handled.
-- Report: `cos teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]` prints one JSON line per teammate that has answered on this machine, with its numbers per `role` version, its lessons and `skipped` (log lines that hold no JSON object), and exits 1 when a profile, log or memory file cannot be read.
+- Report: `cos teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]` prints one JSON line per teammate with a `profile.json` on this machine,
+  with its numbers per `role` version,
+  its lessons and `skipped` (log lines that hold no JSON object),
+  and exits 1 when a profile,
+  log or memory file cannot be read.
 - Find: `cos teammates` lists each teammate `ask` reaches from the current directory, with its scope and, when it has one, the machine it lives on.
   `--all` lists every one that has answered on this machine, and `--json` prints the list as JSON.
 - Live on one machine: `machine: <name>` in `PROFILE.md` (a Reason Network machine name, as `reason-network team` prints it) keeps the teammate there.
@@ -710,11 +721,11 @@ and the same decision again (every field it records but who and how) writes the 
 with no second one.
 It refuses with `not_human` unless the human runs it ([Only the human decides](#only-the-human-decides)).
 `--dialog <tool_use_id>` is the asker's dialog hook's alone: it records only an item that call asked, while it is cleared and answering in `<ledger>/asks/` for the conversation `asker.json` records, and only under a process `asker.json` records, with `via: dialog` (else `terminal`).
-`--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge.
+`--check` refuses or passes as the record would and writes nothing: `cos decide` runs it before it merges a ready PR, so a refused record never follows a merge; a record that fails for another reason after the merge exits 1 with the PR merged.
 `show` lists decisions in the task's history; they change no state.
 
 Add `--json` to any command for machine output.
-Every event in the log is a v3 event: a log holding any other refuses each command with `corrupt_log`.
+Every event in the log is a v3 event: a log holding any other refuses each command that reads the log with `corrupt_log`.
 
 ### Requests
 
@@ -769,7 +780,7 @@ The same function backs `cos pr`.
 `PR.observe` keeps each read in the PR's `last`.
 It reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
-`cos durable register` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
+`cos durable register [--port N]` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
 
 There is one kind of lead, the poteto lead: it runs pstack's poteto-mode under the terms in `cos/agents/poteto/`, on the harness `cos start --harness` picks (`cos help profile` has its shape).
@@ -779,7 +790,7 @@ A lead is for work that ends in a PR.
 `--account <name>|default` picks its account (Lead accounts),
 `--requires <skills>` records skills the lead must run on its PR diff (`requires=`),
 and `--check <cmd>` the repo's one check (Local check).
-`cos start --recover <lead>` relaunches a task's lead from a brief it writes beside the old one, `<brief stem>.recover-<n>.md`.
+`cos start --recover <lead>` resumes a task's lead, and when that fails relaunches it from a brief it writes beside the old one, `<brief>.recover-<n>.md` (`work.md.recover-1.md` for `work.md`).
 For a lean, bounded implementation that needs no PR of its own, a chief uses its harness's native subagents (Claude Code's Agent tool) instead.
 `cos start` launches a lead only from a brief that is a spec, read by `cos/bin/spec.py`: four headings, spelled so, in any order among any others.
 `## Goal` and `## Scope` hold text, and `## Scope` a line outside a fenced block that starts `files:` listing each repo-relative file or directory the lead changes, with no glob or placeholder, separated by spaces or commas and continued on indented lines;
@@ -835,7 +846,7 @@ Each of its effects runs in a named journaled step, so a replay does not repeat 
 its first line gives the oldest PR read, then each open task whose PR was never read or not in two polls (`COS_POLL_S`, 330 s): `; <task> never read`, `; <task> not read <age>`.
 It groups each open task under needs the human (ready to merge, held by `after=`, waiting on review with the head's age, no checks yet or CI blocked, or a lead waiting on a prompt, its row ending `prompt: <text>`),
 leads stuck (a lead with no PR and no dependency whose pane is idle, hung or in error: `next: lead idle`, `lead hung` or `lead error`),
-leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, a PR not read yet or whose read failed, a task the chief owns, or a PR that ended, `next: close`),
+leads working (a flag to fix, CI running, no PR yet) and quiet (waiting on a dependency, worker gone, a PR not read yet or whose read failed, a task the chief owns with no PR, or a PR that ended, `next: close`),
 then the PRs merged or closed in the last 24 hours.
 A lead whose `cos teammate ask` started under an hour ago shows `waiting on <teammate> since <HH:MM>Z (queue <n>)` after its pane's state, and its hung pane reads `working`, so it is not under leads stuck.
 `<n>` counts the earlier recorded lead asks of that teammate still in flight in the ledgers under the same state root, each once, a ledger reached through a symlink too; an ask with no `LEDGER_AS` or `LEDGER_DIR` is not recorded, so none counts it.
@@ -973,7 +984,8 @@ The host sends the packet to a live pane's session, or resumes a gone one with i
 `delivered` and `resumed` make the candidate the owner, with `COS_ACK_MIN` (15 minutes; `COS_ACK_S` seconds overrides it) to ack;
 `failed` marks it `offline` (`deliver failed`) and the next candidate is offered the wake at once;
 `unknown`, no reply, or a reply to another `id` holds the wake for the next read, which offers it again with a new `id`.
-Each failed or unanswered offer backs that subscriber off the wake: it is offered it again no sooner than `COS_POLL_HOT_S` seconds (60) later, doubling with each miss up to an hour; a new wake key, a delivery to that subscriber, or its push, watch, ack or session start, starts over.
+Each failed or unanswered offer backs that subscriber off the wake: it is offered it again no sooner than `COS_POLL_HOT_S` seconds (60) later, doubling with each miss up to an hour (the ack timer's failover does not wait on it);
+a new wake key, a delivery to that subscriber, or its push, watch, ack or session start, starts over.
 A session on the mini goes the same way, to the mini's own `cos-actions`.
 The `Owner` keeps each PR's last reply as `prs[<pr>].delivery`.
 An entry an earlier build wrote names no machine, and is delivered through this machine's own host.
@@ -987,7 +999,7 @@ On the mini, `cos machine --write --notify <the laptop's Reason person>` sends y
 
 When a PR merges or closes, each subscriber that has not declined it, a lead included, gets one line, once, and the poller stops reading the PR once all are told; a subscriber's push or `cos watch` reads it again, so a reopened PR wakes its subscribers again, while a reopen with neither goes unseen.
 A merge you approve through `cos decide`'s code (`cos queue`, `cos decide`, the asker) hands the PR object a read of the PR at once, so that line does not wait for the poller.
-Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the lead.
+Your approve of a ready PR with no reason tells no one, since the PR's end notice tells its lead it merged; an approve with a reason, and every reject, tells the ledger task's lead (the chief for a task it owns), while a `watch:ready:` PR's reject alone goes to its subscriber.
 That read goes on every way the decision ends after the merge, its exit status unchanged: after the decision is recorded, or its record failed, and after any delivery of its reason to the lead was attempted; when that read fails, the merge stands and the poller's next read finds it.
 The `Owner` puts `fyi: <the PR>` on that line's deliver request, and the host sends it with `reason-network send --fyi`, which starts no model turn, when the session leads an open task on the PR there (as the close below finds it).
 Every other subscriber gets a waking send, as does a lead whose task's ledger cannot be read within 20 seconds of the request (the `Owner` waits 90 for the reply, the send up to 60 of them), and every subscriber of a host from before `fyi`, which ignores the key.
@@ -1032,7 +1044,7 @@ When the poller reads a subscribed PR ready to merge,
 you get one pop-up per head (``cos <o/r#n>: <title> <url> is ready to merge (review <decision>, checks green|no checks|CI blocked: <why>); cos queue lists it``,
 `no checks` once a head has had none for 2 minutes,
 `CI blocked: <why>` once it has had only checks GitHub never started for as long) while a `cos watch` subscriber has not declined it,
-and `cos queue` lists it as `watch:ready:`;
+and `cos queue` lists it as `watch:ready:` unless an open ledger task claims the PR;
 a PR only pushed, a lead's included, gets neither, and `cos queue` lists a ledger task's ready PR as `<ledger>:ready:<task>`.
 A machine that cannot read its Rex or Reason, or does not answer, wakes no session: the wake waits for the next read.
 
@@ -1486,7 +1498,7 @@ it names its review places,
 each `consults` entry it lists holds `teammate`,
 `thread`,
 `question` and `outcome` as strings,
-the lead's transcript shows a fresh-context `Agent` call after that SHA was committed,
+the lead's transcript shows a fresh-context `Agent` call after that SHA was committed (a readable transcript without one fails; a lead in Code Mode, a transcript or commit not on this machine, or a `cos audit` that fails passes with `unverified: brief check`),
 the evidence carries each rule the brief check marked UNASKED (Rules list, below),
 the head had an independent review or the chief's waiver (below) and,
 with a `check` field,
@@ -1645,7 +1657,7 @@ A test the run skips prints `ok` like one that passes, so the record counts the 
 `cos queue` shows the count on the PR's row and in the merge question, and `cos evidence` on its verify line, beside the units removed in diff.
 A base tip with no `scripts/test.py`, or one whose runner predates `--list` (it exits 2, its last line argparse's `<prog>: error: unrecognized arguments: --list ...`, as every base before `cos verify`), judges by the exit alone (`units: null`);
 any other refusal, such as a helper's of `--list-classes`, fails the head.
-`cos verify` prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, and 130 when interrupted, writing no record.
+`cos verify` prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the units removed in diff and the tests skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, and 130 when interrupted, writing no record unless it had published one already.
 The verdict is `<state root>/verify/<sha>.json`: `sha`, `base`, `default_branch`, `merge_base`, `merged`, `verifier` (`<version>@<commit>`), `command`, `exit`, `verdict`, `why`, `units`, `skipped`, `wall_s`, `load`, `log` and `at`.
 `sha` is the head, the record's key, `base` the tip, `default_branch` its name, and `merged` the commit the check ran on (null on a conflict).
 Beside it are its run's log, `<sha>.<attempt>.log` (the UTC time and the pid), which only that record names, so no rerun writes over it, and a run that publishes no record deletes its own;
@@ -1699,7 +1711,7 @@ ledger set <lead> state=blocked wait_for=<fix-task>
 
 `cos board` names the wait: `waiting on <task>`, `continue after <task>` once it is done, or `check dependency <task>` when it is missing or dropped, its own wait is broken, the waits form a cycle, or the lead is not `blocked`.
 Nothing holds the lead's PR wakes meanwhile.
-Once the dependency is done, `cos promises` files a `FIRED <task>` item in the chief's inbox and rings it (see Promise triggers); the chief sets the lead active and tells it:
+Once the dependency is done, `cos promises --auto` files a `FIRED <task>` item in the chief's inbox and rings it (see Promise triggers); the chief sets the lead active and tells it:
 
 ```sh
 ledger set <lead> --if wait_for=<dep> --if state=blocked state=active wait_for=

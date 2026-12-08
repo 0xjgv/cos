@@ -12,23 +12,21 @@ from cos.ledger import cli as lcli
 
 text = open(sys.argv[2]).read()
 commands = set(cli.COMMANDS) | {"help"}
-verbs = set(next(a for a in lcli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices)
-# A command starts the span or follows a shell separator or VAR=value words, never prose ("and cos could").
-START = r"(?:^(?:[A-Z_]+=\S*\s+)*|(?:&&|;|\||\$\(|\bcos)\s*)"
-problems = []
-for span in re.findall(r"`([^`\n]+)`", text):
-    for name in re.findall(START + r"cos ([a-z][a-z-]*)", span):
-        if name not in commands:
-            problems.append(f"unknown command: cos {name} in `{span}`")
-    for name in re.findall(START + r"ledger ([a-z][a-z-]*)", span):
-        if name not in verbs:
-            problems.append(f"unknown verb: ledger {name} in `{span}`")
-for name in sorted(commands - {"help"}):
-    if not re.search(rf"`cos {re.escape(name)}\b", text):
-        problems.append(f"missing command: cos {name}")
-for name in sorted(verbs):
-    if not re.search(rf"ledger {re.escape(name)}\b", text):
-        problems.append(f"missing verb: ledger {name}")
+verbs = set(next(a for a in lcli.parser()._actions if isinstance(a, argparse._SubParsersAction)).choices) | {"_hook"}
+# Code: each inline span and each line of a fenced block.
+code = re.findall(r"`([^`\n]+)`", re.sub(r"^```.*?^```", "", text, flags=re.S | re.M))
+code += [line for block in re.findall(r"^```[^\n]*\n(.*?)^```", text, re.S | re.M) for line in block.split("\n")]
+# A command starts the code or follows a shell separator or VAR=value words, never prose ("and cos could").
+START = r"(?:^\s*(?:[A-Z_]+=\S*\s+)*|(?:&&|;|\||\$\(|\bcos)\s*)"
+problems, seen = [], set()
+for span in code:
+    for tool, names in (("cos", commands), ("ledger", verbs)):
+        for name in re.findall(START + tool + r" ([a-z_][\w-]*)", span):
+            seen.add((tool, name))
+            if name not in names:
+                problems.append(f"unknown: {tool} {name} in `{span}`")
+problems += [f"missing: cos {n}" for n in sorted(commands - {"help"}) if ("cos", n) not in seen]
+problems += [f"missing: ledger {n}" for n in sorted(verbs) if ("ledger", n) not in seen]
 print("\n".join(problems))
 sys.exit(1 if problems else 0)
 EOF
@@ -41,8 +39,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 { cat "$root/README.md"; echo 'Run `cos frobnicate` daily.'; } >"$tmp/made-up.md"
 if out=$(check "$tmp/made-up.md"); then echo "a made-up command passed" >&2; exit 1; fi
-[[ $out == *"unknown command: cos frobnicate"* ]] || { echo "made-up command: $out" >&2; exit 1; }
-sed 's/`cos overlap/`cos overlook/g' "$root/README.md" >"$tmp/dropped.md"
+[[ $out == *"unknown: cos frobnicate"* ]] || { echo "made-up command: $out" >&2; exit 1; }
+# Rename every mention of one command, whichever the CLI lists first, away.
+cmd=$(python3.13 -c 'import sys; sys.path.insert(0, sys.argv[1]); from cos import cli; print(sorted(cli.COMMANDS)[0])' "$root")
+python3.13 -c 'import re, sys; print(re.sub(r"\bcos " + sys.argv[2] + r"\b", "cos zz-" + sys.argv[2], open(sys.argv[1]).read()), end="")' \
+  "$root/README.md" "$cmd" >"$tmp/dropped.md"
 if out=$(check "$tmp/dropped.md"); then echo "a dropped command passed" >&2; exit 1; fi
-[[ $out == *"missing command: cos overlap"* ]] || { echo "dropped command: $out" >&2; exit 1; }
+[[ $out == *"missing: cos $cmd"* ]] || { echo "dropped command: $out" >&2; exit 1; }
 echo ok
