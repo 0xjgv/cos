@@ -2118,7 +2118,13 @@ class ListingTest(StateTest):
         ds = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: Data.\nmachine: laptop\n")
         text = cos("teammates", cwd=self.tmp / "a")
         self.assertEqual((text.returncode, text.stdout, text.stderr),
-                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n", ""))
+                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n"
+                             '\nask one: cos teammate ask <name> "<question>" (one self-contained question; an answer '
+                             "takes minutes, so run it in the background)\n"
+                             'follow up: cos teammate ask <name> --thread <id> "<question>" (the id its answer '
+                             "printed, within a day)\n"
+                             'correct it: cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what is '
+                             'right>"\n', ""))
         listed = cos("teammates", "--json", cwd=self.tmp / "a")
         self.assertEqual(json.loads(listed.stdout), [
             {"name": "ds", "description": "Data.", "profile": str(ds), "scope": str(self.tmp / "a"), "machine": "laptop"},
@@ -2170,6 +2176,11 @@ class ScopeTest(RepoTest):
                              where)
         text = cos("teammates", "--all", cwd=self.tmp / "root/b").stdout
         self.assertIn(f"  scope: {self.a}\n", text)
+        # How to ask follows only the teammates this cwd reaches: root/b does not reach ds, and repo reaches none.
+        self.assertNotIn("cos teammate ask", text)
+        self.assertIn("\n\nask one: cos teammate ask", cos("teammates", cwd=self.tmp / "root/b").stdout)
+        none = cos("teammates", cwd=self.tmp / "repo")
+        self.assertEqual((none.returncode, none.stdout), (0, ""))
         os.chdir(self.tmp / "root/a/nested/deep")
         self.assertEqual(teammate.locate("pm"), self.root / "teammates/pm/PROFILE.md")
 

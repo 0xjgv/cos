@@ -517,6 +517,8 @@ HELP = (
             "each teammate `cos teammate ask` reaches: those in teammates/ at or above this repo (or dir), nearest "
             "first, then the global ones; a nearer one hides a farther one of the same name; name, description, "
             "scope (global or its dir)",
+            "after them, three lines on how to ask one, follow up on its answer (`--thread <id>`) and correct it "
+            "(`lesson:`); none with no teammate in reach, `--all` or `--json`",
             "`--all` lists every teammate that has answered on this machine, with its scope",
             "`--json` prints the same list for scripts; exits 1 when a record or its profile cannot be read",
             "`--report` prints one JSON line per teammate that has answered on this machine, from its requests.jsonl "
@@ -1148,6 +1150,13 @@ def teammate(args):
     return teammate_loop.tidy(args[1])
 
 
+# What `cos teammates` prints after the teammates this cwd reaches, so the list alone says how to use one.
+HOW_TO_ASK = ('ask one: cos teammate ask <name> "<question>" (one self-contained question; an answer takes minutes, '
+              "so run it in the background)\n"
+              'follow up: cos teammate ask <name> --thread <id> "<question>" (the id its answer printed, within a day)\n'
+              'correct it: cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what is right>"')
+
+
 def teammates(args):
     if args[:1] == ["--report"] and (len(args) == 1 or len(args) == 3 and args[1] == "--since"
                                      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[2])):
@@ -1167,6 +1176,8 @@ def teammates(args):
         print(f"  scope: {t['scope']}")
         if t["machine"]:
             print(f"  lives on: {t['machine']}")
+    if found and "--all" not in args:  # --all lists teammates this cwd may not reach
+        print(f"\n{HOW_TO_ASK}")
     return rc
 
 
