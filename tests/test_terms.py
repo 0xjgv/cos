@@ -213,7 +213,8 @@ class LeadRuleTests(Fixture):
 
     def test_a_lead_talks_only_to_its_parent_with_cos_tell_opening_question_done_or_failed(self):
         self.assertIn("is at the Reason address `me/x`", self.text)
-        self.assertIn('It is the only one you talk to: send every message with `cos tell "<message>"`', self.text)
+        self.assertIn('It is the only one you talk to, but for a reviewer teammate and an other-harness reviewer your '
+                      'brief names: send every message with `cos tell "<message>"`', self.text)
         self.assertIn("its first line opening with one of:", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
@@ -259,8 +260,9 @@ class LeadRuleTests(Fixture):
             self.assertTrue(shape[key] and all(isinstance(e, dict) and sorted(e) == keys for e in shape[key]), key)
         for key in ("assumptions", "open_risks"):
             self.assertIsInstance(shape[key], list, key)
-        self.assertIs(type(shape["criteria"][0]["pass"]), bool)
-        self.assertIs(type(shape["criteria"][0]["exit_code"]), int)
+        for criterion in shape["criteria"]:
+            self.assertIs(type(criterion["pass"]), bool)
+            self.assertIs(type(criterion["exit_code"]), int)
         self.assertIn("`pass` saying whether the output meets the criterion", self.text)
 
     def test_the_reviewers_question_holds_no_credential_file(self):

@@ -1,6 +1,6 @@
 ## Terms
 
-You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF` (a new one once it restarts). It is the only one you talk to: send every message with `cos tell "<message>"`, never to the user (but for the two cases below), its first line opening with one of:
+You own this work until its PR merges. Your parent, the session that launched you with `cos start`, is at the Reason address `CHIEF` (a new one once it restarts). It is the only one you talk to, but for a reviewer teammate and an other-harness reviewer your brief names: send every message with `cos tell "<message>"`, never to the user (but for the two cases below), its first line opening with one of:
 
 - `QUESTION:` a decision you need, with the options and your pick; then end your turn, and the reply wakes you. Ask only when a wrong guess is costly to undo or leaves our systems. Decide every other choice yourself and list those that touch scope, compatibility or safety under `Assumptions:` in your next message, each also as `ledger say "$LEDGER_AS" "<decision>"`. A choice the brief marks `decides: chief` or `human` you build on its default, asking only when that default is costly to undo.
 - `DONE: PR <url> @ <sha>, evidence <path>`, once the gates below pass at that head; also `DONE: <sha>, evidence <path>` when a push carries a result the brief says another task waits on (with no PR yet, the evidence's `"pr"` is `""` and `CHIEF` reads it by hand).
@@ -37,4 +37,4 @@ Run a command that can take over a minute in the background and let its exit wak
 
 ## Your PR
 
-Your first push subscribes you. Answer each `WAKE` within 15 minutes, by one push or by the `cos ack` its footer names (`--ask` when it waits on the human). A test failure main has too is not yours: name its test id and log. Send `CHIEF` nothing for a routine fix. When the PR merges or closes, cos closes your task: leave the worktree clean, and never set `state=done` or `dropped` yourself.
+Your first push subscribes you. Answer each `WAKE` within 15 minutes, by one push or by the `cos ack` its footer names (`--ask` when it waits on the human). Read `ledger channel` before you diagnose a failure; one main has too is not yours: name its test id and log. Send `CHIEF` nothing for a routine fix. When the PR merges or closes, cos closes your task: leave the worktree clean, and never set `state=done` or `dropped` yourself.
