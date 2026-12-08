@@ -327,7 +327,13 @@ or in a new asker;
 an answer that failed to record (a merge `gh` refused, a ledger write that failed) is asked again while the decision still waits.
 Decide an item elsewhere (`cos queue --next`, `cos decide`) while its dialog is open and that dialog goes stale: an answer there records nothing, since the item has left the queue or is no longer one the asker asks (one the chief held since, say).
 
-A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`: `ledger set` and `ledger decide` refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say), and nothing offers, judges or merges a PR by any other.
+A PR URL is exactly `https://github.com/<owner>/<repo>/pull/<n>`,
+or a change's compare key,
+`https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>`: `ledger set` and `ledger decide` store either as given and refuse any other with `bad_pr` (a query, a fragment, a trailing slash or a second PR reference say),
+and nothing offers,
+judges or merges a PR by any other;
+nothing merges a compare key.
+Readers compare two by their key (`keys.change_key`, owner and repo in lowercase), so `https://github.com/O/R/pull/1` and `https://github.com/o/r/pull/1` name one PR.
 A PR held by its after= field (an open task whose PR has not merged, or a name no task has, `-` among them) offers no merge: `cos decide` takes no approve of it, so the asker leaves it out of its questions until that PR merges, and `cos queue` still lists it, naming that task as after.
 `cos queue` and the asker's question take that hold from one reading of after=.
 A PR whose task's history cannot be read is listed as a stalled PR, `its history could not be read: <the PR>`, with a good read of it in Restate or none, never hidden.
@@ -781,7 +787,8 @@ It reads them from the ledger alone, so they print even when Restate or Rex does
 `cos durable serve` is the one poller: leads do not watch their PRs and the chief does not ask them for status.
 Each repo owner's `Poller` reads every PR and pushed branch a session subscribed to (`cos/bin/prstate.py`),
 one `gh api graphql` call per 20 PRs (a PR whose read fails fails alone; a call that fails whole is retried one PR per call),
-and derives each PR's state: head,
+and sends each PR's facts (`prstate.github_facts`) to `PR.observe`,
+which derives its state from them and the PR's last read (`prstate.derive`): head,
 mergeable,
 merge state,
 review decision,
@@ -789,9 +796,15 @@ requested reviewers,
 unresolved threads,
 check rollup,
 the actionable flags and the next action.
-The same function backs `cos pr`.
-`PR.observe` keeps each read in the PR's `last`.
-It reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
+`PR.observe` keeps each read in the PR's `last`, but a read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`).
+`cos/bin/change.py`'s `read` is the same read and the same `derive`,
+for `cos pr`,
+`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later read that is not merged),
+`cos evidence`,
+`cos close`,
+`cos start --recover` and the resume checks' `effects.pr_state`;
+`python3 cos/bin/change.py read <key>` prints one state as JSON.
+The Poller reads every `COS_POLL_S` seconds (330), or every `COS_POLL_HOT_S` (60) while a PR has checks running, a fresh head or a wake to confirm.
 `cos durable serve [--port N]` registers the endpoint with the admin API (`COS_RESTATE_ADMIN`, default `http://127.0.0.1:19070`), retried for 60 s, else exit 1;
 `cos durable register [--port N]` only registers, `cos durable status` checks the admin API, the deployment and the objects' state, and `cos durable ui` opens the Restate UI.
 A failed read sends no `PR.observe`, so the PR's `last` stays as it was.
@@ -899,11 +912,13 @@ Other tools read it through the admin SQL API:
 | `state` | `OPEN`, `MERGED` or `CLOSED` |
 | `number`, `title`, `url`, `branch`, `sha` | The PR and its full head SHA |
 | `base`, `base_sha` | The base branch and its head's SHA (the PR's `baseRefOid` once the branch is deleted) |
+| `base_oid` | GitHub's `baseRefOid`, the base `cos evidence` judges a review's coverage from |
 | `mergeable`, `merge_state`, `review` | GitHub's mergeable, mergeStateStatus and reviewDecision (`NONE` when null) |
 | `requested` | Logins and team slugs with a pending review request |
+| `changes_on_head` | Whether a review requested changes on the head (each reviewer's latest opinion, else the review decision), the `changes-requested` flag |
 | `threads[]` | Unresolved threads: `id`, `path`, `line`, `author`, `body` (first line), `url`, `seen` (newest non-author comment id), `reply` (`<login>: <first line>` of it, or empty) |
 | `checks` | `rollup` (GitHub's state, `NONE` while no check has registered on the head, or `BLOCKED` when its only red checks are ones GitHub Actions never started for billing and nothing is pending, `PENDING` while something is, GitHub's red state when the read holds fewer checks than the head has), `pass` (count), `failed[]` (`name`, `url`), `pending[]` (names), `blocked[]` (`name`, `url`, `why`: `billing`) |
-| `no_checks_since` | While `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state |
+| `no_checks_since` | While an open PR's `rollup` is `NONE` or `BLOCKED`: when the `PR` object first read this head so, kept while each read since was `NONE` or `BLOCKED`. After 2 minutes with none (`COS_NO_CHECKS_S` seconds overrides it) the head counts as green, so a repo with no CI still reaches ready; the object keeps the wait per head in its `no_checks` state, which a merged or closed read leaves as it is, so a PR reopened at that head resumes it, and a read with no prior (`cos pr`) starts the wait at itself |
 | `flags_since` | While `flags` is non-empty: when this head was first read with flags, kept while it keeps them; a new head resets it |
 | `updated_at`, `committed_at` | The PR's last activity and its head commit's date |
 | `head_repo`, `merged_by`, `merged_at`, `viewer` | The head branch's repo, who merged it and when (empty while open), and the login the read ran as |
@@ -1377,11 +1392,15 @@ the chief is each conversation `cos queue` sends a chief its answers at, a Claud
 `ledger request --promise --when "<terms>" -- "<text>"` files one, and `ledger set <req> when="<terms>"` gives one to a request already filed, yours included (see Requests).
 Its terms are separated by spaces, and all must hold: `<task>`, or `<ledger>/<task>` in another ledger beside this one (`cos-corgea/root-qa-teammate`, `cos-app.codex/qa`; its name up to 255 characters, as a directory's), done or dropped;
 a PR URL that its `PR` object reads merged or closed (`PR.get` on `COS_RESTATE_INGRESS`, as PR tasks reads it),
-kept as `https://github.com/<owner>/<repo>/pull/<n>` when pasted with a trailing `/`,
+kept as `https://github.com/<owner>/<repo>/pull/<n>`,
+owner and repo in lowercase,
+when pasted with capitals,
+a trailing `/`,
 a sub-path (`/files`),
 a query or a `#fragment`,
 and refused with a `.` or `..` segment anywhere in its path (`/pull/12/../13`, `/o/../pull/12`),
-which a browser would read as another PR or none;
+which a browser would read as another PR or none,
+or as PR 0;
 a UTC time passed (`2026-12-03T15:00Z`, seconds optional);
 `queue<N`, fewer than N PRs waiting on you (`cos queue`'s ready and stalled items, as `cos start` counts them against `COS_QUEUE_MAX`);
 `leads<N`, fewer than N open tasks with a lead in the ledger, requests left out, as `ledger board --json` counts them in `leads`;
@@ -1744,7 +1763,7 @@ A task without a PR must be marked done by its owner after verifying the result.
 | `cos/memory.py` | A repo's chief memory under `<state root>/memory/`, shared by every chief of the repo, and `cos memory migrate` |
 | `cos/directory.py` | `cos directory`: task assignments, each PR's last state and subscribers in Restate, and current Reason addresses |
 | `cos/durable/` | The Restate endpoint `cos durable serve` runs, the package's one non-stdlib code: `objects.py` holds the `PR` (key: the canonical PR URL; its `subscribe`, `decline`, `ack`, `observe`, `report`, `timeout`, `session` and `prune` handlers), `Branch` (`o/r branch`: `subscribe`, `prune`) and `Poller` (GitHub owner: `add`, `hurry`, `remove`) objects; `poller.py` the poll loop (`Poller.start`, `Poller.tick`), `Branch.promote` and `Branch.get`; `owner.py` the `Owner` object, keyed by the session it reaches (its conversation), a lead's included: it takes `PR`'s wake offers, reports each delivery, sends its PRs' end notices, closes its lead task after one (`Owner.reap`), re-requests and ready pop-ups, and answers its session's Stop hook (`Owner.stop`); `app.py` holds the `Cos` service, serves them all and registers the deployment |
-| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `prstate.py` is the PR state function and board renderer; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue` and `cos doctor` use; `covers.py` is the rule by which `cos evidence` takes a review at an earlier head; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
+| `cos/bin/` | The tools, Bash scripts and Python ones (for the system `python3`), run from the installed package; `actions.py` finds the Claude Code accounts and reads their transcripts; `keys.py` is the change key parser (`change_key`, `change_ref`); `prstate.py` is a PR's facts from GitHub, the one state derivation (`derive`) and the board renderer; `change.py` is the live read of a change's state, `prstate.states` then `derive`; `effects.py` holds the subprocess, git, ledger, Rex and Reason helpers and the WAKE packet's fallback; `board.py` is `cos board` and the read side's readers of Restate's `PR`, `Branch` and `Owner` state, which `cos queue` and `cos watches` share; `claim.py` is `cos claim-hook`, which sends each push to `Branch.subscribe` and asks `Owner.stop` at a stop; `terms.py` is `cos terms`, the one renderer of a chief's and a lead's terms, which `cos chief` imports and `cos start` runs; `audit.py` is `cos audit`, which reads transcripts with `actions.py`; `verify.py` is `cos verify` and the one reader of its records (`read`, through `judge` and `notes`), which `cos evidence`, `cos queue` and `cos doctor` use; `covers.py` is the rule by which `cos evidence` takes a review at an earlier head; `ingress.py` is the stdlib client for restate-server's ingress (`COS_RESTATE_INGRESS`) and admin API (`COS_RESTATE_ADMIN`) |
 | `cos/ledger/` | ledger: the `ledger` command and `cos ledger` (`cli.py`), the event fold (`model.py`) and the locked log (`store.py`) |
 | `cos/agents/` | Prompts: `cos.md` (the chief), `asker.md` (the asker's loop), `lead.md` (each lead's terms, appended to its system prompt), `teammate.md` (the contract every teammate's role follows), `teammate-profile.md` (the role `cos teammate new` writes), `teammate-tidy.md` (the prompt of `cos teammate tidy`), `lead-codemode.md` (a Code Mode lead's terms), `harness/` (each harness's preface: `claude-code.md`, `codex.md`), `poteto/` (the lead's `LEAD.md` and its overlay per harness) and `teammates/` (the packaged roles `reviewer.md`, `design-advisor.md`, `optimizer.md`) |
 | `cos/teammate.py` | `cos teammate` and `cos teammates`: the answer loop behind a teammate's mailbox |

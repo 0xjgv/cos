@@ -414,6 +414,61 @@ class PrTests(unittest.TestCase):
         (self.tmp / "pr.json").write_text("{}")
         got = cos(["pr", "cor-1838"], env=self.env)
         self.assertEqual((got.returncode, got.stderr.strip()), (1, f"cos pr: gh read of {self.PR['url']} failed"))
+        # A node with a head but no lifecycle derives no state: the same refusal, no traceback.
+        (self.tmp / "pr.json").write_text(json.dumps({"data": {"p0": {"pullRequest": {"headRefOid": "abc"}}}}))
+        got = cos(["pr", "cor-1838"], env=self.env)
+        self.assertEqual((got.returncode, got.stderr.splitlines()[-1]), (1, f"cos pr: gh read of {self.PR['url']} failed"))
+        self.assertNotIn("Traceback", got.stderr)
+
+    def test_a_target_is_read_by_its_kind_as_a_whole(self):
+        # A compare key names no PR, whatever its branch holds; a PR URL in capitals, or without its scheme, is one.
+        compare = "https://github.com/o/r/compare/main...x/github.com/o/r/pull/2838#l/t"
+        got = cos(["pr", compare], env=self.env)
+        self.assertEqual((got.returncode, got.stderr.strip()),
+                         (2, f"cos pr: no task {compare} with a PR in {self.tmp}; pass the PR URL"))
+        self.assertFalse((self.tmp / "gh.log").exists(), "nothing read")
+        for target in ("HTTPS://GITHUB.COM/O/R/PULL/2838", "github.com/o/r/pull/2838", "GitHub.com/o/r/pull/2838/"):
+            got = cos(["pr", target], env=self.env)
+            self.assertEqual((got.returncode, got.stdout, got.stderr), (0, self.TEXT + "\n", ""), target)
+
+    def test_a_url_the_parser_refuses_names_no_pr_whatever_it_holds(self):
+        # A browser opens #2838 at /pull/2/../2838; a compare URL with no fragment is no key. A target is read whole,
+        # https:// put before one that starts with github.com/: no PR URL is found inside another, nor a scheme the
+        # parser refuses read as another.
+        for target in ("https://github.com/o/r/pull/2/../2838", "HTTPS://github.com/o/r/pull/2/../2838",
+                       "https://github.com/o/r/compare/main...x/github.com/o/r/pull/2838",
+                       "http://github.com/o/r/pull/2838", "github.com/o/r/pull/2/../2838",
+                       "github.com/a/b/compare/main...x/github.com/o/r/pull/2838",
+                       "ftp://github.com/o/r/pull/2838", "see https://github.com/o/r/pull/2838",
+                       "x.github.com/o/r/pull/2838", "www.github.com/o/r/pull/2838"):
+            got = cos(["pr", target], env=self.env)
+            self.assertEqual((got.returncode, got.stderr.strip()),
+                             (2, f"cos pr: no task {target} with a PR in {self.tmp}; pass the PR URL"), target)
+            for verb in (["unwatch", target], ["ack", target, "nothing to push"]):
+                got = cos(verb, env=self.env)
+                self.assertEqual((got.returncode, got.stderr), (2, cli.usage(verb[0]) + "\n"), verb)
+        self.assertFalse((self.tmp / "gh.log").exists(), "nothing read")
+
+    def test_the_packaged_cli_reads_with_its_own_keys_module(self):
+        # As the installed cos runs it: change and its siblings are cos.bin's, whatever top-level keys is loaded.
+        code = (f"import sys, types; sys.modules['keys'] = types.ModuleType('keys'); sys.path.insert(0, {str(ROOT)!r}); "
+                f"from cos import cli; sys.exit(cli.main(['pr', {self.PR['url']!r}]))")
+        env = {k: v for k, v in self.env.items() if k != "LEDGER_DIR"}
+        got = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env)
+        no_task = self.TEXT.replace("ledger: cor-1838 state=review sha=03ffe30 (matches head) · after=cor-1837\n", "")
+        self.assertEqual((got.returncode, got.stdout, got.stderr), (0, no_task + "\n", ""))
+
+    def test_a_url_finds_the_task_that_recorded_it_as_given_else_the_one_task_with_its_key(self):
+        old = {"id": "old", "lead": "old", "state": "done", "fields": {"pr": "https://github.com/O/R/pull/2838"}}
+        current = json.loads((self.tmp / "board.json").read_text())["tasks"]
+        (self.tmp / "board.json").write_text(json.dumps({"tasks": [old, *current]}))
+        got = cos(["pr", self.PR["url"]], env=self.env)
+        self.assertEqual((got.returncode, got.stdout), (0, self.TEXT + "\n"))
+        got = cos(["pr", self.PR["url"] + "/files"], env=self.env)
+        self.assertNotIn("ledger:", got.stdout, "two tasks hold its key and neither recorded it so: no task")
+        (self.tmp / "board.json").write_text(json.dumps({"tasks": [old]}))
+        got = cos(["pr", self.PR["url"]], env=self.env)
+        self.assertIn("ledger: old state=done", got.stdout, "the one task with its key")
 
 
 class DoctorAdmin(Admin):

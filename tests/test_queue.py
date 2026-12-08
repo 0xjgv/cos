@@ -102,15 +102,24 @@ class Queue(unittest.TestCase):
         stub(bin_, "rex-agents", f'case $1 in status) cat {t}/workers.json ;; '
                                  f'resume) [ "$2" = --help ] && exec echo "--new-session --with"; echo "$*" >>{t}/resume-argv; shift 2; echo "$3 $CLAUDE_CODE_SESSION_ID $5" >>{t}/resumed ;; esac')  # past its placement flag
         # gh api graphql, cos decide's read right before a merge: the repo's merge method and, asked for PR n, its base
-        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null; and the PR read
-        # right after it, as the poller reads PR n (n0): read-<n>.json, else nothing.
+        # and head on GitHub (github-<n>.json, which sync writes as Restate reads the PR), else null.
+        # A PR's state read (prstate.states, alias p0 for PR <o0>/<r0>#<n0>, named <o0>+<r0>+<n0> below) fails once while
+        # read-fails-<name> exists, taking it; else, once a merge of that PR succeeded here (merged-<name>, owner and repo
+        # lowercase as the read names them, which only a merge that exits 0 writes), it is the read right after the merge,
+        # as the poller reads the PR:
+        # read-<name>.json, else nothing; before, MERGED once pr-merged exists, else OPEN.
         merge_read = '{"data":{"repository":{"viewerDefaultMergeMethod":"SQUASH","pullRequest":%s}}}\\n'
+        state_read = '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"a1"}}}}\\n'
         stub(bin_, "gh", f'echo "$*" >>{t}/gh.log; case "$1 $2" in "auth token") exit 1 ;; '
-                         f'"api graphql") n=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; '
-                         f'[ -n "$p" ] && exec cat {t}/read-$p.json; '
-                         f"printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\" ;; "
-                         f'"pr view") [ -e {t}/pr-merged ] && echo MERGED || echo OPEN ;; '
-                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi ;; esac')
+                         f'"api graphql") n=; o=; r=; p=; for a; do case $a in n=*) n=${{a#n=}} ;; o0=*) o=${{a#o0=}} ;; '
+                         f'r0=*) r=${{a#r0=}} ;; n0=*) p=${{a#n0=}} ;; esac; done; p=${{p:+$o+$r+$p}}; '
+                         f'[ -n "$p" ] && rm {t}/read-fails-$p 2>/dev/null && exit 1; '
+                         f'[ -n "$p" ] && [ -e {t}/merged-$p ] && exec cat {t}/read-$p.json; '
+                         f"if [ -n \"$p\" ]; then printf '{state_read}' \"$([ -e {t}/pr-merged ] && echo MERGED || echo OPEN)\"; "
+                         f"else printf '{merge_read}' \"$(cat {t}/github-$n.json 2>/dev/null || echo null)\"; fi ;; "
+                         f'"pr merge") if [ -e {t}/merge-fails ]; then echo "head commit does not match" >&2; exit 1; fi; '
+                         f'u=${{3#https://github.com/}}; r=${{u#*/}}; '
+                         f'touch "{t}/merged-$(printf %s "${{u%%/*}}+${{r%%/*}}" | tr "[:upper:]" "[:lower:]")+${{u##*/}}" ;; esac')
         stub(bin_, "rex", f'[ "$4" = ls ] && exec echo \'{{"sessions": []}}\'; [ -e {t}/$7.status ] && exec cat {t}/$7.status; exit 1')
         stub(bin_, "reason-network", f'case $1 in who) f={t}/who-${{CLAUDE_CODE_SESSION_ID:-${{CODEX_THREAD_ID:-$ANTIGRAVITY_CONVERSATION_ID}}}}; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -241,8 +250,10 @@ class Queue(unittest.TestCase):
                 "baseRefName": "main", "mergeable": "MERGEABLE", "reviewDecision": "APPROVED", "updatedAt": iso(3600),
                 "commits": {"nodes": [{"commit": {"committedDate": iso(3 * 3600), "statusCheckRollup": {
                     "state": "FAILURE", "contexts": {"nodes": [scan]}}}}]}}
-        s = dict(prstate.derive(node), task_url=url)
-        prstate.no_checks(s, {"sha": "3" * 40, "no_checks_since": iso(600)}, time.time())  # as PR.observe's grace
+        # As PR.observe derives it from a wait that found the head with no checks 10 minutes ago: past its grace.
+        s = dict(prstate.derive(prstate.github_facts(node),
+                                prstate.prior(None, {"sha": "3" * 40, "no_checks_since": iso(600)}), time.time()),
+                 task_url=url)
         self.prs["s"] = s
         self.sync()
         ready = {i["id"]: i for i in json.loads(self.cos("queue", "--json").stdout) if i["kind"] == "ready"}
@@ -588,6 +599,26 @@ class Queue(unittest.TestCase):
         self.assertIn(f"merged {pr} at 7777777 (squash)", self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual(self.merges(), [f"pr merge {pr} --squash --match-head-commit {sha}"])
 
+    def test_only_a_pr_url_exactly_as_github_writes_one_reaches_gh_pr_merge(self):
+        # A compare key names no PR: a watched object keyed by one lists no item. merge refuses one, and a PR URL with
+        # more to it than GitHub writes, before gh.
+        compare = "https://github.com/o/r/compare/main...feat#cos-x/r"
+        self.watch([dict(r, service_key=compare) for r in watched(7)])
+        r = self.cos("queue", "--json")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn(compare, r.stdout)
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import review_queue
+        for pr in (compare, "https://github.com/o/r/pull/7/files",
+                   "https://github.com/o/r/pull/7#https://github.com/x/y/pull/3", "HTTPS://GITHUB.COM/o/r/PULL/7"):
+            item = {"id": "watch:ready:o/r#7", "pr": pr, "sha": "7" * 40, "base": "main"}
+            why = f"no PR URL as GitHub writes one and head to merge: {pr}"
+            with self.subTest(pr), mock.patch.object(review_queue, "run") as run:
+                self.assertEqual(review_queue.merge(item), (False, why))
+                self.assertEqual(review_queue.act_watch(item, item["id"], "approve", ""),
+                                 (1, f"cos decide: {pr} was not merged, nothing recorded: {why}"))
+            run.assert_not_called()
+
     def test_queue_lists_no_prompt_when_rex_fails_and_says_so(self):
         (self.tmp / "workers.json").write_text("not json")
         r = self.cos("queue", "--json")
@@ -693,7 +724,7 @@ class Queue(unittest.TestCase):
         url = f"https://github.com/o/r/pull/{n}"
         node = {"state": "MERGED", "number": n, "title": f"PR {n}", "url": url, "headRefOid": f"{n}" * 40,
                 "baseRefName": "main", "mergeable": "UNKNOWN", "reviewDecision": "APPROVED", "updatedAt": iso(0)}
-        (self.tmp / f"read-{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
+        (self.tmp / f"read-o+r+{n}.json").write_text(json.dumps({"data": {"v": {"login": "o"},
                                                                       "p0": {"pullRequest": node}}}))
         return url, f"{n}" * 40
 
@@ -707,7 +738,7 @@ class Queue(unittest.TestCase):
         self.assertIn(f"merged {url} at 2222222 (squash)", self.decide("cos-x:ready:g", "approve"))
         [(idem, body)] = [(idem, body) for path, idem, body in self.restate.seen if path == observe(url)]
         self.assertEqual((idem, body["cycle"]), (f"observe:{url}:queue:{sha}", f"queue:{sha}"))
-        self.assertEqual({k: body["s"][k] for k in ("state", "number", "sha", "url")},
+        self.assertEqual({k: body["facts"][k] for k in ("state", "number", "sha", "url")},
                          {"state": "MERGED", "number": 2, "sha": sha, "url": url})
         self.assertEqual(before, [(observe(url), ["cos-x:ready:g"], [])])
         # An approve with a reason: the lead has the reason first.
@@ -724,6 +755,11 @@ class Queue(unittest.TestCase):
                       self.decide("watch:ready:o/r#7", "approve"))
         self.assertEqual([path.rsplit("/", 1)[1] for path, _, _ in self.restate.seen if path != "/query"],
                          ["decide", "observe"])
+        # Another repo's PR 7 was not merged here: it reads open, not as o/r#7's merge.
+        self.assertIn(" · open · ", self.cos("pr", "https://github.com/x/y/pull/7").stdout)
+        # A merge of a mixed-case URL marks the PR under the lowercase name the read asks for.
+        subprocess.run(["gh", "pr", "merge", "https://github.com/MiXeD/RePo/pull/9"], env=self.env, check=True)
+        self.assertIn("merged-mixed+repo+9", os.listdir(self.tmp))
 
     def test_every_exit_after_a_merge_reads_the_pr_once_its_decision_was_tried(self):
         observe = lambda url: f"/restate/send/PR/{quote(url, safe='')}/observe"
@@ -738,10 +774,13 @@ class Queue(unittest.TestCase):
                       self.decide("cos-x:ready:g", "approve", code=1))
         self.assertEqual(before, [(observe(url), 1, [])])
         # The same item again with a reason for g, which no session of its reaches: recorded, its line left waiting as
-        # an inbox item, exit 1, and the read after the record.
+        # an inbox item, exit 1, and the read after the record. Read, its PR is merged by now and the line moot, so the
+        # read that would say so fails.
         (self.tmp / "decide-fails").unlink()
+        (self.tmp / "read-fails-o+r+2").touch()
         self.assertIn("cos decide: g was not reached (left as inbox item",
                       self.decide("cos-x:ready:g", "approve", "--reason", "thanks", code=1))
+        self.assertFalse((self.tmp / "read-fails-o+r+2").exists())
         self.assertEqual(before[1:], [(observe(url), 1, ["cos-x:ready:g"])])
         # A cos watch PR whose PR object had that decision already: exit 1, the read after PR.decide.
         self.watch(watched(7))
@@ -755,7 +794,7 @@ class Queue(unittest.TestCase):
 
     def test_a_merge_whose_read_fails_is_recorded_and_left_to_the_poller(self):
         # GitHub's answer does not parse (prstate.state raises on a list for data): no read is sent.
-        (self.tmp / "read-1.json").write_text(json.dumps({"data": ["not an object"]}))
+        (self.tmp / "read-o+r+1.json").write_text(json.dumps({"data": ["not an object"]}))
         self.assertIn("merged https://github.com/o/r/pull/1 at 1111111 (squash)", self.decide("cos-x:ready:r", "approve"))
         self.assertEqual((self.decision()["item"], self.decision()["verdict"]), ("cos-x:ready:r", "approve"))
         self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
@@ -768,11 +807,15 @@ class Queue(unittest.TestCase):
 
     def test_a_failed_merge_records_nothing_and_keeps_the_item(self):
         (self.tmp / "merge-fails").write_text("")
+        url, _ = self.read_after_merge(1)
         before = len(self.log())
         out = self.decide("cos-x:ready:r", "approve", code=1)
         self.assertIn("https://github.com/o/r/pull/1 was not merged, nothing recorded: head commit does not match", out)
         self.assertEqual(len(self.log()), before)
         self.assertIn("cos-x:ready:r", self.cos("queue").stdout)
+        # The merge GitHub refused leaves the PR open there: a read of it now is no read after a merge.
+        self.assertEqual([path for path, _, _ in self.restate.seen if path.endswith("/observe")], [])
+        self.assertIn(" · open · ", self.cos("pr", url).stdout)
 
     def test_approve_a_stalled_pr_prints_it_and_tells_its_lead(self):
         # s has a pane but no known conversation: its answer waits as an inbox item, and you are told to tell it.

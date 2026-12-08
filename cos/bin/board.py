@@ -9,11 +9,12 @@ pane), the teammate asks in flight (waiting.live: a lead in one shows its wait, 
 admin SQL query to Restate (COS_RESTATE_ADMIN): each task's PR as its PR object last read it (PR.last); the requests,
 grouped by owner, come from the ledger alone. No gh call and no write;
 when Restate or Rex does not answer it prints only the requests, then one line, and exits 1. --live reads the
-open tasks' PRs from GitHub instead, and Restate only for each head's no-checks wait (left out, with one line and
-exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the state root, one
-section each. --delta prints, past the header lines and needs the human in full, only the rows that changed since this
-conversation's last --delta read, then the ids no longer open and a count of the rows left out, and writes its cursor
-(cursor()), the one write.
+open tasks' PRs from GitHub instead, and Restate only for what each PR object derives with, its last read and its
+head's no-checks wait, and keeps a merged last read over a later one that is not merged, as the object does (left
+out, with one line and exit 1, when it does not answer); it writes nothing either. --all prints every ledger under the
+state root, one section each. --delta prints, past the header lines and needs the human in full, only the rows that
+changed since this conversation's last --delta read, then the ids no longer open and a count of the rows left out, and
+writes its cursor (cursor()), the one write.
 
 The Restate readers cos queue and cos watches share live here too.
 
@@ -27,9 +28,11 @@ import sys
 import time
 from pathlib import Path
 
+import change
 import effects
 import identities
 import ingress
+import keys
 import prstate
 import waiting as teammate_waits  # board's waiting() is the human's
 
@@ -41,10 +44,15 @@ def read():
     return ingress.objects("PR", "Branch", "Owner")
 
 
+def pr_object(objects, url):
+    """url's PR object's state as the admin query read it, {} for none."""
+    key = keys.change_key(url)
+    return (objects.get(("PR", key)) or {}) if key else {}
+
+
 def raw_last(objects, url):
     """url's PR object's last read as stored, an earlier build's lifecycle-only read (no sha) included, or None."""
-    key = prstate.pr_key(url)
-    s = (objects.get(("PR", key)) or {}).get("last") if key else None
+    s = pr_object(objects, url).get("last")
     return s if isinstance(s, dict) else None
 
 
@@ -223,20 +231,24 @@ def show_tasks(board, env, objects, live, one_line, delta=None):
         return 1
     if live:
         urls = [(t, (t.get("fields") or {}).get("pr")) for t, *_ in rows if (t.get("fields") or {}).get("pr")]
-        read, now = prstate.states([u for _, u in urls]) if urls else {}, prstate.now_iso()
+        # Derived from what each PR object keeps, its last read and its no-checks wait, as the object derives its next.
+        priors = {u: prstate.prior(raw_last(objects or {}, u), pr_object(objects or {}, u).get("no_checks"))
+                  for _, u in urls}
+        read, now = change.read([u for _, u in urls], priors) if urls else {}, prstate.now_iso()
         for t, url in urls:
             s = read.get(url)
             if s is None:
                 prs[t["id"]] = {"url": url, "task_url": url, "read_failed": True}
                 continue
-            prs[t["id"]] = s = task_read(s, t, url, now)
-            # The no-checks wait counts from Restate's last read of this head, as the PR object's does.
-            prstate.no_checks(s, last(objects or {}, url) or {}, time.time())
+            kept = raw_last(objects or {}, url)
+            # Its object's merged read stays, an earlier build's lifecycle-only one (no sha) included, with its read_at.
+            prs[t["id"]] = task_read(kept, t, url, kept.get("read_at")) if prstate.superseded(kept, s) \
+                else task_read(s, t, url, now)
         print("live: PRs from GitHub, read now")
     else:
         read_at = [prstate.epoch(prs[t["id"]].get("read_at") or "") for t, *_ in rows if t["id"] in prs]
         now = time.time()
-        late = [f"; {t['id']} {why}" for t, *_ in rows if prstate.pr_key((t.get("fields") or {}).get("pr"))
+        late = [f"; {t['id']} {why}" for t, *_ in rows if keys.change_key((t.get("fields") or {}).get("pr"))
                 and (why := prstate.stale(raw_last(objects, t["fields"]["pr"]), now))]
         print(f"restate: oldest PR read {ago(min((r for r in read_at if r), default=None))}" + "".join(late))
     up, activity = from_rex(rows, workers, env)

@@ -322,7 +322,8 @@ class Harness:
                              f"WHERE target LIKE {lit(target + '%')}")
 
     def wait_completed(self, sent):
-        sql = f"SELECT status, completion_result FROM sys_invocation WHERE id = {lit(sent['invocationId'])}"
+        sql = (f"SELECT status, completion_result, completion_failure FROM sys_invocation "
+               f"WHERE id = {lit(sent['invocationId'])}")
         return wait_until(lambda: next((r for r in ingress.query(sql) if r["status"] == "completed"), None))
 
     def wait_undelayed(self, prefix, services=("PR", "Owner")):

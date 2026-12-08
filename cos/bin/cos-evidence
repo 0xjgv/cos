@@ -25,11 +25,15 @@ jq -e 'def s: type == "string";
   die "$id: $ev lacks pr, sha, criteria[{criterion, command, exit_code, output_tail, pass}], assumptions or open_risks"
 
 ev_pr=$(jq -r .pr <<<"$doc") sha=$(jq -r .sha <<<"$doc")
-gh=$("$(dirname "$(realpath "$0")")/cos-gh" "$pr" pr view "$pr" --json headRefOid,url,baseRefOid \
-  -q '.headRefOid + " " + .url + " " + .baseRefOid' 2>/dev/null) && [[ -n $gh ]] ||
-  die "$id: gh pr view $pr failed"
-read -r head url base <<<"$gh"
-[[ $ev_pr == "$pr" || $ev_pr == "$url" ]] || die "$id: evidence is for $ev_pr, task PR is $url"
+err=$(mktemp) || die "$id: mktemp failed"
+trap 'rm -f "$err"' EXIT
+pr_json=$(python3 "$(dirname "$(realpath "$0")")/change.py" read "$pr" 2>"$err") || die "$id: $(tail -n 1 "$err")"
+read -r head url base < <(jq -r '.sha + " " + .url + " " + .base_oid' <<<"$pr_json")
+# The evidence names the task's PR by any spelling of its key, or by GitHub's URL for it (a renamed repo's).
+key() { python3 "$(dirname "$(realpath "$0")")/change.py" key "$1" 2>/dev/null; }
+ev_key=$(key "$ev_pr")
+[[ $ev_pr == "$url" || -n $ev_key && ($ev_key == "$(key "$pr")" || $ev_key == "$(key "$url")") ]] ||
+  die "$id: evidence is for $ev_pr, task PR is $url"
 
 problem() { echo "cos-evidence: $id: $*" >&2; bad=1; }
 bad=0
@@ -64,7 +68,6 @@ if [[ ${#sha} -ge 7 && $head == "$sha"* ]]; then
   if [[ $(field .fields.mode) == codemode ]]; then
     check="unverified: brief check: a Code Mode lead's subagent calls are not read"
   elif [[ $committed =~ ^[0-9]+\ [^\ ]+$ ]]; then
-    err=$(mktemp) && trap 'rm -f "$err"' EXIT
     agent=$(python3 "$(dirname "$(realpath "$0")")/audit.py" --agent-after "${committed%% *}" "$id" 2>"$err")
     case "$?:$agent" in
       0:*) check="brief check: $agent" ;;

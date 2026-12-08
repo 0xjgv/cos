@@ -112,10 +112,17 @@ def stubs(t):
     (t / "bin").mkdir()
     (t / "bin/ledger").write_text('#!/bin/sh\n[ "$1 $2" = "show --json" ] && [ -f "$STUB/tasks/$3.json" ] && '
                                   'exec cat "$STUB/tasks/$3.json"\necho \'{"error": "unknown_task"}\'; exit 1\n')
+    # BEFORE's cos evidence asks gh pr view; this checkout's reads the PR as prstate.states does, by gh api graphql.
     (t / "bin/gh").write_text('#!/bin/sh\n[ "$1 $2" = "auth token" ] && echo tok && exit 0\n'
-                              '[ "$1 $2" = "pr view" ] || exit 1\n'
-                              'jq -nr --arg h "$(cat "$STUB/heads/${3##*/}")" --arg u "$3" --arg b "$(cat "$STUB/base")"'
-                              ' \'{headRefOid: $h, url: $u, baseRefOid: $b}\' | jq -r "$7"\n')
+                              'if [ "$1 $2" = "pr view" ]; then\n'
+                              '  jq -nr --arg h "$(cat "$STUB/heads/${3##*/}")" --arg u "$3" --arg b "$(cat "$STUB/base")"'
+                              ' \'{headRefOid: $h, url: $u, baseRefOid: $b}\' | jq -r "$7"; exit\n'
+                              'fi\n'
+                              '[ "$1 $2" = "api graphql" ] || exit 1\n'
+                              'for a; do case $a in o0=*) o=${a#o0=} ;; r0=*) r=${a#r0=} ;; n0=*) n=${a#n0=} ;; esac; done\n'
+                              'jq -nc --arg h "$(cat "$STUB/heads/$n")" --arg u "https://github.com/$o/$r/pull/$n"'
+                              ' --arg b "$(cat "$STUB/base")"'
+                              ' \'{data: {p0: {pullRequest: {state: "OPEN", headRefOid: $h, url: $u, baseRefOid: $b}}}}\'\n')
     for f in ("ledger", "gh"):
         (t / "bin" / f).chmod(0o755)
 

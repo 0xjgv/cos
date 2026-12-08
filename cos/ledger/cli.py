@@ -24,14 +24,15 @@ def _sibling(name):
     return module
 
 
-human, when = _sibling("human"), _sibling("when")
+human, keys, when = _sibling("human"), _sibling("keys"), _sibling("when")
 
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}$")
 VERDICTS = ("approve", "reject", "note")
 ITEM_KINDS = ("prompt", "ask", "alert", "ready", "stalled")
 KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@#+=-]{0,127}$")
 REQUEST_ID = re.compile(r"^req-[0-9]+$")
-BAD_PR = "is not a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more"
+BAD_PR = ("is neither a PR URL as GitHub writes one, https://github.com/<owner>/<repo>/pull/<n> and no more, nor a "
+          "change's compare key, https://github.com/<owner>/<repo>/compare/<base>...<branch>#<ledger>/<task>")
 # A pasted log can be a request's text: its FIRED item carries this much of it, then points at `ledger show`.
 TEXT_MAX = 2000
 
@@ -99,6 +100,12 @@ def parse_pairs(pairs):
 
 def value_of(t, key):
     return t["fields"].get(key) if key not in ("lead", "state", "title") else t[key]
+
+
+def compared(field, value):
+    """value as the ledger compares it: a pr by its change key, so an older event's spelling of one matches; else as
+    is."""
+    return (keys.change_key(value) or value) if field == "pr" else value
 
 
 def checked_when(store, s, text):
@@ -174,7 +181,7 @@ def cmd_set(store, a):
     def build(s):
         t = task_of(s, a.task)
         for k, v in conds:
-            need((value_of(t, k) or "") == v, "condition_failed",
+            need(compared(k, value_of(t, k) or "") == compared(k, v), "condition_failed",
                  f"{a.task}: {k} is {value_of(t, k) or ''!r}, not {v!r}; nothing set.")
         if "state" in fields:
             new, old = fields["state"], t["state"]
@@ -198,8 +205,9 @@ def cmd_set(store, a):
             closed = s.tasks[req]["state"]
             need(closed not in model.ENDED, "bad_request",
                  f"{req} is {closed}; reopen it with `ledger set {req} state=active` first.")
-        # The one form cos queue and cos decide judge a PR by (human.pr_ref).
-        need(not fields.get("pr") or human.pr_ref(fields["pr"]), "bad_pr", f"pr={fields.get('pr')} {BAD_PR}.")
+        # The one form cos queue and cos decide judge a PR by, or a change's compare key (keys.change_ref, strict).
+        need(not fields.get("pr") or keys.change_ref(fields["pr"], strict=True), "bad_pr",
+             f"pr={fields.get('pr')} {BAD_PR}.")
         dep = fields.get("wait_for")
         if dep:
             need(dep != a.task, "bad_wait_for", f"{a.task} cannot wait for itself.")
@@ -391,7 +399,7 @@ def cmd_decide(store, a):
              "Only the human decides, and no question put to the human waits on this answer; nothing recorded.")
     need(a.reason or a.verdict == "approve", "no_reason", f"A {a.verdict} needs --reason.")
     need(a.pr is None or a.kind in ("ready", "stalled"), "bad_pr", "--pr names a ready or stalled item's PR.")
-    need(a.pr is None or human.pr_ref(a.pr), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
+    need(a.pr is None or keys.change_ref(a.pr, strict=True), "bad_pr", f"--pr {a.pr} {BAD_PR}; nothing recorded.")
     need((a.tell is None) == (a.text is None) and (a.tell is None or NAME.match(a.tell)), "bad_tell",
          "--tell <name> and --text <message> go together, and the name is a recipient's.")
     task = None if a.task == "-" else a.task
@@ -413,11 +421,12 @@ def cmd_decide(store, a):
             prior = next((e for e in events if e.get("kind") == "decision" and e.get("n") == a.answer), None)
 
             def what(e):
-                return {k: v for k, v in e.items() if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
+                return {k: compared(k, v) for k, v in e.items()
+                        if k not in ("actor", "via", "seq", "at", "repaired_torn_bytes")}
             need(prior is None or what(prior) == what(record), "decided",
                  f"#{a.answer} was decided already; nothing recorded.")
         if a.verdict != "note" and a.sha and prior is None:
-            # A PR's decisions are the task's on that PR, keyed by human.pr_id, from its ready item or its stalled
+            # A PR's decisions are the task's on that PR, keyed by its change key, from its ready item or its stalled
             # one (a decision that names no PR is of the task's). A decision event with standing true, which older
             # ledgers hold, decides no head.
             pr = a.kind in ("ready", "stalled")
@@ -426,7 +435,7 @@ def cmd_decide(store, a):
                 if not pr:
                     return e.get("item") == a.id
                 return e.get("task") == task and e.get("item_kind") in ("ready", "stalled") \
-                    and (not e.get("pr") or not a.pr or human.pr_id(e["pr"]) == human.pr_id(a.pr))
+                    and (not e.get("pr") or not a.pr or keys.change_key(e["pr"]) == keys.change_key(a.pr))
             need(not any(e.get("kind") == "decision" and same(e) and not e.get("standing")
                          and e.get("sha") == a.sha and e.get("verdict") != "note" for e in events),
                  "decided", f"{a.id} was decided at this head already; nothing recorded.")

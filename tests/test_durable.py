@@ -109,6 +109,7 @@ class IngressTests(unittest.TestCase):
 
 
 URL = "https://github.com/o/r/pull/{}"
+COMPARE = "https://github.com/o/r/compare/main...feat#cos-x/t"
 
 
 def sub(n, **more):
@@ -206,7 +207,8 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(self.subs(7)[0]["push"], {"sha": "c", "at": 3})
 
     def test_bad_input_fails_without_retrying(self):
-        for key, arg in ((URL.format(8) + "/", {"sub": sub(1)}), (URL.format(8), {"sub": {"conv": "nobody"}}),
+        for key, arg in ((URL.format(8) + "/", {"sub": sub(1)}), (COMPARE, {"sub": sub(1)}),
+                         (URL.format(8), {"sub": {"conv": "nobody"}}),
                          (URL.format(8), {"sub": sub(1, push={"sha": "a"})}),
                          (URL.format(8), {"sub": sub(1, address={"x": 1})}), (URL.format(8), {"sub": sub(1, via=2)})):
             with self.assertRaises(ingress.Error) as caught:
@@ -214,7 +216,16 @@ class DurableTests(unittest.TestCase):
             self.assertIn("HTTP 500", str(caught.exception))
         with self.assertRaises(ingress.Error):
             self.h.call("PR", URL.format(8), "decline", {"conv": "nobody"})
-        self.assertEqual(self.h.state("PR", URL.format(8)), {})
+        self.assertEqual((self.h.state("PR", URL.format(8)), self.h.state("PR", COMPARE)), ({}, {}))
+
+    def test_an_owner_takes_a_formerly_accepted_pr_key_and_refuses_a_compare_key(self):
+        # A delayed Owner.reap carries the key an earlier build accepted, a dotted owner's included, for 7 days.
+        me = sub(1)["conv"]
+        for handler, arg in (("reap", {"told": "2026-01-01T00:00:00Z"}), ("retire", {})):
+            with self.subTest(handler):
+                self.assertIsNone(self.h.call("Owner", me, handler, dict(arg, pr="https://github.com/o.x/r/pull/9")))
+                with self.assertRaises(ingress.Error):
+                    self.h.call("Owner", me, handler, dict(arg, pr=COMPARE))
 
     def test_branch_counts_each_push_once_per_subscriber(self):
         push = {"sha": "abc", "at": 100}
@@ -243,7 +254,7 @@ class DurableTests(unittest.TestCase):
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a, b])
         self.h.wait_completed(self.h.send("Poller", "p", "remove", {"key": b}))
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])
-        for bad in ("a", "https://github.com/P/r/pull/1/", "https://github.com/p/r/tree/", None):
+        for bad in ("a", "https://github.com/P/r/pull/1/", "https://github.com/p/r/tree/", COMPARE, None):
             with self.assertRaises(ingress.Error):
                 self.h.call("Poller", "p", "add", {"key": bad})
         self.assertEqual(self.h.state("Poller", "p")["keys"], [a])

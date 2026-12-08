@@ -229,6 +229,13 @@ class Watchdog(unittest.TestCase):
         self.assertEqual(len(self.subscribes()), 1, "listed now: nothing more")
         self.assertEqual((self.sent(), self.items()), ([], []))
 
+    def test_a_task_whose_pr_is_a_compare_key_gets_no_subscribe(self):
+        # Nothing reads a compare key yet: its Poller would keep it, and tick, with no read to end it.
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "m", "person": "me"}))
+        self.ledger(("a", {"pr": "https://github.com/o/r/compare/main...feat#cos-x/a", "worktree": str(self.tmp / "wt")}))
+        self.tick()
+        self.assertEqual((self.restate.sent, self.sent(), self.items()), ([], [], []))
+
     def test_a_lead_listed_in_any_status_an_ended_pr_or_an_ended_task_gets_no_subscribe(self):
         for state in ({"subscribers": [{"conv": LEAD, "status": "declined"}]},
                       {"subscribers": [{"conv": LEAD, "status": "offline", "offline": {"why": "no ack", "at": "x"}}]},

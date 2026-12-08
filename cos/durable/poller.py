@@ -7,7 +7,7 @@ import restate
 
 from ..bin import prstate
 from ..bin.ingress import subscribers
-from ..bin.prstate import pr_key
+from ..bin.keys import change_key, change_ref, is_pr
 from .objects import (BRANCH_KEY, branch, decline, entries_of, login_of, observe, poller, poller_add, poller_remove,
                       subscribe, as_sub)
 
@@ -22,7 +22,7 @@ RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), in
 
 def read(keys) -> dict:
     got = prstate.states(keys)
-    prs = [k for k in keys if pr_key(k) == k]
+    prs = [k for k in keys if is_pr(k)]
     if prs and all(got[k] is None for k in prs):
         raise RuntimeError(f"no PR read of {len(prs)}")
     return got
@@ -64,16 +64,16 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         got = await ctx.run_typed("read", read, RETRY, keys)
     except restate.TerminalError:
         got = {}
-    prs = [got[k] for k in keys if pr_key(k) == k and got.get(k)]
+    prs = [got[k] for k in keys if is_pr(k) and got.get(k)]
     pushed = 0
     for key in keys:
         s = got.get(key)
-        if pr_key(key) == key:
+        if is_pr(key):
             if s:
-                ctx.object_send(observe, key=key, arg={"s": s, "cycle": f"{owner}:{slot}"},
+                ctx.object_send(observe, key=key, arg={"facts": s, "cycle": f"{owner}:{slot}"},
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")
             continue
-        m = prstate.TREE.search(key)
+        m = prstate.TREE.fullmatch(key)
         if not m:
             continue
         repo = f"{m[1]}/{m[2]}".lower()
@@ -84,12 +84,12 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
         if not s and not any(p.get("branch") == m[3] for p in prs):
             continue
         found = find_pr([*prs, s] if s else prs, repo, m[3], last and last["sha"])
-        if found and pr_key(found.get("url")):
+        if found and is_pr(found.get("url")):
             ctx.object_send(promote, key=name, arg={"url": found["url"]},
                             idempotency_key=f"promote:{key}:{owner}:{slot}")
     now = await ctx.time()
     # A branch nobody opens a PR for stays in the poller until Branch.prune: only a fresh push keeps its owner hot.
-    warm = now - pushed < FRESH_S or any(got.get(k) and hot(got[k], now) for k in keys if pr_key(k) == k)
+    warm = now - pushed < FRESH_S or any(got.get(k) and hot(got[k], now) for k in keys if is_pr(k))
     schedule(ctx, slot + 1, now, HOT if warm else POLL)
 
 
@@ -101,8 +101,8 @@ async def branch_get(ctx: restate.ObjectSharedContext) -> dict:
 @branch.handler()
 async def promote(ctx: restate.ObjectContext, arg: dict) -> dict:
     key = BRANCH_KEY.fullmatch(ctx.key())
-    url = pr_key(arg.get("url")) if isinstance(arg, dict) else None
-    if not key or not url or url.split("/")[3:5] != key[1].split("/"):
+    url = change_key(arg.get("url")) if isinstance(arg, dict) else None
+    if not key or not is_pr(url) or "{}/{}".format(*change_ref(url)[1][:2]) != key[1]:
         raise restate.TerminalError(f"Branch.promote: {arg!r} is not a PR of {ctx.key()!r}")
     tree = f"https://github.com/{key[1]}/tree/{key[2]}"
     subs = await entries_of(ctx)

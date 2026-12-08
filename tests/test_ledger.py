@@ -614,21 +614,62 @@ class Ledger(unittest.TestCase):
                        "https://github.com/O/R/pull/2", "--sha", "a" * 40, "--json", ok=False)
         self.assertEqual(json.loads(r.stderr)["error"], "decided")
 
-    def test_a_pr_url_is_exactly_githubs_or_refused(self):
+    def test_a_pr_is_exactly_githubs_url_or_a_compare_key_kept_as_given_or_refused(self):
         self.human()
         self.run_l("new", "x", "X")
         for url in ("https://github.com/o/r/pull/1?x=1", "https://github.com/o/r/pull/1#https://github.com/x/r/pull/2",
                     "https://github.com/x/r/pull/2/../../../o/r/pull/1", "https://github.com/o/r/pull/1/",
-                    "http://github.com/o/r/pull/1", "https://github.com/o/r/pull/01"):
+                    "http://github.com/o/r/pull/1", "https://github.com/o/r/pull/01", "https://github.com/o/r/pull/1/files",
+                    "HTTPS://GITHUB.COM/o/r/PULL/1", "https://github.com/o_x/r/pull/1", "https://github.com/o.x/r/pull/1",
+                    "https://github.com/o/r/pull/0", "https://github.com/o/r/pull/12345678901", "https://github.com/o/r/issues/1",
+                    "https://github.com/o/r/compare/main...feat", "https://github.com/O/r/compare/main...feat#l/x"):
             with self.subTest(url=url):
                 r = self.run_l("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", "a" * 40,
                                "--pr", url, "--json", ok=False)
                 self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
                 r = self.run_l("set", "x", f"pr={url}", "--json", ok=False)
                 self.assertEqual(json.loads(r.stderr)["error"], "bad_pr")
+                self.assertIn("compare key", json.loads(r.stderr)["message"])
         self.assertEqual([e["kind"] for e in self.log()], ["new"])
-        self.json("set", "x", "pr=https://github.com/o/r/pull/1")
+        # Kept as given: a ledger's tasks hold their PR as their lead wrote it, owner and repo in capitals included.
+        for sha, url in zip("abc", ("https://github.com/o/r/pull/1", "https://github.com/O/R.js/pull/1",
+                                    "https://github.com/o/r/compare/main...feat/x#l/x")):
+            with self.subTest(url=url):
+                self.json("set", "x", f"pr={url}")
+                self.assertEqual(self.json("show", "x")["fields"]["pr"], url)
+                e = self.json("decide", "x", "approve", "--id", "l:ready:x", "--kind", "ready", "--sha", sha * 40,
+                              "--pr", url)
+                self.assertEqual(e["pr"], url)
         self.json("set", "x", "pr=")
+
+    def test_a_malformed_poller_setting_stops_no_ledger_verb(self):
+        # The ledger and when.py load keys.py, which reads no setting: the poller's are prstate's alone.
+        env = dict(self.env, COS_NO_CHECKS_S="x", COS_SETTLE_MAX_MIN="x", COS_POLL_S="x")
+        self.run_l("new", "x", "X", env=env)
+        self.run_l("set", "x", "pr=https://github.com/o/r/pull/1", env=env)
+        self.run_l("request", "--promise", "--when", "https://github.com/o/r/pull/1", "--", "then", env=env)
+        self.assertEqual(self.run_l("--help", env=env).returncode, 0)
+
+    def test_set_if_pr_and_a_lost_answers_replay_compare_change_keys(self):
+        self.human()
+        self.run_l("new", "x", "X")
+        self.json("set", "x", "pr=https://github.com/o/r/pull/1")
+        n = self.json("ask", "x", "Merge?", "--to", "human")["seq"]
+        argv = ("decide", "x", "reject", "--reason", "no", "--id", "l:stalled:x", "--kind", "stalled", "--answer",
+                str(n), "--sha", "a" * 40, "--pr", "https://github.com/o/r/pull/1")
+        self.json(*argv)
+        self.lose_last()
+        # An older ledger kept the spelling it was given: rewrite this one's events as such a ledger holds them.
+        events = self.repo / ".git/ledger/events.jsonl"
+        events.write_text(events.read_text().replace("https://github.com/o/r/pull/1", "https://github.com/O/R/pull/1"))
+        self.assertEqual(self.json("show", "x")["fields"]["pr"], "https://github.com/O/R/pull/1")
+        self.json("set", "x", "--if", "pr=https://github.com/o/r/pull/1/", "state=active")
+        r = self.run_l("set", "x", "--if", "pr=https://github.com/o/r/pull/2", "state=blocked", "--json", ok=False)
+        self.assertEqual(json.loads(r.stderr)["error"], "condition_failed")
+        # The same decision again finishes the one whose answer was lost, its PR spelled another way now.
+        self.json(*argv)
+        self.assertEqual([e["kind"] for e in self.log()], ["new", "set", "ask", "decision", "set", "answer"])
+        self.assertEqual(self.json("show", f"#{n}")["status"], "answered")
 
     def test_decide_dialog_records_only_an_item_its_answering_call_asked_from_under_the_asker(self):
         # The asker's dialog hook: under claude, with no terminal and the asker's markers set.

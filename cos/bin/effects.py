@@ -10,6 +10,8 @@ import sys
 from contextlib import contextmanager
 from pathlib import Path
 
+import change
+import keys
 import leadpane
 import prstate
 from claim import end_mark, github_repo, state_root
@@ -38,16 +40,18 @@ def run(*command, env=None, timeout=None):
 
 def pr_state(url, timeout=30):
     """The PR's state on GitHub, OPEN, MERGED or CLOSED; None when it cannot be read."""
-    ok, out, _ = run(str(Path(__file__).resolve().parent / "cos-gh"), url, "pr", "view", url, "--json", "state",
-                     "-q", ".state", timeout=timeout)
-    return out.strip() if ok and out.strip() in ("OPEN", "MERGED", "CLOSED") else None
+    s = change.read([url], timeout=timeout)[url]
+    return s["state"] if s and s["state"] in ("OPEN", "MERGED", "CLOSED") else None
 
 
 def request_reviewers(pr, number, who, timeout=None):
-    m = re.search(r"github\.com/([^/]+)/([^/]+)/pull/", pr)
+    ref = keys.change_ref(pr)
+    if not ref or ref[0] != "pr":
+        return False
+    owner, repo, _ = ref[1]
     args = [a for r in who for a in ("-f", f"reviewers[]={r}")]
-    return bool(m) and run(str(Path(__file__).resolve().parent / "cos-gh"), pr, "api", "-X", "POST",
-                           f"repos/{m[1]}/{m[2]}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
+    return run(str(Path(__file__).resolve().parent / "cos-gh"), pr, "api", "-X", "POST",
+               f"repos/{owner}/{repo}/pulls/{number}/requested_reviewers", *args, timeout=timeout)[0]
 
 
 def ledger_key(key):
@@ -381,7 +385,9 @@ def lead_pr(t, timeout=30):
     ended at a commit its worktree holds (the pushed head or an ancestor of HEAD; a tracking ref pruned after a merge
     and a commit made since change neither), which a lead opens before it records it; (None, "NONE") when it has
     none, its repository has no GitHub origin, or its task names no worktree and branch; state None when it cannot be
-    read."""
+    read: a recorded pr's from pr_state, a found one's from the read of its branch's PRs that found it
+    (prstate.branch_prs, newest first), so whose PR it is and its state come from one read; (None, None) when a row
+    of its repository is not prstate.known (no lifecycle or no head), since that row could be its open PR."""
     f = t.get("fields") or {}
     if f.get("pr"):
         return f["pr"], pr_state(f["pr"], timeout)
@@ -404,18 +410,14 @@ def lead_pr(t, timeout=30):
         # main after an older PR merged with a merge commit holds that PR's head too, and it is not this lead's.
         return bool(sha) and (sha in (pushed, head) or git(wt, "merge-base", "--is-ancestor", sha, "HEAD")[0]
                               and not (default and git(wt, "merge-base", "--is-ancestor", sha, default)[0]))
-    prs = read_json(lambda d: isinstance(d, list) and all(isinstance(p, dict) for p in d),
-                    str(Path(__file__).resolve().parent / "cos-gh"), f"https://github.com/{repo}", "pr", "list",
-                    "-R", repo, "--head", branch, "--state", "all", "--json",
-                    "url,state,headRefOid,headRepository,headRepositoryOwner", timeout=timeout)
-    if prs is None:
+    # Its repository's PRs alone (branch_prs): a fork's PR from a branch of the same name is not the lead's.
+    rows = prstate.branch_prs(repo, branch, timeout)
+    if rows is None or not all(prstate.known(r) for r in rows):
         return None, None
-    # A fork's PR from a branch of the same name is not the lead's, nor an older one from a reused branch.
-    ours = [p for p in prs if f"{(p.get('headRepositoryOwner') or {}).get('login')}/"
-            f"{(p.get('headRepository') or {}).get('name')}".lower() == repo
-            and (p.get("state") == "OPEN" or held(p.get("headRefOid")))]
-    found = next((p for p in ours if p.get("state") == "OPEN"), ours[0] if ours else None)
-    return (found.get("url"), found.get("state")) if found else (None, "NONE")
+    # Nor is an older one from a reused branch.
+    ours = [r for r in rows if r["state"] == "OPEN" or held(r["sha"])]
+    found = next((r for r in ours if r["state"] == "OPEN"), ours[0] if ours else None)
+    return (found["url"], found["state"]) if found else (None, "NONE")
 
 
 def lead_conversation(t):

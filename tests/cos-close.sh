@@ -27,7 +27,8 @@ if [ "$1 $2" = "auth token" ]; then
   exit
 fi
 [ -e "$STUB/owner-only" ] && [ "${GH_TOKEN:-}" != owner-tok ] && exit 1
-[ "$1 $2" = "pr view" ] && [ -e "$STUB/pr-state" ] && cat "$STUB/pr-state"
+[ "$1 $2" = "api graphql" ] && [ -e "$STUB/pr-state" ] &&
+  jq -nc --arg s "$(cat "$STUB/pr-state")" '{data: {p0: {pullRequest: {state: $s, headRefOid: "a1"}}}}'
 SH
 cat >"$tmp/bin/rex-agents" <<'SH'
 #!/bin/sh
@@ -111,8 +112,13 @@ task review
 echo OPEN >"$tmp/pr-state"
 refuses "PR open" "cos-close: a: PR $pr is OPEN"
 rm "$tmp/pr-state"
-refuses "gh fails" "cos-close: a: gh pr view $pr failed"
+refuses "gh fails" "cos-close: a: change: no read of $pr"
 echo MERGED >"$tmp/pr-state"
+# A compare key is no PR, though its branch spells PR 1's URL, which reads merged.
+compare="https://github.com/o/r/compare/main...x/github.com/o/r/pull/1#cos-x/a"
+task review ".fields.pr = \"$compare\""
+refuses "compare key" "cos-close: a: change: $compare is a compare key; nothing reads one yet"
+task review
 touch "$wt/notes.txt"
 refuses "untracked file" "cos-close: a: worktree $wt has uncommitted changes"
 rm "$wt/notes.txt"
@@ -197,7 +203,7 @@ ledger set a state=done"
 ! alive "$grandchild" || fail "lead's tree: its grandchild $grandchild still runs"
 touch "$tmp/owner-only"
 task review
-refuses "owner not logged in" "cos-close: a: gh pr view $pr failed"
+refuses "owner not logged in" "cos-close: a: change: no read of $pr"
 GH_TOKEN=owner-tok closes "inherited token" "closed a: $pr MERGED, state=done" "rex-agents cleanup --name lead-a
 wt-impl rm feat-a in $repo
 ledger set a state=done"
