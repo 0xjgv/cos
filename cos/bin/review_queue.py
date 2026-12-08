@@ -190,8 +190,9 @@ def send(ledger, t, text, live):
 
 
 def chief_conversations(ledger):
-    """The ledger's live chief's conversations: a Claude Code chief's from its session registry (which follows /clear),
-    another harness's from chief.json, which its SessionStart hook writes at the human's first prompt: none before."""
+    """The ledger's live chief's conversations: a Claude Code chief's from the session registry its process owns
+    (restart.chief_sessions; it follows /clear), another harness's from chief.json, which its SessionStart hook writes
+    at the human's first prompt: none before."""
     found = [s["conv"] for s in restart.chief_sessions(ledger)]
     try:
         rec = json.loads((Path(ledger) / "chief.json").read_text())
@@ -209,10 +210,12 @@ def chief_conversations(ledger):
 
 def chief_send(ledger, text):
     """The set of effects.send outcomes of giving text to the ledger's live chief over Reason, each of its
-    conversations in turn until one is delivered; empty with none."""
+    conversations in turn until one is delivered; empty with none. Each conversation's send runs only while the chief
+    still runs it once its address is found, by chief_conversations read again then (moved, else: a /clear or another
+    chief during the lookup)."""
     got = set()
     for conv in dict.fromkeys(chief_conversations(ledger)):
-        got.add(effects.send(conv, text))
+        got.add(effects.send(conv, text, lambda: conv in chief_conversations(ledger)))
         if "delivered" in got:
             break
     return got
@@ -222,7 +225,7 @@ def send_chief(ledger, text):
     """(reached, how) of giving text to the ledger's live chief over Reason (chief_send); a send Reason only queued,
     for a chief gone offline, reaches no one. Not reached, how is "Reason failed" when a send failed (unknown), else
     "queued" when one was queued, whatever the other conversations' lookups gave, else "Reason could not be read" when
-    a lookup failed (unread), else "": each conversation absent, or none at all."""
+    a lookup failed (unread), else "": each conversation absent or moved, or none at all."""
     got = chief_send(ledger, text)
     if "delivered" in got:
         return True, "sent to its session"
@@ -230,9 +233,10 @@ def send_chief(ledger, text):
                    else "Reason could not be read" if "unread" in got else "")
 
 
-def ring_held(ledger, n, text):
+def ring_held(ledger, n, text=None):
     """(rung | absent | waiting | skipped | failed, how) of ringing the ledger's live chief with text for inbox item
-    #n, filed with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock). Only
+    #n, filed with ledger ask --ring, by a caller that holds the ledger's deliver.lock (effects.deliver_lock); with no
+    text, the item's own as its ledger show under that lock gives it, then (inbox #<n>), as cos tell rings it. Only
     while the item is open and its ring pending, so two rings never both send it; once the chief is reached, ledger
     rung marks it so no later ring sends it again, run a second time when it fails. A chief none of whose conversations
     has a live address, or whose Reason who failed (absent: so it is for every message to it), or a send Reason only
@@ -252,7 +256,7 @@ def ring_held(ledger, n, text):
     if item.get("status") != "open" or item.get("ring") != "pending":
         return "skipped", f"not rung: #{n} is {item.get('status')}" if item.get("status") != "open" else \
             "its chief was rung with it already" if item.get("ring") == "rung" else "not rung: it has no ring"
-    reached, how = send_chief(ledger, text)
+    reached, how = send_chief(ledger, text or f"{item.get('text')} (inbox #{n})")
     if not reached:
         return {"": ("absent", "no live chief reached"),
                 "Reason could not be read": ("absent", "Reason could not be read, so its chief was not reached"),
@@ -266,15 +270,15 @@ def ring_held(ledger, n, text):
     return "failed", f"rang its chief, but ledger rung {n} failed: {cause(err)}"
 
 
-def ring_item(ledger, n, text, wait=True):
-    """ring_held under the ledger's deliver.lock, taken here; with wait false, a lock another run holds is not waited
-    for: the item stays pending (busy)."""
+def ring_item(ledger, n, wait=True):
+    """ring_held of item #n, with its text read under the ledger's deliver.lock, taken here; with wait false, a lock
+    another run holds is not waited for: the item stays pending (busy)."""
     with ExitStack() as held:
         try:
             held.enter_context(effects.deliver_lock(ledger, wait))
         except BlockingIOError:
             return "busy", "its ledger's deliver.lock is held"
-        return ring_held(ledger, n, text)
+        return ring_held(ledger, n)
 
 
 def moot(t):

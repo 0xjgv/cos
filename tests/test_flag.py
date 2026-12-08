@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -70,7 +71,8 @@ class FlagTests(unittest.TestCase):
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
         (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps(
+            {"pid": pid, "sessionId": conv, "startedAt": int(time.time() * 1000)}))
         rec = json.loads((ledger / "chief.json").read_text())
         (ledger / "chief.json").write_text(json.dumps(
             dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv="conv-before-clear")))

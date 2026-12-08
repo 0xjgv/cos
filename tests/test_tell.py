@@ -7,7 +7,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,10 +33,12 @@ class TellTests(unittest.TestCase):
         stub(bin_, "ledger", f'[ "$1" = show ] && [ -e {q}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
                              f"PYTHONPATH={shlex.quote(str(ROOT))} exec {shlex.quote(sys.executable)} -c "
                              f"'import sys; from cos.ledger.cli import main; sys.exit(main())' \"$@\"")
-        # `who` answers from who-<conversation>, and fails for a conversation listed in who-fails. A send records the
-        # session it ran in: Reason names that session as its sender. It fails for an address listed in send-fails, and
-        # Reason only queues it for one listed in queued, as for a session gone offline since `who`.
-        stub(bin_, "reason-network", f'case $1 in who) f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
+        # `who` runs the script on-who first while it exists, answers from who-<conversation>, and fails for a
+        # conversation listed in who-fails. A send records the session it ran in: Reason names that session as its
+        # sender. It fails for an address listed in send-fails, and Reason only queues it for one listed in queued, as
+        # for a session gone offline since `who`.
+        stub(bin_, "reason-network", f'case $1 in who) [ ! -e {q}/on-who ] || sh {q}/on-who; '
+                                     f'f={shlex.quote(str(t))}/who-$CLAUDE_CODE_SESSION_ID; '
                                      f'grep -qxF "$CLAUDE_CODE_SESSION_ID" {shlex.quote(str(t))}/who-fails '
                                      f'2>/dev/null && exit 1; '
                                      f'[ -e "$f" ] && cat "$f" || echo \'{{"person":"me","sessions":[]}}\' ;; '
@@ -60,14 +64,17 @@ class TellTests(unittest.TestCase):
         return subprocess.run(["ledger", *args], check=True, capture_output=True, text=True,
                               env=dict(self.env, LEDGER_AS="driver")).stdout
 
-    def chief(self, conv="conv-chief", address="me/cos-x-2@m"):
+    def chief(self, conv="conv-chief", address="me/cos-x-2@m", stale=False):
         """A live chief on the ledger: this test's own process, whose session registry names conv, at a Reason address
-        that is not the one the lead was launched with (a chief that restarted)."""
+        that is not the one the lead was launched with (a chief that restarted). stale: that registry is an earlier
+        process's under the same pid, its startedAt a minute before this one started."""
         pid, config = os.getpid(), self.tmp / "claude"
         start = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
                                env=dict(os.environ, TZ="UTC", LC_ALL="C")).stdout.strip()
+        began = datetime.strptime(start, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc).timestamp()
         (config / "sessions").mkdir(parents=True, exist_ok=True)
-        (config / "sessions" / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": conv}))
+        (config / "sessions" / f"{pid}.json").write_text(json.dumps(
+            {"pid": pid, "sessionId": conv, "startedAt": int(((began - 60) if stale else time.time()) * 1000)}))
         rec = json.loads((self.ledger / "chief.json").read_text())
         (self.ledger / "chief.json").write_text(json.dumps(
             dict(rec, procs=[{"pid": pid, "start": start, "config": str(config)}], conv=conv)))
@@ -141,6 +148,30 @@ class TellTests(unittest.TestCase):
                                              "again until one is reached\n")
                 self.assertEqual([s.split()[1] for s in self.sends()[len(before):]], sent)
         self.assertEqual([i["ring"] for i in self.items()], ["pending", "pending"])
+
+    def test_a_registry_its_chief_process_does_not_own_or_a_chief_on_another_harness_is_never_rung(self):
+        # Either way the registry at the chief's pid names conv-chief, live at its address: first an earlier process's
+        # under a reused pid, then this process's, for a Codex chief whose own conversation has no address.
+        no_chief = "no live chief reached, so cos watchdog --auto rings its chief again until one is reached\n"
+        self.chief(stale=True)
+        self.assertEqual(self.tell("DONE: x").stdout, f"filed #3 in cos-x; {no_chief}")
+        self.chief()
+        rec = json.loads((self.ledger / "chief.json").read_text())
+        (self.ledger / "chief.json").write_text(json.dumps(dict(rec, harness="codex", conv="conv-codex")))
+        self.assertEqual(self.tell("DONE: y").stdout, f"filed #4 in cos-x; {no_chief}")
+        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending", "pending"], []))
+
+    def test_a_conversation_the_chief_leaves_while_reason_looks_it_up_gets_no_send_and_its_ring_stays_pending(self):
+        # Reason finds conv-chief live, and meanwhile the chief's registry comes to name conv-new (a /clear).
+        self.chief()
+        registry = self.tmp / "claude/sessions" / f"{os.getpid()}.json"
+        cleared = self.tmp / "cleared.json"
+        cleared.write_text(json.dumps(dict(json.loads(registry.read_text()), sessionId="conv-new")))
+        (self.tmp / "on-who").write_text(f"cp {shlex.quote(str(cleared))} {shlex.quote(str(registry))}\n")
+        got = self.tell("DONE: x")
+        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; no live chief reached, so cos watchdog "
+                                                           "--auto rings its chief again until one is reached\n"))
+        self.assertEqual(([i["ring"] for i in self.items()], self.sends()), (["pending"], []))
 
     def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief()

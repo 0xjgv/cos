@@ -26,6 +26,8 @@ REAL_TRANSCRIPT = restart.transcript
 REAL_RUN = effects.run
 
 OLD, NEW = "2.1.332", "2.1.333"
+# The fake Claude Code's process start, as chief.json records it (identities.lstart): before its registry's startedAt.
+START = "Wed Dec  2 08:00:00 2026"
 RULE = "─" * 58 + " lead-a ─"
 STATUS_LINES = ["─" * 80, "  Haiku 5.5 (low) cos [feat/x] 5306168  personal", "  -- INSERT -- ⏵⏵ bypass permissions on"]
 # Claude Code 2.1.334's reply to /restart in a session launched with --append-system-prompt-file (2026-12-02)
@@ -594,7 +596,7 @@ class Chief(Base):
         """chief.json as cos chief writes it, with the flags it launched with."""
         config = config or self.config
         (self.ledger / "chief.json").write_text(json.dumps({
-            "procs": [{"pid": self.c.pid, "start": "s", "pane": pane, "session": None, "config": config}],
+            "procs": [{"pid": self.c.pid, "start": START, "pane": pane, "session": None, "config": config}],
             "conv": self.c.sid, "pane": pane, "session": None, "cwd": str(self.tmp / "my repo"), "config": config,
             "args": args or ["--session-id", self.c.sid, "--model", "opus"], "asks": True}))
 

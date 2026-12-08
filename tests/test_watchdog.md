@@ -6,6 +6,8 @@ stub `rex`,
 `gh` and `claude` stubs that log each call and fail,
 the lead's transcript in a temp config,
 a Codex chief in `chief.json` naming the test's own process,
+or a Claude Code one whose registry entries in a temp config start now,
+after their processes,
 a local HTTP server standing in for restate-server's ingress alone (`PR.get` answers each PR's state, and the admin API is a closed port, as on every machine but the orchestrator),
 and the clock patched,
 so nothing real runs.
@@ -16,7 +18,8 @@ the same key, once rung or answered, is told no more, and a new missed key is to
 While the lead's `cos teammate ask` is in flight, its missed wake files and rings nothing; once the ask is killed it is filed and rung.
 A task with no lead (the chief's own, task `a`) is never silenced by the ask of lead `a` (of task `login`): `cos watchdog` prints the item it would file for `a`, and `a`'s missed wake is filed and rung.
 A ring Reason fails is tried again each pass while its item is open, until one goes through, and not after the item is answered.
-A chief with two conversations, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
+A chief with two conversations, a Claude Code one of two processes, one whose Reason address cannot be read and one whose send is only queued, is unknown, not unreachable: the item is filed once and its ring left untold, and the next pass's delivered ring marks it told with no second item.
+A ring to a conversation the chief stops running while Reason looks it up (`chief.json` comes to name `chief-2`) is unknown: nothing is sent and its ring is left untold, and the next pass tells `chief-2` and marks it told.
 A chief whose one conversation's send Reason only queues is unreachable (`its chief not reached`): its ring is told and not sent again.
 A PR read open with flags and a delivered wake, or ready to merge, whose lead has no live pane, goes to the chief the same way once per head, keyed by the read's wake key; with a live pane, no flags and not ready, or another active subscriber owning the PR, it does not.
 A task with no lead (the chief's own, `ledger new` with no `--lead`, no pane) gets no subscribe (not even for a former lead's conversation rex-agents still records under its id), and its ready PR is no orphan;
@@ -26,13 +29,16 @@ A `PR.get` that fails prints one line for its task and the next task's wake is s
 Pending rings,
 with `cos tell` run from lead `a`'s shell: a tell,
 or a `cos flag`,
-filed while cos-x's chief (`chief-1`) has no Reason address,
-its previous conversation (`chief-0`) and cos-y's chief live at addresses of their own,
+filed while cos-x's chief,
+a Claude Code one in the test's own process,
+has no Reason address for the conversation its registry names,
+its conversation before its `/clear` (`chief.json`'s `previous`) and cos-y's Codex chief live at addresses of their own,
 prints `no live chief reached` with the retry line,
 and two passes print `no live chief reached, rung again next pass`,
 send nothing and leave its ring `pending`;
-once the chief restarts on `chief-2` at an address of its own, `chief-1` live elsewhere at the old one, the next pass prints `cos-x: inbox #3: rang its chief`, sends it once, to `chief-2`'s address, with its text and `(inbox #3)`, and its ring reads `rung`, and the pass after prints nothing;
+once its conversation comes online at an address of its own, the next pass prints `cos-x: inbox #3: rang its chief`, sends it once, to that address, with its text and `(inbox #3)`, and its ring reads `rung`, and the pass after prints nothing;
 a tell rung at once, or answered before a chief is reached, is never rung again, and `review_queue.ring_item` on an answered item returns `skipped` with no send;
+a pass whose inbox read gives the item another text sends the text its `ledger show` under the lock gives;
 two `ring_item` processes on one item at once, each send taking a second, send it once (`rung` and `skipped`);
 a `ledger show` that fails, or a `ledger rung` that fails and fails again when run once more, prints its line with the cause (`show refused`, `rung refused`) and `rung again next pass`, and the next pass rings it again and marks it;
 a `ledger rung` that fails once runs again, and the item reads `rung` after one send and two `rung` calls, with no failure line;

@@ -953,24 +953,83 @@ class DoctorTests(unittest.TestCase):
         self.assertIn("cos serve runs cos promises --auto: off (machine.json auto_promises)\n", got.stdout)
         self.assertEqual(self.problems(got), [], "off is a choice, not a problem")
 
+    @staticmethod
+    def ring_event(n, at, kind="ask", **more):
+        """A ledger event: by default lead-a's `cos tell` item #n, filed at seconds ago."""
+        return json.dumps({"seq": n, "v": 3, "at": iso(at), "actor": "lead-a", "kind": kind, **(
+            {"task": None, "to": "driver", "text": f"lead-a: DONE: {n}", "options": []} if kind == "ask" else {}),
+            **more}) + "\n"
+
+    def ring_lines(self, got):
+        """doctor's lines that name a ledger here, escaped or not, or the state root."""
+        return [line for line in got.stdout.splitlines()
+                if re.match(r'(PROBLEM )?("?cos-|' + re.escape(str(self.state)) + ")", line)]
+
     def test_doctor_lists_each_inbox_item_whose_ring_is_pending_and_a_ledger_it_cannot_read(self):
         self.real_ledger()
-
-        def event(n, at, kind="ask", **more):
-            return json.dumps({"seq": n, "v": 3, "at": iso(at), "actor": "lead-a", "kind": kind, **(
-                {"task": None, "to": "driver", "text": f"lead-a: DONE: {n}", "options": []} if kind == "ask" else {}),
-                **more}) + "\n"
-        # cos-a: #1 pending; #2 filed with no ring; #3 rung; #4 answered while pending. cos-c's log is no ledger's.
+        event = self.ring_event
+        # cos-a: #1 pending; #2 filed with no ring; #3 rung; #4 answered while pending; cos-link, a link to it, is the
+        # same ledger. cos-c's log is no ledger's. A name with a newline prints on one line.
         (self.state / "cos-a/events.jsonl").write_text(
             event(1, 3 * 3600, ring=True) + event(2, 600) + event(3, 600, ring=True) + event(4, 600, ring=True)
             + event(5, 60, "rung", item=3) + event(6, 60, "answer", item=4, text="seen"))
+        (self.state / "cos-link").symlink_to(self.state / "cos-a")
         (self.state / "cos-b/events.jsonl").write_text(event(1, 5 * 60, ring=True))
-        (self.state / "cos-c").mkdir()
-        (self.state / "cos-c/events.jsonl").write_text("not json\n")
+        for name, log in (("cos-c", "not json\n"), ("cos-\nd", event(1, 60, ring=True)), ("cos-\ne", "not json\n")):
+            (self.state / name).mkdir()
+            (self.state / name / "events.jsonl").write_text(log)
+        # A lead's environment: its own ledger outside the state root, with an item pending, and a LEDGER_AS the
+        # ledger refuses.
+        out = self.dir / "elsewhere/cos-out"
+        out.mkdir(parents=True)
+        (out / "events.jsonl").write_text(event(1, 60, ring=True))
+        self.env.update(LEDGER_DIR=str(out), LEDGER_AS="bad name!")
         got = self.doctor()
-        self.assertEqual([line for line in got.stdout.splitlines() if re.match(r"(PROBLEM )?cos-[abc]: ", line)], [
+        # The ledger's own cause, its one-line JSON refusal, which escapes the newline itself.
+        def corrupt(name):
+            return f'{{"error": "corrupt_log", "message": "{self.state}/{name}/events.jsonl: malformed line 1"}}'
+        self.assertEqual(self.ring_lines(got), [
+            '"cos-\\nd": inbox #1 not rung yet (filed 1m ago)',
+            '"cos-\\ne": ledger inbox failed, so its rings not made yet are not listed: ' + corrupt("cos-\\ne"),
             "cos-a: inbox #1 not rung yet (filed 3h ago)", "cos-b: inbox #1 not rung yet (filed 5m ago)",
-            "cos-c: ledger inbox failed, so its rings not made yet are not listed"], got.stdout)
+            "cos-c: ledger inbox failed, so its rings not made yet are not listed: " + corrupt("cos-c")],
+            got.stdout)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a folder whatever its mode")
+    def test_a_state_root_entry_or_state_root_doctor_cannot_read_is_a_line_with_its_cause_and_doctor_goes_on(self):
+        self.real_ledger()
+        (self.state / "machine.json").write_text(LAPTOP)  # not the orchestrator: no PR read lists the ledgers
+        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
+        (self.state / "cos-a").chmod(0)
+        self.addCleanup((self.state / "cos-a").chmod, 0o755)
+        got = self.doctor()
+        self.assertEqual(self.ring_lines(got), [
+            f"cos-a: [Errno 13] Permission denied: '{self.state}/cos-a/events.jsonl'",
+            "cos-b: inbox #1 not rung yet (filed 5m ago)"], got.stdout)
+        self.assertIn("\nrex: ", got.stdout)
+        self.assertNotIn("Traceback", got.stderr)
+        # A state root it can enter but not list.
+        self.state.chmod(0o311)
+        self.addCleanup(self.state.chmod, 0o755)
+        got = self.doctor()
+        self.assertEqual(self.ring_lines(got), [f"{self.state}: [Errno 13] Permission denied: '{self.state}'"],
+                         got.stdout)
+        self.assertIn("\nrex: ", got.stdout)
+        self.assertNotIn("Traceback", got.stderr)
+
+    def test_a_ledger_inbox_past_its_bound_is_a_line_naming_it_and_the_next_ledger_is_read(self):
+        self.real_ledger()
+        # cos-a's events.jsonl is a FIFO no one writes: its reader waits until the bound cuts it off.
+        (self.state / "cos-a/events.jsonl").unlink()
+        os.mkfifo(self.state / "cos-a/events.jsonl")
+        (self.state / "cos-b/events.jsonl").write_text(self.ring_event(1, 5 * 60, ring=True))
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(cli, "INBOX_S", 1):
+            began = time.monotonic()
+            got = cli._pending_rings()
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertEqual(got, ["cos-a: ledger inbox failed, so its rings not made yet are not listed: Command "
+                               "'('ledger', 'inbox', '--all', '--json', '--as', 'cos')' timed out after 1 seconds",
+                               "cos-b: inbox #1 not rung yet (filed 5m ago)"])
 
     def test_a_gh_account_whose_token_is_invalid_is_a_problem(self):
         hosts = {"hosts": {"github.com": [{"login": "alice", "state": "error"}, {"login": "bob", "state": "success"}],

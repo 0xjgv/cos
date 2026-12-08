@@ -51,7 +51,7 @@ SAID = {"delivered": "told its {}", "unreachable": "its {} not reached",
 def tell(rung, ledger, conv, text):
     """Sends text to ledger's chief (rung "chief"; conv is unused) with review_queue.chief_send: delivered; unreachable
     only when each of its conversations was absent or queued, none at all included; else unknown, told again next
-    pass: Reason's who or send failed for one."""
+    pass: Reason's who or send failed for one, or the chief stopped running one during its lookup (moved)."""
     got = review_queue.chief_send(ledger, text)
     return "delivered" if "delivered" in got else "unreachable" if got <= {"absent", "queued"} else "unknown"
 
@@ -153,7 +153,7 @@ def ring(ledger, items, auto):
             print(f"{label}: inbox #{i['n']}: its ring is pending: would ring its chief")
             continue
         try:
-            state, how = review_queue.ring_item(ledger, i["n"], f"{i.get('text')} (inbox #{i['n']})", wait=False)
+            state, how = review_queue.ring_item(ledger, i["n"], wait=False)
         except Exception as exc:  # the ledger's other items run
             print(f"{label}: inbox #{i['n']}: ring failed, rung again next pass: {type(exc).__name__}: {exc}")
             continue

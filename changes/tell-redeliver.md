@@ -7,7 +7,9 @@ one whose Reason `who` failed says `Reason could not be read, so its chief was n
 Both hold the ledger's `deliver.lock` from their `ledger ask` until their ring returns, and when it cannot be opened, a ledger folder not made yet included, they file the item unrung and print `not rung: its deliver.lock: <cause>, so cos watchdog --auto rings its chief once it can take the lock`.
 For a ledger outside the state root, which the watchdog does not read, each such line ends `; it waits in the inbox for its chief's next start` instead.
 The watchdog never waits for that lock, asks Reason once per conversation of the chief per pass for a ledger whose chief has no live address, and rings that ledger's items next pass.
-`cos doctor` lists each item whose ring is pending, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`.
+`cos doctor` lists each item whose ring is pending, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, from the ledgers under the state root `cos serve` reads, and a ledger whose inbox it cannot read within 10 s, or a folder or state root it cannot read, as a line with its cause.
+A Claude Code chief's registry entry with no `startedAt`, or one before the chief's process started (an earlier process's, under a reused pid), now names no conversation of that chief, for a ring, a `cos decide` answer or `cos restart-stale`, and a chief on another harness has no registry read;
+a send to a conversation the chief stops running while Reason looks up its address does not run, and its item waits for the next retry.
 A pass of `cos watchdog --auto` that cannot read `rex-agents` still rings each pending item, from each ledger's inbox alone.
 The retry does not reach a Claude Code chief idle after `/clear`: Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call, so the chief's new conversation has no address, and its rings stay pending, until the chief makes such a call or restarts;
 cos never rings the conversation before the `/clear`, which may run elsewhere.

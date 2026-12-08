@@ -57,6 +57,7 @@ KICK = (f"`launchctl kickstart -k gui/{os.getuid()}/{COS_LABEL}` "
 # here so `cos install-launchd` (every install and update runs it) stops what an old install left running.
 RETIRED_COMMANDS = (("teammate", "serve"),)
 RETIRED_LABELS = ("com.0xjgv.distill", "com.0xjgv.cos-heartbeat", "com.0xjgv.cos-teammates", "com.0xjgv.cos-durable")
+INBOX_S = 10  # cos doctor's bound on each ledger's `ledger inbox`, which a FIFO at events.jsonl would hold forever
 # The help, one entry per command under the stage of work it serves:
 # (name, arguments shown in the index, summary, tags, usage lines, hints).
 # Tags: r reports only, w changes something, L acts on the ledger LEDGER_DIR names.
@@ -70,8 +71,9 @@ HELP = (
             "in its installed com.0xjgv.cos "
             "job, else machine.json, else on",
             "each open inbox item whose ring to its chief is pending (`cos tell` and `cos flag` items no chief took "
-            "yet) as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, and a ledger whose inbox it cannot read; "
-            "neither is a problem",
+            "yet), in each ledger under the state root `cos serve` reads (COS_STATE, else XDG's, whatever LEDGER_DIR "
+            "names), as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`; a ledger whose inbox it cannot read in "
+            "10 s, and an entry or state root it cannot read, with its cause; neither is a problem",
             "exits 1 on a problem: a missing rex, reason-network or gh login, a Claude Code config with no "
             "reason-network MCP server, an unloaded or retired job, a `cos serve` loop late past its deadline, more "
             "Claude Code or Codex sessions running here than `reason-network who` lists on this machine; on the "
@@ -1942,22 +1944,45 @@ def _launch_lines():
 
 
 def _pending_rings():
-    """A line for each open inbox item in every ledger here whose ring to its chief is pending (`ledger ask --ring`,
-    as cos tell and cos flag file theirs, with no chief reached since), so a message that waits for its chief stays in
-    view, and one for a ledger whose inbox cannot be read."""
+    """A line for each open inbox item whose ring to its chief is pending (`ledger ask --ring`, as cos tell and cos
+    flag file theirs, with no chief reached since), in each ledger under the state root `cos serve` reads
+    (profiles.state_root, whatever LEDGER_DIR names), read as cos, so a message that waits for its chief stays in view;
+    a ledger folder two names reach counts once. A line with its cause for a ledger whose inbox cannot be read within
+    INBOX_S, an entry of the state root that cannot be read and a state root that cannot be listed: none stops doctor.
+    Each name is escaped (teammate.shown)."""
     sys.path.insert(0, str(PKG / "bin"))
     import effects
-    lines = []
-    for ledger in effects.ledgers()[1]:
-        inbox = effects.read_json(lambda d: isinstance(d, list), "ledger", "inbox", "--all", "--json",
-                                  env=dict(os.environ, LEDGER_DIR=ledger))
-        if inbox is None:
-            lines.append(f"{Path(ledger).name}: ledger inbox failed, so its rings not made yet are not listed")
+    shown, root, lines, seen = teammate_loop.shown, profile_config.state_root(), [], set()
+    try:
+        entries = sorted(root.iterdir()) if root.is_dir() else []
+    except OSError as exc:
+        return [f"{shown(root)}: {shown(exc)}"]
+    for d in entries:
+        try:
+            if not effects.ledger_dir(d):
+                continue
+            st = d.stat()
+        except OSError as exc:
+            lines.append(f"{shown(d.name)}: {shown(exc)}")
+            continue
+        if (st.st_dev, st.st_ino) in seen:
+            continue
+        seen.add((st.st_dev, st.st_ino))
+        ok, out, err = effects.run("ledger", "inbox", "--all", "--json", "--as", "cos",
+                                   env=dict(os.environ, LEDGER_DIR=str(d)), timeout=INBOX_S)
+        try:
+            inbox = json.loads(out) if ok else None
+        except ValueError:
+            inbox = None
+        if not isinstance(inbox, list):
+            cause = (err.strip().splitlines() or ["no output"])[-1] if not ok else "it printed no inbox"
+            lines.append(f"{shown(d.name)}: ledger inbox failed, so its rings not made yet are not listed: "
+                         f"{shown(cause)}")
             continue
         for i in inbox:
             if isinstance(i, dict) and i.get("status") == "open" and i.get("ring") == "pending":
                 at = prstate.epoch(str(i.get("at") or ""))
-                lines.append(f"{Path(ledger).name}: inbox #{i.get('n')} not rung yet"
+                lines.append(f"{shown(d.name)}: inbox #{i.get('n')} not rung yet"
                              + (f" (filed {prstate.ago(time.time() - at)} ago)" if at is not None else ""))
     return lines
 

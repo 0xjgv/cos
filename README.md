@@ -1535,22 +1535,27 @@ rings the chief with each open item whose ring is pending,
 its text and `(inbox #<n>)`,
 until a ring reaches it or the item closes,
 so a chief that comes back gets it once.
-`cos doctor` lists each such item while it waits, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`.
+`cos doctor` lists each such item while it waits, as `<ledger>: inbox #<n> not rung yet (filed <age> ago)`, from each ledger under the state root `cos serve` reads (`COS_STATE`, else XDG's, whatever `LEDGER_DIR` names), read as `cos`, a folder two names reach once;
+a ledger whose `ledger inbox` fails or takes over 10 s gets `<ledger>: ledger inbox failed, so its rings not made yet are not listed: <cause>`, and an entry or a state root it cannot read `<name>: <cause>`, each name quoted and escaped when it holds a character not printable, and doctor goes on.
 The watchdog reads the ledgers under the state root alone, so for a ledger elsewhere each line of theirs that names its retry, the `not rung` one below included, ends `; it waits in the inbox for its chief's next start` instead.
 `cos tell` and `cos flag` hold the ledger's `deliver.lock` from before their `ledger ask` until their ring returns, so theirs is the item's first ring;
 when it cannot be opened they file the item, ring no one, since no send runs without that lock, print `filed #<n> in <ledger>; not rung: its deliver.lock: <cause>, so cos watchdog --auto rings its chief once it can take the lock` and exit 0.
 A ledger folder not made yet has no `deliver.lock` to open either, so its item is filed, in the folder their `ledger ask` makes, and not rung.
-A watchdog's ring holds it from its read of the item to its `ledger rung`, so two at once send it once; a `ledger rung` that fails after the send runs once more, and one that fails again says so, and the next pass sends it again, unless the item closed meanwhile.
+A watchdog's ring holds it from its read of the item, whose text it sends, to its `ledger rung`, so two at once send it once; a `ledger rung` that fails after the send runs once more, and one that fails again says so, and the next pass sends it again, unless the item closed meanwhile.
 A `cos tell` or `cos flag` item with no `--ring`, one filed before it existed, is never rung again;
 an answer `cos decide` could not deliver (its `decision:` item) still goes again at your next `cos decide` or `cos queue --next` or `--serve`, and an orphan PR wake through the watchdog's own retry (PR tasks).
 When no live chief is reached, the lead also sends the message to you with `notify: true`.
-A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` or `/resume` (`previous`), which may run elsewhere now.
+A Claude Code chief is rung at the conversation its session registry names, never at the one before its `/clear` or `/resume` (`previous`), which may run elsewhere now;
+a registry with no `startedAt`, or one before the chief's process started, counts as an earlier process's, under a reused pid, and names no conversation of it, and a chief on another harness has none read.
+Each send runs only while the chief still runs that conversation once Reason has found its address, so a `/clear` or another chief during the lookup leaves the item for its next retry.
 Reason Network 0.12.17 keys a session to the conversation it saw at its last Reason tool call,
 so a chief idle after `/clear` has no address for its new conversation until it makes such a call or restarts: until then a `cos tell` or `cos flag` ring stays pending and a `cos decide` answer waits as its `decision:` item,
-and the next watchdog pass,
-or your next `cos decide`,
+and once it has an address the watchdog's next pass,
+each minute,
+rings a `cos tell` or `cos flag` item,
+while a `decision:` item goes at your next `cos decide`,
 `cos queue --next` or `--serve`,
-delivers it.
+never through the watchdog.
 Reason is the doorbell; the ledger is the mailbox.
 
 **Solo sessions.** A Claude or Codex session with no chief runs `cos watch <PR url>` from its own shell: it becomes a subscriber of the PR's Restate object, with its conversation, Reason address and directory, and `cos durable serve` wakes it as Who gets a WAKE says.
