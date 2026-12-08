@@ -918,10 +918,14 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
     copy of a repo is told so, and its answer names the repo instead, as it names memory/ for its copy, which is gone
     by then. The run gets the asker's environment without its session variables or the lead's shims, which a codex
     teammate's fence denies (git would exit 126), on the account PROFILE.md names (on_account), which is resolved
-    once the run holds its slot, just before the harness starts."""
+    before the run takes a slot."""
     label, argv, reply, stdin, env, reads = RUNNERS[harness["kind"]]
     own = scope(home / "PROFILE.md")
     repos = [own] if own else list(asker_dirs)
+    # Before the slot: a refusal must not reach scratch's merge of memory/, which a run that never started has no
+    # edit to.
+    env = {**on_account(home / "PROFILE.md", harness.get("account"),
+                        without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
     with scratch(home.name, home / "memory") as (run_dir, lock), reads(home, run_dir, repos) as copies:
         told = "".join(f"\n\n{copy} is a copy of {repo} at its HEAD with its uncommitted changes to tracked files, "
                        f"and no untracked file; its git history is HEAD's commit alone: read {repo}'s files there, "
@@ -932,8 +936,6 @@ def run(home, terms, harness, prompt, resume=None, asker_dirs=()):
         # refuse, and failed (measured on agy 1.5.24).
         told += (f"\n\nYour memory directory is now {run_dir / 'memory'}: save your notes there, not in one this "
                  f"thread named before." if resume else "")
-        env = {**on_account(home / "PROFILE.md", harness.get("account"),
-                            without_shims({k: v for k, v in os.environ.items() if k not in SESSION_ENV})), **env}
         # The harness holds its slot's lock too (an flock belongs to the open file, which it shares), so a killed cos
         # leaves the slot and its dir to the harness until that ends.
         done = subprocess.run(argv(home, run_dir, terms, harness, prompt + told, resume, copies), cwd=home,

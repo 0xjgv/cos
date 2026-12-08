@@ -14,10 +14,10 @@ An ask reads, checks and writes `profile.json` while it holds a flock on the nam
 A profile's `account:` picks the `CLAUDE_CONFIG_DIR` the claude run gets, and the caller's `CLAUDE_CONFIG_DIR` names a third dir.
 `HOME` is a temp dir that holds `~/.claude-work`, `~/.claude-Personal`, the copy `~/.claude-work.bak`, `~/.claude-ı` (dotless i, which `re.I` takes for `i`) and, on a case-sensitive disk, `~/.claude-Work`.
 None keeps the caller's, `work` gives `~/.claude-work` as typed (never `~/.claude-Work`), `personal` gives `~/.claude-personal` on a case-insensitive disk, `default` drops it, and an edit to `PROFILE.md` between asks changes what the next run gets.
-`work` is found in a home dir the run may search but not list.
-An account the machine lacks is refused once the run holds its slot: one made while it waits for the slot is used, and a refusal leaves each run dir empty and `memory/` as it was.
+`work` is found in a home dir the run may search but not list, and a relative `HOME` still gives the harness an absolute dir.
+An account the machine lacks is refused before the run takes a slot, so `memory/` stays as it was.
 An account that is no name (`work.bak`, `Work`, `../x`, one with an escape and a format character, a blank one shown as `""`) or that a codex or agy teammate names is refused as the profile is read, and one the machine lacks as the run starts.
-Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts a teammate can name, each once, `default, personal, work`.
+Each runs no harness and is one stderr line naming the profile, the value (escaped) and the accounts a teammate can name, each once: `default, personal, work`, or `default, work` on a case-sensitive disk, where `personal` cannot reach `~/.claude-Personal`.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,
 with its repo and that copy as `--add-dir`,

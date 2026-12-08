@@ -23,15 +23,15 @@ def accounts():
 def account_dir(name):
     """The config dir of the account name, ~/.claude-<name> as typed while it holds .claude.json (the filesystem
     resolving its case, as `cos start --account` does), else None."""
-    d = os.path.expanduser(f"~/.claude-{name}")
+    d = os.path.abspath(os.path.expanduser(f"~/.claude-{name}"))  # a harness runs in another cwd
     return d if os.path.isfile(os.path.join(d, ".claude.json")) else None
 
 
 def account_names():
-    """default, then the name of each of accounts() as one types it (work for ~/.claude-Work), each once and only one
-    ACCOUNT takes (none for ~/.claude-\u0131, which re.I matches)."""
+    """default, then each name of accounts() that account_dir() takes, as one types it (work for ~/.claude-Work on a
+    disk that folds case), each once: none for ~/.claude-\u0131, which re.I matches."""
     names = (os.path.basename(d)[len(".claude-"):].lower() for d in accounts())
-    return list(dict.fromkeys(["default", *(n for n in names if re.fullmatch(ACCOUNT, n))]))
+    return list(dict.fromkeys(["default", *(n for n in names if re.fullmatch(ACCOUNT, n) and account_dir(n))]))
 
 
 def homes():

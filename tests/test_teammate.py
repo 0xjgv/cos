@@ -1915,27 +1915,29 @@ class AccountTest(RepoTest):
         self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]),
                          (0, "", [str(self.home / ".claude-work")]))
 
-    def test_the_account_is_resolved_once_the_run_holds_its_slot_and_a_refusal_there_empties_its_dir(self):
+    def test_an_account_the_machine_lacks_is_refused_before_the_run_takes_a_slot_and_memory_is_untouched(self):
         note = self.repo / "teammates/echo/memory/note.md"
         note.parent.mkdir(parents=True)
         note.write_text("kept\n")
-        rc, _, envs = self.ask("account: late\n")
-        runs = teammate.state("echo") / "runs"
-        self.assertEqual((rc, envs, note.read_text(), [os.listdir(runs / str(i)) for i in range(teammate.RUNS)]),
-                         (1, [], "kept\n", [[]] * teammate.RUNS))
-        def slot(runs, real=teammate.slot):
-            self.account(".claude-late")  # made while the run waits for its slot
-            return real(runs)
-
-        with mock.patch.object(teammate, "slot", slot):
+        with mock.patch.object(teammate, "slot", side_effect=AssertionError("took a slot")):
             rc, err, envs = self.ask("account: late\n")
-        self.assertEqual((rc, err, [env.get("CLAUDE_CONFIG_DIR") for env in envs]),
-                         (0, "", [str(self.home / ".claude-late")]))
+        self.assertEqual((rc, envs, note.read_text()), (1, [], "kept\n"))
+        self.assertIn("account: late in", err)
+        self.assertFalse((teammate.state("echo") / "runs").exists())
+
+    def test_a_relative_home_gives_the_harness_an_absolute_config_dir(self):
+        os.environ["HOME"] = os.path.relpath(self.home)
+        rc, err, envs = self.ask("account: work\n")
+        config = envs[0]["CLAUDE_CONFIG_DIR"]
+        self.assertEqual((rc, err, os.path.isabs(config), os.path.samefile(config, self.home / ".claude-work")),
+                         (0, "", True, True))
 
     def test_a_bad_blank_unknown_or_non_claude_account_is_refused_before_any_harness_runs(self):
         # The profile's read (locate) refuses a bad or blank name or a harness off claude; the run, an account it
         # lacks. The accounts listed are each one a teammate can name, once.
         bad_name = "is no account name, default or [a-z0-9][a-z0-9_-]*"
+        # ~/.claude-Personal is personal only where the disk folds case; elsewhere account_dir cannot reach it.
+        names = "default, personal, work" if self.folds else "default, work"
         for frontmatter, shown, why in (
                 ("account: nobody\n", "nobody", "is no account on this machine"),
                 ("account: work.bak\n", "work.bak", bad_name), ("account: Work\n", "Work", bad_name),
@@ -1949,7 +1951,7 @@ class AccountTest(RepoTest):
             rc, err, envs = self.ask(frontmatter)
             run = "echo could not answer: " if shown == "nobody" else ""
             self.assertEqual((rc, envs, err), (1, [], f"cos teammate: {run}account: {shown} in {self.profile} {why}; "
-                                                     f"accounts here: default, personal, work\n"), frontmatter)
+                                                     f"accounts here: {names}\n"), frontmatter)
 
 
 class GlobalAskTest(RepoTest):
