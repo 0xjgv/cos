@@ -1,6 +1,6 @@
-"""The Claude Code config homes cos knows and their transcripts: accounts() and homes() for the accounts and config
-dirs a session can run on, transcript() and unwritten() for a conversation's transcript, and session_files() and
-numbered() to read one with its subagents'."""
+"""The Claude Code config homes cos knows and their transcripts: accounts(), account_dir(), account_names() and
+homes() for the accounts and config dirs a session can run on, transcript() and unwritten() for a conversation's
+transcript, and session_files() and numbered() to read one with its subagents'."""
 import glob
 import json
 import os
@@ -8,16 +8,32 @@ import re
 
 WAKE = re.compile(r"WAKE ([a-z+-]+) · PR #(\d+) @ ([0-9a-f]{7})")
 CONV = re.compile(r"claude-code:([0-9A-Za-z-]+)")
+ACCOUNT = r"[a-z0-9][a-z0-9_-]*"  # an account's name, as `cos start --account` and a teammate's `account:` take it
 
 
 def accounts():
     """Each Claude Code account but the default: a ~/.claude-<name> directory holding .claude.json, whose name
-    `cos start --account` takes, [a-z0-9][a-z0-9_-]* in any case (APFS folds it, so --account work runs
-    ~/.claude-Work): a copy such as ~/.claude-work.bak, .old, ~ or .2026-12-02 is no account."""
+    `cos start --account` takes, ACCOUNT in any case (APFS folds it, so --account work runs ~/.claude-Work): a copy
+    such as ~/.claude-work.bak, .old, ~ or .2026-12-02 is no account."""
     home = os.path.expanduser("~/.claude-")
     return sorted(d for d in glob.glob(glob.escape(home) + "*")
-                  if re.fullmatch(r"[a-z0-9][a-z0-9_-]*", d[len(home):], re.I)
-                  and os.path.isfile(os.path.join(d, ".claude.json")))
+                  if re.fullmatch(ACCOUNT, d[len(home):], re.I) and os.path.isfile(os.path.join(d, ".claude.json")))
+
+
+def account_dir(name):
+    """The config dir of the account name, ~/.claude-<name> as typed while it holds .claude.json (the filesystem
+    resolving its case, as `cos start --account` does), else None."""
+    d = os.path.expanduser(f"~/.claude-{name}")
+    # A harness runs in another cwd, so a relative HOME is anchored here; never normalized, as link/.. is not ..
+    d = d if os.path.isabs(d) else os.path.join(os.getcwd(), d)
+    return d if os.path.isfile(os.path.join(d, ".claude.json")) else None
+
+
+def account_names():
+    """default, then each name of accounts() that account_dir() takes, as one types it (work for ~/.claude-Work on a
+    disk that folds case), each once: none for ~/.claude-\u0131, which re.I matches."""
+    names = (os.path.basename(d)[len(".claude-"):].lower() for d in accounts())
+    return list(dict.fromkeys(["default", *(n for n in names if re.fullmatch(ACCOUNT, n) and account_dir(n))]))
 
 
 def homes():

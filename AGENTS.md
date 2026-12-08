@@ -69,7 +69,10 @@ its minute loops and the land loop (`cos land --pass` each minute and on `cos la
   `python3.13 scripts/test.py durable claim.sh` runs, in parallel, the unit an argument names, else the units whose name holds it (unit names look like `claim.sh` and `test_durable_pr.AckTests`); `make test UNITS="<unit>..."` does the same.
   `tests/<stem>.md` beside a test file says what it covers: `tests/claim.md` for `tests/claim.sh`, `tests/test_ledger.md` for `tests/test_ledger.py`.
 - By hand only,
-  since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human ...]`.
+  since it starts real Claude Code sessions that spend real tokens (`tests/live_autonomy.md` has the rest): `COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py [no-op-gate-on | no-op-gate-off | real-work | asks-the-human | review-stops | review-fixes | review-unbounded | chief-blocked | chief-answers ...]`,
+  with `COS_LIVE_MODEL=<model>` in front for a model other than haiku,
+  and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
+  measured on 2026-12-08, the four gate scenarios take 14 minutes and 0.04 USD on haiku, and a run of an over-apply scenario up to 0.12 USD and about 5 minutes on haiku and up to 2.4 USD and 4 minutes on opus.
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH and your Claude Code configs alone.
   Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG`, each `~/.claude-<account>` and `~/.agents`.
 
@@ -120,13 +123,14 @@ its minute loops and the land loop (`cos land --pass` each minute and on `cos la
 - A handler's sequence of `ctx` operations may change in a release, because the orchestrator's `cos install-launchd --refresh` drains Restate before it restarts `cos serve` (a LaunchDaemon whose file changed restarts through the admin's commands, which do not drain);
   a handler that a delayed send targets (`PR.timeout`, `PR.prune`, `Branch.prune`, `Poller.tick`, `Owner.reap`) keeps its name and accepts its old argument for 7 days.
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
-  A change that cannot, as #134's reply channel could not, says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
-- A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it (#132).
+  A change that cannot do so says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
+- A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it.
 
 ## Guidelines
 
-ALWAYS follow these guidelines in the lines you write.
-Each entry shows a bad form and a good form from this repo's history.
+Follow these guidelines in the lines you write.
+Each entry shows one bad form and one good form as illustrations.
+Apply the rule to the code in front of you, and do not copy a form's shape, names or length.
 Before you report a unit done, run the Check of each entry your change touches.
 A violation in code your task does not touch is a finding to report, not an edit to make.
 

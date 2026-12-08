@@ -22,7 +22,7 @@ if [[ $lead == --recover ]]; then
   recover=1 verb=recover lead=${1-}
   (( $# )) && shift
 fi
-# An account name, as actions.accounts() reads ~/.claude-<name>: a copy such as ~/.claude-work.bak is none.
+# An account name: actions.ACCOUNT's rule, which bash cannot import; a copy such as ~/.claude-work.bak is none.
 account_re='^[a-z0-9][a-z0-9_-]*$'
 # A task name as the ledger takes one (cos/ledger/cli.py NAME).
 task_re='^[a-z0-9][a-z0-9_-]{0,62}$'
@@ -146,7 +146,7 @@ if (( ! recover )); then
     account=$HOME/.claude-$account_flag
     if [[ ! -f $account/.claude.json ]]; then
       known=$(python3 -c 'import sys; sys.path[0] = sys.argv[1]
-from actions import accounts; print(", ".join(["default", *(d.rsplit("/.claude-", 1)[1] for d in accounts())]))' "$pkg/bin")
+from actions import account_names; print(", ".join(account_names()))' "$pkg/bin")
       die "no account '$account_flag': no $account/.claude.json; accounts: $known"
     fi
   fi

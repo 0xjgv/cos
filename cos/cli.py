@@ -504,8 +504,11 @@ HELP = (
             "cursor (tidy.json)",
             "`machine: <name>` in PROFILE.md keeps a teammate on that Reason Network machine: `ask` from any other "
             "machine sends the question there and prints the reply, so its access never leaves its machine",
-            "`account: <name>|default` in PROFILE.md runs a claude teammate on that Claude Code account "
-            "(~/.claude-<name>, or ~/.claude), whoever asks; without it the run keeps the asker's CLAUDE_CONFIG_DIR",
+            "`account: <name>|default` in PROFILE.md runs a claude teammate on that Claude Code account of the machine "
+            "that answers (~/.claude-<name> holding .claude.json; default is ~/.claude), whatever CLAUDE_CONFIG_DIR "
+            "the asker or `cos serve` has; without it, theirs. A name that is not [a-z0-9][a-z0-9_-]*, a blank one "
+            "or any on a codex or agy teammate is refused wherever the profile is read, and one the answering machine "
+            "lacks before its harness starts; each refusal lists the accounts of the machine that refuses it",
             "`host` answers those questions on the teammate's machine, sent to its `teammates` session, one at a "
             "time, as each teammate whose PROFILE.md names this machine, and replies to each sender; `cos serve` "
             "runs it, and com.0xjgv.cos keeps that running with PATH and REX_SERVER",
@@ -531,7 +534,7 @@ HELP = (
          ("teammates [--json] [--all]", "teammates --report [--since <YYYY-MM-DDTHH:MM:SSZ>]"), (
             "each teammate `cos teammate ask` reaches: those in teammates/ at or above this repo (or dir), nearest "
             "first, then the global ones; a nearer one hides a farther one of the same name; name, description, "
-            "scope (global or its dir)",
+            "scope (global or its dir), and the machine it lives on and its account when its PROFILE.md names them",
             "after them, three lines on how to ask one, follow up on its answer (`--thread <id>`) and correct it "
             "(`lesson:`); none with no teammate in reach, `--all` or `--json`",
             "`--all` lists every teammate that has answered on this machine, with its scope",
@@ -1222,6 +1225,8 @@ def teammates(args):
         print(f"  scope: {t['scope']}")
         if t["machine"]:
             print(f"  lives on: {t['machine']}")
+        if t["account"]:  # role() refuses an account that is no account name, so it prints as it is
+            print(f"  account: {t['account']}")
     if found and "--all" not in args:  # --all lists teammates this cwd may not reach
         print(f"\n{HOW_TO_ASK}")
     return rc
