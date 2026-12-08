@@ -1489,11 +1489,11 @@ No agent session can enroll it, no other repo enrolls, and `cos machine --write 
 A change to land is a task in that ledger whose `pr` is its compare key, `https://github.com/0xjgv/cos/compare/main...<branch>#<ledger>/<task>`.
 You approve its ready item at a full head H under that key with `ledger decide <task> approve --id <ledger>:ready:<task> --kind ready --sha <H> --pr <key>`; `cos queue` and the asker offer no such item yet.
 `cos serve` runs `cos land --pass` each minute and within seconds of `cos land`'s wake, in a thread of its own, so a check of minutes holds none of its other loops.
-A pass takes the approvals in decision order.
+A pass takes the approvals in decision order, once `machine.json`, read again under its land lock, still names this machine the orchestrator and holds the entry it started with, so an `--off` that ran first leaves every approval as it was.
 For each, it builds L, `main`'s tip B merged with H (B its first parent), and runs the entry's check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes.
 A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
-It then reads the task, the branch and the entry again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+It then reads the task, the branch, the entry and the orchestrator again and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote, or a remote HEAD naming another branch than the entry's default, stops the pass, read at its start and again right before its push, so the push goes to the repo the pass read;
 `cos land` and a compare key's read then show no state.
 So once the repo is enrolled, `main` moves by that pass besides a merged PR, a session's own push and `make release`, as today.

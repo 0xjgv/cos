@@ -703,6 +703,40 @@ class FinalRead(Land):
         self.assertIn("stopped: land_repos changed during the pass", done.stdout)
         self.assertEqual(self.main(), base)
 
+    def test_this_machine_no_longer_the_orchestrator_during_the_check_stops_the_pass(self):
+        base = self.main()
+        machine = self.tmp / "state/machine.json"
+        self.enroll(check=f'sed "s/\\"orchestrator\\": \\"p\\"/\\"orchestrator\\": \\"q\\"/" "{machine}" >"{machine}.new" && '
+                          f'mv "{machine}.new" "{machine}"')
+        head, q = self.change("feat")
+        done = self.land("--pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("stopped: machine.json no longer names this machine the orchestrator during the pass", done.stdout)
+        self.assertEqual((self.main(), json.loads(machine.read_text())["orchestrator"]), (base, "q"))
+        self.assertNotIn(f"land_{q}", self.fields("feat"))
+
+    def test_a_pass_whose_entry_or_orchestrator_changed_before_it_took_the_land_lock_touches_nothing(self):
+        head, q = self.change("feat")
+        self.commit({"g.txt": "g\n"})
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
+        told, qt = self.change("told")
+        self.ledger("set", "told", f"land_{qt}=landed {told} #0")
+        entry = json.loads((self.tmp / "state/machine.json").read_text())["land_repos"][KEY]
+        before = self.events()
+        code = (f"import json, sys; sys.path.insert(0, {str(LAND.parent)!r}); import land; "
+                f"sys.exit(land.run_pass(json.loads(sys.argv[1])))")
+        for setup, why in ((lambda: self.enroll(land_repos=None), "land_repos changed"),
+                           (lambda: self.enroll(orchestrator="q"),
+                            "machine.json no longer names this machine the orchestrator")):
+            with self.subTest(why=why):
+                setup()
+                got = subprocess.run([sys.executable, "-c", code, json.dumps(entry)], env=self.env, cwd=self.tmp,
+                                     capture_output=True, text=True, timeout=120)
+                self.assertEqual((got.returncode, got.stdout),
+                                 (1, f"cos land: stopped: {why} before the pass took the land lock\n"), got.stderr)
+        self.assertEqual((self.events(), self.sent()), (before, []))
+        self.assertFalse(self.home().joinpath("repo.git").exists())
+
     def test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock(self):
         base = self.main()
         machine = ROOT / "cos/bin/machine.py"

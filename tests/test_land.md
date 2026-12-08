@@ -87,7 +87,11 @@ The review's 9 findings:
    where `cos land` and `change.py read` of the key then show no state and name why.
 6. An old head closing newer work: `test_an_after_waits_until_its_tasks_current_tip_is_in_main` (a task whose approved head landed but whose tip moved on does not end another's `after=`);
    the reader's `MERGED` is `test_change.LandRead`'s `test_a_compare_key_reads_merged_only_once_its_branchs_current_tip_is_in_main`.
-7. `after=` and `--off` at the final read: `test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done`, `test_land_repos_changed_during_the_check_stops_the_pass` and `test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock`.
+7. `after=` and `--off` at the final read: `test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done`,
+   `test_land_repos_changed_during_the_check_stops_the_pass`,
+   `test_this_machine_no_longer_the_orchestrator_during_the_check_stops_the_pass` and `test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock`;
+   `test_a_pass_whose_entry_or_orchestrator_changed_before_it_took_the_land_lock_touches_nothing` runs `run_pass` with the entry `main` read while `machine.json` holds no entry or names another orchestrator: it stops before recovery,
+   pop-ups and candidates (no superseded written, no pop-up sent, no clone made).
 8. One missing branch stranding the rest: `test_one_missing_branch_waits_while_the_others_land`.
 9. A checkout removed under a live check: `test_a_pass_killed_during_its_check_leaves_it_running_and_the_next_kills_it_by_its_group` and `test_a_recorded_check_of_another_identity_is_left_alone_and_named_and_an_unreleased_one_removed`.
 

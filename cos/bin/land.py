@@ -21,7 +21,9 @@ board --all --json and ledger show --json): by the human, not standing, on a rea
 its own pr the canonical compare key of a task whose pr names the entry's repo, the entry's default branch as its
 base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
 <state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
-  1. stops, touching nothing, when COS_LAND_CHECK_MIN is set to no finite positive number; kills a check a killed
+  1. stops, touching nothing, unless machine.json, read again under the lock, still names this machine the
+     orchestrator and holds the entry main() read, and when COS_LAND_CHECK_MIN is set to no finite positive number;
+     kills a check a killed
      pass left running when attempt.json's leader is alive with its recorded start time and its recorded group is
      the leader's pid, by its group (verify.killed), then removes its checkout; any other leader is left alone with
      its checkout and named; a checkout goes only while it is a worktree of the clone directly in work/, by git
@@ -41,7 +43,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
      record's merged L) is recorded at L already, and a
      fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left L's checkout at another
      HEAD or with a tracked file changed, verify.altered); a check that cannot start (another run at L, a leader
-     whose start ps cannot read, never released) waits; then the task, the branch tip and the entry read again: a
+     whose start ps cannot read, never released) waits; then the task, the branch tip, the entry and the
+     orchestrator read again (either of the last two changed stops the pass): a
      moved tip is superseded, and any other change waits; the url rewrites and the remote's HEAD are read again too,
      the rewrites last, and stop the pass as at its start; then git push --no-follow-tags
      --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
@@ -122,6 +125,15 @@ def minutes():
 def entry():
     """machine.json's land_repos entry for machine.LAND_KEY while it is valid, else None."""
     return ((machine.read() or {}).get("land_repos") or {}).get(machine.LAND_KEY)
+
+
+def still(e, when):
+    """Stop, naming when, unless machine.json still names this machine the orchestrator and holds e as its entry."""
+    m = machine.read() or {}
+    if not machine.orchestrating(m):
+        raise Stop(f"machine.json no longer names this machine the orchestrator {when}")
+    if (m.get("land_repos") or {}).get(machine.LAND_KEY) != e:
+        raise Stop(f"land_repos changed {when}")
 
 
 def clone_of(home):
@@ -550,9 +562,8 @@ def build(e, clone, c, base):
 
 def final(e, c, clone, base):
     """Read the entry, the task, its board and the remote again: (None, None) to push; ("superseded", None) for a
-    moved tip; (None, why it waits) else. Stop when the entry changed, or remote() or, last, pinned() refuses."""
-    if entry() != e:
-        raise Stop("land_repos changed during the pass")
+    moved tip; (None, why it waits) else. Stop when still() refuses, or remote() or, last, pinned() refuses."""
+    still(e, "during the pass")
     t = show(e, c["task"])
     if t is None:
         return None, "the task cannot be read"
@@ -624,6 +635,7 @@ def run_pass(e):
             print("cos land: another pass runs")
             return 0
         try:
+            still(e, "before the pass took the land lock")
             minutes()
             recover(home)
             data = board(e)
