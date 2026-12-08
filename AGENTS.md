@@ -115,7 +115,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 - A handler's sequence of `ctx` operations may change in a release, because the orchestrator's `cos install-launchd --refresh` drains Restate before it restarts `cos serve` (a LaunchDaemon whose file changed restarts through the admin's commands, which do not drain);
   a handler that a delayed send targets (`PR.timeout`, `PR.prune`, `Branch.prune`, `Poller.tick`, `Owner.reap`) keeps its name and accepts its old argument for 7 days.
 - The orchestrator updates first, and a change to the deliver request or reply must still get a useful answer from the previous host, which ignores request keys it does not know.
-  A change that cannot says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
+  A change that cannot do so says so in its `changes/` entry; `cos doctor` on each other machine reports a commit other than the orchestrator's.
 - A launch names `cos <command>` on PATH in hooks and prompts, never a file inside the package: a running session keeps its hooks and prompts for life, and an update deletes or moves the files under it.
 
 ## Guidelines
