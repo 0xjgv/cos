@@ -417,6 +417,7 @@ class Refusals(Land):
 
     def test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent(self):
         base = self.main()
+        self.enroll(check=f'touch "{self.tmp}/checked"')
         head, q = self.change("feat")
         newer = self.commit({"g.txt": "g\n"})
         self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/feat")
@@ -428,6 +429,7 @@ class Refusals(Land):
         self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"], len(self.sent())),
                          (base, f"superseded {head}", 1))
         self.assertNotEqual(newer, head)
+        self.assertFalse((self.tmp / "checked").exists(), "a superseded head is never checked")
 
     def test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read(self):
         base = self.main()
@@ -456,6 +458,7 @@ class Refusals(Land):
 
     def test_a_remote_head_naming_another_branch_stops_the_pass(self):
         base = self.main()
+        self.enroll(check=f'touch "{self.tmp}/checked"')
         self.change("feat")
         self.git(self.remote, "symbolic-ref", "HEAD", "refs/heads/trunk")
         done = self.land("--pass")
@@ -465,6 +468,7 @@ class Refusals(Land):
         done = self.land("--pass")
         self.assertIn("stopped: the remote's HEAD is refs/heads/trunk, not refs/heads/main", done.stdout)
         self.assertEqual(self.main(), base)
+        self.assertFalse((self.tmp / "checked").exists(), "the pass stops before any check")
 
     def test_the_lease_refuses_main_moved_unrelated_moved_onto_the_heads_history_or_deleted_before_the_push(self):
         base = self.main()

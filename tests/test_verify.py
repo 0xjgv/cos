@@ -716,5 +716,119 @@ class Marker(unittest.TestCase):
         os.close(held)
 
 
+# verify.run_at in a python3 of its own: argv repo, sha, check, checkout, minutes; started records the leader in
+# leader.json, then runs the code in argv[6]; it prints the record.
+RUN_AT = """import json, sys
+from pathlib import Path
+sys.path.insert(0, %r)
+import verify
+def started(leader):
+    Path(sys.argv[4]).parent.joinpath("leader.json").write_text(json.dumps(leader))
+    exec(sys.argv[6])
+record, path = verify.run_at(sys.argv[1], sys.argv[2], sys.argv[2], "main", sys.argv[3], Path(sys.argv[4]),
+                             float(sys.argv[5]), started)
+print(json.dumps(record))
+""" % str(ROOT / "cos/bin")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class RunAt(unittest.TestCase):
+    """verify.run_at, cos land's check, on a scratch repo of one commit, COS_STATE in a temp dir."""
+
+    def setUp(self):
+        self.tmp = t = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, t, True)
+        self.env = {k: v for k, v in os.environ.items() if k not in ("LEDGER_DIR", "LEDGER_AS")}
+        self.env.update(COS_STATE=str(t / "state"), GIT_CONFIG_GLOBAL=str(t / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+        (t / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n")
+        subprocess.run(["git", "init", "-q", str(t / "repo")], env=self.env, check=True)
+        (t / "repo/a.txt").write_text("a\n")
+        subprocess.run(["git", "-C", str(t / "repo"), "add", "-A"], env=self.env, check=True)
+        subprocess.run(["git", "-C", str(t / "repo"), "commit", "-qm", "a"], env=self.env, check=True)
+        self.sha = subprocess.run(["git", "-C", str(t / "repo"), "rev-parse", "HEAD"], env=self.env, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        self.work = t / "work/check"
+        self.addCleanup(self.reap)
+
+    def reap(self):
+        for name in ("leader", "child"):
+            try:
+                os.killpg(int((self.tmp / name).read_text()), signal.SIGKILL)
+            except (OSError, ValueError):
+                pass
+
+    def run_at(self, check, minutes="1", on_started="", **env):
+        return subprocess.run(["python3", "-c", RUN_AT, str(self.tmp / "repo"), self.sha, check, str(self.work),
+                               minutes, on_started], env=dict(self.env, **env), capture_output=True, text=True,
+                              timeout=120)
+
+    def test_the_check_runs_in_a_checkout_of_the_commit_in_its_own_group_without_tokens_and_is_recorded(self):
+        t = self.tmp
+        check = (f'pwd >"{t}/pwd"; env >"{t}/env"; echo "$$ $(ps -o pgid= -p $$)" >"{t}/group"; '
+                 f'git rev-parse HEAD >"{t}/at"; if read x; then echo "$x"; else echo eof; fi >"{t}/stdin"; echo done')
+        done = self.run_at(check, GH_TOKEN="t1", GITHUB_TOKEN="t2", SSH_AUTH_SOCK="/s", GIT_ASKPASS="/a", KEEP="1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        record = json.loads(done.stdout)
+        self.assertEqual({k: record[k] for k in ("sha", "base", "merged", "default_branch", "command", "exit",
+                                                 "verdict", "why")},
+                         {"sha": self.sha, "base": self.sha, "merged": self.sha, "default_branch": "main",
+                          "command": check, "exit": 0, "verdict": "pass", "why": []})
+        self.assertEqual(Path(record["log"]).read_text(), "done\n")
+        env = dict(line.split("=", 1) for line in (t / "env").read_text().splitlines() if "=" in line)
+        self.assertFalse({"GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS"} & set(env))
+        self.assertEqual(env["KEEP"], "1")
+        self.assertEqual(Path((t / "pwd").read_text().strip()), self.work.resolve())
+        self.assertFalse(self.work.exists(), "its checkout goes once the check ends")
+        leader = json.loads((t / "work/leader.json").read_text())
+        pid, group = map(int, (t / "group").read_text().split())
+        self.assertEqual((leader["pid"], leader["group"], pid, group), (pid, pid, pid, pid))
+        self.assertTrue(leader["start"])
+        self.assertEqual(((t / "at").read_text().strip(), (t / "stdin").read_text()), (self.sha, "eof\n"))
+        sys.path.insert(0, str(ROOT / "cos/bin"))
+        import verify
+        with mock.patch.dict(os.environ, COS_STATE=str(t / "state")):
+            self.assertEqual(verify.judge(self.sha, check), (None, record))
+
+    def test_a_check_past_its_bound_is_killed_with_its_group_and_fails(self):
+        t = self.tmp
+        start = time.monotonic()
+        done = self.run_at(f'echo $$ >"{t}/leader"; sleep 60 & echo $! >"{t}/child"; wait', minutes="0.02")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertLess(time.monotonic() - start, 30)
+        record = json.loads(done.stdout)
+        self.assertEqual((record["exit"], record["verdict"], record["why"]),
+                         (None, "fail", ["the check ran past 0.02 min"]))
+        self.assertFalse(alive(int((t / "leader").read_text())) or alive(int((t / "child").read_text())))
+
+    def test_a_child_the_leader_leaves_dies_once_the_leader_exits_and_a_failing_exit_fails(self):
+        t = self.tmp
+        for code, verdict, why in ((0, "pass", []), (4, "fail", ["the check exited 4"])):
+            with self.subTest(code=code):
+                done = self.run_at(f'sleep 60 & echo $! >"{t}/child"; exit {code}')
+                self.assertEqual(done.returncode, 0, done.stderr)
+                record = json.loads(done.stdout)
+                self.assertEqual((record["exit"], record["verdict"], record["why"]), (code, verdict, why))
+                self.assertFalse(alive(int((t / "child").read_text())))
+
+    def test_a_caller_that_dies_before_it_releases_the_check_runs_nothing(self):
+        t = self.tmp
+        done = self.run_at(f'touch "{t}/ran"', on_started="import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
+        self.assertEqual(done.returncode, -signal.SIGKILL)
+        leader = json.loads((t / "work/leader.json").read_text())["pid"]
+        end = time.monotonic() + 10
+        while alive(leader) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertFalse(alive(leader))
+        time.sleep(0.5)
+        self.assertFalse((t / "ran").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
