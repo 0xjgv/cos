@@ -12,6 +12,7 @@ the PR gains the scenario's review,
 the WAKE packet is its next prompt (`claude -p --resume`),
 and the ack timer fires after `COS_ACK_S=150`;
 an inconclusive gate scenario runs once more.
+A gate scenario's session runs with no terms appended (its prompts are the one-line task and the WAKE packet, its repository holds only `greet.py`), so the gate scenarios cannot show a change to the terms: only the over-apply scenarios render the lead's or the chief's terms.
 It keeps the sessions off this machine's restate-server and ledgers: `ZDOTDIR` an empty dir, so the Bash tool's zsh reads no `~/.zshenv` (which can export the production `COS_RESTATE_*`);
 the agent's `cos` pinned to the harness's addresses and state root with the ledger variables dropped;
 `--setting-sources project,local`, so no user hook, plugin or CLAUDE.md loads;
