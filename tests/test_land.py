@@ -796,6 +796,30 @@ class FinalRead(Land):
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, head])
 
+    def test_a_row_entry_or_orchestrator_change_during_the_check_writes_no_outcome_for_a_pr_the_final_read_finds(self):
+        # Each check opens a PR of the branch, which the final read finds, and changes what the pass read.
+        base, machine = self.main(), self.tmp / "state/machine.json"
+        self.task("other")
+        writes = {"entry": f'echo \'{{"reason": "mini", "person": "p", "orchestrator": "p"}}\' >"{machine}"',
+                  "orchestrator": f'sed "s/\\"orchestrator\\": \\"p\\"/\\"orchestrator\\": \\"q\\"/" "{machine}" '
+                                  f'>"{machine}.new" && mv "{machine}.new" "{machine}"'}
+        for n, edit in enumerate(("state=dropped", "held=<head>", "after=other", "land_<q>=withheld", "pr=<key>",
+                                  "entry", "orchestrator")):
+            with self.subTest(edit=edit):
+                name = f"t{n}"
+                head, q = self.change(name)
+                value = edit.replace("<head>", head[:7]).replace("<q>", str(q)).replace(
+                    "<key>", self.key(name, branch="elsewhere"))
+                self.enroll(check=f'echo \'[{{"number": 5, "isCrossRepository": false}}]\' >"{self.tmp}/prs-{name}.json"'
+                                  "; " + writes.get(edit, f'LEDGER_DIR="{self.ledger_dir}" ledger set {name} "{value}" '
+                                                          "--as chief"))
+                done = self.land("--pass")
+                self.assertEqual(done.returncode, int(edit in writes), done.stdout)
+                self.assertEqual((self.main(), self.fields(name).get(f"land_{q}"), self.sent()),
+                                 (base, "withheld" if edit.startswith("land_") else None, []))
+                if edit != "state=dropped":
+                    self.ledger("set", name, "state=dropped")
+
     def test_land_repos_changed_during_the_check_stops_the_pass(self):
         base = self.main()
         machine = self.tmp / "state/machine.json"

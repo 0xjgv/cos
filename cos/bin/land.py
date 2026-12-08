@@ -52,8 +52,9 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
        (another run at L, a leader whose start ps cannot read, never released) waits;
      - the final gate reads the remote and GitHub's PRs of the branch again, then one board row of the task (its key,
        state, hold, after= and land_<q>, which must still hold what the pass read), machine.json and, last, the url
-       rewrites: a moved tip is superseded, a PR refuses, a default branch moved from B, a changed entry or
-       orchestrator, a rewrite or another remote HEAD stops the pass, and any other change waits;
+       rewrites, all before it answers: a default branch moved from B, a changed entry or orchestrator, a rewrite
+       or another remote HEAD stops the pass, any other change waits, and only then is a moved tip superseded
+       and a PR refuses;
      - then git push --no-follow-tags --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>,
        a compare-and-swap of the branch from B to L, is `landed <H> <B> <L>`, and B is L for the next candidate; a
        refused push ends the pass.
@@ -591,21 +592,14 @@ def build(e, clone, c, base):
 
 def final(e, c, clone, base, expected):
     """The gate right before the push of candidate c, its land_<q> holding expected when the pass read it: the slow
-    reads first, the remote (fresh()) and GitHub's PRs of the branch, then the fast local ones, one board read for
-    the task's row and its after= tasks, machine.json (still()) and, last, the url rewrites (pinned()). (None, None)
-    to push; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, why it waits)
-    for a row whose key, land_<q>, state, hold or after= says no. Stop when still(), fresh() or pinned() refuses."""
+    reads first, the remote (fresh()) and GitHub's PRs of the branch at H, then the fast local ones, one board read
+    for the task's row and its after= tasks, machine.json (still()) and, last, the url rewrites (pinned()), all before
+    any answer. (None, why it waits) for a row whose key, land_<q>, state, hold or after= says no, then for a missing
+    branch; ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, None) to push.
+    Stop when still(), fresh() or pinned() refuses."""
     tips = fresh(clone, e, base)
     tip = tips.get(c["branch"])
-    if tip is None:
-        return None, f"no branch {c['branch']} on the remote"
-    if tip != c["head"]:
-        return "superseded", None
-    found = pull_requests(c["branch"])
-    if found:
-        return "refused:pr", None
-    if found is None:
-        return None, "gh cannot say whether a pull request has its branch"
+    found = pull_requests(c["branch"]) if tip == c["head"] else False
     data = board(e)
     t = next((t for t in data["tasks"] if t.get("id") == c["task"]), None)
     if t is None or (keyed(e, t) or ("",))[0] != c["key"]:
@@ -615,7 +609,13 @@ def final(e, c, clone, base, expected):
     waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
     still(e, "during the pass")
     pinned(clone, e)
-    return None, waiting
+    if waiting or tip is None:
+        return None, waiting or f"no branch {c['branch']} on the remote"
+    if tip != c["head"]:
+        return "superseded", None
+    if found is None:
+        return None, "gh cannot say whether a pull request has its branch"
+    return ("refused:pr" if found else None), None
 
 
 def land_one(e, home, clone, c, expected, base):

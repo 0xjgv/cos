@@ -938,7 +938,8 @@ HELP = (
             "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass "
             "stops when that is no finite positive number), reads the branch and GitHub again (main moved from B stops "
             "the pass with no outcome, as it does at the branch's read before a superseded), then the task's board "
-            "row (key, state, hold, after= and land_<q>), the entry and the orchestrator, then pushes with "
+            "row (key, state, hold, after= and land_<q>), the entry and the orchestrator, any change there writing no "
+            "outcome and pushing nothing, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's error> (it goes on to the next), "

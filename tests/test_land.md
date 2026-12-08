@@ -103,6 +103,14 @@ The review's 9 findings:
 7. `after=` and `--off` at the final read: `test_an_after_set_during_the_check_stops_the_push_until_its_task_is_done`,
    `test_land_repos_changed_during_the_check_stops_the_pass`,
    `test_this_machine_no_longer_the_orchestrator_during_the_check_stops_the_pass` and `test_off_and_a_second_pass_during_a_pass_are_refused_by_its_land_lock`;
+   `test_a_row_entry_or_orchestrator_change_during_the_check_writes_no_outcome_for_a_pr_the_final_read_finds` (a check that opens a PR of the branch and drops the task,
+   holds H,
+   sets `after=`,
+   writes `land_<q>`,
+   points `pr` at another branch,
+   removes `land_repos` or names another orchestrator: no outcome,
+   no pop-up,
+   main at B);
    `test_a_pass_whose_entry_or_orchestrator_changed_before_it_took_the_land_lock_touches_nothing` runs `run_pass` with the entry `main` read while `machine.json` holds no entry or names another orchestrator: it stops before recovery,
    pop-ups and candidates (no superseded written, no pop-up sent, no clone made).
 8. One missing branch stranding the rest: `test_one_missing_branch_waits_while_the_others_land`.

@@ -1495,6 +1495,7 @@ For each, it builds L, `main`'s tip B merged with H (B its first parent), and ru
 A `COS_LAND_CHECK_MIN` that is no finite positive number stops the pass before it touches any approval.
 A check that exits 0 but moves HEAD from L, changes a tracked file or leaves a checkout git cannot read fails all the same, as under `cos verify`.
 It then reads the branch and GitHub again, and after them the task's board row (key, state, hold, `after=`, and `land_<q>` as the pass read it), the entry and the orchestrator.
+A change in any of them writes no outcome and pushes nothing, so a `superseded` or `refused:pr` from that read lands only on an approval the pass may still act on.
 Then it pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
 A read of the branch again, at that gate or before a `superseded`, that shows `main` moved from B stops the pass with no outcome, so a head another session landed meanwhile is recorded `landed` by the next pass, not `superseded` or `refused:pr`.
 A `url.*.insteadOf` or `pushInsteadOf` rule that rewrites the remote,
