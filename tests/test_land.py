@@ -39,11 +39,13 @@ class Land(unittest.TestCase):
         bin_.mkdir()
         stub(bin_, "ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(ROOT)!r}); '
                              f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
-        # gh pr list --head <branch>: prs-<branch>.json, else none; it fails while gh-fails exists.
+        # gh pr list --head <branch> --limit <n>: prs-<branch>.json's first n rows, else none; it fails while gh-fails
+        # exists.
         stub(bin_, "gh", f'echo "$*" >>"{t}/gh.log"; [ "$1 $2" = "auth token" ] && exit 1; '
                          f'[ -e "{t}/gh-fails" ] && {{ echo "gh: offline" >&2; exit 1; }}; '
-                         f'b=; while [ $# -gt 0 ]; do [ "$1" = --head ] && b=$2; shift; done; '
-                         f'cat "{t}/prs-$b.json" 2>/dev/null || echo "[]"')
+                         f'b=; n=; while [ $# -gt 0 ]; do case $1 in --head) b=$2 ;; --limit) n=$2 ;; esac; shift; done; '
+                         f'[ -e "{t}/prs-$b.json" ] || {{ echo "[]"; exit 0; }}; {sys.executable} -c "import json, sys; '
+                         f'print(json.dumps(json.load(open(sys.argv[1]))[:int(sys.argv[2])]))" "{t}/prs-$b.json" "$n"')
         # A pop-up logs its text, then the ledger's last event as it stands while the pop-up goes.
         stub(bin_, "reason-network", f'case $1 in who) echo \'{{"person": "me", "sessions": []}}\' ;; '
                                      f'send) [ -e "{t}/send-fails" ] && exit 1; echo "$4" >>"{t}/sent"; '
@@ -485,6 +487,29 @@ class Refusals(Land):
         fork, qf = self.change("fork")
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, fork])
+
+    def test_a_pr_of_the_branch_opened_during_the_check_refuses_the_change_at_the_final_read(self):
+        base = self.main()
+        self.enroll(check=script(self, "check.sh", f'echo \'[{{"number": 7, "isCrossRepository": false}}]\' '
+                                                   f'>"{self.tmp}/prs-feat.json"\n'))
+        head, q = self.change("feat")
+        self.passed()
+        self.assertEqual((self.main(), self.fields("feat")[f"land_{q}"]), (base, f"refused:pr {head} #0"))
+
+    def test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome(self):
+        base = self.main()
+        head, q = self.change("feat")
+        # Newer fork PRs first, as gh lists them, then the branch's own: a list cut at its limit misses the last.
+        forks = [{"number": n, "isCrossRepository": True} for n in range(2000, 1000, -1)]
+        for rows in ([{"number": 5}], [{"number": 5, "isCrossRepository": "false"}],
+                     forks + [{"number": 1, "isCrossRepository": False}]):
+            with self.subTest(rows=len(rows)):
+                (self.tmp / "prs-feat.json").write_text(json.dumps(rows))
+                self.assertIn("gh pr list --head feat cannot say", self.passed())
+                self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}")), (base, None))
+        (self.tmp / "prs-feat.json").write_text(json.dumps(forks[:999]))
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, head])
 
     def test_a_failed_gh_read_waits_with_no_outcome(self):
         (self.tmp / "gh-fails").touch()

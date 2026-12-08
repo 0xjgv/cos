@@ -939,7 +939,9 @@ HELP = (
             "failed:conflict:<paths>, failed:conflict:git:<git's error> (it goes on to the next), "
             "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers "
             "(#0 before any); held at H, after= not met, a task not in "
-            "review, a missing branch, a failed fetch or gh read and a check that cannot start only wait",
+            "review, a missing branch, a failed fetch or gh read (or one that cannot say: a row with no boolean "
+            "isCrossRepository, or 1000 rows, its limit) and a check that cannot start only wait; GitHub is asked "
+            "again right before the push",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
             "not the entry's default branch, both read at its start and again right before its push; plain `cos "
             "land` and a compare key's read then show no state",

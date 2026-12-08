@@ -34,8 +34,9 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
   4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`, a done or
      dropped task's included, and nothing else is ever done for a done or dropped task's candidate; no branch waits; a tip not H, read again then (the first read came before the decisions), is
      `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
-     review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
-     head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
+     review waits; a failed gh read (gh pr list --head <branch> --limit PR_LIMIT through cos-gh), or one that cannot
+     say (a row with no boolean isCrossRepository, PR_LIMIT rows), waits, and a PR with that branch as its head is
+     `refused:pr <H>`, at the final read too; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
      title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
      be B; a conflict is `failed:conflict:<paths> <H> <B>`, and a head git cannot merge onto B (unrelated
      histories, say) `failed:conflict:git:<git's error, quoted> <H> <B>`, while a B git cannot read stops the pass; the check (the entry's, verify.run_at in a checkout under work/, bounded by
@@ -88,6 +89,8 @@ USAGE = "usage: cos land [--pass | --retry <task>]"
 # Twice make test's wall time on the orchestrator (345 s on 2026-12-08), rounded up.
 CHECK_MIN = 12
 REMOTE_S, GH_S, LEDGER_S = 300, 30, 60
+# gh pr list pages up to its --limit: a reply this long may not hold every PR of the branch.
+PR_LIMIT = 1000
 OUTCOMES = ("landed", "superseded", "refused:pr", "failed:conflict", "failed:check")
 FAILED = ("failed:conflict", "failed:check")
 FIELD = re.compile(r"land_([0-9]+)")
@@ -371,10 +374,12 @@ def after_of(e, clone, data, tips, main):
 
 
 def pull_requests(branch):
-    """Whether GitHub shows a PR whose head is branch of the cos repo, any state; None when gh cannot say."""
+    """Whether GitHub shows a PR whose head is branch of the cos repo, any state; None when gh cannot say: a failed
+    read, a row with no boolean isCrossRepository, or PR_LIMIT rows, which may not be all."""
     url = f"https://github.com/{machine.LAND_KEY}"
     ok, out, err = effects.run(str(HERE / "cos-gh"), url, "pr", "list", "--repo", machine.LAND_KEY, "--head", branch,
-                               "--state", "all", "--json", "number,isCrossRepository", "--limit", "100", timeout=GH_S)
+                               "--state", "all", "--json", "number,isCrossRepository", "--limit", str(PR_LIMIT),
+                               timeout=GH_S)
     try:
         prs = json.loads(out) if ok else None
     except ValueError:
@@ -382,7 +387,11 @@ def pull_requests(branch):
     if not isinstance(prs, list) or not all(isinstance(p, dict) for p in prs):
         print(f"cos land: gh pr list --head {branch} failed: {shown((err.strip().splitlines() or ['no list'])[-1])}")
         return None
-    return any(p.get("isCrossRepository") is False for p in prs)
+    if not all(isinstance(p.get("isCrossRepository"), bool) for p in prs) or len(prs) >= PR_LIMIT:
+        print(f"cos land: gh pr list --head {branch} cannot say: {len(prs)} rows, the limit {PR_LIMIT}, or a row with "
+              f"no boolean isCrossRepository")
+        return None
+    return any(p["isCrossRepository"] is False for p in prs)
 
 
 def describe(e, c, value):
@@ -561,8 +570,8 @@ def build(e, clone, c, base):
 
 
 def final(e, c, clone, base):
-    """Read the entry, the task, its board and the remote again: (None, None) to push; ("superseded", None) for a
-    moved tip; (None, why it waits) else. Stop when still() refuses, or remote() or, last, pinned() refuses."""
+    """Read the entry, the task, its board, the remote and GitHub's PRs of the branch again: (None, None) to push;
+    ("superseded", None) for a moved tip, ("refused:pr", None) for a PR of the branch; (None, why it waits) else. Stop when still() refuses, or remote() or, last, pinned() refuses."""
     still(e, "during the pass")
     t = show(e, c["task"])
     if t is None:
@@ -577,6 +586,11 @@ def final(e, c, clone, base):
         return None, f"no branch {c['branch']} on the remote"
     if tip != c["head"]:
         return "superseded", None
+    found = pull_requests(c["branch"])
+    if found:
+        return "refused:pr", None
+    if found is None:
+        return None, "gh cannot say whether a pull request has its branch"
     waiting = waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
     # Last, right before the push: a rewrite added since the read above would send it to another repo.
     pinned(clone, e)
@@ -609,8 +623,8 @@ def land_one(e, home, clone, c, expected, base):
 def push(e, clone, c, expected, base, sha):
     """Push L sha onto base after the final read; L once it landed, else None."""
     kind, waiting = final(e, c, clone, base)
-    if kind == "superseded":
-        record(e, c, expected, f"superseded {c['head']}")
+    if kind:
+        record(e, c, expected, f"{kind} {c['head']}")
         return None
     if waiting:
         print(f"cos land: {c['task']}: not pushed: {shown(waiting)}")

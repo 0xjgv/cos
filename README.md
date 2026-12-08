@@ -1508,6 +1508,7 @@ An outcome is `landed`,
 `failed:conflict:git:<git's error>` (git cannot merge H onto `main`: unrelated histories, say; the pass goes on to the next approval) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).
 Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
+So does a `gh pr list` that cannot say whether the branch has a pull request: a row with no boolean `isCrossRepository`, or 1000 rows, its limit, which may not be all; the pass asks GitHub again at the final read, so a pull request opened during the check refuses the change too.
 `cos land` prints each approval's state and wakes the loop; it builds, checks, pushes and writes nothing.
 `cos land --retry <task>`, yours alone, releases the task's newest failed landing (a flaky check, a conflict fixed since) for the next pass as `retry <n> <H>`, n one past that failure's `#<n>`, whose outcome pops you up again.
 It writes only while `land_<q>` still holds the failure it read, so a retry that read an earlier failure never releases a later one.

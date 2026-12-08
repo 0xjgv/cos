@@ -68,7 +68,10 @@ The guarantee table:
 - carried work: `test_work_carried_by_another_change_lands_with_it_and_its_own_approval_reads_landed`.
 - rename or delete of main: `test_a_remote_head_naming_another_branch_stops_the_pass` (an unborn and an existing other HEAD branch stop the pass before any check) and the lease case's deleted main.
 - a killed run: the kill-point and recovery cases above.
-- one transport per change: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not` and `test_a_failed_gh_read_waits_with_no_outcome`.
+- one transport per change: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not`,
+  `test_a_failed_gh_read_waits_with_no_outcome`,
+  `test_a_pr_of_the_branch_opened_during_the_check_refuses_the_change_at_the_final_read` (`refused:pr H #0`, nothing pushed),
+  and `test_a_pr_list_that_may_miss_a_pr_or_types_no_fork_flag_waits_with_no_outcome` (a row with no `isCrossRepository`, one holding the string `"false"`, and 1000 newer fork rows before the branch's own, which the stub cuts at the `--limit` asked for, each wait with no outcome; 999 fork rows land).
 - typed events, dropped: `test_a_land_field_another_session_writes_holds_that_decision_alone`.
 
 The review's 9 findings:
