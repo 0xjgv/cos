@@ -181,7 +181,7 @@ and `cos doctor`'s `_stuck` on #280's shape, both flagged an hour, filing only t
 rows that are no row,
 carry no reason,
 are no key `wake_key` writes for a state with `pr-comments` (`prstate.ACKED`: a token among its threads, threads without `review-threads`, a token in a conflict's base place, a part after the threads that is no token or an empty id, flags out of order or doubled, or no `pr-comments` in its flags),
-a conflict's empty or mixed-case base and a thread id with a colon are taken,
+a conflict's empty or mixed-case base and a thread id with a colon or none are taken,
 name no comment or were trimmed answer nothing,
 a conflict's base segment is skipped,
 rows at the head answer the union of what they name,

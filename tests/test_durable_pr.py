@@ -1927,7 +1927,8 @@ class AckRuleTests(unittest.TestCase):
                              self.row("aaaaaaa1/pr-comments++//r:R1"), self.row("aaaaaaa1/pr-comments+ci-failed//r:R1"),
                              self.row("aaaaaaa1/pr-comments/c:C1/r:R1"), self.row("aaaaaaa1/pr-comments/T1/r:R1"),
                              self.row("aaaaaaa1/ci-failed+ci-failed+pr-comments//r:R1")], both),  # no key wake_key writes
-                           ([self.row("aaaaaaa1/review-threads+pr-comments/thread:42/r:R1")], [COMMENT]),
+                           ([self.row("aaaaaaa1/review-threads+pr-comments/thread:42/r:R1"),
+                             self.row("aaaaaaa1/review-threads+pr-comments//r:R1")], [COMMENT]),  # a thread with no id
                            ([self.row("aaaaaaa1/conflict+pr-comments//" + "Ab" * 20 + "/r:R1")], [COMMENT]),
                            ([self.row("aaaaaaa1/conflict+pr-comments///r:R1")], [COMMENT]),  # an empty base
                            ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),

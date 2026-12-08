@@ -499,9 +499,9 @@ def wake_key(s):
 
 
 # A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids (none
-# without review-threads), a conflict's base, then one token per comment. A key any other way answers nothing.
+# without review-threads; a thread GitHub gave no id adds none), a conflict's base, then one token per comment. A key any other way answers nothing.
 ACKED = re.compile(r"(?P<sha>[^/]+)/(?:(?P<conflict>conflict\+)?(?:ci-failed\+)?(?:changes-requested\+)?"
-                   r"(?P<threads>review-threads\+)?pr-comments)/(?(threads)[^/]+|)(?(conflict)/[0-9A-Fa-f]*)"
+                   r"(?P<threads>review-threads\+)?pr-comments)/(?(threads)[^/]*|)(?(conflict)/[0-9A-Fa-f]*)"
                    r"(?P<tokens>(?:/[cr]:[^/]+)+)")
 
 
