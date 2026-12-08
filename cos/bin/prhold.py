@@ -51,10 +51,11 @@ def in_scope(args, lead):
     naming, by os.path.samefile, the worktree root git finds in the cwd, where git finds the git directory it finds in
     that worktree, so the HEAD it reads is the worktree's. gh pr create that names a repo or head (ELSEWHERE, or
     GH_REPO set) or creates nothing is out of scope, and so is any gh run with GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR
-    set, which can point gh at another repository than the root git reports. Raises when it cannot tell."""
+    set, even empty, which can point gh at another repository than the root git reports. Raises when it cannot
+    tell."""
     create = args[:2] in (["pr", "create"], ["pr", "new"]) and not any(map(ELSEWHERE.match, args[2:]))
     if not (create or args == ["pr", "ready"]) or not lead or any(
-            os.environ.get(v) for v in ("GH_REPO", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")):
+            v in os.environ for v in ("GH_REPO", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR")):
         return None
     shown = subprocess.run(["ledger", "show", "--json", lead], capture_output=True, stdin=subprocess.DEVNULL)
     t = json.loads(shown.stdout) if shown.returncode == 0 else None

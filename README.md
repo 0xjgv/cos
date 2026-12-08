@@ -1600,6 +1600,7 @@ compared by file identity,
 where git finds the same git directory as in that worktree (a checkout whose `core.worktree` names the worktree reads its own HEAD, so it is another checkout),
 with no `GIT_DIR`,
 `GIT_WORK_TREE` or `GIT_COMMON_DIR` set,
+even empty,
 which could point gh at another repository.
 A refusal exits 1 and prints each reason (`not verified at <sha7>: <why>`, `rules not checked at <sha7>: <problem>`), a character that does not print escaped, then which of `cos verify` and the brief check to run.
 The shim runs the check as a child, on stdin from `/dev/null`, its stdout on gh's stderr and its stderr dropped: its exit 3 refuses gh, and any other exit runs gh from the shim, so gh gets the caller's stdin, arguments and environment.
@@ -1610,8 +1611,8 @@ a check killed by a signal runs gh with no line of its own (the shell may report
 The hold stops a lead's mistake;
 it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;
 `gh api`, `gh pr edit` and every other gh command;
-`gh pr create` with `-R`/`--repo` or `-H`/`--head` (or `GH_REPO` set), `--dry-run` or help, and `gh pr ready` with any argument (a PR number, URL or branch, `--undo`), since the hold judges only the cwd's HEAD;
-no `LEDGER_AS`, another checkout, any gh run with `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` set, a relative or bare `worktree`, a task led by another or by no one, done, dropped, in no open state or unknown to the ledger, and a request;
+`gh pr create` with `-R`/`--repo` or `-H`/`--head` (or `GH_REPO` set, even empty), `--dry-run` or help, and `gh pr ready` with any argument (a PR number, URL or branch, `--undo`), since the hold judges only the cwd's HEAD;
+no `LEDGER_AS`, another checkout, any gh run with `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` set, even empty, a relative or bare `worktree`, a task led by another or by no one, done, dropped, in no open state or unknown to the ledger, and a request;
 and gh outside the shim (by absolute path, a gh alias, a session without `cos/shims` on its `PATH`).
 `cos queue` refuses an unchecked head anyway.
 

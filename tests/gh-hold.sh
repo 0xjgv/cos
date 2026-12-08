@@ -17,7 +17,7 @@ cd "$tmp"
 export HOME="$tmp/home" STUB="$tmp" PROBE=$'a probe\non two lines' REAL_GIT
 REAL_GIT=$(command -v git)
 
-mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/checker" "$tmp/nohead" "$tmp/fault"
+mkdir -p "$tmp/bin" "$tmp/tasks" "$tmp/checker" "$tmp/nohead" "$tmp/fault" "$tmp/normal"
 cat >"$tmp/bin/ledger" <<'SH'
 #!/bin/sh
 # ledger show --json <task> prints STUB/tasks/<task>.json, and gives no answer for a task named hang. While
@@ -59,6 +59,14 @@ cat >"$tmp/nohead/git" <<'SH'
 [ "$*" != "rev-parse --verify -q HEAD" ] || { cat "$STUB/head-says"; exit 0; }
 exec "$REAL_GIT" "$@"
 SH
+cat >"$tmp/normal/git" <<'SH'
+#!/bin/sh
+# A git that takes an empty GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR as unset, as a dispatcher may.
+[ -n "${GIT_DIR-}" ] || unset GIT_DIR
+[ -n "${GIT_WORK_TREE-}" ] || unset GIT_WORK_TREE
+[ -n "${GIT_COMMON_DIR-}" ] || unset GIT_COMMON_DIR
+exec "$REAL_GIT" "$@"
+SH
 # Code python runs as it starts only when PYTHONPATH or site reaches it: each file leaves its name in STUB/ran, then
 # fails.
 for name in sitecustomize json; do
@@ -67,7 +75,7 @@ for name in sitecustomize json; do
 done
 python3 -m venv --without-pip "$tmp/venv"
 cp "$tmp/fault/sitecustomize.py" "$tmp"/venv/lib/python3*/site-packages/
-chmod +x "$tmp/bin/"* "$tmp/checker/python3" "$tmp/nohead/git"
+chmod +x "$tmp/bin/"* "$tmp/checker/python3" "$tmp/nohead/git" "$tmp/normal/git"
 lead_path="$root/shims:$tmp/bin:$PATH"
 
 git init -q -b main "$tmp/repo"
@@ -210,11 +218,15 @@ passed "$tmp/aimed" gh pr create
 passed "$tmp/aimed" gh pr ready
 # GIT_DIR, GIT_WORK_TREE or GIT_COMMON_DIR set can point gh at another repository than the cwd's root, so gh runs
 # unheld: from the task worktree with another checkout's, with another checkout's GIT_DIR alone (git then takes the
-# cwd as the root), and from another checkout with the task worktree's.
+# cwd as the root), and from another checkout with the task worktree's. Set empty, each passes too, as GH_REPO does,
+# under a git that takes an empty one as unset.
 passed "$tmp/wt" env GIT_DIR="$tmp/repo/.git" GIT_WORK_TREE="$tmp/repo" gh pr create
 passed "$tmp/wt" env GIT_DIR="$tmp/repo/.git" gh pr create
 passed "$tmp/wt" env GIT_COMMON_DIR="$tmp/repo/.git" gh pr create
 passed "$tmp/repo" env GIT_DIR="$wt_git" GIT_WORK_TREE="$tmp/wt" gh pr create
+for v in GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GH_REPO; do
+  passed "$tmp/wt" env PATH="$root/shims:$tmp/normal:$tmp/bin:$PATH" "$v=" gh pr ready
+done
 # A worktree recorded through a symlink names the same folder.
 task "$tmp/link"
 held "$tmp/wt" gh pr create
