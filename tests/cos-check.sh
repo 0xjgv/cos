@@ -119,7 +119,7 @@ run a
 footer 1 || fail "moves HEAD: footer $(cat "$log")"
 g reset -q --hard "$sha"
 
-# The check reads no input: cos check closes its stdin.
+# The check reads no input: cos check gives it /dev/null as stdin.
 task 'if read -r line; then echo "read $line"; exit 5; fi'
 run a <<<"input"
 [[ $status -eq 0 ]] || fail "stdin: exited $status: $(cat "$log")"
