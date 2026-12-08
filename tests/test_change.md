@@ -47,6 +47,8 @@ a key is read by its kind as a whole: a PR URL in capitals asks for that PR, and
 its default clock is read once the facts are (a read that ends past the wait is ready), an explicit `now` kept.
 `python3 change.py read` of no change key exits 1 with one stderr line saying so, and of a compare key with no repo enrolled exits 1, its stderr naming why `land.facts` read none, then `change: no read of <key>`, both printing nothing;
 `python3 change.py key` prints a URL's change key, and exits 1 with one stderr line for no change key, malformed `COS_NO_CHECKS_S`, `COS_POLL_S` and `COS_SETTLE_MAX_MIN` included.
+`Read` runs with a state root and home of its own, empty, and no `LEDGER_DIR`;
+`CallerState` runs its two unenrolled compare-key cases under a caller whose state root, named by `COS_STATE` and then by `LEDGER_DIR`'s parent as a lead's is, enrolls the cos repo with the ledger the key names: both pass and that state root gains no `land/`.
 `LandRead`: a compare key read in this process through `land.facts`, against `tests/test_land.py`'s fixture (a bare remote enrolled by a `file://` URL in a temp `machine.json`, the ledger shim), each read adding nothing to the stub `gh`'s log while `prstate.gh` fails the test if called.
 Its facts: `OPEN` at the branch's tip, `number` null, the key as `url`, the default branch's tip as `base_sha` and `base_oid`, `0xjgv/cos`, the task's title, `REVIEW_REQUIRED` and never ready, its diff and its committer date.
 An approved head in `main` with a newer tip on its branch reads `OPEN`, and `MERGED` once that tip is in `main`, `merged_at` and `merged_by` empty.

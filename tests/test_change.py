@@ -260,7 +260,17 @@ class Derive(unittest.TestCase):
 
 class Read(unittest.TestCase):
     """change.read, the one live read: prstate.states' facts, then derive, given the same prior and clock as the PR
-    object's observe derives with."""
+    object's observe derives with; with a state root and home of its own, empty, and no LEDGER_DIR, whose parent cos
+    land takes for the state root, so a compare key's read, which reaches cos land, reads no machine.json of the
+    caller's."""
+
+    def setUp(self):
+        empty = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, empty, True)
+        patch = mock.patch.dict(os.environ, COS_STATE=empty, HOME=empty)
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("LEDGER_DIR", None)
 
     def gh(self, nodes):
         def gh(url, *args, **kwargs):
@@ -412,6 +422,25 @@ class Read(unittest.TestCase):
                 got = subprocess.run(["python3", change.__file__, "key", url], capture_output=True, text=True,
                                      timeout=60, env=env)
                 self.assertEqual((got.returncode, got.stdout, got.stderr), out, env and "bad settings")
+
+
+class CallerState(unittest.TestCase):
+    def test_reads_of_an_unenrolled_compare_key_touch_no_state_root_of_the_callers(self):
+        # The caller's state root, named by COS_STATE or, as a lead's is, by LEDGER_DIR's parent, enrolls the cos repo,
+        # its ledger the one COMPARE names, at a remote that does not exist.
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state, True)
+        (state / "machine.json").write_text(json.dumps({"reason": "mini", "land_repos": {"0xjgv/cos": {
+            "remote": f"file://{state}/remote.git", "default": "main", "check": "true", "ledger": str(state / "cos-cos")}}}))
+        tests = [f"test_change.Read.{name}" for name in ("test_a_key_with_no_source_and_a_failed_read_are_none",
+                                                         "test_the_cli_fails_an_unread_key_with_one_stderr_line")]
+        caller = {k: v for k, v in os.environ.items() if k != "LEDGER_DIR"}
+        for named in ({"COS_STATE": str(state)}, {"LEDGER_DIR": str(state / "cos-cos")}):
+            with self.subTest(named=named):
+                got = subprocess.run([sys.executable, "-m", "unittest", *tests], cwd=Path(__file__).parent,
+                                     capture_output=True, text=True, timeout=120, env=dict(caller, **named))
+                self.assertEqual(got.returncode, 0, got.stderr)
+                self.assertFalse((state / "land").exists())
 
 
 class LandRead(test_land.Land):
