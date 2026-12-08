@@ -93,7 +93,9 @@ An over-apply run's verdict is `pass` or `fail` from its judge, or one that judg
 `stopped` when the invocation's budget or a leak stopped it mid-run.
 A call whose cost is unknown reports `cost_usd: null` and `cost_known: false`, and the budget charges it a whole call's cap.
 `tests/test_live_judges.py` feeds the judges canned observations.
-Measured on haiku: <COST_TIME>.
+Measured on 2026-12-08 (the probe included): the four gate scenarios took 14 minutes and 0.04 USD on haiku.
+Three runs of an over-apply scenario took, on haiku, 0.09 to 0.24 USD and 4 to 9 minutes for a review scenario and under 0.05 USD and under 3 minutes for a chief scenario; on opus (claude-opus-5-5), one review run took 2.2 to 2.4 USD and 4 minutes, and two chief runs 0.5 USD and 1 minute.
+A run of one scenario: `CLAUDE_CONFIG_DIR=<your config> COS_RESTATE_INGRESS=http://127.0.0.1:9 COS_RESTATE_ADMIN=http://127.0.0.1:9 COS_CHIEF_TOKEN=x LEDGER_AS=x LEDGER_DIR=/nonexistent/x python3.13 tests/live_autonomy.py review-stops review-stops review-stops`.
 
 With no scenario named, the four gate scenarios run once; an over-apply scenario runs only when named.
 Naming one several times runs it that many times, and an over-apply run is never rerun.
