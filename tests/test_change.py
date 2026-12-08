@@ -377,7 +377,7 @@ class Read(unittest.TestCase):
             self.assertFalse(change.read([PR], {PR: prior}, now=T)[PR]["ready"], "an explicit now is kept")
 
     def test_the_cli_fails_an_unread_key_with_one_stderr_line(self):
-        # A read state prints as JSON: cos-close.sh and cos-evidence.sh run it against a stub gh.
+        # A read state prints as JSON: cos-evidence.sh runs it against a stub gh.
         for key, why in ((COMPARE, f"change: {COMPARE} is a compare key; nothing reads one yet"),
                          ("7", "change: 7 is no change key")):
             got = subprocess.run(["python3", change.__file__, "read", key], capture_output=True, text=True, timeout=60)

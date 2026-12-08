@@ -152,6 +152,16 @@ def remember_worker(ledger, task):
     return done.returncode == 0
 
 
+def remember(task, owner):
+    """Record the worker of task, launched by owner, on it in the current ledger (remember_worker); False, said on
+    stderr, when that fails. A task another conversation owns, or no ledger, records nothing."""
+    ledger = current_ledger()
+    if ledger and task.get("fields", {}).get("owner") == owner and not remember_worker(ledger, task):
+        print(f"cos directory: could not record the identity of {task['id']}", file=sys.stderr)
+        return False
+    return True
+
+
 def lstart(pid, timeout=None):
     """The start time ps prints for pid ('' when no such process), or None when ps cannot be read or takes over
     timeout seconds. exec keeps a process's pid and start time, so the pair names one process and a reused pid does
@@ -188,9 +198,5 @@ if __name__ == "__main__":
             sys.exit(2)
         print("\n".join(env_args(sys.argv[2])))
         sys.exit(0)
-    # cos start and cos close have confirmed the launch/pane before invoking this.
-    task = json.loads(sys.stdin.read())
-    ledger = current_ledger()
-    if ledger and task.get("fields", {}).get("owner") == sys.argv[1] and not remember_worker(ledger, task):
-        print(f"cos directory: could not record the identity of {task['id']}", file=sys.stderr)
-        sys.exit(1)
+    # cos start has confirmed the launch before invoking this.
+    sys.exit(0 if remember(json.loads(sys.stdin.read()), sys.argv[1]) else 1)
