@@ -36,7 +36,7 @@ SCRIPTS = {"close": "cos-close", "start": "cos-start", "check": "cos-check", "ve
            "asker": "asker.py",
            "claim-hook": "claim.py", "machine": "machine.py",
            "audit": "audit.py", "terms": "terms.py", "flag": "flag.py", "tell": "tell.py",
-           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py"}
+           "promises": "promises.py", "overlap": "overlap.py", "handoff": "handoff.py", "land": "land.py"}
 PROMPTS = ("cos", "lead", "lead-codemode")
 RESTATE_LABEL = "com.0xjgv.restate-server"
 COS_LABEL = "com.0xjgv.cos"
@@ -140,7 +140,8 @@ HELP = (
                     "--auto-promises <value>]...]",
          "print this machine's name and Rex address", "w",
          ("machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
-          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]",), (
+          "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]",
+          "machine --write --land 0xjgv/cos (--remote <url> --check <command> --ledger <dir> | --off)"), (
             "prints this machine's Reason name, Rex tailnet URL, orchestrator, notify person, stop gate and auto "
             "switches from <state root>/machine.json, else as probed (reason-network who, rex whoami)",
             "`--write` records the probe in <state root>/machine.json, which the hooks and `cos teammate host` read "
@@ -158,7 +159,14 @@ HELP = (
             "auto_promises) stop `cos serve` running `cos restart-stale --auto`, "
             "`cos watchdog --auto` and `cos promises --auto` here from its next minute, with "
             "no restart; `on`, as with none, runs them. COS_AUTO_RESTART, COS_AUTO_WATCHDOG "
-            "or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch")),
+            "or COS_AUTO_PROMISES at 1 or 0 in `cos serve`'s environment overrides its switch",
+            "`--land 0xjgv/cos --remote <url> --check <command> --ledger <dir>`, from the human's own terminal alone, "
+            "enrolls the cos repo in `cos land` as machine.json's land_repos, its default branch read with "
+            "`git ls-remote --symref <url> HEAD`; it refuses any other repo, a remote that is not 0xjgv/cos on "
+            "github.com, a ledger that is not a directory in the state root and a HEAD it cannot read. Every other "
+            "write keeps land_repos as it is",
+            "`--land 0xjgv/cos --off`, the human's too, removes land_repos while it holds "
+            "<state root>/land/0xjgv-cos/land.lock, and refuses while a land pass holds it")),
         ("install-launchd", "[--refresh]", "install the launchd jobs: cos serve, its doctor, and restate-server on the orchestrator",
          "w", ("install-launchd [--refresh]",), (
             "macOS only, each job kept running from login: com.0xjgv.cos keeps `cos serve` running (`--host-only` "
@@ -193,6 +201,8 @@ HELP = (
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto` "
             "each minute after that first wait unless switched off, a switch read anew each minute (see "
             "`cos machine`; README's Stale sessions, PR tasks and Promise triggers)",
+            "on the orchestrator also `cos land --pass` each minute and on `cos land`'s wake while machine.json holds "
+            "land_repos, waited for in a thread of its own (`cos help land`)",
             "`--host-only`, on every other machine: the host, the doctor, "
             "`cos restart-stale --auto`, `cos watchdog --auto` and `cos promises --auto`",
             "each loop stamps <state root>/.sweeps/<name> at start and after each pass, switched off or on: its "
@@ -905,6 +915,29 @@ HELP = (
             "on a done or dropped task it only stops those, by the worktree only once that folder is gone, leaving the "
             "state, and says when nothing runs",
             "safe to run again after a close that failed halfway: a worktree already gone is skipped")),
+        ("land", "[--pass | --retry <task>]", "land the human's approved changes on the cos repo's main, no PR",
+         "w", ("land [--pass | --retry <task>]",), (
+            "plain: touches <state root>/land/wake, which has `cos serve` on the orchestrator run a pass within "
+            "seconds, and prints each candidate's state, one line each: its outcome, why it waits, or that it lands "
+            "next; it builds, checks, pushes and writes nothing",
+            "a candidate is the human's approval of a ready item at a full head H whose pr is the canonical compare "
+            "key of an open task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
+            "its own land_<q> in the task, written with `ledger set --if` before the human's pop-up, and told_<q> "
+            "after it",
+            "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under "
+            "<state root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the "
+            "entry's check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (30) "
+            "minutes, reads the task, the branch and the entry again, then pushes with "
+            "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
+            "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
+            "failed:conflict:<paths>, failed:check:<exit-N|timeout>; held at H, after= not met, a task not in "
+            "review, a missing branch and a failed fetch or gh read only wait",
+            "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
+            "not the entry's default branch",
+            "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, "
+            "only while land_<q> still holds that failure",
+            "a killed pass's check whose leader is alive with its recorded start time is killed by its group at the "
+            "next pass; any other is left alone with its checkout and named")),
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger but the solo one",
@@ -1555,8 +1588,7 @@ def _notify_to():
 
 
 def _role():
-    m = _machine()
-    return "orchestrator" if m.get("person") and m["person"] == m.get("orchestrator") else "other"
+    return "orchestrator" if serve_loop.machine().orchestrating(_machine()) else "other"
 
 
 def _machine_problems(procs):

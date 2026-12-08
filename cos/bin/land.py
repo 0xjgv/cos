@@ -1,0 +1,667 @@
+#!/usr/bin/env python3
+"""cos land: land a change the human approved on the default branch of the one repo machine.json's land_repos
+enrolls (0xjgv/cos), with no PR. Approved is the human's decision in the land ledger; landed is the approved head being
+an ancestor of the remote's default branch. The ledger holds what git cannot say, one field per decision q:
+land_<q>, its outcome, and told_<q>, the outcome the human was told.
+
+usage: cos land [--pass | --retry <task>]
+
+  cos land                 touch <state root>/land/wake, which has cos serve run a pass within seconds, then print
+                           each candidate's state, one line each, from one git ls-remote and this machine's clone;
+                           it builds, checks, pushes and writes nothing
+  cos land --pass          one pass, as cos serve runs it on the orchestrator each minute and on a wake; it refuses
+                           on another machine and with no valid land_repos entry
+  cos land --retry <task>  the human's alone: release the task's newest failed landing (failed:check or
+                           failed:conflict) as `retry <n> <head>`, written only while land_<q> still holds that failure
+
+A candidate is a decision q in the entry's ledger (LEDGER_DIR set to it for the ledger CLI, which it reads with ledger
+board --all --json and ledger show --json): by the human, not standing, on a ready item, approve, at a full head H,
+its own pr the canonical compare key of an open task whose pr names the entry's repo, the entry's default branch as
+its base, the ledger's directory and the task itself. Candidates go in q's order. A pass, under an exclusive flock on
+<state root>/land/0xjgv-cos/land.lock (a second pass leaves at once), in its own bare clone there (repo.git):
+  1. kills a check a killed pass left running when attempt.json's leader is alive with its recorded start time, by
+     its group, then removes its checkout; any other leader is left alone with its checkout and named;
+  2. pops up each outcome whose told_<q> differs, closed tasks included;
+  3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
+     HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
+  4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`; no branch
+     waits; a tip not H is `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
+     review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
+     head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
+     title as of q and trailers, by `cos land` dated at q, its first parent checked to be B; a conflict is
+     `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
+     COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass at L is recorded already, and a
+     fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; then the task, the branch tip and the entry read again: a
+     moved tip is superseded, and any other change waits; then git push --no-follow-tags
+     --force-with-lease=refs/heads/<default>:<B> <remote> <L>:refs/heads/<default>, a compare-and-swap of the branch
+     from B to L, `landed <H> <B> <L>`, and B is L for the next candidate; a refused push ends the pass.
+Each outcome is written with ledger set land_<q>=<outcome> --if land_<q>=<what it read> before its pop-up
+(deliver.popup), then told_<q>=<outcome>. Every git call takes full OIDs and verify.env(), every remote call a bound.
+
+It prints each outcome and each reason a pass stops; it exits 0, 1 when a pass stops or a read fails, 2 when it
+refuses. Runs under the system python3 (3.9); stdlib only."""
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from calendar import timegm
+from pathlib import Path
+from urllib.parse import quote
+
+import deliver
+import effects
+import human
+import keys
+import machine
+import review_queue
+import verify
+
+HERE = Path(__file__).resolve().parent
+USAGE = "usage: cos land [--pass | --retry <task>]"
+# shortcut: a guess at the check's bound; the lead sets the measured time, and COS_LAND_CHECK_MIN overrides it.
+CHECK_MIN = 30
+REMOTE_S, GH_S, LEDGER_S, GONE_S = 300, 30, 60, 10
+OUTCOMES = ("landed", "superseded", "refused:pr", "failed:conflict", "failed:check")
+FAILED = ("failed:conflict", "failed:check")
+FIELD = re.compile(r"land_([0-9]+)")
+FULL = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+# The author and committer of every L, dated at its decision: the same decision on the same base makes the same L.
+LANDER = {"GIT_AUTHOR_NAME": "cos land", "GIT_AUTHOR_EMAIL": "cos-land@localhost",
+          "GIT_COMMITTER_NAME": "cos land", "GIT_COMMITTER_EMAIL": "cos-land@localhost"}
+
+
+class Stop(Exception):
+    """Why this pass ends: a remote it must not or cannot use, a read that failed."""
+
+
+def kill_at(point):
+    """End this process by SIGKILL at point when COS_LAND_KILL_AT names it, as only the tests set it."""
+    if os.environ.get("COS_LAND_KILL_AT") == point:
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+def minutes():
+    try:
+        return float(os.environ.get("COS_LAND_CHECK_MIN") or CHECK_MIN)
+    except ValueError:
+        return CHECK_MIN
+
+
+def entry():
+    """machine.json's land_repos entry for machine.LAND_KEY while it is valid, else None."""
+    return ((machine.read() or {}).get("land_repos") or {}).get(machine.LAND_KEY)
+
+
+def clone_of(home):
+    return home / "repo.git"
+
+
+def git(clone, *args, timeout=None, extra=None, data=None):
+    """git's CompletedProcess, its output bytes, run in the bare clone with verify.env() and extra; a git that
+    cannot start or runs past timeout comes back as exit -1 with the cause as its stderr."""
+    try:
+        return subprocess.run([*verify.GIT, "-C", str(clone), *args], capture_output=True, timeout=timeout,
+                              input=data, stdin=None if data is not None else subprocess.DEVNULL,
+                              env={**verify.env(), **(extra or {})})
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return subprocess.CompletedProcess(args, -1, b"", str(exc).encode())
+
+
+def why(done):
+    return (done.stderr.decode(errors="backslashreplace").strip().splitlines() or [f"exit {done.returncode}"])[-1]
+
+
+def ensure_clone(home):
+    clone = clone_of(home)
+    if not (clone / "HEAD").exists():
+        clone.parent.mkdir(parents=True, exist_ok=True)
+        done = subprocess.run(["git", "init", "-q", "--bare", str(clone)], capture_output=True, env=verify.env())
+        if done.returncode:
+            raise Stop(f"git init {clone} failed: {why(done)}")
+    return clone
+
+
+def rewrites(clone, url):
+    """The url.*.insteadOf and url.*.pushInsteadOf values git reads in clone that prefix url."""
+    done = git(clone, "config", "-z", "--get-regexp", r"^url\..*\.(insteadof|pushinsteadof)$")
+    if done.returncode not in (0, 1):
+        raise Stop(f"git config cannot list url rewrites: {why(done)}")
+    found = (item.partition(b"\n")[2].decode(errors="surrogateescape") for item in done.stdout.split(b"\0") if item)
+    return [v for v in found if url.startswith(v)]
+
+
+def advertised(clone, e):
+    """(the ref the remote's HEAD names, {branch: tip}) from one git ls-remote --symref of HEAD and every branch;
+    Stop naming git's error when it fails."""
+    done = git(clone, "ls-remote", "--symref", e["remote"], "HEAD", "refs/heads/*", timeout=REMOTE_S,
+               extra={"GIT_TERMINAL_PROMPT": "0"})
+    if done.returncode:
+        raise Stop(f"the remote cannot be read: {why(done)}")
+    head, tips = None, {}
+    for line in done.stdout.split(b"\n"):
+        if line.startswith(b"ref: ") and line.endswith(b"\tHEAD"):
+            head = line[5:-5].decode(errors="surrogateescape")
+        oid, _, ref = line.partition(b"\t")
+        if ref.startswith(b"refs/heads/"):
+            tips[ref[len(b"refs/heads/"):].decode(errors="surrogateescape")] = oid.decode()
+    return head, tips
+
+
+def fetch(clone, e, oid, ref):
+    """Whether oid of the remote is in clone, fetched into ref; why it is not."""
+    if git(clone, "cat-file", "-e", f"{oid}^{{commit}}").returncode == 0:
+        done = git(clone, "update-ref", ref, oid)
+    else:
+        done = git(clone, "fetch", "-q", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+                   e["remote"], f"+{oid}:{ref}", timeout=REMOTE_S, extra={"GIT_TERMINAL_PROMPT": "0"})
+    return done.returncode == 0, None if done.returncode == 0 else why(done)
+
+
+def in_main(clone, head, main):
+    """Whether commit head is in main, both by full OID, as clone holds them; None when clone lacks main."""
+    if git(clone, "cat-file", "-e", f"{main}^{{commit}}").returncode:
+        return None
+    if git(clone, "cat-file", "-e", f"{head}^{{commit}}").returncode:
+        return False  # the clone holds all of main, so a head it lacks is no part of it
+    return git(clone, "merge-base", "--is-ancestor", head, main).returncode == 0
+
+
+def ledger(e, *args):
+    """(ok, ledger's --json output parsed, its error) of ledger run on e's ledger as cos."""
+    env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
+    env["LEDGER_DIR"] = e["ledger"]
+    ok, out, err = effects.run("ledger", *args, "--as", "cos", "--json", env=env, timeout=LEDGER_S)
+    try:
+        return ok, json.loads(out) if ok else None, err.strip()
+    except ValueError:
+        return False, None, f"ledger {args[0]} printed no JSON"
+
+
+def board(e):
+    ok, data, err = ledger(e, "board", "--all")
+    if not ok or not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+        raise Stop(f"ledger board cannot be read: {err}")
+    return data
+
+
+def show(e, task):
+    """The task with its history, else None (its error printed)."""
+    ok, data, err = ledger(e, "show", task)
+    if not ok or not isinstance(data, dict) or data.get("id") != task:
+        print(f"cos land: {task}: ledger show failed: {err}")
+        return None
+    return data
+
+
+def keyed(e, t):
+    """(t's pr as its canonical compare key, the branch) while that key is a change of e's repo onto e's default
+    branch, filed in e's ledger for t itself; else None."""
+    pr = (t.get("fields") or {}).get("pr")
+    ref = keys.change_ref(pr)
+    if not ref or ref[0] != "compare":
+        return None
+    owner, repo, base, branch, led, task = ref[1]
+    if f"{owner}/{repo}" != machine.LAND_KEY or base != e["default"] or led != Path(e["ledger"]).name \
+            or task != t.get("id"):
+        return None
+    return keys.change_key(pr), branch
+
+
+def title_at(history, q):
+    title = ""
+    for ev in history:
+        if ev.get("seq", 0) > q:
+            break
+        if ev.get("kind") == "new":
+            title = ev.get("title") or ""
+        elif ev.get("kind") == "set" and (ev.get("fields") or {}).get("title"):
+            title = ev["fields"]["title"]
+    return title
+
+
+def candidates(e, tasks):
+    """[{task, q, head, key, branch, at, title}] of each approval that names an open task's change, in q's order."""
+    found = []
+    for t in tasks:
+        k = keyed(e, t) if t.get("state") not in ("done", "dropped") else None
+        if not k:
+            continue
+        shown = show(e, t["id"])
+        if shown is None:
+            continue
+        for ev in shown.get("history") or []:
+            if ev.get("kind") == "decision" and ev.get("by") == "human" and not ev.get("standing") \
+                    and ev.get("item_kind") == "ready" and ev.get("verdict") == "approve" \
+                    and isinstance(ev.get("sha"), str) and FULL.fullmatch(ev["sha"]) \
+                    and keys.change_key(ev.get("pr")) == k[0]:
+                found.append({"task": t["id"], "q": ev["seq"], "head": ev["sha"], "key": k[0], "branch": k[1],
+                              "at": ev["at"], "title": title_at(shown["history"], ev["seq"])})
+    return sorted(found, key=lambda c: c["q"])
+
+
+def outcome(value):
+    """The outcome land_<q>'s value records, one of OUTCOMES; None for none."""
+    word = (value or "").split(" ", 1)[0]
+    kind = ":".join(word.split(":")[:2])
+    return kind if kind in OUTCOMES else None
+
+
+def merged(e, clone, tasks, tips, main):
+    """{task: {"state": "MERGED"}} for each task whose change's branch tip is in main, as effects.open_rows takes the
+    last read of a task's PR."""
+    found = {}
+    for t in tasks:
+        k = keyed(e, t)
+        tip = tips.get(k[1]) if k else None
+        if tip and in_main(clone, tip, main):
+            found[t["id"]] = {"state": "MERGED"}
+    return found
+
+
+def waits(t, c, after):
+    """Why candidate c of task t waits on the human or the chief, else None."""
+    f = t.get("fields") or {}
+    if review_queue.held(f, c["head"]):
+        return f"held at {c['head'][:7]}"
+    if after:
+        return f"after {after}"
+    if t.get("state") != "review":
+        return f"the task is {t.get('state')}, not in review"
+    return None
+
+
+def assess(e, clone, c, t, tips, main, after):
+    """(what candidate c is now, detail): ("done", land_<q>) for a value that is no retry; ("landed", None) once its
+    head is in main; ("wait", why); ("superseded", None); ("ready", None) to build."""
+    value = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
+    if value and not value.startswith("retry "):
+        return "done", value
+    if in_main(clone, c["head"], main):
+        return "landed", None
+    tip = tips.get(c["branch"])
+    if tip is None:
+        return "wait", f"no branch {c['branch']} on the remote"
+    if tip != c["head"]:
+        return "superseded", None
+    waiting = waits(t, c, after)
+    return ("wait", waiting) if waiting else ("ready", None)
+
+
+def after_of(e, clone, data, tips, main):
+    """{task: what its PR waits on} for each open task, by effects.open_rows' rule, a change landed counting as merged."""
+    rows = effects.open_rows(data, merged(e, clone, data["tasks"], tips, main))
+    return {t["id"]: after for t, after, *_ in rows}
+
+
+def pull_requests(e, branch):
+    """Whether GitHub shows a PR whose head is branch of e's repo, any state; None when gh cannot say."""
+    url = f"https://github.com/{machine.LAND_KEY}"
+    ok, out, err = effects.run(str(HERE / "cos-gh"), url, "pr", "list", "--repo", machine.LAND_KEY, "--head", branch,
+                               "--state", "all", "--json", "number,isCrossRepository", "--limit", "100", timeout=GH_S)
+    try:
+        prs = json.loads(out) if ok else None
+    except ValueError:
+        prs = None
+    if not isinstance(prs, list) or not all(isinstance(p, dict) for p in prs):
+        print(f"cos land: gh pr list --head {branch} failed: {(err.strip().splitlines() or ['no list'])[-1]}")
+        return None
+    return any(p.get("isCrossRepository") is False for p in prs)
+
+
+def describe(e, c, value):
+    """The pop-up for outcome value of candidate c."""
+    words = value.split()
+    head, kind = c["head"][:7], outcome(value)
+    what = {"landed": f"landed on {e['default']}" + (f" as {words[3][:7]}" if len(words) > 3 else ""),
+            "superseded": "not landed: its branch moved past it, so its new head needs your approval",
+            "refused:pr": "not landed: a pull request has its branch, so it goes by the pull request",
+            "failed:conflict": f"not landed: it conflicts with {e['default']} on {words[0][len('failed:conflict:'):]}",
+            "failed:check": f"not landed: the check failed at {words[3][:7] if len(words) > 3 else '?'} "
+                            f"({words[0][len('failed:check:'):]}); `cos land --retry {c['task']}` runs it again"}
+    return f"cos land: {Path(e['ledger']).name}/{c['task']}, your approval #{c['q']} of {head}: {what[kind]}"
+
+
+def tell(e, c, value):
+    """Pop up the human with outcome value of c, then record it in told_<q>; whether both went."""
+    if not deliver.popup(describe(e, c, value)):
+        print(f"cos land: {c['task']}: the pop-up for land_{c['q']} did not go; the next pass sends it")
+        return False
+    ok, _, err = ledger(e, "set", c["task"], "--if", f"land_{c['q']}={value}", f"told_{c['q']}={value}")
+    if not ok:
+        print(f"cos land: {c['task']}: told_{c['q']} not written: {err}")
+    return ok
+
+
+def record(e, c, expected, value):
+    """Write outcome value in c's land_<q> while it holds expected, then pop it up; whether it was written."""
+    ok, _, err = ledger(e, "set", c["task"], "--if", f"land_{c['q']}={expected}", f"land_{c['q']}={value}")
+    if not ok:
+        print(f"cos land: {c['task']}: land_{c['q']} not written: {err}")
+        return False
+    print(f"cos land: {c['task']}: land_{c['q']}={value}")
+    kill_at("recorded")
+    tell(e, c, value)
+    return True
+
+
+def untold(e, tasks):
+    """Pop up each outcome whose told_<q> differs, closed tasks included."""
+    for t in tasks:
+        f = t.get("fields") or {}
+        for name, value in f.items():
+            found = FIELD.fullmatch(name)
+            if found and outcome(value) and f.get(f"told_{found[1]}") != value:
+                words = value.split()
+                tell(e, {"task": t["id"], "q": int(found[1]), "head": words[1] if len(words) > 1 else "?"}, value)
+
+
+def write_attempt(home, attempt):
+    path = home / "attempt.json"
+    tmp = path.with_name(f".attempt.{os.getpid()}")
+    tmp.write_text(json.dumps(attempt, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def remove_checkout(clone, checkout):
+    if git(clone, "worktree", "remove", "--force", checkout).returncode and os.path.isdir(checkout):
+        shutil.rmtree(checkout, ignore_errors=True)
+    git(clone, "worktree", "prune")
+
+
+def recover(home):
+    """End what a killed pass left of its check, from attempt.json: a checkout whose leader was never released goes;
+    a leader alive with its recorded start is killed by its group, and its checkout goes once the group is gone; any
+    other is left alone, with its checkout, and named."""
+    path = home / "attempt.json"
+    try:
+        a = json.loads(path.read_text())
+    except FileNotFoundError:
+        return
+    except (OSError, ValueError) as exc:
+        print(f"cos land: {path} cannot be read ({exc}); its check and checkout, if any, are left alone")
+        path.unlink(missing_ok=True)
+        return
+    checkout, pid, group = a.get("checkout"), a.get("pid"), a.get("group")
+    if not isinstance(pid, int):
+        if isinstance(checkout, str):
+            remove_checkout(clone_of(home), checkout)
+    elif a.get("start") and verify.lstart(pid) == a["start"] and isinstance(group, int):
+        try:
+            os.killpg(group, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        end = time.monotonic() + GONE_S
+        while time.monotonic() < end:
+            try:
+                os.killpg(group, 0)
+            except ProcessLookupError:
+                break
+            time.sleep(0.1)
+        else:
+            print(f"cos land: the check group {group} a killed pass left outlived SIGKILL; {checkout} is left")
+            path.unlink()
+            return
+        print(f"cos land: killed the check a killed pass left running (group {group}); removed {checkout}")
+        remove_checkout(clone_of(home), checkout)
+    else:
+        print(f"cos land: the check a killed pass left, leader {pid}, is gone or is another process now; its group "
+              f"and its checkout {checkout} are left as they are")
+    path.unlink()
+
+
+def check(e, home, clone, c, base, sha):
+    """The record of the entry's check at L sha: a pass recorded at sha already, else a new run's."""
+    unchecked, passed = verify.judge(sha, e["check"])
+    if unchecked is None:
+        return passed
+    work = home / "work" / f"{sha[:12]}-{os.getpid()}"
+    attempt = {"task": c["task"], "q": c["q"], "sha": sha, "checkout": str(work)}
+    write_attempt(home, attempt)
+
+    def started(leader):
+        write_attempt(home, dict(attempt, **leader))
+        if os.environ.get("COS_LAND_KILL_AT") == "check":
+            threading.Timer(0.5, kill_at, ("check",)).start()
+    try:
+        return verify.run_at(clone, sha, base, e["default"], e["check"], work, minutes(), started)[0]
+    finally:
+        (home / "attempt.json").unlink(missing_ok=True)
+
+
+def build(e, clone, c, base):
+    """(L, None), else (None, the conflict's outcome token)."""
+    tree, paths = verify.merge_tree(str(clone), base, c["head"])
+    if tree is None:
+        shown = ",".join(quote(p, safe="/") for p in paths[:5]) + (f",+{len(paths) - 5}" if len(paths) > 5 else "")
+        return None, f"failed:conflict:{shown}"
+    when = timegm(time.strptime(c["at"], "%Y-%m-%dT%H:%M:%SZ"))
+    message = (f"{' '.join(c['title'].split()) or c['task']}\n\nLand-Task: {Path(e['ledger']).name}/{c['task']}\n"
+               f"Land-Decision: {c['q']}\nLand-Head: {c['head']}\n")
+    done = git(clone, "commit-tree", "--no-gpg-sign", "-p", base, "-p", c["head"], "-F", "-", tree,
+               data=message.encode(), extra=dict(LANDER, GIT_AUTHOR_DATE=f"@{when} +0000",
+                                                  GIT_COMMITTER_DATE=f"@{when} +0000"))
+    sha = done.stdout.decode().strip()
+    if done.returncode or not FULL.fullmatch(sha):
+        raise Stop(f"git commit-tree failed: {why(done)}")
+    return sha, None
+
+
+def final(e, c, clone, base):
+    """Read the entry, the task, its board and the remote again: (None, None) to push; ("superseded", None) for a
+    moved tip; (None, why it waits) else. Stop when the entry or the remote's HEAD changed."""
+    if entry() != e:
+        raise Stop("land_repos changed during the pass")
+    t = show(e, c["task"])
+    if t is None:
+        return None, "the task cannot be read"
+    data = board(e)
+    k = keyed(e, t)
+    if not k or k[0] != c["key"]:
+        return None, "the task's pr names another change now"
+    head, tips = advertised(clone, e)
+    if head != f"refs/heads/{e['default']}":
+        raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+    tip = tips.get(c["branch"])
+    if tip is None:
+        return None, f"no branch {c['branch']} on the remote"
+    if tip != c["head"]:
+        return "superseded", None
+    return None, waits(t, c, after_of(e, clone, data, tips, base).get(c["task"]))
+
+
+def land_one(e, home, clone, c, t, base):
+    """Build, check and push candidate c onto base; the new base when it landed, else None. Stop when the push is
+    refused, since base is stale."""
+    expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
+    sha, conflict = build(e, clone, c, base)
+    if conflict:
+        record(e, c, expected, f"{conflict} {c['head']} {base}")
+        return None
+    parent = git(clone, "rev-parse", "--verify", f"{sha}^1").stdout.decode().strip()
+    if parent != base:
+        raise Stop(f"L {sha} has first parent {parent}, not {base}")
+    kill_at("built")
+    try:
+        r = check(e, home, clone, c, base, sha)
+    except verify.Refused as exc:
+        print(f"cos land: {c['task']}: the check at {sha[:7]} cannot run: {exc}")
+        return None
+    if r.get("verdict") != "pass":
+        token = "timeout" if r.get("exit") is None else f"exit-{r['exit']}"
+        record(e, c, expected, f"failed:check:{token} {c['head']} {base} {sha}")
+        return None
+    return push(e, clone, c, expected, base, sha)
+
+
+def push(e, clone, c, expected, base, sha):
+    """Push L sha onto base after the final read; L once it landed, else None."""
+    kind, waiting = final(e, c, clone, base)
+    if kind == "superseded":
+        record(e, c, expected, f"superseded {c['head']}")
+        return None
+    if waiting:
+        print(f"cos land: {c['task']}: not pushed: {waiting}")
+        return None
+    done = git(clone, "push", "--no-follow-tags", f"--force-with-lease=refs/heads/{e['default']}:{base}",
+               e["remote"], f"{sha}:refs/heads/{e['default']}", timeout=REMOTE_S, extra={"GIT_TERMINAL_PROMPT": "0"})
+    if done.returncode:
+        raise Stop(f"the push of {sha[:7]} onto {e['default']}@{base[:7]} was refused: {why(done)}")
+    kill_at("pushed")
+    record(e, c, expected, f"landed {c['head']} {base} {sha}")
+    return sha
+
+
+def run_pass(e):
+    """One pass under the land lock; 0, else 1 when it stopped."""
+    home = machine.land_dir(machine.LAND_KEY)
+    home.mkdir(parents=True, exist_ok=True)
+    with open(home / "land.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("cos land: another pass runs")
+            return 0
+        try:
+            recover(home)
+            data = board(e)
+            untold(e, data["tasks"])
+            clone = ensure_clone(home)
+            stopped = rewrites(clone, e["remote"])
+            if stopped:
+                raise Stop(f"git rewrites the remote by url.*.insteadOf or pushInsteadOf {stopped[0]!r}")
+            head, tips = advertised(clone, e)
+            if head != f"refs/heads/{e['default']}":
+                raise Stop(f"the remote's HEAD is {head}, not refs/heads/{e['default']}")
+            base = tips.get(e["default"])
+            if base is None:
+                raise Stop(f"the remote has no {e['default']}")
+            ok, failed = fetch(clone, e, base, "refs/land/main")
+            if not ok:
+                raise Stop(f"{e['default']} cannot be fetched: {failed}")
+            tasks = {t["id"]: t for t in data["tasks"]}
+            for t in tasks.values():
+                k = keyed(e, t)
+                if k and t.get("state") not in ("done", "dropped") and tips.get(k[1]):
+                    fetched, failed = fetch(clone, e, tips[k[1]], f"refs/land/tip/{t['id']}")
+                    if not fetched:
+                        print(f"cos land: {t['id']}: {k[1]} cannot be fetched: {failed}")
+            after = after_of(e, clone, data, tips, base)
+            for c in candidates(e, data["tasks"]):
+                t = tasks[c["task"]]
+                kind, detail = assess(e, clone, c, t, tips, base, after.get(c["task"]))
+                expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
+                if kind in ("landed", "superseded"):
+                    record(e, c, expected, f"{kind} {c['head']}")
+                elif kind == "wait":
+                    print(f"cos land: {c['task']} #{c['q']}: waits: {detail}")
+                elif kind == "ready":
+                    found = pull_requests(e, c["branch"])
+                    if found:
+                        record(e, c, expected, f"refused:pr {c['head']}")
+                    elif found is False and git(clone, "cat-file", "-e", f"{c['head']}^{{commit}}").returncode:
+                        print(f"cos land: {c['task']} #{c['q']}: waits: {c['head'][:7]} is not fetched")
+                    elif found is False:
+                        base = land_one(e, home, clone, c, t, base) or base
+        except (Stop, verify.Refused) as exc:
+            print(f"cos land: stopped: {exc}")
+            return 1
+    return 0
+
+
+def status(e):
+    """Print each candidate's state as one git ls-remote and this machine's clone show it; 1 when the ledger or the
+    remote cannot be read."""
+    home = machine.land_dir(machine.LAND_KEY)
+    clone = clone_of(home)
+    try:
+        data = board(e)
+        found = candidates(e, data["tasks"])
+        if not (clone / "HEAD").exists():
+            for c in found:
+                print(f"{c['task']} #{c['q']} {c['head'][:7]}: no pass has run here yet")
+            return 0
+        head, tips = advertised(clone, e)
+    except Stop as exc:
+        print(f"cos land: {exc}")
+        return 1
+    base = tips.get(e["default"]) or ""
+    if head != f"refs/heads/{e['default']}":
+        print(f"cos land: a pass stops: the remote's HEAD is {head}, not refs/heads/{e['default']}")
+    after = after_of(e, clone, data, tips, base)
+    tasks = {t["id"]: t for t in data["tasks"]}
+    for c in found:
+        kind, detail = assess(e, clone, c, tasks[c["task"]], tips, base, after.get(c["task"]))
+        shown = {"done": detail, "landed": f"in {e['default']}: the next pass records it",
+                 "superseded": "superseded: the next pass records it", "wait": f"waits: {detail}",
+                 "ready": "lands at the next pass, unless GitHub shows a pull request for its branch"}[kind]
+        print(f"{c['task']} #{c['q']} {c['head'][:7]}: {shown}")
+    return 0
+
+
+def retry(e, task):
+    """The human releases the task's newest failed landing as retry <n> <H>."""
+    why_not = human.not_human()
+    if why_not:
+        print(f"cos land: only the human retries a landing, and {why_not}; nothing written", file=sys.stderr)
+        return 2
+    t = show(e, task)
+    if t is None:
+        return 1
+    failed = sorted((int(FIELD.fullmatch(k)[1]), v) for k, v in (t.get("fields") or {}).items()
+                    if FIELD.fullmatch(k) and outcome(v) in FAILED)
+    if not failed:
+        print(f"cos land: {task} has no failed landing to retry", file=sys.stderr)
+        return 1
+    q, value = failed[-1]
+    head = value.split()[1]
+    n = 1 + sum(1 for ev in t.get("history") or [] if ev.get("kind") == "set"
+                and str((ev.get("fields") or {}).get(f"land_{q}") or "").startswith("retry "))
+    env = {k: v for k, v in os.environ.items() if k != "LEDGER_AS"}
+    env["LEDGER_DIR"] = e["ledger"]
+    ok, _, err = effects.run("ledger", "set", task, "--if", f"land_{q}={value}", f"land_{q}=retry {n} {head}",
+                             f"told_{q}=", "--as", "human", env=env, timeout=LEDGER_S)
+    if not ok:
+        print(f"cos land: {task}: land_{q} not released: {err.strip()}", file=sys.stderr)
+        return 1
+    wake()
+    print(f"cos land: {task}: land_{q} was {value}; now retry {n} {head}, for the next pass")
+    return 0
+
+
+def wake():
+    path = machine.path().parent / "land" / "wake"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+
+
+def main(argv):
+    sys.stdout.reconfigure(errors="backslashreplace", line_buffering=True)
+    if argv not in ([], ["--pass"]) and not (len(argv) == 2 and argv[0] == "--retry" and argv[1]
+                                            and not argv[1].startswith("-")):
+        print(USAGE, file=sys.stderr)
+        return 2
+    e = entry()
+    if argv == ["--pass"]:
+        if not machine.orchestrating(machine.read() or {}):
+            print("cos land: a pass runs on the orchestrator alone", file=sys.stderr)
+            return 2
+        if e is None:
+            print("cos land: machine.json enrolls no repo (land_repos)", file=sys.stderr)
+            return 2
+        return run_pass(e)
+    if not argv:
+        wake()
+    if e is None:
+        print("cos land: machine.json enrolls no repo (land_repos)", file=sys.stderr)
+        return 1
+    return status(e) if not argv else retry(e, argv[1])
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -15,6 +15,8 @@ DOCTOR_S = 900
 # The first check waits for the endpoint and the host's listeners to come up, so a restart pops up nothing.
 DOCTOR_FIRST_S = 60
 REVIVE_S = 60
+# How often the land loop runs a pass, and how often it looks at the wake file `cos land` touches.
+LAND_S, WAKE_S = 60, 1
 # How long after a loop's last completed pass `cos doctor` calls cos serve hung: a minute loop's pass may resume or
 # restart several sessions, and the doctor's runs 15 minutes apart.
 SWEEP_DEADLINE_S, DOCTOR_DEADLINE_S = 900, 2700
@@ -84,6 +86,30 @@ def supervise(key, *args):
         time.sleep(REVIVE_S)
 
 
+def mtime(path):
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return None
+
+
+def land():
+    """Run `cos land --pass` each LAND_S, and within WAKE_S of <state root>/land/wake's mtime changing (`cos land`
+    touches it), while machine.json makes this machine the orchestrator and holds land_repos, both read at each look,
+    so neither needs a restart. This thread waits for the pass, a check of minutes included, while the other loops
+    keep their own cadence."""
+    m = machine()
+    wake = m.path().parent / "land" / "wake"
+    seen, due = None, 0.0
+    while True:
+        now, mine = mtime(wake), m.read() or {}
+        if (now != seen or uptime() >= due) and m.orchestrating(mine) and mine.get("land_repos"):
+            seen = now
+            cos("land", "--pass")
+            due = uptime() + LAND_S
+        time.sleep(WAKE_S)
+
+
 def keep(name, target):
     def run():
         try:
@@ -124,6 +150,7 @@ def main(args):
     keep("promises", lambda: supervise("auto_promises", "promises", "--auto"))
     if args:
         threading.Event().wait()
+    keep("land", land)
     from .durable.app import serve
     # In the main thread, where uvicorn handles SIGTERM: in-flight invocations wind down before the process exits.
     print(f"cos serve: endpoint stopped (exit {serve(ingress.PORT)})", file=sys.stderr, flush=True)

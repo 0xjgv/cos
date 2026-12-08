@@ -53,6 +53,10 @@ It prints `verify: pass|fail at <sha7> in <n>s: <record>`, then each why, the un
 skipped, one a line, and exits 0 on a pass, 1 on a fail, 2 when it refuses or cannot run, 130 when interrupted (no
 record, unless one was published right before the interrupt).
 
+run_at runs cos land's check at the commit it lands (cos/bin/land.py): in a checkout of its own, in a session of its own
+whose group it kills at a bound in minutes and once the check's leader exits, without the GitHub token or ssh agent
+variables, the leader held on a pipe until its caller records it; it writes the record a run writes, at that commit.
+
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports, and
 cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes before it
 writes one; else it reads the record once, holding a shared flock on the marker that no run can take
@@ -265,17 +269,10 @@ def base_tip(wt):
         subprocess.run([*GIT, "-C", wt, "update-ref", "-d", mine], capture_output=True, env=env())
 
 
-def merge(wt, sha, base, fork):
-    """(the commit that landing sha on base lands, []): base when it holds sha already, sha when sha holds base (fork,
-    their merge-base, is one of them), else sha merged into base, as GitHub merges a PR into its base: git merge-tree
-    --write-tree's tree of base, then sha, by base's own attributes (GIT_ATTR_SOURCE), not the checkout's, committed by
-    git commit-tree with base the first parent, by MERGER, unsigned, dated a second after the newer parent's committer
-    date; (None, the paths the merge conflicts on, a byte that is not UTF-8 escaped) when it conflicts. No worktree is
-    touched: only objects are written."""
-    if fork == sha:
-        return base, []
-    if fork == base:
-        return sha, []
+def merge_tree(wt, base, sha):
+    """(the tree of sha merged into base, []): git merge-tree --write-tree's tree of base, then sha, by base's own
+    attributes (GIT_ATTR_SOURCE), not a checkout's, read in wt; (None, the paths the merge conflicts on, a byte that is
+    not UTF-8 escaped) when it conflicts. Only objects are written; Refused when git fails."""
     done = subprocess.run([*GIT, "-C", wt, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base,
                            sha], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), "GIT_ATTR_SOURCE": base})
     # The tree, then, on a conflict (exit 1), each path it conflicts on once, each NUL-terminated, as git stores it.
@@ -283,13 +280,36 @@ def merge(wt, sha, base, fork):
     if done.returncode not in (0, 1) or not SHA.fullmatch(tree):
         err = done.stderr.decode(errors="replace").strip().splitlines() or ["no output"]
         raise Refused(f"git merge-tree failed: {err[-1]}")
-    if done.returncode:
+    return (None, paths) if done.returncode else (tree, [])
+
+
+def merge(wt, sha, base, fork):
+    """(the commit that landing sha on base lands, []): base when it holds sha already, sha when sha holds base (fork,
+    their merge-base, is one of them), else sha merged into base, as GitHub merges a PR into its base: merge_tree's
+    tree committed by git commit-tree with base the first parent, by MERGER, unsigned, dated a second after the newer
+    parent's committer date; (None, the paths the merge conflicts on) when it conflicts. No worktree is touched: only
+    objects are written."""
+    if fork == sha:
+        return base, []
+    if fork == base:
+        return sha, []
+    tree, paths = merge_tree(wt, base, sha)
+    if tree is None:
         return None, paths
     # A second after both parents, so a check that reads recent history (git log --since) finds the merge.
     when = max(map(int, git("-C", wt, "rev-list", "--no-walk", "--no-commit-header", "--format=%ct", sha,
                             base).split())) + 1
     return git("-C", wt, "commit-tree", "--no-gpg-sign", "-p", base, "-p", sha, "-m", "cos verify: the head merged",
                tree, extra=dict(MERGER, GIT_AUTHOR_DATE=f"@{when} +0000", GIT_COMMITTER_DATE=f"@{when} +0000")), []
+
+
+def remove(wt, trees):
+    """Remove each checkout of trees from wt's repo, git worktree remove --force, naming each it cannot."""
+    for tree in trees:
+        gone = subprocess.run([*GIT, "-C", wt, "worktree", "remove", "--force", str(tree)], capture_output=True,
+                              text=True, env=env())
+        if gone.returncode:
+            print(f"cos verify: could not remove {tree}: {gone.stderr.strip()}", file=sys.stderr)
 
 
 def check_out(wt, tree, commit, added):
@@ -313,6 +333,76 @@ def execute(check, tree, log):
                 except subprocess.TimeoutExpired:
                     os.killpg(proc.pid, signal.SIGKILL)
                     proc.wait()
+
+
+def lstart(pid):
+    """When process pid started, as ps -o lstart= prints it; "" when ps shows no such process."""
+    done = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
+                          stdin=subprocess.DEVNULL)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def bounded(check, tree, log, minutes, started):
+    """The exit of check run in tree, None when it runs past minutes. Its leader, sh, waits on a pipe while
+    started({pid, start, group}) records it (start: lstart), then execs bash -o pipefail -c check with stdin /dev/null,
+    so a caller that dies first closes the pipe and nothing runs. It runs in a session of its own, whose group, the
+    leader's pid, is killed (SIGKILL) at the bound and once the leader exits, so no child it leaves outlives it; its
+    environment is env() without GH_TOKEN, GITHUB_TOKEN, SSH_AUTH_SOCK and GIT_ASKPASS; its output goes to log."""
+    bare = {k: v for k, v in env().items() if k not in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "GIT_ASKPASS")}
+    with open(log, "wb") as out:
+        proc = subprocess.Popen(["sh", "-c", 'read _ || exit 1; exec bash -o pipefail -c "$0" </dev/null', check],
+                                cwd=tree, stdin=subprocess.PIPE, stdout=out, stderr=subprocess.STDOUT,
+                                start_new_session=True, env=bare)
+        try:
+            started({"pid": proc.pid, "start": lstart(proc.pid), "group": proc.pid})
+            try:
+                proc.stdin.write(b"\n")
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+            try:
+                return proc.wait(minutes * 60)
+            except subprocess.TimeoutExpired:
+                return None
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+            proc.wait()
+
+
+def run_at(repo, sha, base, default, check, work, minutes, started):
+    """(record, its path) of check run at commit sha of git repo repo, as bounded runs it, by minutes and started, in
+    a checkout of sha at work, git worktree add --detach, removed once the check's group is gone. It holds sha's marker
+    as run does and publishes the record run writes, with base (also the merge-base: sha's first parent) and default,
+    the branch sha lands on, units, skipped and load empty: exit null and why `the check ran past <minutes> min` at the
+    bound. Refused while another run holds sha."""
+    root = records()
+    root.mkdir(parents=True, exist_ok=True)
+    held = claim(root / f"{sha}.running")
+    if held is None:
+        raise Refused(f"a run at {sha[:7]} is in progress")
+    log = root / f"{sha}.{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}-{os.getpid()}.log"
+    added = []
+    try:
+        check_out(repo, work, sha, added)
+        start = time.monotonic()
+        code = bounded(check, work, log, minutes, started)
+        why = [] if code == 0 else [f"the check ran past {minutes:g} min" if code is None else
+                                    f"the check exited {code}"]
+        return publish(root / f"{sha}.json", {
+            "sha": sha, "base": base, "default_branch": default, "merge_base": base, "merged": sha,
+            "verifier": verifier(), "command": check, "exit": code, "verdict": "fail" if why else "pass", "why": why,
+            "units": None, "skipped": skipped(log.read_text(errors="replace")),
+            "wall_s": round(time.monotonic() - start), "load": [], "log": str(log)})
+    except BaseException:
+        if (read(sha) or {}).get("log") != str(log):
+            log.unlink(missing_ok=True)
+        raise
+    finally:
+        remove(repo, added)
+        os.close(held)
 
 
 def listed(runner, tree, whose):
@@ -430,11 +520,7 @@ def run(name):
             log.unlink(missing_ok=True)
         raise
     finally:
-        for tree in added:
-            gone = subprocess.run([*GIT, "-C", wt, "worktree", "remove", "--force", str(tree)], capture_output=True,
-                                  text=True, env=env())
-            if gone.returncode:
-                print(f"cos verify: could not remove {tree}: {gone.stderr.strip()}", file=sys.stderr)
+        remove(wt, added)
         os.close(held)
 
 

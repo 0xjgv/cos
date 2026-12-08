@@ -6,26 +6,48 @@ machine's own>, "stop_gate": <block: the Stop hook refuses a stop that leaves a 
 else off>, "auto_restart", "auto_watchdog" and "auto_promises": <off: `cos serve` stops running
 `cos restart-stale --auto`, `cos watchdog --auto` or `cos promises --auto`; else on>}, kept in
 <state root>/machine.json so the hooks and the host name their machine with no network call. A read keeps only
-these keys. A write probes first, then holds the flock on machine.lock beside it from its read to its replace, so
-two writes never drop each other's keys.
+these keys, and "land_repos" while it is valid: {"0xjgv/cos": {"remote", "default", "check", "ledger"}}, the one repo
+`cos land` lands on, which only the human enrolls, with --land. A write probes first, then holds the flock on
+machine.lock beside it from its read to its replace, so two writes never drop each other's keys, and keeps the file's
+land_repos as it is, valid or not.
+
+--land 0xjgv/cos --remote <url> --check <command> --ledger <dir> refuses, writing nothing, any session an agent runs
+(human.py), any repo but 0xjgv/cos, a remote that is not that repo on github.com (git@github.com:0xjgv/cos[.git],
+ssh://git@github.com[:22]/0xjgv/cos[.git] or https://github.com/0xjgv/cos[.git]), a ledger that is not a directory
+directly in the state root and a remote whose HEAD git ls-remote --symref cannot read; it records that branch as
+"default". --off removes land_repos while it holds <state root>/land/0xjgv-cos/land.lock, so never during a pass,
+and refuses while one runs.
 
 usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] [--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]
+       cos machine --write --land 0xjgv/cos (--remote <url> --check <command> --ledger <dir> | --off)
 """
 import fcntl
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 import effects
+import human
 from claim import state_root
 
 USAGE = ("usage: cos machine [--write [--orchestrator <person>] [--notify <person>] [--stop-gate block|off] "
-         "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]")
+         "[--auto-restart on|off] [--auto-watchdog on|off] [--auto-promises on|off]]\n"
+         "       cos machine --write --land 0xjgv/cos (--remote <url> --check <command> --ledger <dir> | --off)")
 NAMED = ("orchestrator", "notify", "stop_gate", "auto_restart", "auto_watchdog", "auto_promises")
 CHOICES = {"stop_gate": ("block", "off"), "auto_restart": ("on", "off"), "auto_watchdog": ("on", "off"),
            "auto_promises": ("on", "off")}
+# The one repo cos land may land on, and the fields of its land_repos entry.
+LAND_KEY = "0xjgv/cos"
+LAND_FIELDS = ("remote", "default", "check", "ledger")
+LAND_FLAGS = ("--land", "--remote", "--check", "--ledger")
+# A remote --land takes: a repo on github.com exactly, over SSH or HTTPS.
+REMOTE = re.compile(r"(?:git@github\.com:|ssh://git@github\.com(?::22)?/|https://github\.com/)"
+                    r"([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?", re.ASCII)
+SYMREF = re.compile(rb"^ref: refs/heads/(\S+)\tHEAD$", re.M)
+LS_REMOTE_S = 60
 
 
 def flag(key):
@@ -36,19 +58,47 @@ def path():
     return Path(state_root()) / "machine.json"
 
 
+def land_dir(key):
+    """<state root>/land/<owner>-<repo>, where cos land keeps repo key's clone, lock and checkouts."""
+    return path().parent / "land" / key.replace("/", "-")
+
+
 def valid(m):
     return isinstance(m, dict) and isinstance(m.get("reason"), str) and bool(m["reason"]) \
         and all(m.get(k) is None or isinstance(m[k], str) and bool(m[k]) for k in ("person", "rex", *NAMED))
 
 
-def read():
-    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_restart, auto_watchdog,
-    auto_promises}, or None when it is missing or malformed."""
+def land_valid(repos):
+    """Whether repos is a land_repos value cos land acts on: LAND_KEY alone, its fields LAND_FIELDS, each a string,
+    the remote no option and the ledger an absolute path."""
+    e = repos.get(LAND_KEY) if isinstance(repos, dict) and list(repos) == [LAND_KEY] else None
+    return isinstance(e, dict) and sorted(e) == sorted(LAND_FIELDS) \
+        and all(isinstance(e[k], str) and e[k] for k in LAND_FIELDS) \
+        and not e["remote"].startswith("-") and os.path.isabs(e["ledger"])
+
+
+def load():
+    """machine.json's object as written, {} when it is missing or is no JSON object."""
     try:
         m = json.loads(path().read_text())
     except (OSError, ValueError):
+        return {}
+    return m if isinstance(m, dict) else {}
+
+
+def read():
+    """machine.json as {reason, person, rex, orchestrator, notify, stop_gate, auto_restart, auto_watchdog,
+    auto_promises}, with land_repos while it is valid, or None when it is missing or malformed."""
+    m = load()
+    if not valid(m):
         return None
-    return {k: m.get(k) for k in ("reason", "person", "rex", *NAMED)} if valid(m) else None
+    kept = {k: m.get(k) for k in ("reason", "person", "rex", *NAMED)}
+    return dict(kept, land_repos=m["land_repos"]) if land_valid(m.get("land_repos")) else kept
+
+
+def orchestrating(m):
+    """Whether machine.json's m names this machine's own Reason person as the orchestrator."""
+    return bool(m.get("person")) and m["person"] == m.get("orchestrator")
 
 
 def notify_to():
@@ -82,7 +132,97 @@ def write(m):
     os.replace(tmp, target)
 
 
+KEEP = object()
+
+
+def save(named, repos=KEEP):
+    """The identity written: the probe, else the recorded one, with each NAMED switch named, else as recorded, and
+    land_repos repos (None: none), else as the file holds it, valid or not; None, writing nothing, with neither."""
+    # Probe before the lock: Reason and Rex take up to 20 s each, which no other write should wait on.
+    probed = probe()
+    target = path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # One write at a time from its read to its replace, so two writes never drop each other's keys.
+    with open(target.with_suffix(".lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        kept, raw = read() or {}, load()
+        # A write with Reason down keeps the recorded identity, so a switch still lands.
+        m = probed or {k: v for k, v in kept.items() if k != "land_repos"}
+        if m:
+            m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
+            if repos is KEEP and "land_repos" in raw:
+                m["land_repos"] = raw["land_repos"]
+            elif repos is not KEEP and repos is not None:
+                m["land_repos"] = repos
+            write(m)
+    return m or None
+
+
+def enrolled(key, remote, check, ledger):
+    """(the land_repos entry --land records, None), else (None, why it refuses)."""
+    if key != LAND_KEY:
+        return None, f"cos land lands on {LAND_KEY} alone, not {key}"
+    found = REMOTE.fullmatch(remote)
+    if not found or f"{found[1]}/{found[2]}".lower() != LAND_KEY:
+        return None, f"{remote} is not {LAND_KEY} on github.com"
+    ledger = os.path.abspath(ledger)
+    try:
+        inside = os.path.isdir(ledger) and os.path.samefile(os.path.dirname(os.path.realpath(ledger)), state_root())
+    except OSError:
+        inside = False
+    if not inside:
+        return None, f"{ledger} is not a ledger directory in {state_root()}"
+    ok, out, err = effects.run("git", "ls-remote", "--symref", remote, "HEAD", timeout=LS_REMOTE_S,
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0"))
+    default = SYMREF.search(out.encode()) if ok else None
+    if not default:
+        last = (err.strip().splitlines() or ["no HEAD branch"])[-1]
+        return None, f"cannot read {remote}'s HEAD branch: {last}"
+    return {"remote": remote, "default": default[1].decode(), "check": check, "ledger": ledger}, None
+
+
+def land(args):
+    """cos machine --write --land <key> ...: the human enrolls key, or with --off removes land_repos under its land
+    lock; 0 once written, 1 refused, 2 bad usage."""
+    named = dict(zip(args[::2], args[1::2]))
+    off = len(args) == 3 and args[2] == "--off"
+    if not off and not (len(args) == 8 and sorted(named) == sorted(LAND_FLAGS) and all(named.values())):
+        print(USAGE, file=sys.stderr)
+        return 2
+    why = human.not_human()
+    if why:
+        print(f"cos machine: only the human enrolls a repo in cos land, and {why}; nothing written", file=sys.stderr)
+        return 1
+    if off:
+        if args[1] != LAND_KEY:
+            print(f"cos machine: cos land lands on {LAND_KEY} alone, not {args[1]}", file=sys.stderr)
+            return 1
+        lock_path = land_dir(LAND_KEY) / "land.lock"
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        with open(lock_path, "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(f"cos machine: a land pass holds {lock_path}; nothing written, run it again once it ends",
+                      file=sys.stderr)
+                return 1
+            m = save({}, None)
+    else:
+        entry, why = enrolled(named["--land"], named["--remote"], named["--check"], named["--ledger"])
+        if why:
+            print(f"cos machine: {why}; nothing written", file=sys.stderr)
+            return 1
+        m = save({}, {LAND_KEY: entry})
+    if not m:
+        print("cos machine: reason-network who --json names no machine", file=sys.stderr)
+        return 1
+    print(json.dumps(m, sort_keys=True))
+    return 0
+
+
 def main(args):
+    if args[:2] == ["--write", "--land"]:
+        return land(args[1:])
     named = dict(zip(args[1::2], args[2::2]))
     if args and not (args[0] == "--write" and len(args) % 2 and len(named) == len(args) // 2
                      and set(named) <= {flag(k) for k in NAMED}
@@ -91,22 +231,7 @@ def main(args):
                      and all(named.get(flag(k), v[0]) in v for k, v in CHOICES.items())):
         print(USAGE, file=sys.stderr)
         return 2
-    if not args:
-        m = read() or probe()
-    else:
-        # Probe before the lock: Reason and Rex take up to 20 s each, which no other write should wait on.
-        probed = probe()
-        target = path()
-        target.parent.mkdir(parents=True, exist_ok=True)
-        # One write at a time from its read to its replace, so two writes never drop each other's keys.
-        with open(target.with_suffix(".lock"), "a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            kept = read() or {}
-            # A write with Reason down keeps the recorded identity, so a switch still lands.
-            m = probed or kept
-            if m:
-                m.update({k: named.get(flag(k), kept.get(k)) for k in NAMED})
-                write(m)
+    m = (read() or probe()) if not args else save(named)
     if not m:
         print("cos machine: reason-network who --json names no machine", file=sys.stderr)
         return 1
