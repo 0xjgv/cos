@@ -885,6 +885,20 @@ class OtherHarnessTest(RepoTest):
         self.assertIn(f"{self.tmp / 'plain'} has no commits yet, and a codex or agy teammate reads a snapshot of its "
                       f"HEAD; commit first, or run the teammate on claude", refusal(plain))
 
+    def test_tracked_returns_each_name_as_the_bytes_git_stores_one_not_utf_8_or_with_a_newline_included(self):
+        # A name that is not UTF-8 cannot be checked out on APFS, so the index gets both by plumbing, and HEAD holds
+        # them while the work tree lacks them: ls-tree and diff-index each print both.
+        stored = [b"a\nb", b"bad\xff.bin"]
+        oid = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.repo, input=b"x\n", check=True,
+                             capture_output=True).stdout.decode().strip()
+        for name in stored:
+            self.git("update-index", "--add", "--cacheinfo", f"100644,{oid},".encode() + name, cwd=self.repo)
+        self.git("commit", "-qm", "names", cwd=self.repo)
+        head, changed = teammate.tracked(self.repo)
+        self.assertEqual(head, subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, check=True,
+                                              capture_output=True, text=True).stdout.strip())
+        self.assertEqual([(status, os.fsencode(name)) for status, name in changed], [("D", n) for n in stored])
+
     def test_a_snapshot_a_killed_run_left_is_removed_by_the_next_run_and_a_failed_run_leaves_none(self):
         runs = self.tmp / "state/teammates/rv/runs"
         self.git("clone", "-q", self.repo.as_uri(), str(runs / "0/snapshots/left"), cwd=self.tmp)

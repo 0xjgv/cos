@@ -195,13 +195,14 @@ def verified_on(r, wt):
     return f"verified on {branch}@{base[:7]}" + (f", {n} behind" if n > 0 else "")
 
 
-def git(*args, extra=None):
-    """git's stdout, stripped, its environment env() and extra; Refused naming its stderr's last line when it fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                          env={**env(), **(extra or {})})
+def git(*args, extra=None, raw=False):
+    """git's stdout, stripped, its environment env() and extra; its bytes unstripped when raw; Refused naming its
+    stderr's last line when it fails."""
+    done = subprocess.run([*GIT, *args], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), **(extra or {})})
     if done.returncode:
-        raise Refused(f"git {' '.join(args[2:4])} failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
-    return done.stdout.strip()
+        err = done.stderr.decode(errors="replace").strip().splitlines() or ["no output"]
+        raise Refused(f"git {' '.join(args[2:4])} failed: {err[-1]}")
+    return done.stdout if raw else done.stdout.decode().strip()
 
 
 def task(name):
@@ -401,7 +402,8 @@ def run(name):
             required = listed(runner, trees[fork], "the merge-base's")
             if required[1] != PREDATES:
                 lists = [required, listed(runner, trees[merged], "the head's"), listed(runner, runner, "the base's")]
-                changed, theirs = (set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, c).splitlines())
+                changed, theirs = ({os.fsdecode(p) for p in git("-C", wt, "diff", "--name-only", "-z", "--no-renames",
+                                                                 fork, c, raw=True).split(b"\0")[:-1]}
                                    for c in (sha, base))
         load = [os.getloadavg()[0]]
         start = time.monotonic()

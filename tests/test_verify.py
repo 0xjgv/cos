@@ -199,6 +199,15 @@ class Verify(unittest.TestCase):
                          (0, ["removed in diff: a.sh, test_b.B1, test_b.B2"]))
         self.assertEqual(self.record(sha)["units"]["listed"], 2)
 
+    def test_a_deleted_unit_file_whose_name_is_not_ascii_passes_as_removed(self):
+        # Without -z, git diff quotes the name ("tests/caf\303\251.sh"), which matches no unit's file.
+        self.main_moves_on({"tests/café.sh": "echo café.sh: ok\n"})
+        self.git(self.wt, "pull", "-q", "--no-rebase", "origin", "main")
+        sha = self.commit(delete=["tests/café.sh"])
+        r = self.verify("a")
+        self.assertEqual((r.returncode, r.stdout.splitlines()[1:]), (0, ["removed in diff: café.sh"]), r.stderr)
+        self.assertEqual(self.record(sha)["units"]["removed"], ["café.sh"])
+
     def test_a_test_the_head_skips_passes_and_is_counted_over_every_runner_the_check_ran(self):
         skip = TEST_B.replace("    def test_one", "    @unittest.skip('x')\n    def test_one")
         # Two shards, the skip in the first: its summary is not the log's last.

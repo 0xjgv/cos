@@ -15,6 +15,7 @@ Tamper 1: a head whose `scripts/test.py` leaves `a.sh` out of its run, keeping `
 Tamper 2: a head whose Makefile's `test:` prints a pass and runs nothing fails `no unit ran, and the base requires 3`, then a `not run or failed` line per unit.
 A head that deletes `B2` from `tests/test_b.py`, a file it changes, passes with `removed in diff: test_b.B2`, and one that deletes `tests/a.sh` with `removed in diff: a.sh`;
 a rename, `tests/test_b.py` to `tests/test_c.py`, passes with the old file's units removed in diff and the new file's 2 listed.
+A head that deletes `tests/café.sh`, a unit the merge-base holds, passes with `removed in diff: café.sh`, since the diff's paths are read with `-z` as bytes; without `-z` git quotes the name and the unit fails as dropped.
 A test the head skips passes with `1 tests skipped`, on its stdout, in its record's `skipped` and on `--judge`'s line, summed over the two runner shards its Makefile runs, the skip in the first, whose summary is not the log's last.
 A head that drops `B2` while leaving `tests/test_b.py` alone fails `dropped: test_b.B2`: the base's runner lists the head's units from its files, so only a file's own behavior can drop one, and the fixture's `test_b.py` defines `B2` unless `tests/skip_b2` exists, which the head adds.
 The check runs on the head merged onto main's tip: with `tests/c.sh` new on main after the lead branched,
