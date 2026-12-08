@@ -206,6 +206,15 @@ class Landing(Land):
         self.assertEqual(message.strip(), f"cos land <cos-land@localhost>|cos land|Task feat\n\nLand-Task: {LEDGER}/feat"
                                           f"\nLand-Decision: {q}\nLand-Head: {head}")
 
+    def test_ls_message_takes_the_title_as_of_the_approval_and_the_task_id_once_it_was_cleared(self):
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat")
+        self.ledger("set", "feat", "title=")
+        self.approve("feat", head)
+        self.ledger("set", "feat", "title=Set after the approval")
+        self.passed()
+        self.assertEqual(self.git(self.remote, "log", "-1", "--format=%s", self.main()), "feat")
+
     def test_a_second_pass_lands_nothing_more_and_a_revert_of_l_leaves_it_landed(self):
         head, q = self.change("feat")
         self.passed()

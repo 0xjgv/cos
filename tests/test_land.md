@@ -22,6 +22,7 @@ Done criteria:
   the pop-up stub's view of the ledger (its last event the `land_<q>` write) and `told_<q>` (the value told),
   and L's author,
   committer and message (title as of q and the three trailers).
+  `test_ls_message_takes_the_title_as_of_the_approval_and_the_task_id_once_it_was_cleared`: a title cleared before q gives L the task id as its message, and one set after q is not read.
 - The default branch is never rewritten and L lands only onto B: `test_the_lease_refuses_main_moved_unrelated_moved_onto_the_heads_history_or_deleted_before_the_push`,
   `.cos/evidence/lease-probe.out`'s cases right before the push,
   each leaving the remote as the other session left it and no outcome,

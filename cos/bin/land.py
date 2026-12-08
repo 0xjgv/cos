@@ -30,7 +30,8 @@ its base, the ledger's directory and the task itself. Candidates go in q's order
      waits; a tip not H is `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
      review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
      head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
-     title as of q and trailers, by `cos land` dated at q, its first parent checked to be B; a conflict is
+     title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
+     be B; a conflict is
      `failed:conflict:<paths> <H> <B>`; the check (the entry's, verify.run_at in a checkout under work/, bounded by
      COS_LAND_CHECK_MIN minutes, attempt.json recording its leader) unless a pass at L is recorded already, and a
      fail is `failed:check:<exit-N|timeout> <H> <B> <L>`; a check that cannot start (another run at L, a leader
@@ -244,14 +245,15 @@ def keyed(e, t):
 
 
 def title_at(history, q):
+    """The task's title as of event q, "" while it has none: a set that empties it clears it, as the ledger folds it."""
     title = ""
     for ev in history:
         if ev.get("seq", 0) > q:
             break
         if ev.get("kind") == "new":
             title = ev.get("title") or ""
-        elif ev.get("kind") == "set" and (ev.get("fields") or {}).get("title"):
-            title = ev["fields"]["title"]
+        elif ev.get("kind") == "set" and "title" in (ev.get("fields") or {}):
+            title = ev["fields"]["title"] or ""
     return title
 
 
