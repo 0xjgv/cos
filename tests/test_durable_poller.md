@@ -22,5 +22,7 @@ A PR whose only red check GitHub never started for billing wakes nobody over two
 `LandReadTests`: compare keys in the Poller of `0xjgv`, read by `land.facts` from a bare remote the harness's `machine.json` enrolls, the ledger the worktree's own.
 `Poller.add` takes a compare key in its canonical form alone.
 One `PR.observe` per slot carries a compare key's land facts while the PR beside it fails its GitHub read and is not observed; with its branch gone and GitHub back, the PR is read, the compare key is not, and its `PR.last` keeps its last read.
+A compare key and a PR, each read merged, end and leave the Poller;
+added again, the compare key read open at a newer tip of its branch has that read stored, is open again (a `PR.prune` at its old end clears nothing) and stays in the Poller, while the PR read open at a new head keeps its merged read and its end.
 A batch whose PR and compare key both fail raises (`no change read of 2`) and observes nothing, while a batch of a branch alone whose read fails is read once a tick.
 Skipped without `restate-server` on PATH.

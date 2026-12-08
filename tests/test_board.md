@@ -35,6 +35,7 @@ and with Restate down no Rex call;
 `--live` (one GraphQL call, Rex's panes, an ended task still from Restate, nothing written; with `--delta` a second read with nothing changed only its header lines, needs the human and the count; with Restate down the board, one line and exit 1);
 `--live` deriving each PR from its object's `last` and `no_checks` wait, as `PR.observe` does (a PR an hour into its wait at its head, last read closed at another head, open at that head again: `human merges`), the stub admin answering only the state keys the query names;
 `--live` keeping a PR's merged `last` over an open read of it, as `PR.observe` does (`next: close`), an earlier build's lifecycle-only merged `last` too (`(merged)`, for a gone lead `next: close`, not `resume`), and showing a PR open again after a closed `last`;
+`--live` showing a compare key's land read, open at a tip its branch moved on to, over its object's merged `last` (`ci=EXPECTED`, for a gone lead `next: resume`), from a bare remote the test's `machine.json` enrolls;
 `--delta` from a conversation's shell (`CLAUDE_CODE_SESSION_ID`): its first read the whole board, as plain `cos board` prints it;
 a read with nothing changed the header lines, needs the human in full and `<n> tasks and <m> requests unchanged since <HH:MM>Z`, the time its cursor (`<ledger>/board-cursor/<hash>.json`) recorded;
 a task whose PR changed and a new request, each under its group or owner heading;

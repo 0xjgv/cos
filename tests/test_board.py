@@ -478,6 +478,34 @@ class Board(unittest.TestCase):
         self.assertIn(f"  e - active {URL.format(5)} (merged) worker=gone (no rex pane) next: close",
                       got.stdout.splitlines())
 
+    def test_live_shows_a_compare_keys_open_read_over_its_merged_last_read(self):
+        # A compare key names its branch's tip, which moved on after its object read it merged: the live read, open at
+        # the new tip, shows, where a PR's merged read would stay.
+        key = "https://github.com/0xjgv/cos/compare/main...onward#cos-y/onward"
+        ledger = self.make("cos-y", [("onward", {"pr": key, "state": "review"})])
+        remote, work = self.tmp / "remote.git", self.tmp / "work"
+
+        def git(cwd, *args):
+            return subprocess.run(["git", "-C", str(cwd), "-c", "user.name=t", "-c", "user.email=t@t", "-c",
+                                   "commit.gpgsign=false", *args], check=True, capture_output=True, text=True).stdout
+        git(self.tmp, "init", "-q", "--bare", "-b", "main", str(remote))
+        git(self.tmp, "clone", "-q", str(remote), str(work))
+        git(work, "commit", "-q", "--allow-empty", "-m", "B")
+        git(work, "push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/onward")
+        tip = git(work, "rev-parse", "HEAD").strip()
+        git(work, "commit", "-q", "--allow-empty", "-m", "onward")
+        git(work, "push", "-q", "origin", "HEAD:refs/heads/onward")
+        (self.tmp / "state/machine.json").write_text(json.dumps({"reason": "mini", "land_repos": {"0xjgv/cos": {
+            "remote": f"file://{remote}", "default": "main", "check": "true", "ledger": str(ledger)}}}))
+        merged = dict(prstate.github_facts(node(9, state="MERGED")), url=key, number=None, sha=tip, branch="onward")
+        self.admin.rows = rows("PR", key, last=dict(prstate.derive(merged, {}, time.time() - 3600), read_at=iso(3600)))
+        (self.tmp / "workers.json").write_text(json.dumps({"workers": []}))
+        got = self.cos("board", "--live", env={"LEDGER_DIR": str(ledger)})
+        self.assertEqual((got.returncode, got.stderr), (0, ""))
+        row = next(line for line in got.stdout.splitlines() if line.startswith("  onward - review "))
+        self.assertTrue(row.endswith(f"]({key}) ci=EXPECTED review=REVIEW_REQUIRED threads=0 worker=gone (no rex pane) "
+                                     "next: resume"), row)
+
     def delta(self, conv, *args, ledger=None):
         """cos board --delta from conversation conv's shell."""
         return self.cos("board", "--delta", *args,

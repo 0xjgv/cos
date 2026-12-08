@@ -820,10 +820,10 @@ requested reviewers,
 unresolved threads,
 check rollup,
 the actionable flags and the next action.
-`PR.observe` keeps each read in the PR's `last`, but a read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`).
+`PR.observe` keeps each read in the PR's `last`, but a PR's read that is not merged once `last` is: a merged PR never reopens, so that read was taken before the merge (`prstate.superseded`; a compare key's is kept, see Direct land).
 `cos/bin/change.py`'s `read` is the same read and the same `derive`,
 for `cos pr`,
-`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later read that is not merged),
+`cos board --live` (from each PR's `last` and `no_checks`, as `PR.observe` derives, and showing a merged `last` over a later PR read that is not merged),
 `cos evidence`,
 `cos close`,
 `cos start --recover` and the resume checks' `effects.pr_state`;
@@ -1515,7 +1515,8 @@ It writes only while `land_<q>` still holds the failure it read, so a retry that
 A land change reads through the one reader, from git and the land ledger and never from GitHub, on the machine that enrolls the repo: `python3 cos/bin/change.py read <compare key>`, `cos board --live`, and the Poller, whose `Poller.add` takes a compare key.
 A read takes a key only as the `pr` of the task `ledger show` returns for it, and a pop-up or `--retry` takes a `land_<q>` only where q is an approval in that task's history at the head the outcome names.
 It reads `MERGED` only once its branch's current tip is in `main`, so an older approved head in `main` never closes newer work, and `CLOSED` once its task is dropped with its tip not in `main`.
-Its durable observation ends at its first `MERGED`, as a PR's does, so new work after a change lands goes on a new task and branch, not on the landed branch.
+Its durable observation ends at its first `MERGED`, as a PR's does: its `PR` object ends and leaves the Poller, so new work after a change lands goes on a new task and branch, not on the landed branch.
+Unlike a PR's, its later read that is not `MERGED` is never set aside, since its branch can move on after the merge where a merged PR never reopens: `cos board --live` shows it, and its `PR` object, once a `Poller.add` again reads it, stores it and stays in the Poller, open again.
 Its only flags are `conflict` and `ci-failed`, the latter from the `cos verify` record of the task's check at the tip, and it never reads ready to merge.
 One case is weaker than a PR merge: a branch push that completes between the pass's final read and its push lets the approved head H land, where `cos decide`'s `--match-head-commit` refuses a merge after such a push today.
 Only H's approved content lands, and the new head needs its own approval.

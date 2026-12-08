@@ -442,6 +442,32 @@ class LandReadTests(unittest.TestCase):
         last = self.h.state("PR", key)["last"]
         self.assertEqual((last["state"], last["sha"], last["flags"], last["next"]), ("OPEN", head, [], "CI running"))
 
+    def test_a_compare_key_read_open_at_a_newer_tip_after_its_merge_is_stored_and_a_pr_keeps_its_merge(self):
+        # A merged PR never reopens; a compare key names its branch's tip, which moves on after a merge.
+        key, head = self.change("onward")
+        pr = url("0xjgv", 3)
+        self.fixture("pr-0xjgv-r-3", node("0xjgv", 3, state="MERGED", sha="m1"))
+        self.git(self.work, "push", "-q", "origin", f"{head}:refs/heads/main")
+        self.watch("0xjgv", key, pr)
+        wait_until(lambda: all("ended" in self.h.state("PR", k) for k in (key, pr))
+                   and not {key, pr} & set(self.h.state("Poller", "0xjgv").get("keys", [])), timeout=30)
+        merged = self.h.state("PR", key)
+        self.assertEqual((merged["last"]["state"], merged["last"]["sha"]), ("MERGED", head))
+        self.git(self.work, "commit", "-q", "--allow-empty", "-m", "onward again")
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/onward")
+        newer = self.git(self.work, "rev-parse", "HEAD")
+        self.fixture("pr-0xjgv-r-3", node("0xjgv", 3, sha="m2"))
+        self.watch("0xjgv", key, pr)
+        wait_until(lambda: any(arg["facts"]["sha"] == "m2" for _, arg in self.inputs(f"PR/{pr}/observe"))
+                   and all(r["status"] == "completed" for r in self.rows(f"PR/{pr}/observe")), timeout=30)
+        wait_until(lambda: self.h.state("PR", key)["last"]["sha"] == newer, timeout=30)
+        self.send("PR", key, "prune", {"at": merged["ended"]["at"]})
+        st = self.h.state("PR", key)
+        self.assertEqual((st["last"]["state"], "ended" in st), ("OPEN", False))
+        self.assertIn(key, self.h.state("Poller", "0xjgv")["keys"])
+        st = self.h.state("PR", pr)
+        self.assertEqual((st["last"]["state"], st["last"]["sha"], "ended" in st), ("MERGED", "m1", True))
+
     def test_a_batch_whose_change_keys_all_fail_is_read_again_and_one_of_branches_alone_is_not(self):
         key, _ = self.change("lost", push=False)
         pr, tree = url("0xjgv", 2), "https://github.com/trees/r/tree/feat"
