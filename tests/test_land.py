@@ -404,6 +404,27 @@ class Order(Land):
                          (1, f"cos land: stopped: git cannot read {self.home() / 'repo.git'}: fatal: bad object\n"))
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}"), self.sent()), (base, None, []))
 
+    def test_a_merge_tree_failure_that_names_no_conflict_or_unrelated_history_stops_the_pass_with_no_outcome(self):
+        base, real = self.main(), shutil.which("git")
+        a, qa = self.change("a")
+        b, qb = self.change("b")
+        # A full disk, then a conflict exit that names no path; main and both heads stay readable throughout.
+        for fails, why in (('echo "fatal: failure to merge: No space left on device" >&2; exit 128',
+                            f"git cannot merge {a[:7]} onto main {base[:7]}: git merge-tree failed: fatal: failure to "
+                            "merge: No space left on device"),
+                           (f'printf "%s\\0" {"1" * 40}; exit 1',
+                            f"git merge-tree names no path {a[:7]} conflicts on with main {base[:7]}")):
+            with self.subTest(why=why):
+                stub(self.tmp / "bin", "git", f'for a; do [ "$a" = merge-tree ] && {{ {fails}; }}; done; exec {real} "$@"')
+                done = self.land("--pass")
+                self.assertEqual((done.returncode, done.stdout), (1, f"cos land: stopped: {why}\n"))
+                self.assertEqual((self.main(), self.fields("a").get(f"land_{qa}"), self.fields("b").get(f"land_{qb}"),
+                                  self.sent()), (base, None, None, []))
+        stub(self.tmp / "bin", "git", f'exec {real} "$@"')
+        self.passed()
+        self.assertEqual(self.parents(self.parents(self.main())[0]), [base, a])
+        self.assertTrue(self.fields("b")[f"land_{qb}"].startswith(f"landed {b} "))
+
     def test_a_held_head_waits_while_a_later_approval_lands_then_lands_once_unheld(self):
         a, qa = self.change("a")
         b, qb = self.change("b")

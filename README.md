@@ -1516,7 +1516,8 @@ An outcome is `landed`,
 `superseded` (its branch moved past H, so its new head needs your approval; read again before it is written, so a tip read before your decision never spends it),
 `refused:pr` (a pull request has its branch),
 `failed:conflict:<paths>`,
-`failed:conflict:git:<git's error>` (git cannot merge H onto `main`: unrelated histories, say; the pass goes on to the next approval) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).
+`failed:conflict:git:<git's error>` (H has no history in common with `main`;
+the pass goes on to the next approval, while any other failure of git's merge stops the pass with no outcome) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).
 Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.
 So does a `gh pr list` that cannot say whether the branch has a pull request: a row with no boolean `isCrossRepository`, or 1000 rows, its limit, which may not be all; the pass asks GitHub again at the final read, so a pull request opened during the check refuses the change too.

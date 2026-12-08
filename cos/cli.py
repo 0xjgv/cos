@@ -942,7 +942,8 @@ HELP = (
             "outcome and pushing nothing, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
-            "failed:conflict:<paths>, failed:conflict:git:<git's error> (it goes on to the next), "
+            "failed:conflict:<paths>, failed:conflict:git:<git's error> (no history in common with B; it goes on to "
+            "the next, where any other merge failure stops the pass), "
             "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers (#0 before any); "
             "held at H, after= not met, a task not in review, a missing branch, a failed fetch or gh read (or one that"
             " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit) and a check that cannot "
