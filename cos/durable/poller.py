@@ -21,10 +21,13 @@ RETRY = restate.RunOptions(max_attempts=3, max_duration=timedelta(minutes=5), in
 
 
 def read(keys) -> dict:
+    """prstate.states of keys; RuntimeError, so the read is tried again, when they hold a change's key (a PR's or a
+    compare key) and none of those read: a batch of branches alone passes, and so does a compare key read from git
+    while GitHub fails."""
     got = prstate.states(keys)
-    prs = [k for k in keys if is_pr(k)]
-    if prs and all(got[k] is None for k in prs):
-        raise RuntimeError(f"no PR read of {len(prs)}")
+    changes = [k for k in keys if change_ref(k)]
+    if changes and all(got[k] is None for k in changes):
+        raise RuntimeError(f"no change read of {len(changes)}")
     return got
 
 
@@ -68,7 +71,7 @@ async def tick(ctx: restate.ObjectContext, arg: dict) -> None:
     pushed = 0
     for key in keys:
         s = got.get(key)
-        if is_pr(key):
+        if change_ref(key):
             if s:
                 ctx.object_send(observe, key=key, arg={"facts": s, "cycle": f"{owner}:{slot}"},
                                 idempotency_key=f"observe:{key}:{owner}:{slot}")

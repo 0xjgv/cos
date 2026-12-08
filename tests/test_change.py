@@ -480,6 +480,13 @@ class LandRead(test_land.Land):
         s = self.state(self.key("ship"))
         self.assertEqual((s["state"], s["sha"], s["merged_at"], s["merged_by"], s["updated_at"]),
                          ("MERGED", head, written, "cos land", written))
+        # A head another session pushed to main: the pass records it landed, but cos land did not push it.
+        other, q = self.change("other")
+        self.git(self.work, "push", "-q", "origin", f"{other}:refs/heads/main")
+        self.passed()
+        self.assertEqual(self.fields("other")[f"land_{q}"], f"landed {other}")
+        s = self.state(self.key("other"))
+        self.assertEqual((s["state"], s["merged_at"], s["merged_by"]), ("MERGED", "", ""))
         gone, _ = self.change("gone")
         self.ledger("set", "gone", "state=dropped")
         self.assertEqual(self.state(self.key("gone"))["state"], "CLOSED")

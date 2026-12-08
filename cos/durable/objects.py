@@ -841,8 +841,8 @@ async def branch_prune(ctx: restate.ObjectContext) -> None:
 @poller.handler(name="add")
 async def poller_add(ctx: restate.ObjectContext, arg: dict) -> None:
     key = arg.get("key") if isinstance(arg, dict) else None
-    if not isinstance(key, str) or not (is_pr(key) and change_key(key) == key or TREE_KEY.fullmatch(key)):
-        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <a PR's change key or tree URL>}}")
+    if not isinstance(key, str) or not (change_key(key) == key or TREE_KEY.fullmatch(key)):
+        raise restate.TerminalError(f"Poller.add: {arg!r} is not {{\"key\": <a change key or tree URL>}}")
     keys = await ctx.get("keys", type_hint=list) or []
     if key not in keys:
         ctx.set("keys", sorted([*keys, key]))

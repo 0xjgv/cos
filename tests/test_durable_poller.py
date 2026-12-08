@@ -1,4 +1,6 @@
 import json
+import os
+import subprocess
 import sys
 import time
 import unittest
@@ -359,6 +361,111 @@ class BaseTests(unittest.TestCase):
         for base in ("b3", "b4"):
             self.read("billing", base, **checks(scan, {"name": "unit", "conclusion": "FAILURE", "detailsUrl": ""}))
         self.assertEqual(self.wakes("billing"), [["WAKE ci-failed · PR #1 @ a1", "failed: unit"]])
+
+
+LAND = "https://github.com/0xjgv/cos/compare/main...{0}#cos-cos/{0}"
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class LandReadTests(unittest.TestCase):
+    """Compare keys in the poller of 0xjgv, the cos repo's owner, read by land.facts from a bare remote in the harness's
+    dir that its machine.json enrolls, its ledger the worktree's own; beside them a PR of 0xjgv whose GitHub read fails
+    while gh-down-0xjgv exists."""
+    fixture, send, watch, rows, inputs, ticked = (PollerTests.fixture, PollerTests.send, PollerTests.watch,
+                                                  PollerTests.rows, PollerTests.inputs, PollerTests.ticked)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.h = h = durable_harness.Harness()
+        (h.dir / "gh.py").write_text(GH)
+        h.stub("gh", f'exec python3 "{h.dir / "gh.py"}" "$@"')
+        h.stub("ledger", f'exec {sys.executable} -c "import sys; sys.path.insert(0, {str(durable_harness.ROOT)!r}); '
+                         f'from cos.ledger.cli import main; sys.exit(main())" "$@"')
+        (h.dir / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n"
+                                         "[init]\n\tdefaultBranch = main\n")
+        cls.git_env = dict(os.environ, GIT_CONFIG_GLOBAL=str(h.dir / "gitconfig"), GIT_CONFIG_NOSYSTEM="1")
+        cls.remote, cls.work, cls.ledger = h.dir / "remote.git", h.dir / "work", h.dir / "state" / "cos-cos"
+        cls.git(h.dir, "init", "-q", "--bare", str(cls.remote))
+        cls.git(h.dir, "clone", "-q", str(cls.remote), str(cls.work))
+        cls.git(cls.work, "commit", "-q", "--allow-empty", "-m", "B")
+        cls.git(cls.work, "push", "-q", "origin", "HEAD:refs/heads/main")
+        cls.ledger.mkdir(parents=True)
+        (h.dir / "state" / "machine.json").write_text(json.dumps({"reason": "mini", "land_repos": {"0xjgv/cos": {
+            "remote": f"file://{cls.remote}", "default": "main", "check": "true", "ledger": str(cls.ledger)}}}))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.h.stop()
+
+    @classmethod
+    def git(cls, cwd, *args):
+        return subprocess.run(["git", "-C", str(cwd), *args], env=cls.git_env, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def change(self, name, push=True):
+        """Task name in review, its pr the compare key of branch name, pushed with one commit on main when push:
+        (its key, its head)."""
+        env = dict(os.environ, LEDGER_DIR=str(self.ledger), LEDGER_AS="chief")
+        for args in (("new", name, f"Task {name}"), ("set", name, "state=active"),
+                     ("set", name, "state=review", f"pr={LAND.format(name)}")):
+            subprocess.run(["ledger", *args], env=env, check=True, capture_output=True)
+        self.git(self.work, "checkout", "-q", "-B", name, "origin/main")
+        self.git(self.work, "commit", "-q", "--allow-empty", "-m", name)
+        if push:
+            self.git(self.work, "push", "-q", "origin", f"HEAD:refs/heads/{name}")
+        return LAND.format(name), self.git(self.work, "rev-parse", "HEAD")
+
+    def test_a_compare_key_is_observed_beside_a_pr_github_fails_and_an_unread_one_keeps_its_last_read(self):
+        key, head = self.change("feat")
+        pr = url("0xjgv", 1)
+        self.fixture("pr-0xjgv-r-1", node("0xjgv", 1))
+        down = self.h.stubs / "gh-down-0xjgv"
+        down.touch()
+        self.addCleanup(down.unlink, missing_ok=True)
+        self.watch("0xjgv", key, pr)
+        self.assertEqual(self.h.state("Poller", "0xjgv")["keys"], sorted([key, pr]))
+        wait_until(lambda: len(self.inputs(f"PR/{key}/observe")) >= 2, timeout=30)
+        for idem, arg in self.inputs(f"PR/{key}/observe"):
+            slot = arg["cycle"].split(":")[1]
+            self.assertEqual((idem, arg["cycle"]), (f"observe:{key}:0xjgv:{slot}", f"0xjgv:{slot}"))
+            facts = arg["facts"]
+            self.assertEqual(sorted(facts), sorted(prstate.FACTS))
+            self.assertEqual((facts["state"], facts["sha"], facts["number"], facts["url"], facts["checks"]["rollup"]),
+                             ("OPEN", head, None, key, "EXPECTED"))
+        self.assertEqual(self.rows(f"PR/{pr}/observe"), [], "GitHub fails: no PR read")
+        # The branch gone and GitHub back: the PR is read, the compare key is not, and its PR object keeps its last.
+        self.git(self.work, "push", "-q", "origin", ":refs/heads/feat")
+        down.unlink()
+        wait_until(lambda: len(self.inputs(f"PR/{pr}/observe")) >= 1, timeout=30)
+        seen = len(self.rows(f"PR/{key}/observe"))
+        wait_until(lambda: len(self.inputs(f"PR/{pr}/observe")) >= 3, timeout=30)
+        self.assertLessEqual(len(self.rows(f"PR/{key}/observe")), seen + 1, "a read begun before the branch went")
+        last = self.h.state("PR", key)["last"]
+        self.assertEqual((last["state"], last["sha"], last["flags"], last["next"]), ("OPEN", head, [], "CI running"))
+
+    def test_a_batch_whose_change_keys_all_fail_is_read_again_and_one_of_branches_alone_is_not(self):
+        key, _ = self.change("lost", push=False)
+        pr, tree = url("0xjgv", 2), "https://github.com/trees/r/tree/feat"
+        for owner in ("0xjgv", "trees"):
+            down = self.h.stubs / f"gh-down-{owner}"
+            down.touch()
+            self.addCleanup(down.unlink, missing_ok=True)
+        self.watch("0xjgv", key, pr)
+        self.watch("trees", tree)
+        wait_until(lambda: "RuntimeError: no change read of 2" in self.h.log("durable"), timeout=30)
+        wait_until(lambda: self.ticked("trees", 3), timeout=30)
+        trees = len([r for r in self.rows("Poller/trees/tick") if r["status"] == "completed"])
+        self.assertLessEqual(self.h.log("stub/gh").count("o0=trees"), trees + 1, "a branch's unread read is no failure")
+        self.assertEqual((self.rows(f"PR/{key}/observe"), self.rows(f"PR/{pr}/observe")), ([], []))
+
+    def test_add_takes_a_compare_key_in_its_canonical_form_alone(self):
+        key = LAND.format("canon")
+        self.watch("0xjgv", key)
+        self.assertIn(key, self.h.state("Poller", "0xjgv")["keys"])
+        for bad in (key.replace("0xjgv", "0xJGV"), key.split("#")[0]):
+            with self.subTest(bad), self.assertRaises(ingress.Error):
+                self.h.call("Poller", "0xjgv", "add", {"key": bad})
+        self.assertNotIn(key.split("#")[0], self.h.state("Poller", "0xjgv")["keys"])
 
 
 if __name__ == "__main__":
