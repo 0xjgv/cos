@@ -424,8 +424,8 @@ def held(fields, sha):
 
 
 def readiness(fields, sha):
-    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR and prhold.py of a lead's HEAD:
-    (why, record, brief_check), why one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
+    """Whether head sha of a task with fields is ready, as cos queue asks of a ready PR: (why, record, brief_check), why
+    one reason per gate it fails (none: ready). With a check field, no passing cos verify record of it at sha fails
     (`not verified at <sha7>: ...`); with a brief, a brief check at sha that reads with a problem (`rules not checked
     at <sha7>: ...`). record is the pass verify.judge read (None without one), and brief_check the brief check's events
     ([] with no brief)."""

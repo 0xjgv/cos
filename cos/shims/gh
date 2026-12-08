@@ -2,13 +2,6 @@
 # shortcut: `gh api` on another owner's private repo runs as origin's owner;
 # map api paths to owners if a lead needs them.
 . "${0%/*}/next-path.sh"
-# A lead's gh pr create (gh pr new) and gh pr ready ask prhold.py first (README's PR hold), on no stdin and with its
-# stdout on gh's stderr: its exit 3 refuses gh, and any other runs it.
-case "${1-} ${2-}" in
-  "pr create"|"pr new"|"pr ready")
-    [ -z "${LEDGER_AS-}" ] || python3 -I -S "${0%/*}/../bin/prhold.py" "$@" </dev/null >&2 2>/dev/null ||
-      [ $? -ne 3 ] || exit 1 ;;
-esac
 [ $# -gt 0 ] && [ "$1" != auth ] && [ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${COS_GH:-}" ] || exec "$bin" "$@"
 repo= next=
 for a in "$@"; do

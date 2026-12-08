@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Git reads only the fixture's repositories: none of the caller's git variables, no global or system config and no
-# template. No python writes bytecode where a caller's PYTHONPYCACHEPREFIX names.
-for v in $(compgen -e); do [[ $v != GIT_* ]] || unset "$v"; done
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TEMPLATE_DIR= PYTHONDONTWRITEBYTECODE=1
-unset PYTHONPYCACHEPREFIX
 . "$(dirname "$0")/cos-start.bash"
 seed_ledgers
 chief_tab
@@ -74,34 +69,5 @@ chmod +x "$tmp/fake-gh/gh"
   fail "lead gh: a fake gh ahead of the shim: $(lead_tok env PATH="$tmp/fake-gh:$lead_path" gh -R o/z)"
 git -C "$wt" remote remove origin
 rm "$tmp/owner-only" "$tmp/owner-login"
-
-# gh pr create in the environment the launch passed, its task as ledger show --json gives the one cos start made (its
-# lead a, with a check and a brief): held in the task's worktree at a head with no cos verify record and no brief
-# check, run from another checkout, and run in the worktree once the head has both, as origin's owner once it has an
-# origin.
-launch_env=()
-while IFS= read -r kv; do launch_env+=("$kv"); done <"$tmp/env"
-jq -n --arg repo "$repo" --arg wt "$wt" --arg brief "$tmp/brief a.md" '{id: "a", title: "Lead a", state: "active",
-  lead: "a", fields: {repo: $repo, branch: "feat-a", worktree: $wt, brief: $brief, check: "make test"}}' >"$tmp/tasks/a.json"
-head=$(git -C "$wt" rev-parse HEAD)
-lead_pr() { status=0; out=$(cd "$1" && env "${launch_env[@]}" gh pr create tok 2>&1) || status=$?; }
-lead_pr "$wt"
-[[ $status -eq 1 && $out == *"not verified at ${head:0:7}: no record"* && $out == *"rules not checked at ${head:0:7}"* &&
-  $out != *tok=* ]] || fail "lead gh pr create at an unready head: exited $status: $out"
-lead_pr "$repo"
-[[ $status -eq 0 && $out == tok= ]] || fail "lead gh pr create in another checkout: exited $status: $out"
-records="$HOME/.local/state/cos/verify"
-mkdir -p "$records" "$wt/.cos/brief-check"
-touch "$records/$head.running"
-jq -n --arg s "$head" '{sha: $s, command: "make test", verdict: "pass", exit: 0, why: [], units: null}' >"$records/$head.json"
-printf '# sha: %s\n## Rules\n(none)\n## Writers\n(none)\n## Deleting paths\n(none)\n' "$head" >"$wt/.cos/brief-check/$head.md"
-lead_pr "$wt"
-[[ $status -eq 0 && $out == tok= ]] || fail "lead gh pr create at a ready head: exited $status: $out"
-git -C "$wt" remote add origin git@github.com:o/r.git
-touch "$tmp/owner-login"
-lead_pr "$wt"
-[[ $status -eq 0 && $out == tok=owner-tok ]] || fail "lead gh pr create at a ready head with an origin: exited $status: $out"
-git -C "$wt" remote remove origin
-rm "$tmp/tasks/a.json" "$tmp/owner-login"
 
 echo "cos-start-shims: ok"

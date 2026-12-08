@@ -1603,10 +1603,10 @@ Each problem prints as `rules: <problem>`, the file named relative to the worktr
 A task's `worktree` that holds a NUL byte is not supported: `cos evidence` reads it in Bash, which drops the byte and so can read another directory, where `cos queue` reports it as bad.
 A task with a brief (its `brief` field a non-empty string) is held to the file and to the evidence's `rules`.
 A task with no brief passes with `unverified: rules: <task> has no brief`, whatever its evidence's `rules` hold.
-A lead's `gh pr create` and `gh pr ready` are held to the same reading (PR hold, below), and `cos queue` holds a ready PR to it again.
+`cos queue` holds a ready PR to the same reading.
 On a task with a brief, it lists the PR as stalled, `rules not checked at <sha7>: <problem>: <line>`, until the file at its head reads with no problem.
 When the `cos verify` gate fails too, the one stalled item names both reasons, `not verified at <sha7>: <why>; rules not checked at <sha7>: <problem>: <line>`.
-Like every queue row it is cut at 200 characters, in `cos queue --json` too, which can cut off the second reason; a lead's refused `gh pr create` names both in full.
+Like every queue row it is cut at 200 characters, in `cos queue --json` too, which can cut off the second reason.
 The asker does not ask a stalled PR.
 It stays in `cos queue`, and you can still merge it on GitHub.
 The asker's merge question lists the UNASKED rules of the head's brief check, those marked `deletes data` first ([The asker](#the-asker)).
@@ -1754,38 +1754,6 @@ the record is written on the machine that runs `cos verify`, so a lead on anothe
 In cos, `test.yml` runs `make test` on Linux only on demand: on a pull request when it gets the `ci` label (once per label; remove and add it to run again), on any branch by hand (`gh workflow run test.yml --ref <branch>`), and on main nightly when main moved since its last green run.
 Label a pull request `ci` when it changes shell or process handling that may differ under Linux (dash as `/bin/sh`, GNU tools, `pgrep`, `kill`).
 A pull request with no checks, or only checks GitHub never started, counts as green 2 minutes (`COS_NO_CHECKS_S` seconds) after its `PR` object first read that head so.
-
-**PR hold.** A lead's `gh pr create` (`gh pr new`, a draft too) and a bare `gh pr ready` are refused while its head is not ready,
-as `cos queue` asks of a ready PR (one check, `review_queue.readiness`): no passing `cos verify` record at it for a task with a `check` field,
-or no brief check at it that reads clean for a task with a brief (Rules list and Local check, above).
-`cos start` puts `cos/shims` first on a lead's `PATH`, and its gh shim asks `prhold.py` before it picks an account, so a caller's `GH_TOKEN` or `GITHUB_TOKEN` is held too.
-The check runs as `python3 -I -S`, so no `PYTHON*` variable, site-packages or `sitecustomize` reaches it.
-It holds gh only in the lead's own worktree: `$LEDGER_AS` names a task that `ledger show --json` gives led by `$LEDGER_AS`,
-as `cos start` leaves it,
-in an open state (`todo`, `active`, `blocked` or `review`) and not a request,
-and its `worktree` field is an absolute path that names the worktree root git finds in the cwd,
-compared by file identity,
-where git finds the same git directory as in that worktree (a checkout whose `core.worktree` names the worktree reads its own HEAD, so it is another checkout),
-with no `GIT_DIR`,
-`GIT_WORK_TREE` or `GIT_COMMON_DIR` set,
-even empty,
-which could point gh at another repository.
-A refusal exits 1 and prints each reason (`not verified at <sha7>: <why>`, `rules not checked at <sha7>: <problem>`), a character that does not print escaped, then which of `cos verify` and the brief check to run.
-The shim runs the check as a child, on stdin from `/dev/null`, its stdout on gh's stderr and its stderr dropped: its exit 3 refuses gh, and any other exit runs gh from the shim, so gh gets the caller's stdin, arguments and environment.
-The whole check answers within 30 s of `python3` starting: a slow interpreter start adds to that, and a caller that blocks `SIGALRM` leaves the check unbounded.
-Until the call is known to be in scope a failure passes with nothing printed: a ledger that fails or gives no answer, a git that finds no root, a `python3` that does not start.
-Once it is in scope,
-a check that cannot finish (git gives no full object id for HEAD, named by git's last line on stderr, the readiness check raises, gives no answer in 30 s or is interrupted) runs gh with one line on stderr,
-`cos: gh pr <create, new or ready> not checked for readiness: <cause>`,
-unless an interrupt that reached the shell too stops it;
-a check killed by another signal runs gh with no line of its own (the shell may report the kill).
-The hold stops a lead's mistake;
-it is not a boundary, and these pass unheld: a push, to a branch or to an open PR;
-`gh api`, `gh pr edit` and every other gh command;
-`gh pr create` with `-R`/`--repo` or `-H`/`--head` (or `GH_REPO` set, even empty), `--dry-run` or help, and `gh pr ready` with any argument (a PR number, URL or branch, `--undo`), since the hold judges only the cwd's HEAD;
-no `LEDGER_AS`, another checkout, any gh run with `GIT_DIR`, `GIT_WORK_TREE` or `GIT_COMMON_DIR` set, even empty, a relative or bare `worktree`, a task led by another or by no one, done, dropped, in no open state or unknown to the ledger, and a request;
-and gh outside the shim (by absolute path, a gh alias, a session without `cos/shims` on its `PATH`).
-`cos queue` refuses an unchecked head anyway.
 
 Leads keep ownership of their PRs when follow-up requests arrive.
 Their brief names the starting revision, review scope and verified test runner.

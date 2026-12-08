@@ -19,7 +19,6 @@ which `cos evidence` runs too,
 `human.py`,
 the human check `cos/ledger/` loads by its path for `ledger decide`,
 and `verify.py` for a ready PR's record),
-the gh shim (`cos/shims/gh`) runs `prhold.py` as `python3 -I -S` on a lead's `gh pr create` and `gh pr ready` (the standard library alone until the call is in the lead's worktree, then `review_queue.py`, from its own directory, for its `readiness`, the check `cos queue` holds a ready PR to),
 `cos verify` runs `verify.py` (which imports `profiles.py`;
 its `read` is the one reader of a record, for its `judge` (a record's verdict and the record a pass read, from one read, whose notes and base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound;
 `cos evidence` runs `judge` as `verify.py --judge`),
