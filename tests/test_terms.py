@@ -248,16 +248,19 @@ class LeadRuleTests(Fixture):
 
     def test_the_evidence_file_and_its_keys(self):
         self.assertIn("Write `.cos/evidence.json` (kept out of git)", self.text)
-        example = self.text.partition("before `DONE:`:\n  `")[2].partition("`")[0]
+        example = self.text.partition("before a PR's `DONE:`:\n  `")[2].partition("`")[0]
         self.assertEqual(sorted(json.loads(example)), ["assumptions", "consults", "criteria", "open_risks", "pr",
                                                        "review", "rules", "sha"])
         shape = json.loads(example)
-        self.assertEqual({k: sorted(v[0]) for k, v in shape.items() if isinstance(v, list) and v},
-                         {"criteria": ["command", "criterion", "exit_code", "output_tail", "pass"],
-                          "review": ["where", "why"], "consults": ["outcome", "question", "teammate", "thread"],
-                          "rules": ["decision", "id", "rule"]})
-        self.assertIs(shape["criteria"][0]["pass"], True)
-        self.assertIsInstance(shape["criteria"][0]["exit_code"], int)
+        objects = {"criteria": ["command", "criterion", "exit_code", "output_tail", "pass"], "review": ["where", "why"],
+                   "consults": ["outcome", "question", "teammate", "thread"], "rules": ["decision", "id", "rule"]}
+        for key, keys in objects.items():
+            self.assertIsInstance(shape[key], list, key)
+            self.assertTrue(shape[key] and all(isinstance(e, dict) and sorted(e) == keys for e in shape[key]), key)
+        for key in ("assumptions", "open_risks"):
+            self.assertIsInstance(shape[key], list, key)
+        self.assertIs(type(shape["criteria"][0]["pass"]), bool)
+        self.assertIs(type(shape["criteria"][0]["exit_code"]), int)
         self.assertIn("`pass` saying whether the output meets the criterion", self.text)
 
     def test_the_reviewers_question_holds_no_credential_file(self):
