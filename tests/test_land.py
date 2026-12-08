@@ -527,6 +527,28 @@ class Refusals(Land):
         self.assertNotEqual(newer, head)
         self.assertFalse((self.tmp / "checked").exists(), "a superseded head is never checked")
 
+    def test_a_head_pushed_and_approved_after_the_pass_read_the_tips_is_not_superseded(self):
+        base = self.main()
+        self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat")
+        later = self.commit({"g.txt": "g\n"})
+        # Right after the pass's first ls-remote, the branch moves to later and the human approves later.
+        (self.tmp / "after-ls-remote").write_text(
+            f'git -C "{self.work}" push -q origin {later}:refs/heads/feat\n'
+            f'LEDGER_DIR="{self.ledger_dir}" ledger decide feat approve --id {LEDGER}:ready:feat --kind ready '
+            f'--sha {later} --pr "{self.key("feat")}" >/dev/null\n')
+        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = ls-remote ] && [ -e "{self.tmp}/after-ls-remote" ] && {{ '
+                                      f'{shutil.which("git")} "$@"; rc=$?; mv "{self.tmp}/after-ls-remote" '
+                                      f'"{self.tmp}/ran"; sh "{self.tmp}/ran"; exit $rc; }}; done; '
+                                      f'exec {shutil.which("git")} "$@"')
+        out = self.passed()
+        q = next(ev["seq"] for ev in json.loads(self.ledger("show", "feat", "--json").stdout)["history"]
+                 if ev.get("kind") == "decision")
+        self.assertIn(f"feat #{q}: waits: its branch is at it now, read after this pass read it", out)
+        self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}")), (base, None))
+        self.passed()
+        self.assertEqual(self.parents(self.main()), [base, later])
+
     def test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read(self):
         base = self.main()
         self.enroll(check=f'git -C "{self.work}" commit -q --allow-empty -m later && '

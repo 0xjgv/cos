@@ -74,7 +74,8 @@ The guarantee table:
 The review's 9 findings:
 1. A squash merge, then a revert: `test_a_pr_with_the_branch_as_its_head_refuses_the_change_and_a_forks_pr_does_not` (any PR, any state, whose head is the branch refuses).
 2. A vote on another destination: `test_a_decision_on_another_key_or_base_and_a_task_on_another_change_are_no_candidates` (a decision under another base or repo; a task whose key names another base, repo, ledger or task).
-3. A source push before the push to main: `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read` and `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent`.
+3. A source push before the push to main: `test_a_push_to_the_branch_during_the_check_supersedes_at_the_final_read` and `test_a_moved_branch_tip_supersedes_and_the_decision_stays_spent`;
+   a branch pushed to H and H approved after the pass's first `ls-remote` is not superseded by that earlier read: `test_a_head_pushed_and_approved_after_the_pass_read_the_tips_is_not_superseded` (it waits, then the next pass lands H).
 4. One slot turning a failure into a retry: `test_one_decisions_failure_and_retry_never_touch_anothers` (a's failure,
    b's landing,
    a retry from an agent refused,

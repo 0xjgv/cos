@@ -1502,7 +1502,7 @@ No hook in cos is a security boundary, since every session runs as your OS user 
 Each approval q gets its outcome in the task's `land_<q>`, written before you are popped up, and `told_<q>` once you were.
 An approval of a done or dropped task is only ever recorded `landed`, once its head is in `main` with no outcome yet (a pass killed after its push, say); nothing is built, checked or pushed for it.
 An outcome is `landed`,
-`superseded` (its branch moved past H, so its new head needs your approval),
+`superseded` (its branch moved past H, so its new head needs your approval; read again before it is written, so a tip read before your decision never spends it),
 `refused:pr` (a pull request has its branch),
 `failed:conflict:<paths>`,
 `failed:conflict:git:<git's error>` (git cannot merge H onto `main`: unrelated histories, say; the pass goes on to the next approval) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).

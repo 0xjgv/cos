@@ -30,7 +30,8 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
   3. stops when a url.*.insteadOf or url.*.pushInsteadOf value prefixes the remote, when one git ls-remote --symref of
      HEAD and every branch fails or names another HEAD branch, or when its default branch cannot be fetched;
   4. for each candidate whose land_<q> is unset or `retry <n> <H>`: H in the default branch is `landed <H>`, a done or
-     dropped task's included, and nothing else is ever done for a done or dropped task's candidate; no branch waits; a tip not H is `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
+     dropped task's included, and nothing else is ever done for a done or dropped task's candidate; no branch waits; a tip not H, read again then (the first read came before the decisions), is
+     `superseded <H>`; held at H, an after= task not done, dropped or landed, or a task not in
      review waits; a failed gh read (gh pr list --head <branch> through cos-gh) waits, and a PR with that branch as its
      head is `refused:pr <H>`; a failed fetch of H waits; then L, commit-tree -p B -p H of merge-tree B H, the task's
      title as of q (its id once a set emptied it) and trailers, by `cos land` dated at q, its first parent checked to
@@ -649,6 +650,11 @@ def run_pass(e):
                 if not c["open"] and kind != "landed":
                     continue
                 expected = (t.get("fields") or {}).get(f"land_{c['q']}") or ""
+                if kind == "superseded":
+                    # The tips were read before the decisions: a branch pushed to H and approved since is not past H.
+                    tip = remote(clone, e).get(c["branch"])
+                    kind, detail = ("superseded", None) if tip not in (None, c["head"]) else \
+                        ("wait", f"its branch is {'gone' if tip is None else 'at it'} now, read after this pass read it")
                 if kind in ("landed", "superseded"):
                     record(e, c, expected, f"{kind} {c['head']}")
                 elif kind == "wait":
