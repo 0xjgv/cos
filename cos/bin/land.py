@@ -686,7 +686,8 @@ def run_pass(e):
                     # The tips were read before the decisions: a branch pushed to H and approved since is not past H.
                     tip = remote(clone, e).get(c["branch"])
                     kind, detail = ("superseded", None) if tip not in (None, c["head"]) else \
-                        ("wait", f"its branch is {'gone' if tip is None else 'at it'} now, read after this pass read it")
+                        ("wait", f"no branch {c['branch']} on the remote") if tip is None else \
+                        ("wait", f"its branch moved to {c['head'][:7]} after this pass read it")
                 if kind in ("landed", "superseded"):
                     record(e, c, expected, f"{kind} {c['head']}")
                 elif kind == "wait":

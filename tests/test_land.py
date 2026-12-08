@@ -569,7 +569,7 @@ class Refusals(Land):
         out = self.passed()
         q = next(ev["seq"] for ev in json.loads(self.ledger("show", "feat", "--json").stdout)["history"]
                  if ev.get("kind") == "decision")
-        self.assertIn(f"feat #{q}: waits: its branch is at it now, read after this pass read it", out)
+        self.assertIn(f"feat #{q}: waits: its branch moved to {later[:7]} after this pass read it", out)
         self.assertEqual((self.main(), self.fields("feat").get(f"land_{q}")), (base, None))
         self.passed()
         self.assertEqual(self.parents(self.main()), [base, later])
