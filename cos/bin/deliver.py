@@ -182,7 +182,7 @@ def lead_task(url, conv, until=None):
     return effects.READ_FAILED if unread else ended
 
 
-CLOSE = Path(__file__).resolve().parent / "cos-close"
+CLOSE = Path(__file__).resolve().parent / "close.py"
 
 
 # A close result kept before its item to the driver is written: a retry writes only the item.

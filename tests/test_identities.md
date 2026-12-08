@@ -3,4 +3,4 @@ Each harness (`claude-code`, `codex`, `antigravity`) names a conversation `<kind
 the calling conversation is Codex's thread, else Claude Code's session, else Antigravity's conversation, else empty;
 acting as an `antigravity` conversation sets `ANTIGRAVITY_CONVERSATION_ID` and Reason's `REASON_NETWORK_AGENT` and `REASON_NETWORK_SESSION`, and drops every other harness's id and `CLAUDECODE`;
 acting as Claude Code or Codex drops an inherited Antigravity identity;
-and `identities.py env <owner>` prints the arguments `env` takes to act as that owner (exit 2 for a malformed one), as `cos start` and `cos close` use them.
+and `identities.py env <owner>` prints the arguments `env` takes to act as that owner (exit 2 for a malformed one), as `cos start` uses them.

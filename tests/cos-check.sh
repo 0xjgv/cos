@@ -36,7 +36,7 @@ task() {  # task <check>: task a in the worktree, with that check (none when emp
 }
 run() {  # run [args]: sets out, err and status
   status=0
-  out=$("$root/bin/cos-check" "$@" 2>"$tmp/err") || status=$?
+  out=$("$root/bin/check.py" "$@" 2>"$tmp/err") || status=$?
   err=$(cat "$tmp/err")
 }
 footer() { tail -n 1 "$log" | grep -Eqx "# exit: $1 wall_seconds: [0-9]+"; }
@@ -73,7 +73,7 @@ grep -qxF .cos/ "$wt/.git/info/exclude" || fail "pass: .cos/ not excluded: $(cat
 
 # LEDGER_AS names the task when none is given; the log it left does not make the worktree dirty.
 status=0
-out=$(LEDGER_AS=a "$root/bin/cos-check" 2>&1) || status=$?
+out=$(LEDGER_AS=a "$root/bin/check.py" 2>&1) || status=$?
 [[ $status -eq 0 && $out == "exit 0 at ${sha:0:7} in "*"s: $log" ]] || fail "LEDGER_AS: exited $status: '$out'"
 
 # A failure: the check's own exit, a pipeline's too.
@@ -95,7 +95,7 @@ footer 143 || fail "killed check: footer $(cat "$log")"
 # cos check killed mid-run leaves no log at the SHA and no temp file.
 rm -rf "$wt/.cos" "$tmp/child"
 task 'echo $$ >"$STUB/child"; exec sleep 30'
-"$root/bin/cos-check" a >/dev/null 2>&1 &
+"$root/bin/check.py" a >/dev/null 2>&1 &
 pid=$!
 for _ in {1..50}; do [[ -s $tmp/child ]] && break; sleep 0.1; done
 [[ -s $tmp/child ]] || fail "killed cos check: the check never started"
@@ -118,6 +118,11 @@ run a
 [[ $err == "cos-check: a: the check moved HEAD from ${sha:0:7} to $(g rev-parse --short=7 HEAD)" ]] || fail "moves HEAD: stderr '$err'"
 footer 1 || fail "moves HEAD: footer $(cat "$log")"
 g reset -q --hard "$sha"
+
+# The check reads no input: cos check closes its stdin.
+task 'if read -r line; then echo "read $line"; exit 5; fi'
+run a <<<"input"
+[[ $status -eq 0 ]] || fail "stdin: exited $status: $(cat "$log")"
 
 # Refusals: no log written.
 task 'echo ran'

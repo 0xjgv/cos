@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""cos check [<task>]: run the task's check in its worktree at HEAD and write <worktree>/.cos/check/<sha>.log: a header,
+the check's output and a footer with its exit status, which cos check exits with.
+
+Runs under the system python3 (3.9); stdlib only."""
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def die(text, cause=None):
+    """Exit 1 with text, after the OSError cause when there is one."""
+    if cause is not None:
+        print(cause, file=sys.stderr)
+    print(f"cos-check: {text}", file=sys.stderr)
+    sys.exit(1)
+
+
+def git(wt, *args, quiet=False):
+    """git's stdout in wt, its last newline cut, and whether it exited 0; its stderr discarded when quiet."""
+    try:
+        done = subprocess.run(["git", "-C", wt, *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL if quiet else None, text=True)
+    except OSError:
+        return "", False
+    return done.stdout.rstrip("\n"), done.returncode == 0
+
+
+def text(value):
+    """value as `jq -r '<field> // ""'` prints it."""
+    return "" if value is None or value is False else value if isinstance(value, str) else json.dumps(value)
+
+
+def append(path, text):
+    with open(path, "a") as fh:
+        fh.write(text)
+
+
+def main(argv):
+    if len(argv) > 1:
+        die("usage: cos check [<task>]")
+    tid = (argv[0] if argv else "") or os.environ.get("LEDGER_AS", "")
+    if not tid:
+        die("usage: cos check [<task>]")
+    try:
+        done = subprocess.run(["ledger", "show", "--json", tid], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        t = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, ValueError):
+        t = None
+    if not isinstance(t, dict) or t.get("id") != tid or t.get("state") in ("done", "dropped"):
+        die(f"{tid}: no open task")
+    fields = t.get("fields") if isinstance(t.get("fields"), dict) else {}
+    check, wt = text(fields.get("check")), text(fields.get("worktree"))
+    if not check:
+        die(f'{tid}: no check field: cos start --check "<cmd>", or ledger set {tid} check=<cmd>')
+    if not wt:
+        die(f"{tid}: no worktree field")
+    sha, ok = git(wt, "rev-parse", "--verify", "-q", "HEAD", quiet=True)
+    if not ok:
+        die(f"{tid}: {wt} is not a git worktree with a commit")
+    # The log lives in .cos/, which git must ignore, or the log would dirty the tree and land in the lead's next commit.
+    exclude = git(wt, "rev-parse", "--path-format=absolute", "--git-common-dir")[0] + "/info/exclude"
+    try:
+        with open(exclude, "rb") as fh:
+            excluded = b".cos/" in fh.read().split(b"\n")
+    except OSError:
+        excluded = False
+    if not excluded:
+        try:
+            os.makedirs(os.path.dirname(exclude), exist_ok=True)
+            append(exclude, ".cos/\n")
+        except OSError as exc:
+            die(f"{tid}: cannot write {exclude}", exc)
+
+    def dirty():
+        return bool(git(wt, "status", "--porcelain", "--untracked-files=all")[0])
+    if dirty():
+        die(f"{tid}: {wt} has uncommitted changes: commit first")
+
+    logs = os.path.join(wt, ".cos/check")
+    log = f"{logs}/{sha}.log"
+    try:
+        os.makedirs(logs, exist_ok=True)
+    except OSError as exc:
+        die(f"{tid}: cannot create {logs}", exc)
+    # A killed run leaves only this temp file, which is removed on the way out, never a log at the SHA.
+    try:
+        fd, tmp = tempfile.mkstemp(prefix=f".{sha}.", dir=logs)
+    except OSError as exc:
+        die(f"{tid}: cannot write in {logs}", exc)
+    os.close(fd)
+
+    def killed(sig, _frame):
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        signal.signal(sig, signal.SIG_DFL)
+        os.kill(os.getpid(), sig)
+    for sig in (signal.SIGHUP, signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, killed)
+    try:
+        uname = os.uname()
+        append(tmp, f"# sha: {sha}\n# tree: {git(wt, 'rev-parse', 'HEAD^{tree}')[0]}\n# command: {check}\n"
+                    f"# host: {uname.sysname} {uname.release} {uname.machine}\n"
+                    f"# started: {time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}\n")
+        start = int(time.time())
+        with open(tmp, "ab") as out:
+            status = subprocess.Popen(["bash", "-o", "pipefail", "-c", check], cwd=wt, stdin=subprocess.DEVNULL,
+                                      stdout=out, stderr=subprocess.STDOUT,
+                                      env=dict(os.environ, PWD=os.path.abspath(wt))).wait()
+        status = 128 - status if status < 0 else status  # killed by a signal, as bash's $? says it
+        wall = int(time.time()) - start
+        with open(tmp, "rb") as fh:
+            fh.seek(0, os.SEEK_END)
+            if fh.tell():
+                fh.seek(-1, os.SEEK_END)
+                if fh.read() != b"\n":
+                    append(tmp, "\n")
+        now = git(wt, "rev-parse", "--verify", "-q", "HEAD")[0]
+        why = ""
+        if now != sha:
+            why = f"the check moved HEAD from {sha[:7]} to {now[:7]}"
+        elif dirty():
+            why = f"the check left {wt} dirty, so {sha[:7]} is not what it checked"
+        if why:
+            append(tmp, f"# failed: {why}\n")
+            print(f"cos-check: {tid}: {why}", file=sys.stderr)
+            status = status or 1
+        append(tmp, f"# exit: {status} wall_seconds: {wall}\n")
+        try:  # as mv does: a directory at the log's path takes the log inside it
+            os.replace(tmp, os.path.join(log, os.path.basename(tmp)) if os.path.isdir(log) else log)
+        except OSError as exc:
+            die(f"{tid}: cannot write {log}", exc)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+    print(f"exit {status} at {sha[:7]} in {wall}s: {log}")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
