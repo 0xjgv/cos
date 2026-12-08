@@ -7,7 +7,7 @@ description: Ask a teammate, a long-lived expert agent with access you lack (pro
 
 A teammate answers one question per `cos teammate ask`, run in your shell. It cannot see your conversation; its notes in `memory/` carry across questions.
 
-1. Run `cos teammates` in your working directory. Each row is a name, what it answers, and its scope: the teammates in `teammates/` at or above your repo (or directory), nearest first, then the global ones.
+1. Run `cos teammates` in your working directory. Each row is a name, what it answers, and its scope: the teammates in `teammates/` at or above your repo (or directory), nearest first, then the global ones. The list ends with the commands of steps 2 to 4.
 2. Ask one self-contained question: `cos teammate ask <name> "<question>"`. Name the system or tenant and say what the answer is for. An answer takes minutes: run it in the background and keep working on what does not depend on it.
 3. It prints the answer, then `thread: <id>`. You decide whether the next question continues it:
    - A follow-up that depends on that answer ("why that number?", "now for last week"): `cos teammate ask <name> --thread <id> "<question>"`. The teammate sees the earlier exchange.

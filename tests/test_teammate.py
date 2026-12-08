@@ -9,6 +9,7 @@ one), `cos teammate new` (`--global` and the packaged roles included), and `cos 
 and report."""
 
 from datetime import datetime, timedelta, timezone
+import fcntl
 import hashlib
 import io
 import json
@@ -378,6 +379,82 @@ class OtherHarnessTest(RepoTest):
                     self.assertRaisesRegex(profiles.Error, r"would read \S+/runs/\d+/memory/id\.pem"):
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
             self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
+
+    def test_a_git_entry_in_its_folder_or_its_runs_copy_of_memory_is_refused_before_the_harness_starts(self):
+        # A checkout's .git/config can hold a token in a remote URL and its objects every older commit; a linked
+        # worktree's or submodule's .git file points at such a store. Neither name nor content is a secret but here.
+        def checkout(git):
+            (git / "objects").mkdir(parents=True)
+            (git / "config").write_text('[remote "origin"]\n\turl = https://x:TOKEN@host/o/r.git\n')
+
+        def worktree_file(git):
+            git.parent.mkdir(parents=True, exist_ok=True)
+            git.write_text("gitdir: /elsewhere/.git/worktrees/w\n")
+
+        for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+            kind = spec.split(":")[0]
+            for entry, make in ((".git", checkout), ("sub/.git", checkout), ("sub/.git", worktree_file),
+                                ("sub/.GIT", checkout), ("memory/notes/.git", worktree_file)):
+                with self.subTest(spec=spec, entry=entry, make=make.__name__):
+                    path = self.home / entry
+                    make(path)
+                    try:
+                        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(path))}, a git "
+                                                                    f"checkout's, .* take the checkout out of the "
+                                                                    f"teammate's folder or its memory/"):
+                            self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    finally:
+                        shutil.rmtree(path) if path.is_dir() else path.unlink()
+                    self.assertEqual(self.run_answer(spec, result)[0][0], "ANSWER: 7")
+
+            made = []
+
+            def late(home, run_dir, repos):  # memory/ is copied before the check, without what is under a .git
+                made.append(run_dir / "memory/notes/.git")
+                checkout(made[-1])
+                return teammate.snapshots(home, run_dir, repos)
+            with self.subTest(spec=spec, entry="runs/<i>/memory/notes/.git"):
+                with mock.patch.dict(teammate.RUNNERS, {kind: (*teammate.RUNNERS[kind][:5], late)}), \
+                        self.assertRaises(profiles.Error) as caught:
+                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                self.assertIn(f"would read {made[-1]}, ", str(caught.exception))
+            self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
+            # A .git file whose path a SECRETS pattern also matches is named once.
+            (self.home / ".config").mkdir()
+            (self.home / ".config/.git").write_text("gitdir: /elsewhere\n")
+            with self.subTest(spec=spec, entry=".config/.git"), self.assertRaises(profiles.Error) as caught:
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertIn(f"would read {self.home / '.config/.git'}, a git checkout's,", str(caught.exception))
+            shutil.rmtree(self.home / ".config")
+            # A path that is not printable is printed quoted and escaped, on one line.
+            (self.home / "x\n\x1b[2J").mkdir()
+            (self.home / "x\n\x1b[2J/.git").write_text("gitdir: /elsewhere\n")
+            with self.subTest(spec=spec, entry="x\\n\\e[2J/.git"), self.assertRaises(profiles.Error) as caught:
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertIn(f'would read "{self.home}/x\\n\\u001b[2J/.git", a git checkout\'s,', str(caught.exception))
+            shutil.rmtree(self.home / "x\n\x1b[2J")
+
+    def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
+        # A dir that refuses its listing could hide a .git or a secret from the scan.
+        closed = self.home / "caf\u00e9 \"closed\u200b"  # printable é kept, the quote and zero-width space escaped
+        (closed / "sub").mkdir(parents=True)
+        closed.chmod(0o300)  # traversable, not listable
+        try:
+            try:
+                os.listdir(closed)
+                self.skipTest("this runner lists a mode 0300 dir")
+            except PermissionError:
+                pass
+            for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+                with self.subTest(spec=spec):
+                    with self.assertRaises(profiles.Error) as caught:
+                        self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    self.assertIn(f'may read "{self.home}/caf\u00e9 \\"closed\\u200b", which cannot be listed',
+                                  str(caught.exception))
+                    self.assertIn("make it readable, or run the teammate on claude", str(caught.exception))
+        finally:
+            closed.chmod(0o700)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
 
     def test_a_codex_teammate_is_denied_the_git_dir_of_a_separate_git_dir_checkout_or_a_submodule_wherever_it_lies(self):
         # It holds each commit, a .env HEAD dropped included, and git reads it wherever it lies: in the teammate's own
@@ -1576,6 +1653,16 @@ class GlobalTest(StateTest):
         self.assertEqual((on_codex.returncode, on_codex.stderr), (0, ""))
         self.assertEqual(teammate.role(self.tmp / "out/teammates/fast/PROFILE.md")[2]["kind"], "codex")
 
+    def test_a_global_profile_is_global_under_any_spelling_and_a_teammates_dir_elsewhere_is_not(self):
+        path = write_profile(self.tmp / "config/cos/teammates/g/PROFILE.md", "description: d\n")
+        (self.tmp / "alias").symlink_to(self.tmp / "config")
+        spellings = [path, self.tmp / "alias/cos/teammates/g/PROFILE.md"]
+        if (self.tmp / "config/cos/TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.tmp / "config/cos/TEAMMATES/g/PROFILE.md")
+        self.assertEqual([teammate.scope(p) for p in spellings], [None] * len(spellings))
+        other = write_profile(self.tmp / "out/teammates/g/PROFILE.md", "description: d\n")
+        self.assertEqual(teammate.scope(other), self.tmp / "out")
+
     def test_new_with_no_description_writes_the_packaged_role_and_harness_replaces_its_line(self):
         (self.tmp / "out").mkdir()
         roles, limits = self.tmp / "config/cos/teammates", self.tmp / "config/cos/limits.json"
@@ -1733,6 +1820,41 @@ class AskTest(RepoTest):
         self.profile.unlink()  # the teammate moved to the global root
         self.assertEqual(self.ask("q?")[0], 0)
         self.assertEqual(teammate.profile_of("echo"), shared)
+
+    def test_a_name_logged_under_another_spelling_of_the_found_profile_answers_and_re_points(self):
+        (self.tmp / "alias").symlink_to(self.repo)
+        spellings = [self.tmp / "alias/teammates/echo/PROFILE.md"]
+        if (self.repo / "TEAMMATES").exists():  # a disk that ignores case
+            spellings.append(self.repo / "TEAMMATES/echo/PROFILE.md")
+        (self.tmp / "state/teammates/echo").mkdir(parents=True)
+        for spelling in spellings:
+            (self.tmp / "state/teammates/echo/profile.json").write_text(json.dumps({"profile": str(spelling)}))
+            rc, out, err, claude = self.ask("q?")
+            self.assertEqual((rc, err, len(claude)), (0, "", 1), spelling)
+            self.assertEqual(teammate.profile_of("echo"), self.profile)
+
+    def test_an_ask_reads_and_writes_profile_json_only_while_it_holds_its_state_folders_lock(self):
+        (self.tmp / "alias").symlink_to(self.repo)
+        folder = self.tmp / "state/teammates/echo"
+        folder.mkdir(parents=True)
+        (folder / "profile.json").write_text(json.dumps({"profile": str(self.tmp / "alias/teammates/echo/PROFILE.md")}))
+        got = []
+        held = os.open(folder, os.O_RDONLY)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            asking = threading.Thread(target=lambda: got.append(self.ask("q?")))
+            asking.start()
+            asking.join(0.5)
+            self.assertTrue(asking.is_alive())
+            # Another ask of a different live profile claims the name while the first one waits.
+            other = write_profile(self.tmp / "other/teammates/echo/PROFILE.md", "description: o\n")
+            (folder / "profile.json").write_text(json.dumps({"profile": str(other)}))
+        finally:
+            os.close(held)
+        asking.join(10)
+        self.assertEqual((got[0][0], got[0][3]), (1, []))
+        self.assertIn(f"echo answers from {other} on this machine, not {self.profile}", got[0][2])
+        self.assertEqual(teammate.profile_of("echo"), other)
 
     def test_no_such_teammate_is_one_line_and_logs_nothing(self):
         with mock.patch("sys.stderr") as err:
@@ -2118,7 +2240,13 @@ class ListingTest(StateTest):
         ds = write_profile(self.tmp / "a/teammates/ds/PROFILE.md", "description: Data.\nmachine: laptop\n")
         text = cos("teammates", cwd=self.tmp / "a")
         self.assertEqual((text.returncode, text.stdout, text.stderr),
-                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n", ""))
+                         (0, f"ds: Data.\n  scope: {self.tmp / 'a'}\n  lives on: laptop\nup: Near.\n  scope: {self.tmp / 'a'}\n"
+                             '\nask one: cos teammate ask <name> "<question>" (one self-contained question; an answer '
+                             "takes minutes, so run it in the background)\n"
+                             'follow up: cos teammate ask <name> --thread <id> "<question>" (the id its answer '
+                             "printed, within a day)\n"
+                             'correct it: cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what is '
+                             'right>"\n', ""))
         listed = cos("teammates", "--json", cwd=self.tmp / "a")
         self.assertEqual(json.loads(listed.stdout), [
             {"name": "ds", "description": "Data.", "profile": str(ds), "scope": str(self.tmp / "a"), "machine": "laptop"},
@@ -2170,6 +2298,11 @@ class ScopeTest(RepoTest):
                              where)
         text = cos("teammates", "--all", cwd=self.tmp / "root/b").stdout
         self.assertIn(f"  scope: {self.a}\n", text)
+        # How to ask follows only the teammates this cwd reaches: root/b does not reach ds, and repo reaches none.
+        self.assertNotIn("cos teammate ask", text)
+        self.assertIn("\n\nask one: cos teammate ask", cos("teammates", cwd=self.tmp / "root/b").stdout)
+        none = cos("teammates", cwd=self.tmp / "repo")
+        self.assertEqual((none.returncode, none.stdout), (0, ""))
         os.chdir(self.tmp / "root/a/nested/deep")
         self.assertEqual(teammate.locate("pm"), self.root / "teammates/pm/PROFILE.md")
 

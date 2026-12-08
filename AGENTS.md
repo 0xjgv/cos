@@ -14,7 +14,8 @@ Every Python file in `cos/bin/` is written for the system `python3` (3.9): `cos/
 `cos board` runs `board.py` (the read side: `PR.last` and the `Branch` and `Owner` state from one admin query, which `review_queue.py` and `watches.py` import too; it imports `waiting.py`),
 `cos queue` and `cos decide` run `review_queue.py` (which imports `restart.py` for a ledger's live chief,
 `briefcheck.py`,
-the one reader of a brief check's file that `cos evidence` runs too,
+the one reader of a brief check's file and the one rule for which tasks it holds,
+which `cos evidence` runs too,
 `human.py`,
 the human check `cos/ledger/` loads by its path for `ledger decide`,
 and `verify.py` for a ready PR's record),
@@ -70,7 +71,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
   and `CLAUDE_CONFIG_DIR` set for the over-apply scenarios (`review-*`, `chief-*`);
   measured on 2026-12-08, the four gate scenarios take 14 minutes and 0.04 USD on haiku, and a run of an over-apply scenario about 0.08 USD and 3 minutes at most on haiku and up to 2.4 USD and 4 minutes on opus.
 - `make package`, then `UV_TOOL_DIR=$tmp/tools UV_TOOL_BIN_DIR=$tmp/bin COS_HOME=$tmp/home CLAUDE_CONFIG_DIR=$tmp/claude COS_LEAD_CONFIG= COS_BIN_DIR= HOME=$tmp/user UV_CACHE_DIR=$(uv cache dir) make install`: a trial install that leaves PATH and your Claude Code configs alone.
-  Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG` and each `~/.claude-<account>`.
+  Plain `make install` replaces the commands in `~/.local/bin`, uninstalls a standalone `ledger` uv tool and links each skill in `cos/skills/` into the `skills/` of `~/.claude`, `$CLAUDE_CONFIG_DIR`, `$COS_LEAD_CONFIG`, each `~/.claude-<account>` and `~/.agents`.
 
 ## Rules
 

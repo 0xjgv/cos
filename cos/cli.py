@@ -360,6 +360,9 @@ HELP = (
             "refused before any change while COS_QUEUE_MAX PRs (5) wait on the human across every ledger "
             "(`cos queue`'s ready and stalled items): it names them and prints the rerun line; an unreadable queue "
             "only warns",
+            "refused before any change while COS_LEADS_MAX tasks with a lead (5) are open in its ledger, the leads "
+            "`ledger board --json` counts, less the lead's own task: it names them and prints the promise on "
+            "leads<N; an unreadable count only warns",
             "refused before any change while this machine's 1-minute load is at or over COS_LOAD_MAX (3) a core: it "
             "names the load and prints the promise on load<N, N the cap times the cores; an unreadable load only "
             "warns, and --dry-run reads none",
@@ -517,6 +520,8 @@ HELP = (
             "each teammate `cos teammate ask` reaches: those in teammates/ at or above this repo (or dir), nearest "
             "first, then the global ones; a nearer one hides a farther one of the same name; name, description, "
             "scope (global or its dir)",
+            "after them, three lines on how to ask one, follow up on its answer (`--thread <id>`) and correct it "
+            "(`lesson:`); none with no teammate in reach, `--all` or `--json`",
             "`--all` lists every teammate that has answered on this machine, with its scope",
             "`--json` prints the same list for scripts; exits 1 when a record or its profile cannot be read",
             "`--report` prints one JSON line per teammate that has answered on this machine, from its requests.jsonl "
@@ -568,6 +573,10 @@ HELP = (
             "ready to merge: not one held by its `after` field; a `cos watch` PR while its PR object reads it "
             "approved or needing no review, green and mergeable at a head not yet decided, and at least one "
             "`cos watch` subscriber has not declined it, as watch:ready:<o/r#n>; a PR only pushed is not listed",
+            "a ready PR is stalled while its task has a check field and no passing `cos verify` record at its head, "
+            "`not verified at <sha7>: <why>`, or a brief and a brief check at its head that does not read clean, "
+            "`rules not checked at <sha7>: <why>` (README's Rules list); both reasons joined by `; ` when both fail; "
+            "a ready PR carries the UNASKED rules its brief check lists, those marked `deletes data` first",
             "each line: rank, id (<ledger>:<kind>:<task or #n>, the id `cos decide` takes), age, task, PR, the ask",
             "reads the ledgers, Rex and, in one query, restate-server's admin SQL API (COS_RESTATE_ADMIN): each "
             "task's PR as its PR object last read it, and the `cos watch` PRs; when it does not answer, the ready, "
@@ -832,15 +841,18 @@ HELP = (
             "it prints `unverified: brief check: <why>` and does not fail when the transcript is not on this machine "
             "(a lead on another machine, or a Codex lead), the lead runs Code Mode, the SHA is not in the worktree "
             "or `cos audit` fails",
-            "it fails unless the brief check's file at the PR head (.cos/brief-check/<head>.md: a `# sha: <head>` "
+            "on a task with a brief, it fails unless the brief check's file at the PR head "
+            "(.cos/brief-check/<head>.md: a `# sha: <head>` "
             "line, then `## Rules` as the one Rules heading and the first, `## Writers` and `## Deleting paths`; UTF-8) "
             "gives its Rules as `(none)` or lines `- R<n>: "
-            "<rule> | asked by: \"<line>\"` or `- R<n>: <rule> | UNASKED`, each id once, and the evidence file's "
+            "<rule> | asked by: \"<line>\"`, `- R<n>: <rule> | UNASKED` or `- R<n>: <rule> | UNASKED, deletes data` "
+            "(an UNASKED rule that deletes or overwrites stored data), each id once, and the evidence file's "
             "`rules` list, {id, rule, decision} with decision `asked <item>`, `assumption` or `removed`, each id once, "
             "carries each UNASKED id; on a pass it prints `rules: <n> asked, <m> unasked` and `unasked: <id> "
-            "(<decision>): <rule>` per UNASKED rule",
-            "a lead whose terms file (<brief>.terms.md) predates the rules list prints `unverified: rules: <task>'s "
-            "terms predate the rules list` and does not fail, whatever its evidence's `rules` hold",
+            "(<decision>): <rule>` per UNASKED rule; each problem prints as `rules: <problem>`, the file named "
+            "relative to the worktree, or `rules: worktree <worktree> is gone` when the evidence file lives outside it",
+            "a task with no brief prints `unverified: rules: <task> has no brief` and does not fail, whatever its "
+            "evidence's `rules` hold",
             "on a pass it prints the places to review first and what the lead left unproven",
             "with a `check` field it fails unless `cos verify`'s record at the PR head "
             "(<state root>/verify/<head>.json) passed that command, and prints `verify: <cmd> passed at <sha7> "
@@ -1014,6 +1026,7 @@ ENV = """the environment cos reads
   COS_POLL_HOT_S          the same while a PR has checks running, a fresh head or a wake to confirm (60)
   COS_SETTLE_MAX_MIN      minutes a durable wake waits for its confirming read at most (10)
   COS_QUEUE_MAX           `cos start` refuses a new lead while this many PRs (5) wait on you in `cos queue`
+  COS_LEADS_MAX           `cos start` refuses a new lead while this many tasks with a lead (5) are open in its ledger
   COS_LOAD_MAX            `cos start` refuses a new lead while the 1-minute load is at or over this much a core (3)
   COS_CHIEF_FORCE         1: `cos chief` starts even while the ledger's recorded chief is live
   COS_HUNG_MIN            minutes with no Rex status update before `cos board` calls a working pane hung (30)
@@ -1148,6 +1161,13 @@ def teammate(args):
     return teammate_loop.tidy(args[1])
 
 
+# What `cos teammates` prints after the teammates this cwd reaches, so the list alone says how to use one.
+HOW_TO_ASK = ('ask one: cos teammate ask <name> "<question>" (one self-contained question; an answer takes minutes, '
+              "so run it in the background)\n"
+              'follow up: cos teammate ask <name> --thread <id> "<question>" (the id its answer printed, within a day)\n'
+              'correct it: cos teammate ask <name> --thread <id> "lesson: <what was wrong> -> <what is right>"')
+
+
 def teammates(args):
     if args[:1] == ["--report"] and (len(args) == 1 or len(args) == 3 and args[1] == "--since"
                                      and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", args[2])):
@@ -1167,6 +1187,8 @@ def teammates(args):
         print(f"  scope: {t['scope']}")
         if t["machine"]:
             print(f"  lives on: {t['machine']}")
+    if found and "--all" not in args:  # --all lists teammates this cwd may not reach
+        print(f"\n{HOW_TO_ASK}")
     return rc
 
 

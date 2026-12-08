@@ -99,6 +99,14 @@ rm -f "$tmp/log"
 dry=$(recover --dry-run) || fail "recover dry run: exited $?"
 [[ ! -e $tmp/log && ! -e $new1 ]] || fail "recover dry run: changed state"
 cmp -s "$tmp/r.before" "$tmp/tasks/r.json" || fail "recover dry run: changed the task"
+# COS_LEADS_MAX holds no recover: not with the ledger at the cap counting r's own task, nor with 5 open leads beside it.
+for others in "l1 l2 l3 l4" "l1 l2 l3 l4 l5"; do
+  jq -n '[$ARGS.positional[] | {id: ., lead: ., state: "active", fields: {}}] | {tasks: ., leads: length}' \
+    --args r $others >"$tmp/board.cos-chief"
+  recover --dry-run >/dev/null 2>"$tmp/err" || fail "recover beside $others: $(cat "$tmp/err")"
+  ! grep -qe 'leads are open' -e 'open leads' "$tmp/err" || fail "recover beside $others: stderr $(cat "$tmp/err")"
+done
+rm "$tmp/board.cos-chief"
 # A relative TMPDIR names the PR read's stderr file from the caller's directory, never from the lead's worktree.
 mkdir "$tmp/caller"
 (cd "$tmp/caller" && TMPDIR=. "$root/bin/cos-start" --recover r --dry-run >/dev/null) ||

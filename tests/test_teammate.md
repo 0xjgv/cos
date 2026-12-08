@@ -9,6 +9,8 @@ An answer logged after a record cut short (no final newline) starts its own line
 `--thread` resumes a session answered here within a day, and an unknown or day-old id answers fresh with one stderr note.
 A `lesson:` is logged against its thread with no run, a failed run is one stderr line, rc 1 and an `error` entry, and no such teammate is one line with nothing logged.
 A name logged for another profile that still exists is refused with nothing run, and re-pointed once that profile is gone.
+A name logged under another spelling of the profile found now, through a link or, on a disk that ignores case, in another case, answers and re-points to the found path.
+An ask reads, checks and writes `profile.json` while it holds a flock on the name's state folder, so one that waits on it sees the record another ask wrote meanwhile.
 The `claude -p` run gets the profile's model and effort, the contract then the role as its system prompt, only the teammate's `.mcp.json`, its auto-memory in its run's copy of `memory/`, credentials denied, the asker's stdin and a 30-minute timeout.
 Its cwd is the teammate's directory,
 with its repo and that copy as `--add-dir`,
@@ -51,6 +53,9 @@ a file under `hooks/` is still refused by its name or by a path from any dir dow
 The teammate's own folder has no hooks exception.
 An untracked `.env` and a tracked `.env.example` do not count.
 A credential in the teammate's folder or in its run's copy of `memory/` (taken out of `memory/` after the copy), a dir that is no git work tree's top, a repo with no commit and a HEAD that moved before the clone are refused too, and through `ask` each is one line, an `error` entry and no run.
+A `.git` in the teammate's folder (its top included) or in its run's copy of `memory/`, a checkout's dir, a linked worktree's file or `.GIT`, is refused before codex or agy starts, naming the path; with it gone, the run goes on.
+A dir there that cannot be listed (mode 0300) is refused too, naming it, and a `.git` file a SECRETS path also matches (`.config/.git`) is named once.
+The path a secret, `.git` or unlistable-dir refusal names, when it holds a character that is not printable (a newline, an escape, a zero-width space), is printed quoted and escaped on one line, printable non-ASCII (`é`) kept.
 Asks to one teammate run at once, each on its own copy of `memory/` in its slot's `runs/<i>` of its state folder, emptied when it ends.
 Two runs that save notes at once keep both notes and both index lines, merged by `git merge-file --union`.
 A note a run removes goes while `memory/` holds what the run was given, and stays when another run changed it meanwhile.
@@ -95,7 +100,9 @@ It resolves codex and agy teammates, a worktree to the main checkout's teammate,
 With no `--description` and no limits file it writes each packaged role as packaged, and a human's `*:xhigh` file refuses `reviewer` with nothing written.
 `--harness` replaces the role's harness line, and `--description` writes the template as before.
 Each refusal is one stderr line with nothing written: a bad or taken name, an empty, multi-line or padded description, a bad harness, one over the limits or of an unknown kind, and bad usage exits 2.
+A global profile is global under any spelling of its path (a link, or another case on a disk that ignores case), and a `teammates/` elsewhere serves its dir.
 `cos teammates` lists what `ask` reaches from each cwd: nested repos at any depth and an outside worktree, but not a sibling, a prefix sibling or a dir above.
+After the teammates a cwd reaches it prints how to ask one, follow up and correct it, word for word, and nothing with none in reach or with `--all`.
 It lists them nearest first, a name once, the global ones last, with `--json`, the scope line and `--all` from anywhere, and exits 1 on an unreadable profile and 2 on bad usage.
 `--report` gives the window's counts, cost with tidy runs, median turnaround, memory lines and counts per `role` version.
 A log line cut short in the middle or at the end, or one that holds no object (`null`, `[]`) or bytes that are not UTF-8, is skipped by `--thread`, `tidy` and `--report` alike.

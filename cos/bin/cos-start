@@ -215,6 +215,8 @@ from overlap import start; sys.exit(start(sys.argv[2:]))' "$pkg/bin" "$lead" "$r
   done <<<"$decided"
   max=${COS_QUEUE_MAX:-5}
   [[ $max =~ ^[1-9][0-9]*$ ]] || die "COS_QUEUE_MAX must be a whole number from 1: '$max'"
+  leads_max=${COS_LEADS_MAX:-5}
+  [[ $leads_max =~ ^[1-9][0-9]*$ ]] || die "COS_LEADS_MAX must be a whole number from 1: '$leads_max'"
   load_max=${COS_LOAD_MAX:-3}
   # At most 6 digits before the point and 4 after, so a float holds N, the cap times the cores, as exactly as the
   # promise's load<N reads it.
@@ -223,6 +225,7 @@ from overlap import start; sys.exit(start(sys.argv[2:]))' "$pkg/bin" "$lead" "$r
   # A held start's rerun line keeps each cap set for it, so the rerun holds against the caps its promise waited on.
   rerun=("${invoked_as[@]}" "${argv[@]}")
   [[ -z ${COS_LOAD_MAX+set} ]] || rerun=("COS_LOAD_MAX=$COS_LOAD_MAX" "${rerun[@]}")
+  [[ -z ${COS_LEADS_MAX+set} ]] || rerun=("COS_LEADS_MAX=$COS_LEADS_MAX" "${rerun[@]}")
   [[ -z ${COS_QUEUE_MAX+set} ]] || rerun=("COS_QUEUE_MAX=$COS_QUEUE_MAX" "${rerun[@]}")
   if waiting=$(python3 "$pkg/bin/review_queue.py" queue --json 2>/dev/null |
     jq -er 'arrays | map(select(.kind == "ready" or .kind == "stalled") | .pr) | join(" ")' 2>/dev/null); then
@@ -232,6 +235,26 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
   else
     echo "cos-start: cos queue failed, so the cap of $max PRs waiting on the human is not checked" >&2
   fi
+  # The board's leads is what the promise's leads<N reads (cos promises). This lead's own open task, left by a start
+  # that failed half way, is in it, so it counts neither against the cap nor in N: one ending lifts both.
+  # ledger's own error line goes to stderr above the warning; only its stdout is the board.
+  if board=$(ledger board --json); then rc=0; else rc=$?; fi
+  if (( rc )); then
+    leads_why="ledger board exited $rc"
+  elif ! read -r open own others < <(jq -r --arg lead "$lead" 'select(.leads | type == "number") |
+      [.tasks[] | select((.lead // "") != "")] as $led | ($led | map(select(.id == $lead)) | length) as $own |
+      "\(.leads - $own) \($own) \($led | map(select(.id != $lead) | .id) | join(" "))"' <<<"$board" 2>/dev/null) ||
+    [[ ! $open =~ ^[0-9]+$ ]]; then
+    leads_why="ledger board printed no leads count"
+  else
+    leads_why=
+    counted="$open leads are open in this ledger"
+    (( ! own )) || counted="$open other leads are open in this ledger, $((open + own)) with $lead's own task"
+    (( open < leads_max )) || die "$counted (COS_LEADS_MAX=$leads_max): $others
+cos-start: hold $lead as a promise that fires when fewer than $((leads_max + own)) are open, and rerun its line then: ledger request --promise --when 'leads<$((leads_max + own))' -- $(sq "held: $(q "${rerun[@]}")")"
+  fi
+  [[ -z $leads_why ]] ||
+    echo "cos-start: the open leads cannot be counted, so the cap of $leads_max open leads is not checked: $leads_why" >&2
   # A lead runs on this machine (its Rex session), so this machine's 1-minute load gates it, the average the promise's
   # load<N trigger reads. N, the cap times the cores exactly, is the one threshold both compare, so the hold lifts
   # when the promise fires. A dry run launches nothing, so it previews the start whatever the load. The probe runs in

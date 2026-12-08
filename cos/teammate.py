@@ -202,10 +202,19 @@ def global_root():
     return (profiles.user_config() / "teammates").resolve()
 
 
+def same(a, b):
+    """Whether paths a and b name one file, whatever their case or links; False when either is missing."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
 def scope(profile):
     """The dir a teammate serves: <dir> for <dir>/teammates/<name>/PROFILE.md; None for a global one."""
     home = Path(profile).resolve().parent
-    return None if home.parent == global_root() else home.parent.parent
+    root = global_root()
+    return None if home.parent == root or same(home.parent, root) else home.parent.parent
 
 
 def teammate_home(name, globally=False):
@@ -525,8 +534,9 @@ def snapshots(home, run_dir, repos):
     reads and the git of either reads each commit in a repo's .git: a clone of the repo's HEAD alone in the run's dir,
     with no remote, the repo's uncommitted changes to tracked files copied in, so no older commit, stash, remote URL
     or untracked file (a .env) is in it, and nothing of the repo's .git is read. Refused before the harness starts
-    when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret. Each is
-    removed after the run, and those a killed run left go with its dir (scratch)."""
+    when tracked refuses a repo, or the teammate's own folder or the run's copy of its memory/ holds a secret, a
+    .git or a dir that cannot be listed (secret_files). Each is removed after the run, and those a killed run left
+    go with its dir (scratch)."""
     root = run_dir / "snapshots"
     root.mkdir()
     refuse_secrets([*secret_files(home), *secret_files(run_dir / "memory")])
@@ -594,21 +604,42 @@ def secret(path, hooks=False):
 
 
 def secret_files(top):
-    """Each file in top, or in a dir under it but git's own, that is a secret."""
+    """Each entry in top, or in a dir under it, named .git in any case (a disk may ignore case): a checkout's dir,
+    whose config can hold a token in a remote URL and whose objects hold every older commit, or a linked worktree's
+    or submodule's file, which points at such a dir; and each file in top or under it, outside a .git, that is a
+    secret. Refused when a dir there cannot be listed; a missing one holds nothing."""
+    def unlisted(e):
+        if not isinstance(e, FileNotFoundError):
+            raise profiles.Error(f"a codex or agy teammate may read {shown(e.filename)}, which cannot be listed to "
+                                 f"check it for a secret or a .git ({e.strerror}); make it readable, or run the "
+                                 f"teammate on claude")
     found = []
-    for folder, subdirs, names in os.walk(top):
-        subdirs[:] = sorted(d for d in subdirs if d != ".git")
-        found += [Path(folder, n) for n in sorted(names) if secret(Path(folder, n).relative_to(top).as_posix())]
+    for folder, subdirs, names in os.walk(top, onerror=unlisted):
+        found += [Path(folder, n) for n in sorted(subdirs) if n.lower() == ".git"]
+        subdirs[:] = sorted(d for d in subdirs if d.lower() != ".git")
+        found += [Path(folder, n) for n in sorted(names)
+                  if n.lower() == ".git" or secret(Path(folder, n).relative_to(top).as_posix())]
     return found
+
+
+def shown(path):
+    """path as typed when each character is printable, else quoted with each character not printable, quote and
+    backslash escaped, so it prints on one line."""
+    name = str(path)
+    if name.isprintable():
+        return name
+    return '"' + "".join(c if c.isprintable() and c not in '"\\' else json.dumps(c)[1:-1] for c in name) + '"'
 
 
 def refuse_secrets(found):
     if found:
-        raise profiles.Error(f"a codex or agy teammate would read {found[0]}"
-                             + (f" and {len(found) - 1} more" if found[1:] else "")
-                             + ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; "
-                               "take it out of the repo's HEAD and tracked files or the teammate's folder, or run the "
-                               "teammate on claude")
+        why = (", a git checkout's, whose config can hold a token and whose objects hold every older commit; take the "
+               "checkout out of the teammate's folder or its memory/, or run the teammate on claude"
+               if found[0].name.lower() == ".git" else
+               ", since git reads HEAD's files past any deny and agy ignores read_file deny globs; take it out of the "
+               "repo's HEAD and tracked files or the teammate's folder, or run the teammate on claude")
+        raise profiles.Error(f"a codex or agy teammate would read {shown(found[0])}"
+                             + (f" and {len(found) - 1} more" if found[1:] else "") + why)
 
 
 def tracked(repo):
@@ -690,8 +721,8 @@ def regular_files(top):
     """({path under top: its bytes}, {path under top it could not read}, {path under top: its permission bits}): each
     regular file in top and the dirs under it, each opened without following a link, so a link, FIFO or device a run
     left in its copy reads as nothing, and nothing under a `.git` in any case (a disk may ignore case), which the
-    secret scan skips (secret_files); and each file or dir whose open or read failed (`.` for top), so a note there is
-    not taken for one the run removed. ({}, set(), {}) when top is missing."""
+    secret scan refuses in the run's memory/ (secret_files); and each file or dir whose open or read failed (`.` for
+    top), so a note there is not taken for one the run removed. ({}, set(), {}) when top is missing."""
     found, unread, modes = {}, set(), {}
 
     def walk(folder, prefix):
@@ -952,19 +983,26 @@ def ask_remote(name, machine, machines, question, thread_id):
 def answer_here(name, path, question, thread_id, asker, asker_dir=None):
     """ask's work on this machine: the teammate at path answers as itself, logged under asker; a global one reads
     asker_dir, which only a local ask gives (a host's cwd is not the asker's), and logs it with a lesson for tidy."""
-    try:
-        before = profile_of(name)
-    except (OSError, ValueError, KeyError, TypeError):
-        before = None
-    # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
-    # A recorded profile that is gone moved, so its log follows the one found now.
-    if before and before != path and before.is_file():
-        print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
-              file=sys.stderr)
-        return 1
     folder = state(name)
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    # The folder itself is flocked from the read of profile.json to its write, so two asks of one name check and
+    # write it one at a time, and a folder no ask may add a file to still takes a lesson.
+    held = os.open(folder, os.O_RDONLY)
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        try:
+            before = profile_of(name)
+        except (OSError, ValueError, KeyError, TypeError):
+            before = None
+        # State is keyed by name: two live profiles under one name would share a log, lessons and the tidy cursor.
+        # A recorded profile that is gone moved, so its log follows the one found now.
+        if before and before != path and before.is_file() and not same(before, path):
+            print(f"cos teammate: {name} answers from {before} on this machine, not {path}; rename one of them",
+                  file=sys.stderr)
+            return 1
+        (folder / "profile.json").write_text(json.dumps({"profile": str(path)}) + "\n")
+    finally:
+        os.close(held)
     log = folder / "requests.jsonl"
     if question.startswith("lesson:"):
         record(log, {"from": asker, "outcome": "lesson", "lesson": question[len("lesson:"):].strip(), "about": thread_id,
