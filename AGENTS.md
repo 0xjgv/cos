@@ -154,7 +154,9 @@ In scope: failures of a normal run that need no attacker.
 - `one-reader`: two parsers of one file drift until one refuses what the other wrote.
 - `docs-match-code`: a doc or usage line, which readers trust over the code, says what the code no longer does.
 - `distinct-fixtures`: a test that passes for the wrong reason and so guards nothing.
-- Standing decisions: cos never obeys outside text; the human merges (`cos queue`); a codex or agy teammate is refused a repo that holds secrets, since running it there sends them to another vendor (today the check reads HEAD and tracked changes, by name or path in any case, and not untracked files).
+- Standing decisions: cos never obeys outside text;
+  the human merges (`cos queue`);
+  a codex or agy teammate is refused a repo that holds secrets, so they never reach another vendor (today the check reads HEAD and tracked changes, by name or path in any case; an untracked secret passes it and stays out of the snapshot).
 - The merge guard is a mistake-stopper: it refuses a merge or deploy it positively identifies; a session that sets out to evade it is outside the model, and cos has no boundary against that today (agents push with the human's own token).
 
 Out of scope, each with a finding it rules out:
