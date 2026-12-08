@@ -75,6 +75,7 @@ Runs under the system python3 (3.9); stdlib only.
 import fcntl
 import functools
 import json
+import locale
 import os
 import re
 import shutil
@@ -204,13 +205,15 @@ def verified_on(r, wt):
     return f"verified on {branch}@{base[:7]}" + (f", {n} behind" if n > 0 else "")
 
 
-def git(*args, extra=None):
-    """git's stdout, stripped, its environment env() and extra; Refused naming its stderr's last line when it fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+def git(*args, extra=None, raw=False):
+    """git's stdout, stripped, its environment env() and extra; its bytes unstripped when raw; Refused naming its
+    stderr's last line when it fails."""
+    done = subprocess.run([*GIT, *args], capture_output=True, text=not raw, stdin=subprocess.DEVNULL,
                           env={**env(), **(extra or {})})
     if done.returncode:
-        raise Refused(f"git {' '.join(args[2:4])} failed: {(done.stderr.strip().splitlines() or ['no output'])[-1]}")
-    return done.stdout.strip()
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        raise Refused(f"git {' '.join(args[2:4])} failed: {(err.strip().splitlines() or ['no output'])[-1]}")
+    return done.stdout if raw else done.stdout.strip()
 
 
 def task(name):
@@ -239,7 +242,7 @@ def clean(name, wt):
                 f.write(".cos/\n")
     except OSError:
         raise Refused(f"{name}: cannot write {x}") from None
-    if git("-C", wt, "status", "--porcelain", "--untracked-files=all"):
+    if git("-C", wt, "status", "--porcelain", "-z", "--untracked-files=all", raw=True):
         raise Refused(f"{name}: {wt} has uncommitted changes: commit first")
     return sha
 
@@ -413,7 +416,7 @@ def altered(tree, commit):
         now = git("-C", tree, "rev-parse", "--verify", "HEAD")
         return ([f"the check moved HEAD from {commit[:7]} to {now[:7]}"] if now != commit else []) \
             + (["the check changed tracked files"]
-               if git("-C", tree, "status", "--porcelain", "--untracked-files=no") else [])
+               if git("-C", tree, "status", "--porcelain", "-z", "--untracked-files=no", raw=True) else [])
     except (Refused, OSError) as e:
         return [f"could not read the checkout after the check: {e}"]
 
@@ -543,7 +546,8 @@ def run(name):
             required = listed(runner, trees[fork], "the merge-base's")
             if required[1] != PREDATES:
                 lists = [required, listed(runner, trees[merged], "the head's"), listed(runner, runner, "the base's")]
-                changed, theirs = (set(git("-C", wt, "diff", "--name-only", "--no-renames", fork, c).splitlines())
+                changed, theirs = ({os.fsdecode(p) for p in git("-C", wt, "diff", "--name-only", "-z", "--no-renames",
+                                                                 fork, c, raw=True).split(b"\0")[:-1]}
                                    for c in (sha, base))
         load = [os.getloadavg()[0]]
         start = time.monotonic()

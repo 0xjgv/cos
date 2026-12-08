@@ -48,6 +48,8 @@ The `agy -p` run writes the `cos-teammate` agent into its run's dir, its frontma
 Its settings allow reading the snapshot, nothing else of the repo, and reading and writing its run's copy of `memory/`, and deny MCP tools, `PROFILE.md`, that folder and the credential paths, with no deny glob, no `command(...)` allow and no `--dangerously-skip-permissions`.
 It gets `--effort` only for a three-part spec, `--print-timeout` a minute or more under the run's timeout and `--conversation` for a thread.
 It parses the response and conversation with no cost, and a status other than `SUCCESS` raises with an error string or object.
+`git_dirs` finds each borrowed object store whole in a repo set to `core.quotePath=false`, one whose name holds a line separator (U+2028) or a quote and an accent included.
+`tracked` returns each changed name as a string `os.fsencode` turns back into the bytes git stores, one that is not UTF-8 (`bad\xff.bin`) or holds a newline included: HEAD holds both, put in the index by plumbing since APFS cannot check the first out, and the work tree lacks them.
 The snapshot both read is a clone of HEAD in the run's dir with the uncommitted changes to tracked files (changed, staged and deleted) and no untracked file or `.env`, made with a global `post-checkout` hook off.
 Its git log is HEAD's commit alone, with no older blob, stash, tag, remote or remote URL, and it is never a worktree of the repo.
 Made under a hook's `GIT_DIR` and `GIT_INDEX_FILE`, it leaves the repo's staged change and remote alone.

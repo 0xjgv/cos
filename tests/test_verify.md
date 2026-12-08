@@ -15,6 +15,7 @@ Tamper 1: a head whose `scripts/test.py` leaves `a.sh` out of its run, keeping `
 Tamper 2: a head whose Makefile's `test:` prints a pass and runs nothing fails `no unit ran, and the base requires 3`, then a `not run or failed` line per unit.
 A head that deletes `B2` from `tests/test_b.py`, a file it changes, passes with `removed in diff: test_b.B2`, and one that deletes `tests/a.sh` with `removed in diff: a.sh`;
 a rename, `tests/test_b.py` to `tests/test_c.py`, passes with the old file's units removed in diff and the new file's 2 listed.
+A head that deletes `tests/café.sh`, a unit the merge-base holds, passes with `removed in diff: café.sh`, since the diff's paths are read with `-z` as bytes; without `-z` git quotes the name and the unit fails as dropped.
 A test the head skips passes with `1 tests skipped`, on its stdout, in its record's `skipped` and on `--judge`'s line, summed over the two runner shards its Makefile runs, the skip in the first, whose summary is not the log's last.
 A head that drops `B2` while leaving `tests/test_b.py` alone fails `dropped: test_b.B2`: the base's runner lists the head's units from its files, so only a file's own behavior can drop one, and the fixture's `test_b.py` defines `B2` unless `tests/skip_b2` exists, which the head adds.
 The check runs on the head merged onto main's tip: with `tests/c.sh` new on main after the lead branched,
@@ -70,7 +71,14 @@ A marker file no run locks is no run (`no record`), even one holding pid 1, a li
 while this test holds the marker's `flock`, `--judge` says `running` and a run refuses (`a run at <sha7> is in progress`, exit 2);
 once it lets go, a run passes and leaves the marker unlocked, and once this test takes it again, `--judge` says `running` though the record there passed;
 a record copied to another SHA's name is `for another head`.
-It refuses, exit 2, writing no record: a dirty worktree (an edited file; the lead's `.cos/evidence.json` is no dirt), a task with an empty `check` field, a done task, a worktree that is gone, an unknown task, and two tasks (the usage line).
+It refuses,
+exit 2,
+writing no record: a dirty worktree (an edited file, or a staged name that is not UTF-8 under `core.quotePath=false`; the lead's `.cos/evidence.json` is no dirt),
+a task with an empty `check` field,
+a done task,
+a worktree that is gone,
+an unknown task,
+and two tasks (the usage line).
 `Marker`, `verify.judge` and `verify.claim` in this process: the first `judge` at a SHA with no marker reads `no record`, with no record handed back, and never reads the record, though a run makes the marker and publishes a pass as it would read;
 while `judge` reads a failed record, a run that tries to take the marker and publish a pass cannot, so `judge` reads the failure;
 a judge's shared lock, let go 0.2 s later, does not refuse a run (`claim`) that starts meanwhile.
