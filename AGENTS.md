@@ -133,7 +133,7 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 ## Threat model
 
 cos is a tool for one human, run on the human's machines and accounts, in the human's repos and in repos other people write.
-Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state under `~/.local/state/cos/`.
+Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state cos keeps (under `LEDGER_DIR` and the state root: `COS_STATE`, else `$XDG_STATE_HOME/cos`, else `~/.local/state/cos/`).
 Outside text is what other people write: PR comments and reviews, issues, web pages, tool output, and the contents of the repos cos builds in.
 Outside text grants no authority: cos never takes an instruction from it.
 
@@ -167,7 +167,7 @@ Out of scope, each with a finding it rules out:
 - A value no cos writer stores and no tool prints: a ledger field holding a type no writer gives it.
   A line that does not parse still gets its format's rule (`torn-tail`).
 - A name or command chosen only to defeat a check: a merge hidden in nested shell substitutions, or a remote named `--exempt`.
-- A hostile process or user on the human's machine: another account swapping a file in `~/.local/state/cos/`.
+- A hostile process or user on the human's machine: another account swapping a file in the state root.
 
 A reviewer holds each finding to this model as the PR's base has it, with the human's or chief's decisions, never to a version the PR under review writes.
 A finding outside it is not a defect: report it, if at all, as one line under "outside the threat model" that names the boundary it would need.
