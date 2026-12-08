@@ -562,12 +562,12 @@ The asker decides whether a question continues an earlier answer's thread; any o
   as typed (the disk resolves its case, so on macOS's default disk any case does),
   and `default` drops `CLAUDE_CONFIG_DIR` so Claude Code reads `~/.claude`.
   Without it, the run gets the asker's `CLAUDE_CONFIG_DIR`, and under `cos teammate host` that of `cos serve`, whose launchd job names none and is rewritten at each `cos update`, so a host runs such a teammate on `default`.
-  A teammate that names one keeps its usage and its threads' transcripts on one account, whoever asks; without it a `--thread` asked from another account finds no transcript and answers fresh.
+  A teammate that names one keeps its threads' transcripts in that account's config dir on the machine that answers, whoever asks; without it a `--thread` from an asker with another `CLAUDE_CONFIG_DIR` finds no transcript there and answers fresh.
   A name that is not `[a-z0-9][a-z0-9_-]*` (a blank `account:` included), or any name on a codex or agy teammate, is refused wherever the profile is read, `cos teammates` included;
   a name the answering machine lacks is refused before the run takes a slot and again once it holds one, and `tidy` honors it too.
   Each refusal names the profile, the value (quoted and escaped when it holds a character that is not printable) and the accounts of the machine that refuses.
   An account the answering machine lacks makes the ask one line, an `error` in the log and no run.
-  `cos failover` moves no teammate.
+  A capped account is not swapped: the run fails with the harness's own message.
   Permissions and MCP servers stay in the files Claude Code reads beside it: `.claude/settings.json` and `.mcp.json`.
   Only Claude Code honors them, so a codex or agy teammate with either beside its `PROFILE.md` is refused.
   Commit `memory/` beside it.
