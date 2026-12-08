@@ -379,6 +379,82 @@ class OtherHarnessTest(RepoTest):
                 self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
             self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
 
+    def test_a_git_entry_in_its_folder_or_its_runs_copy_of_memory_is_refused_before_the_harness_starts(self):
+        # A checkout's .git/config can hold a token in a remote URL and its objects every older commit; a linked
+        # worktree's or submodule's .git file points at such a store. Neither name nor content is a secret but here.
+        def checkout(git):
+            (git / "objects").mkdir(parents=True)
+            (git / "config").write_text('[remote "origin"]\n\turl = https://x:TOKEN@host/o/r.git\n')
+
+        def worktree_file(git):
+            git.parent.mkdir(parents=True, exist_ok=True)
+            git.write_text("gitdir: /elsewhere/.git/worktrees/w\n")
+
+        for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+            kind = spec.split(":")[0]
+            for entry, make in ((".git", checkout), ("sub/.git", checkout), ("sub/.git", worktree_file),
+                                ("sub/.GIT", checkout), ("memory/notes/.git", worktree_file)):
+                with self.subTest(spec=spec, entry=entry, make=make.__name__):
+                    path = self.home / entry
+                    make(path)
+                    try:
+                        with self.assertRaisesRegex(profiles.Error, f"would read {re.escape(str(path))}, a git "
+                                                                    f"checkout's, .* take the checkout out of the "
+                                                                    f"teammate's folder or its memory/"):
+                            self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    finally:
+                        shutil.rmtree(path) if path.is_dir() else path.unlink()
+                    self.assertEqual(self.run_answer(spec, result)[0][0], "ANSWER: 7")
+
+            made = []
+
+            def late(home, run_dir, repos):  # memory/ is copied before the check, without what is under a .git
+                made.append(run_dir / "memory/notes/.git")
+                checkout(made[-1])
+                return teammate.snapshots(home, run_dir, repos)
+            with self.subTest(spec=spec, entry="runs/<i>/memory/notes/.git"):
+                with mock.patch.dict(teammate.RUNNERS, {kind: (*teammate.RUNNERS[kind][:5], late)}), \
+                        self.assertRaises(profiles.Error) as caught:
+                    self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                self.assertIn(f"would read {made[-1]}, ", str(caught.exception))
+            self.assertEqual(left(self.tmp / "state/teammates/rv/runs"), [], spec)
+            # A .git file whose path a SECRETS pattern also matches is named once.
+            (self.home / ".config").mkdir()
+            (self.home / ".config/.git").write_text("gitdir: /elsewhere\n")
+            with self.subTest(spec=spec, entry=".config/.git"), self.assertRaises(profiles.Error) as caught:
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertIn(f"would read {self.home / '.config/.git'}, a git checkout's,", str(caught.exception))
+            shutil.rmtree(self.home / ".config")
+            # A path that is not printable is printed quoted and escaped, on one line.
+            (self.home / "x\n\x1b[2J").mkdir()
+            (self.home / "x\n\x1b[2J/.git").write_text("gitdir: /elsewhere\n")
+            with self.subTest(spec=spec, entry="x\\n\\e[2J/.git"), self.assertRaises(profiles.Error) as caught:
+                self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+            self.assertIn(f'would read "{self.home}/x\\n\\u001b[2J/.git", a git checkout\'s,', str(caught.exception))
+            shutil.rmtree(self.home / "x\n\x1b[2J")
+
+    def test_a_dir_in_its_folder_that_cannot_be_listed_is_refused_before_the_harness_starts(self):
+        # A dir that refuses its listing could hide a .git or a secret from the scan.
+        closed = self.home / "caf\u00e9 \"closed\u200b"  # printable é kept, the quote and zero-width space escaped
+        (closed / "sub").mkdir(parents=True)
+        closed.chmod(0o300)  # traversable, not listable
+        try:
+            try:
+                os.listdir(closed)
+                self.skipTest("this runner lists a mode 0300 dir")
+            except PermissionError:
+                pass
+            for spec, result in (("codex:gpt-6.2-astra:high", CODEX_RUN), ("agy:gemini-4-neon-xhigh", AGY_RUN)):
+                with self.subTest(spec=spec):
+                    with self.assertRaises(profiles.Error) as caught:
+                        self.run_answer(spec, result, during=lambda args: self.fail(f"{args[0]} ran"))
+                    self.assertIn(f'may read "{self.home}/caf\u00e9 \\"closed\\u200b", which cannot be listed',
+                                  str(caught.exception))
+                    self.assertIn("make it readable, or run the teammate on claude", str(caught.exception))
+        finally:
+            closed.chmod(0o700)
+        self.assertEqual(self.run_answer("codex:gpt-6.2-astra:high", CODEX_RUN)[0][0], "ANSWER: 7")
+
     def test_a_codex_teammate_is_denied_the_git_dir_of_a_separate_git_dir_checkout_or_a_submodule_wherever_it_lies(self):
         # It holds each commit, a .env HEAD dropped included, and git reads it wherever it lies: in the teammate's own
         # folder, which reads, too.
