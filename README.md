@@ -141,7 +141,7 @@ For each command `cos help` lists, `cos <command> -h` or `cos <command> --help`,
 | `cos decide <id> approve\|reject\|note [--reason <text>]` | Records your decision on a queue item and acts on it (a ready PR's approve merges, then records) |
 | `cos asker` | The session that puts your decisions to you, on your phone too ([below](#the-asker)) |
 | `cos watches [--json\|--serve [--port N]]` | Every PR cos watches, its owner and its wakes |
-| `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call |
+| `cos pr <lead\|number\|PR url>` | One PR's live state from one GraphQL call and its `PR` object's acks |
 | `cos start <lead> …` | Starts a lead: task, worktree, terms and launch in one rerunnable step |
 | `cos overlap --brief <file>\|<path>…` | Which open tasks and worktrees of the repo touch a brief's files, before you write or start it |
 | `cos close <task>` | Closes a lead whose PR merged or closed |
@@ -970,7 +970,8 @@ and `cos doctor --alert` pops the human up once per GitHub owner,
 until a job runs again),
 `changes-requested` (a review requested changes on the current head),
 `review-threads` (unresolved threads) and `pr-comments` (a PR conversation comment or a review body from someone but the PR's author that the lead has not answered: it came after the head commit and after the author's own newest comment;
-a bot's conversation comment, such as a coverage report, and an approving review's body never count, a bot's review body does).
+a bot's conversation comment, such as a coverage report, and an approving review's body never count, a bot's review body does;
+nor does one a `cos ack` answered: see Answering without a push).
 When they are non-empty and differ from the last wake for that head SHA,
 flags and set of open threads,
 and a later read finds the same key with no checks pending (a conflict alone at once; at most `COS_SETTLE_MAX_MIN` minutes, 10, after the hold began),
@@ -989,7 +990,7 @@ do: merge main in and resolve the conflicts; fix the failed checks; reply to and
 ```
 
 Each (sha, flags, threads) wakes once: a push, a new flag, a new thread or a reviewer's answer in an open thread, a new PR comment or review body, or a new head of the base branch while the PR conflicts wakes again;
-the lead's own reply does not, and a push or the lead's own PR comment ends a `pr-comments` flag.
+the lead's own reply does not, and a push, the lead's own PR comment or its `cos ack` of the wake that named the comments ends a `pr-comments` flag.
 Green checks, running checks, a pending review and a base that moved without conflict never wake a lead.
 
 **CI rounds.** A `ci-failed` WAKE delivered on a new head whose failed checks share a name with the last counted round's is the next round; from round 2 the packet carries `round <k>: …` (reproduce locally before the next push).
@@ -1020,6 +1021,14 @@ A green read, another failing check or a new owner starts the count over; pendin
 Only the PR's owner, active on it, with the wake delivered to it, can ack.
 The ack clears the pending wake, so the ack timer fails nobody over and pops nobody up.
 The wake key stays delivered, so the same state does not wake the session again; a new state does.
+The ack also answers the PR comments and review bodies its wake named,
+at that head: every state derived after it (the `PR` object's, which `cos board`, `cos queue` and `cos doctor` read, and the fresh reads of `cos board --live` and `cos pr`, which take the object's acks) leaves them out of `pr-comments`,
+so a PR flagged by them alone reads ready and `cos queue` lists it,
+and `cos pr` shows `comments acked: <reason>`.
+It answers nothing else: a comment or review that comes after it, the same comments at a new head, and every other flag still count.
+A wake with other flags beside `pr-comments` comes once more with those alone, since its state changed.
+The ack hurries the Poller, so the next read comes within `COS_POLL_HOT_S`.
+Only an ack row of the head that names a comment answers it, so a row trimmed past the last 20 answers nothing and the flag returns.
 A late ack counts too: once the ack timer has marked the session `no ack` and the wake missed, a `cos ack` from the session it was delivered to makes that session active and the owner again and clears `missed`; the pop-up already sent stays.
 A push of another head than the missed wake's from the session it was delivered to, as `cos claim-hook` sends it through the branch (not one `Branch.promote` carries, which may predate the wake), answers it too: `missed` and any offer of that wake to another subscriber are cleared.
 Anyone else gets `acked: false`, nothing changes, and `cos ack` exits 1 with a line that names the usual cause: a newer state of the PR replaced the wake, and a new WAKE follows if it needs the session.

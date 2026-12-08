@@ -508,7 +508,8 @@ async def decline(ctx: restate.ObjectContext, arg: dict) -> dict:
 async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
     """cos ack, {conv, reason, ask}: the session answers the wake it holds (held()) with no push. The wake is no longer
     pending, so its ack timer fails nobody over, and its key stays delivered, so the same state does not wake it again;
-    it stays the owner. ask pops the human up once with reason as its question. Kept in acks, the last KEPT.
+    it stays the owner. ask pops the human up once with reason as its question. Kept in acks, the last KEPT, where
+    derive reads it as answering the PR comments its key names at its head; the Poller is hurried to read them so.
     A late ack, after its ack timer set the wake missed (nothing pending, the missed key delivered to conv, its entry
     not declined), counts too: the entry is active again and the owner, missed is cleared, and its row is late."""
     conv, reason, ask = (arg.get(k) for k in ("conv", "reason", "ask")) if isinstance(arg, dict) else (None,) * 3
@@ -538,6 +539,7 @@ async def ack(ctx: restate.ObjectContext, arg: dict) -> dict:
     row = {"key": wake_key, "conv": conv, "reason": reason, "ask": ask, "popped": popped,
            "at": iso(await ctx.time()), **({"late": True} if missed else {})}
     ctx.set("acks", [*(await ctx.get("acks", type_hint=list) or []), row][-KEPT:])
+    ctx.object_send(hurry, key=login_of(key), arg=None, idempotency_key=f"hurry:{key}:{ctx.request().id}")
     return {"acked": True, "key": wake_key, "popped": popped}
 
 
@@ -548,7 +550,7 @@ async def observe(ctx: restate.ObjectContext, arg: dict) -> None:
     last, wait = await ctx.get("last", type_hint=dict), await ctx.get("no_checks", type_hint=dict)
     now = await ctx.time()
     try:
-        s = derive(check_facts(facts), prior(last, wait), now)
+        s = derive(check_facts(facts), prior(last, wait, await ctx.get("acks", type_hint=list)), now)
     except Exception as exc:
         # A retry derives the same facts again: it would hold the object's queue, subscribe and ack behind it.
         raise restate.TerminalError(f"PR.observe: {key}: {arg!r} is not {{facts, cycle}} with a change's facts "

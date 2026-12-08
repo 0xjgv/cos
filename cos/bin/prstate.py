@@ -180,12 +180,22 @@ def superseded(last, read):
     return (last or {}).get("state") == "MERGED" and read["state"] != "MERGED"
 
 
-def prior(last=None, no_checks=None):
+def prior(last=None, no_checks=None, acks=None):
     """derive's prior: what a change's object keeps for it, as stored, under its state keys' names: last, its last
-    state (for flags_since; an earlier build's lifecycle-only read with no sha included), and no_checks, its no-checks
-    wait ({sha, no_checks_since}, for the grace); {} for either when it is none or no object."""
+    state (for flags_since; an earlier build's lifecycle-only read with no sha included), no_checks, its no-checks
+    wait ({sha, no_checks_since}, for the grace), and acks, PR.ack's rows (for the comments they answered); {} or []
+    for each when it is none or no object."""
     return {"last": last if isinstance(last, dict) else {},
-            "no_checks": no_checks if isinstance(no_checks, dict) else {}}
+            "no_checks": no_checks if isinstance(no_checks, dict) else {},
+            "acks": acks if isinstance(acks, list) else []}
+
+
+def object_prior(o):
+    """derive's prior from o, a PR object's state as read (PR.get's, or the admin query's; {} for none): what
+    PR.observe derives with, so a fresh read of the PR (cos board --live, cos pr) reads its flags, ready and next as
+    the object does."""
+    o = o if isinstance(o, dict) else {}
+    return prior(o.get("last"), o.get("no_checks"), o.get("acks"))
 
 
 def derive(facts, prior, now):
@@ -194,9 +204,13 @@ def derive(facts, prior, now):
     The grace: an open change whose head has no checks, or only checks GitHub never started (BLOCKED), counts as green
     NO_CHECKS_S after that head was first read so; no_checks_since holds when, the wait's own when it waited on this
     head, else now. flags_since holds when the head was first read with flags, kept while its last state, of this
-    head, had flags; neither is set without its condition."""
+    head, had flags; neither is set without its condition. A comment an ack answered (answered) moves from comments
+    to acked, with the ack's reason, so it sets no flag."""
     last, wait = prior.get("last") or {}, prior.get("no_checks") or {}
     s, at = dict(facts), time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+    acked = answered(prior.get("acks") or [], s["sha"])
+    s["acked"] = [dict(c, reason=acked[token(c)]) for c in s["comments"] if token(c) in acked]
+    s["comments"] = [c for c in s["comments"] if token(c) not in acked]
     ci = s["checks"]["rollup"]
     on = {"conflict": s["mergeable"] == "CONFLICTING", "ci-failed": ci in ("FAILURE", "ERROR"),
           "changes-requested": s["changes_on_head"], "review-threads": bool(s["threads"]),
@@ -482,7 +496,25 @@ def wake_due(s, seen, now):
 def wake_key(s):
     key = f"{s['sha']}/{'+'.join(s['flags'])}/{','.join(sorted(t['id'] + t['seen'] for t in s['threads']))}"
     key += f"/{s['base_sha']}" if "conflict" in s["flags"] else ""
-    return key + "".join(f"/{c['kind'][0]}:{c['id']}" for c in s["comments"])
+    return key + "".join(f"/{token(c)}" for c in s["comments"])
+
+
+def token(c):
+    """Comment c's part of a wake key: its kind's initial and its id, both GraphQL's and free of /."""
+    return f"{c['kind'][0]}:{c['id']}"
+
+
+def answered(acks, sha):
+    """{token: reason} for each comment an ack answered at head sha: an ack (PR.ack's row, as stored) answers the
+    comments its wake's key names, at the head that key starts with, and nothing else."""
+    found = {}
+    for row in acks:
+        parts = row["key"].split("/") if isinstance(row, dict) and isinstance(row.get("key"), str) else []
+        if parts[:1] == [sha]:
+            for part in parts[2:]:
+                if part[:2] in ("c:", "r:"):
+                    found.setdefault(part, row.get("reason") or "")
+    return found
 
 
 def pr_link(s):
@@ -603,6 +635,8 @@ def show(s, task):
     lines.append(review + f" · threads: {len(s['threads'])} open")
     lines += [f"  {t['path']}:{t['line']} {t['author']}: {t['body']} {t['url']}" for t in s["threads"]]
     lines += [f"  {c['kind']}: {c['author']}: {c['body']} {c['url']}" for c in s["comments"]]
+    if s["acked"]:
+        lines.append(f"comments acked: {'; '.join(dict.fromkeys(one_line(c['reason']) for c in s['acked']))}")
     if task:
         f = task.get("fields") or {}
         ledger = f"ledger: {task.get('id')} state={task.get('state')}"

@@ -1,0 +1,3 @@
+`cos ack` answers the PR comments and review bodies its wake named, at that head: they no longer set `pr-comments`, so a PR flagged by them alone (a bot's review with no findings, say) reads ready, reaches `cos queue` and leaves `cos doctor`'s stuck bound.
+A later comment, a new head and every other flag still count, and a wake with other flags beside them comes once more with those alone.
+`cos board --live` and `cos pr` derive with the `PR` object's acks and no-checks wait as the object does; `cos pr` reads the object through `PR.get`, says so on stderr when Restate is down, and shows `comments acked: <reason>`.

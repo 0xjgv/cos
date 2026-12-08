@@ -5,6 +5,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import durable_harness
@@ -14,6 +15,10 @@ from cos.bin import prstate
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cos" / "bin"))
 import actions  # noqa: E402
+import board  # noqa: E402
+import effects  # noqa: E402
+import review_queue  # noqa: E402
+from cos import cli  # noqa: E402
 
 URL = "https://github.com/o/r/pull/{}"
 
@@ -1784,6 +1789,141 @@ class BranchPushTests(Wakes, unittest.TestCase):
         self.assertEqual(self.h.state("Branch", "o/r idle"), {})
         self.push(304, 1, "r2", 200, branch="idle")
         self.assertEqual(self.state(304)["subscribers"][0]["push"], {"sha": "r1", "at": 100})
+
+
+# #288 at 0f1d584a: green, mergeable, no review required, and one bot review that found nothing, its body unanswered.
+REVIEW = {"kind": "review", "id": "R1", "author": "cubic-dev-ai", "body": "No issues found", "url": "u3", "bot": True}
+NO_FINDINGS = {"flags": ("pr-comments",), "review": "NONE", "comments": [REVIEW]}
+
+
+@unittest.skipIf(durable_harness.skip_reason(), durable_harness.skip_reason())
+class AckAnswersCommentsTests(Wakes, unittest.TestCase):
+    """cos ack answers the PR comments its wake named, at that head: they leave the state, and nothing else does."""
+
+    def wakes(self, n):
+        return [e for e in self.sends(n) if not e.startswith("send --notify")]
+
+    def acked(self, n, k=1, **kw):
+        """PR n read with kw, its wake acked by session k, then read again: its PR object's state."""
+        self.observe(n, "c1", **kw)
+        self.assertEqual(self.ack(n, k)["acked"], k == 1)
+        self.observe(n, "c2", **kw)
+        return self.state(n)
+
+    def test_an_ack_answers_its_wakes_comments_so_the_pr_reads_ready_and_reaches_the_queue(self):
+        self.subscribe(230, 1)
+        st = self.acked(230, **NO_FINDINGS)
+        self.assertEqual({k: st["last"][k] for k in ("flags", "ready", "next", "comments")},
+                         {"flags": [], "ready": True, "next": "human merges", "comments": []})
+        self.assertEqual(st["last"]["acked"], [dict(REVIEW, reason="nothing to push")])
+        self.assertNotIn("flags_since", st["last"])
+        [item] = [i for i in review_queue.watch_items(ingress.objects("PR")) if i["pr"] == URL.format(230)]
+        self.assertEqual((item["kind"], item["sha"], item["status"]["status"]), ("ready", "aaaaaaa1", "ok"))
+        self.assertEqual(len(self.wakes(230)), 1)
+        self.assertIn("is ready to merge", self.popups(230)[0])
+
+    def test_a_comment_after_the_ack_flags_the_pr_and_wakes_its_session_again(self):
+        self.subscribe(231, 1)
+        self.acked(231, **NO_FINDINGS)
+        self.observe(231, "c3", **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
+        st = self.state(231)
+        self.assertEqual((st["last"]["flags"], st["last"]["comments"], st["last"]["ready"], "ready" in st),
+                         (["pr-comments"], [COMMENT], False, False))
+        first, again = self.wakes(231)
+        self.assertIn("review: cubic-dev-ai: No issues found", first)
+        self.assertIn("comment: rev: and add a test", again)
+        self.assertNotIn("No issues found", again)
+
+    def test_an_ack_at_one_head_answers_nothing_at_the_next(self):
+        self.subscribe(232, 1)
+        self.acked(232, **NO_FINDINGS)
+        self.observe(232, "c3", sha="bbbbbbb2", **NO_FINDINGS)
+        st = self.state(232)
+        self.assertEqual((st["last"]["flags"], st["last"]["comments"], st["last"]["acked"], "ready" in st),
+                         (["pr-comments"], [REVIEW], [], False))
+        self.assertEqual(len(self.wakes(232)), 2)
+
+    def test_an_ack_clears_no_other_flag_alone_or_beside_comments(self):
+        for n, flags in enumerate([(f,) for f in prstate.FLAGS[:4]] + [(f, "pr-comments") for f in prstate.FLAGS[:4]],
+                                  start=233):
+            with self.subTest(flags=flags):
+                self.subscribe(n, 1)
+                st = self.acked(n, **dict(NO_FINDINGS, flags=flags, comments=[REVIEW] if "pr-comments" in flags else []))
+                self.assertEqual((st["last"]["flags"], st["last"]["ready"], "ready" in st), ([flags[0]], False, False))
+
+    def test_an_ack_of_a_mixed_wake_wakes_its_session_once_more_with_the_flags_left(self):
+        self.subscribe(244, 1)
+        st = self.acked(244, **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
+        self.assertEqual(st["last"]["flags"], ["ci-failed"])
+        first, again = self.wakes(244)
+        self.assertTrue(first.startswith("send a244/s1 WAKE ci-failed+pr-comments · PR #244"), first)
+        self.assertTrue(again.startswith("send a244/s1 WAKE ci-failed · PR #244"), again)
+        self.assertTrue(self.ack(244, 1)["acked"])
+        self.observe(244, "c3", **dict(NO_FINDINGS, flags=("ci-failed", "pr-comments")))
+        self.assertEqual(len(self.wakes(244)), 2, "the second ack answers the rest")
+
+    def test_an_ack_pr_ack_refuses_answers_nothing(self):
+        self.subscribe(241, 1, 2)
+        st = self.acked(241, k=2, **NO_FINDINGS)
+        self.assertEqual((st["last"]["flags"], st["last"]["acked"], "acks" in st, "ready" in st),
+                         (["pr-comments"], [], False, False))
+
+    def test_doctors_stuck_bound_skips_a_pr_whose_comments_were_acked(self):
+        # #280: a bot's review body flagged it, and nothing its lead could push would clear that.
+        hour_ago = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        for n in (242, 243):
+            self.subscribe(n, 1)
+            self.observe(n, "c1", **NO_FINDINGS)
+            self.put(n, lambda st: st["last"].update(flags_since=hour_ago))
+        self.assertTrue(self.ack(242, 1)["acked"])
+        for n in (242, 243):
+            self.observe(n, "c2", **NO_FINDINGS)
+        objects = ingress.objects("PR")
+        reads = [("/s/cos-b", {"id": f"t{n}", "fields": {"pr": URL.format(n)}}, board.last(objects, URL.format(n)))
+                 for n in (242, 243)]
+        with mock.patch.object(effects, "live_workers", return_value=[]):
+            self.assertEqual(list(cli._stuck(reads, objects, time.time())), [cli._stuck_key(URL.format(243), "aaaaaaa1")])
+
+
+class AckRuleTests(unittest.TestCase):
+    """prstate's rule, as every surface derives a state: PR.observe, cos board --live and cos pr."""
+
+    def row(self, key, reason="no findings"):
+        return {"key": key, "conv": conv(1, 1), "reason": reason, "ask": False, "popped": None, "at": "t"}
+
+    def test_an_ack_row_answers_the_comments_its_key_names_at_its_head(self):
+        facts = pr_facts(1, **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
+        key = prstate.derive(facts, {}, 0)["wake_key"]
+        for acks, flags, left in (([self.row(key)], [], []),
+                                  ([self.row(key.replace("/r:R1", ""))], ["pr-comments"], [REVIEW]),
+                                  ([self.row("bbbbbbb2" + key[8:])], ["pr-comments"], [COMMENT, REVIEW]),
+                                  ([], ["pr-comments"], [COMMENT, REVIEW])):
+            with self.subTest(acks=acks):
+                s = prstate.derive(facts, prstate.prior(acks=acks), 0)
+                self.assertEqual((s["flags"], s["comments"], s["ready"]), (flags, left, not flags))
+
+    def test_only_rows_at_the_head_that_name_a_comment_answer_it_and_together_they_answer_each_they_name(self):
+        facts = pr_facts(1, **dict(NO_FINDINGS, comments=[COMMENT, REVIEW]))
+        both = [COMMENT, REVIEW]
+        for acks, left in ((["aaaaaaa1/pr-comments//r:R1", {"key": 7}, {"reason": "x"}, None], both),  # not rows
+                           ([self.row("aaaaaaa1/ci-failed//")], both),  # a wake that named no comment
+                           ([self.row("aaaaaaa1/pr-comments//r:R1"), self.row("aaaaaaa1/pr-comments//c:C1")], []),
+                           ([self.row("aaaaaaa1/pr-comments//c:C1/r:R1")] + [self.row("aaaaaaa1/x//")] * 20, []),
+                           ([self.row("aaaaaaa1/x//")] * 20, both)):  # PR.ack keeps the last 20: one trimmed is gone
+            with self.subTest(acks=acks):
+                self.assertEqual(prstate.derive(facts, prstate.prior(acks=acks), 0)["comments"], left)
+
+    def test_cos_pr_shows_the_ack_that_answered_the_comments(self):
+        facts = pr_facts(1, **NO_FINDINGS)
+        s = prstate.derive(facts, prstate.prior(acks=[self.row(prstate.derive(facts, {}, 0)["wake_key"])]), 0)
+        self.assertIn("\ncomments acked: no findings\nstate: human merges", prstate.show(s, None))
+        self.assertNotIn("comments acked", prstate.show(prstate.derive(facts, {}, 0), None))
+
+    def test_a_fresh_read_takes_its_pr_objects_acks_as_its_prior(self):
+        facts = pr_facts(1, **NO_FINDINGS)
+        objects = {("PR", URL.format(1)): {"acks": [self.row(prstate.derive(facts, {}, 0)["wake_key"])]}}
+        for o, flags in ((board.pr_object(objects, URL.format(1)), []), ({}, ["pr-comments"]), (None, ["pr-comments"])):
+            self.assertEqual(prstate.derive(facts, prstate.object_prior(o), 0)["flags"], flags)
 
 
 if __name__ == "__main__":
