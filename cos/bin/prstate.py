@@ -498,10 +498,11 @@ def wake_key(s):
     return key + "".join(f"/{token(c)}" for c in unacked(s))
 
 
-# A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids, a
-# conflict's base, then one token per comment. A key any other way answers nothing.
+# A wake key of a pr-comments state, as wake_key writes it: its head, its flags in FLAGS order, its threads' ids (none
+# without review-threads), a conflict's base, then one token per comment. A key any other way answers nothing.
 ACKED = re.compile(r"(?P<sha>[^/]+)/(?:(?P<conflict>conflict\+)?(?:ci-failed\+)?(?:changes-requested\+)?"
-                   r"(?:review-threads\+)?pr-comments)/[^/:]*(?(conflict)/[0-9a-f]*)(?P<tokens>(?:/[cr]:[^/]+)+)")
+                   r"(?P<threads>review-threads\+)?pr-comments)/(?(threads)[^/]+|)(?(conflict)/[0-9A-Fa-f]*)"
+                   r"(?P<tokens>(?:/[cr]:[^/]+)+)")
 
 
 def token(c):
