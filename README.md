@@ -1516,7 +1516,7 @@ An outcome is `landed`,
 `superseded` (its branch moved past H, so its new head needs your approval; read again before it is written, so a tip read before your decision never spends it),
 `refused:pr` (a pull request has its branch),
 `failed:conflict:<paths>`,
-`failed:conflict:git:<git's error>` (H has no history in common with `main`;
+`failed:conflict:git:<git's message>` (a conflict git's merge names no path for, such as a directory rename split, or H has no history in common with `main`;
 the pass goes on to the next approval, while any other failure of git's merge stops the pass with no outcome) or `failed:check:<exit-N|timeout|altered>` (`altered`: it exited 0 but moved HEAD from L or changed a tracked file).
 Its value is the outcome, H, then B and L where they apply, and ends in `#<n>`, the retry it answers (`#0` before any).
 A head held at H, an unmet `after=`, a task not in review, a missing branch, a failed fetch or `gh` read and a check that cannot start (a leader whose start `ps` cannot read is never released) only wait.

@@ -127,6 +127,9 @@ The review's 9 findings:
 Also: `test_a_head_that_conflicts_with_main_is_failed_conflict_naming_its_paths` (`failed:conflict:a.txt,b%20c.txt H B #0`, a path's space escaped).
 One unmergeable approval never stops the pass: `test_a_head_git_cannot_merge_onto_main_is_its_own_failed_conflict_and_the_next_approval_lands` (an orphan branch approved first is `failed:conflict:git:<git's error, quoted> H B #0`, its pop-up names git's error, and the next approval lands);
 a merge-tree failure while main itself cannot be read still stops it, with no outcome: `test_a_merge_tree_failure_with_main_unreadable_stops_the_pass_with_no_outcome`;
-so does any merge-tree failure that is neither a conflict naming its paths nor unrelated histories,
-with main and both heads readable: `test_a_merge_tree_failure_that_names_no_conflict_or_unrelated_history_stops_the_pass_with_no_outcome` (a full disk, and a conflict exit naming no path: no outcome on either approval, no pop-up, then both land once git merges again).
+so does any merge-tree failure that is neither a conflict nor unrelated histories,
+with main and both heads readable: `test_a_merge_tree_failure_that_names_no_conflict_or_unrelated_history_stops_the_pass_with_no_outcome` (a full disk: no outcome on either approval, no pop-up, then both land once git merges again).
+A conflict git's merge names no path for is a conflict all the same: `test_a_conflict_git_names_no_path_for_is_failed_conflict_with_its_message_and_the_next_approval_lands` (main splits `dir/` evenly between `x/` and `y/` while H adds `dir/c`: `failed:conflict:git:<CONFLICT (directory rename split): ..., quoted> H B #0`,
+its pop-up naming git's message,
+and the next approval lands).
 A git that cannot say whether a head is in main (`merge-base --is-ancestor` exiting 128) or whether the clone holds a commit (`cat-file` exiting 128) stops the pass with git's error, no outcome written and nothing pushed: `test_a_git_that_cannot_say_whether_a_head_is_in_main_or_held_stops_the_pass`.

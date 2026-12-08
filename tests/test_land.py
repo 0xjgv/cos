@@ -392,6 +392,31 @@ class Order(Land):
         self.assertEqual(self.parents(self.main()), [base, b])
         self.assertTrue(self.fields("b")[f"land_{qb}"].startswith(f"landed {b} "))
 
+    def test_a_conflict_git_names_no_path_for_is_failed_conflict_with_its_message_and_the_next_approval_lands(self):
+        # main splits dir/ evenly between x/ and y/ while the head adds dir/c: git cannot say where c goes.
+        split = self.branch("main", {"dir/a": "a\n", "dir/b": "b\n"})
+        head = self.branch("topic", {"dir/c": "c\n"}, start=split)
+        self.git(self.work, "checkout", "-q", "-B", "main", split)
+        for old, new in (("dir/a", "x/a"), ("dir/b", "y/b")):
+            (self.work / new).parent.mkdir()
+            self.git(self.work, "mv", old, new)
+        self.git(self.work, "commit", "-qm", "split")
+        self.git(self.work, "push", "-q", "origin", "HEAD:refs/heads/main")
+        base = self.main()
+        self.task("topic")
+        qt = self.approve("topic", head)
+        b, qb = self.change("b")
+        self.passed()
+        outcome, h, b_, tried = self.fields("topic")[f"land_{qt}"].split()
+        self.assertTrue(outcome.startswith("failed:conflict:git:CONFLICT%20%28directory%20rename%20split%29%3A%20"),
+                        outcome)
+        self.assertEqual((h, b_, tried), (head, base, "#0"))
+        self.assertTrue(self.sent()[0].startswith(f"cos land: {LEDGER}/topic, your approval #{qt} of {head[:7]}: not "
+                                                  "landed: git cannot merge it onto main: CONFLICT (directory rename "
+                                                  "split): "), self.sent())
+        self.assertEqual(self.parents(self.main()), [base, b])
+        self.assertTrue(self.fields("b")[f"land_{qb}"].startswith(f"landed {b} "))
+
     def test_a_merge_tree_failure_with_main_unreadable_stops_the_pass_with_no_outcome(self):
         base = self.main()
         head, q = self.change("feat")
@@ -409,18 +434,15 @@ class Order(Land):
         base, real = self.main(), shutil.which("git")
         a, qa = self.change("a")
         b, qb = self.change("b")
-        # A full disk, then a conflict exit that names no path; main and both heads stay readable throughout.
-        for fails, why in (('echo "fatal: failure to merge: No space left on device" >&2; exit 128',
-                            f"git cannot merge {a[:7]} onto main {base[:7]}: git merge-tree failed: fatal: failure to "
-                            "merge: No space left on device"),
-                           (f'printf "%s\\0" {"1" * 40}; exit 1',
-                            f"git merge-tree names no path {a[:7]} conflicts on with main {base[:7]}")):
-            with self.subTest(why=why):
-                stub(self.tmp / "bin", "git", f'for a; do [ "$a" = merge-tree ] && {{ {fails}; }}; done; exec {real} "$@"')
-                done = self.land("--pass")
-                self.assertEqual((done.returncode, done.stdout), (1, f"cos land: stopped: {why}\n"))
-                self.assertEqual((self.main(), self.fields("a").get(f"land_{qa}"), self.fields("b").get(f"land_{qb}"),
-                                  self.sent()), (base, None, None, []))
+        # A full disk; main and both heads stay readable throughout.
+        stub(self.tmp / "bin", "git", f'for a; do [ "$a" = merge-tree ] && {{ echo "fatal: failure to merge: No space '
+                                      f'left on device" >&2; exit 128; }}; done; exec {real} "$@"')
+        done = self.land("--pass")
+        self.assertEqual((done.returncode, done.stdout),
+                         (1, f"cos land: stopped: git cannot merge {a[:7]} onto main {base[:7]}: git merge-tree failed: "
+                             "fatal: failure to merge: No space left on device\n"))
+        self.assertEqual((self.main(), self.fields("a").get(f"land_{qa}"), self.fields("b").get(f"land_{qb}"),
+                          self.sent()), (base, None, None, []))
         stub(self.tmp / "bin", "git", f'exec {real} "$@"')
         self.passed()
         self.assertEqual(self.parents(self.parents(self.main())[0]), [base, a])

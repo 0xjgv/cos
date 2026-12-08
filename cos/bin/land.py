@@ -44,9 +44,10 @@ base, the ledger's directory and the task itself. Candidates go in q's order. A 
        boolean isCrossRepository, PR_LIMIT rows), waits; a failed fetch of H waits;
      - L is commit-tree -p B -p H of merge-tree B H, the task's title as of q (its id once a set emptied it) and
        trailers, by `cos land` dated at q, its first parent checked to be B; a conflict merge-tree names its
-       paths for is `failed:conflict:<paths> <H> <B>`, a head with no history in common with B (merge-base exits
-       1) `failed:conflict:git:<git's error, quoted> <H> <B>`, and any other merge-tree failure (a B git cannot
-       read, a full disk) stops the pass;
+       paths for is `failed:conflict:<paths> <H> <B>`, one it names no path for (exit 1 with a tree: a directory
+       rename split) `failed:conflict:git:<its first CONFLICT message, quoted> <H> <B>`, a head with no history in
+       common with B (merge-base exits 1) `failed:conflict:git:<git's error, quoted> <H> <B>`, and any other
+       merge-tree failure (a B git cannot read, a full disk) stops the pass;
      - the check, the entry's, runs in verify.run_at in a checkout under work/, bounded by COS_LAND_CHECK_MIN minutes,
        attempt.json recording its leader, unless a pass of it that checked L itself (its record's merged L) is
        recorded at L; a fail is `failed:check:<exit-N|timeout|altered> <H> <B> <L>` (altered: it exited 0 but left
@@ -572,8 +573,10 @@ def check(e, home, clone, c, base, sha):
 
 def build(e, clone, c, base):
     """(L, None), else (None, the conflict's outcome token): failed:conflict:<paths> for a conflict merge-tree names
-    its paths for, and failed:conflict:git:<git's error, quoted> for a head with no history in common with base
-    (merge-base exits 1); Stop for any other failure (base unreadable, a full disk), which may fail every candidate."""
+    its paths for, failed:conflict:git:<git's first CONFLICT message, quoted> for one it names none for (exit 1 with a
+    tree: a directory rename split), and failed:conflict:git:<git's error, quoted> for a head with no history in common
+    with base (merge-base exits 1); Stop for any other failure (base unreadable, a full disk), which may fail every
+    candidate."""
     try:
         tree, paths = verify.merge_tree(str(clone), base, c["head"])
     except verify.Refused as exc:
@@ -583,7 +586,11 @@ def build(e, clone, c, base):
             raise Stop(f"git cannot merge {c['head'][:7]} onto {e['default']} {base[:7]}: {exc}") from None
         return None, f"failed:conflict:git:{quote(str(exc), safe='')}"
     if tree is None and not paths:
-        raise Stop(f"git merge-tree names no path {c['head'][:7]} conflicts on with {e['default']} {base[:7]}")
+        # Its messages, which follow the tree and a blank line, say what the conflict is.
+        said = git(clone, "merge-tree", "--write-tree", "--name-only", base, c["head"], extra={"GIT_ATTR_SOURCE": base})
+        told = [line for line in said.stdout.decode(errors="backslashreplace").split("\n\n", 1)[-1].splitlines()
+                if line.startswith("CONFLICT")]
+        return None, f"failed:conflict:git:{quote(told[0] if told else why(said), safe='')}"
     if tree is None:
         named = ",".join(quote(p, safe="/") for p in paths[:5]) + (f",+{len(paths) - 5}" if len(paths) > 5 else "")
         return None, f"failed:conflict:{named}"
