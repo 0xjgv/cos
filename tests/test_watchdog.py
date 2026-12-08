@@ -31,6 +31,9 @@ CHIEF = "claude-code:c0c0c0c0-2222-4333-8444-555555555555"  # the task's owner, 
 SID = "1ead1ead-2222-4333-8444-555555555555"
 LEAD = f"claude-code:{SID}"
 LEAD_AT, CHIEF_AT = "me/lead-a@m", "me/chief@m"
+# A Claude Code chief's conversation (claude_chief), and the one it ran before its /clear, at an address of its own.
+NATIVE, CLEARED = "c41ef000-2222-4333-8444-555555555555", "0c1ea4ed-2222-4333-8444-555555555555"
+CLEARED_AT = "me/chief-cleared@m"
 MIN = 60
 # Reason: each call's verb is logged to reason.log; who answers per conversation (who-<native id>) and fails for a native
 # id listed in who-fails; send logs "<to>\t<text>", takes a second while slow exists, fails for an address or text
@@ -95,9 +98,10 @@ class Watchdog(unittest.TestCase):
         self.addCleanup(shutil.rmtree, t)
         bin_ = t / "bin"
         bin_.mkdir()
-        # Each call's arguments are logged to ledger.log; ledger show fails while show-fails exists, ledger rung as many
-        # times as rung-fails holds, and ledger rung answers its item first while rung-closes exists.
-        stub(bin_, "ledger", f'echo "$*" >>{t}/ledger.log; '
+        # Each call's arguments are logged to ledger.log; a ledger <verb> takes 5 s first while <verb>-hangs exists;
+        # ledger show fails while show-fails exists, ledger rung as many times as rung-fails holds, and ledger rung
+        # answers its item first while rung-closes exists.
+        stub(bin_, "ledger", f'echo "$*" >>{t}/ledger.log; [ -e {t}/"$1"-hangs ] && sleep 5; '
                              f'[ "$1" = show ] && [ -e {t}/show-fails ] && {{ echo "show refused" >&2; exit 1; }}; '
                              f'if [ "$1" = rung ] && [ -e {t}/rung-fails ]; then n=$(cat {t}/rung-fails); '
                              f'if [ "$n" -gt 1 ]; then echo $((n - 1)) >{t}/rung-fails; else rm {t}/rung-fails; fi; '
@@ -703,6 +707,76 @@ class Watchdog(unittest.TestCase):
 
     def test_a_send_reason_only_queues_for_one_item_holds_up_no_other(self):
         self.one_send_misses("queued", "its chief went offline as it was rung (queued)")
+
+    def claude_chief(self):
+        """The ledger's chief as a Claude Code one in this test's own process: its registry names NATIVE, and
+        chief.json's cleared names CLEARED, the conversation that process left, owned by it; neither online yet."""
+        rec = json.loads((self.dir / "chief.json").read_text())
+        (self.tmp / "claude/sessions").mkdir(parents=True)
+        (self.tmp / f"claude/sessions/{os.getpid()}.json").write_text(json.dumps({"pid": os.getpid(),
+                                                                                  "sessionId": NATIVE}))
+        (self.dir / "chief.json").write_text(json.dumps(dict(rec, harness="claude", conv=NATIVE,
+                                                             cleared={"conv": CLEARED, **rec["procs"][0]})))
+
+    def test_a_send_reason_only_queued_sends_nothing_to_cleared_and_the_next_item_rings(self):
+        self.claude_chief()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        # Reason has the chief at its conversation now and queues #3 for it, gone offline as it is rung: the
+        # conversation it cleared, live at its own address, is stale and gets no copy.
+        self.online(NATIVE, CHIEF_AT)
+        self.online(CLEARED, CLEARED_AT)
+        (self.tmp / "queued").write_text("a: DONE: x (inbox #3)\n")
+        self.assertEqual(self.tick(), "cos-x: inbox #3: its chief went offline as it was rung (queued), rung again "
+                                      "next pass\ncos-x: inbox #4: rang its chief\n")
+        self.assertEqual((self.to(), self.rings()), ([CHIEF_AT] * 2, [(3, "pending"), (4, "rung")]))
+
+    def test_cleared_gets_no_copy_once_its_process_exits_during_the_sends_before_it(self):
+        self.claude_chief()
+        self.tell("DONE: x")
+        self.tell("QUESTION: y?")
+        self.online(CLEARED, CLEARED_AT)
+        ring = watchdog.review_queue.ring_item
+        # Its own conversation has no address: while its process runs, the ring goes to cleared.
+        self.assertEqual(ring(str(self.dir), 3, "a: DONE: x (inbox #3)"), ("rung", "rang its chief"))
+        self.assertEqual(self.to(), [CLEARED_AT])
+        # It exits as Reason answers for its own conversation: cleared may run elsewhere now.
+        real_send, real_alive, gone = effects.send, watchdog.review_queue.restart.alive, []
+
+        def send(conv, text):
+            gone.append(conv)
+            return real_send(conv, text)
+        with mock.patch.object(effects, "send", send), mock.patch.object(
+                watchdog.review_queue.restart, "alive", lambda pid, start: not gone and real_alive(pid, start)):
+            self.assertEqual(ring(str(self.dir), 4, "a: QUESTION: y? (inbox #4)"), ("absent", "no live chief reached"))
+        self.assertEqual((gone, self.to(), self.rings()), ([f"claude-code:{NATIVE}"], [CLEARED_AT],
+                                                           [(3, "rung"), (4, "pending")]))
+
+    def test_a_ledger_call_of_a_ring_that_hangs_is_cut_off_and_rung_again(self):
+        (self.tmp / "who-chief-1").unlink()
+        self.tell("DONE: x")
+        self.online("chief-1", CHIEF_AT)
+        real = subprocess.run
+
+        def run(command, **kw):  # a ring's bound on its ledger calls, cut here to half a second
+            if tuple(command[:2]) in (("ledger", "show"), ("ledger", "rung")) and kw.get("timeout"):
+                kw["timeout"] = 0.5
+            return real(command, **kw)
+        again = "so cos watchdog --auto rings it again"
+        with mock.patch.object(subprocess, "run", run):
+            for verb, line, sent in (
+                    ("show", f"ledger show #3 failed, {again}: Command '('ledger', 'show', '#3', '--json', '--as', "
+                             f"'cos')' timed out after 0.5 seconds", []),
+                    ("rung", f"rang its chief, but ledger rung 3 failed, {again}: Command '('ledger', 'rung', '3', "
+                             f"'--as', 'cos', '--json')' timed out after 0.5 seconds", [CHIEF_AT])):
+                with self.subTest(verb):
+                    (self.tmp / f"{verb}-hangs").touch()
+                    self.assertEqual(watchdog.review_queue.ring_item(str(self.dir), 3, "a: DONE: x (inbox #3)"),
+                                     ("failed", line))
+                    (self.tmp / f"{verb}-hangs").unlink()
+                    self.assertEqual((self.to(), self.rings()), (sent, [(3, "pending")]))
+        self.assertEqual(self.tick(), "cos-x: inbox #3: rang its chief\n")
+        self.assertEqual(self.to(), [CHIEF_AT] * 2)
 
     def test_an_orphan_ring_reason_only_queued_is_unreachable_and_not_rung_again(self):
         (self.tmp / "queued").write_text(CHIEF_AT + "\n")

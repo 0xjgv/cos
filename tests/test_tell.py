@@ -153,13 +153,14 @@ class TellTests(unittest.TestCase):
         self.assertNotEqual((other["pid"], other["start"]), (own["pid"], own["start"]))
         # previous alone names an earlier chief's conversation, which may run elsewhere: never rung. Nor is a cleared
         # whose owner exited (its pid listed with another start), one whose owner the record does not list though it
-        # runs, nor a string, which names no owner. Another process listed, live or dead, does not matter.
+        # runs, nor a string, which names no owner; nor one in a record that lists another process, live or dead,
+        # which cannot say which of them left it.
         for fields, to in (({"harness": "codex"}, None), ({"procs": [dict(own, start=old)]}, None),
                            ({"cleared": dict(cleared, start=old)}, None),
-                           ({"cleared": dict(cleared, **other)}, None), ({"procs": [own, other]}, "me/cos-x-1@m"),
+                           ({"cleared": dict(cleared, **other)}, None), ({"procs": [own, other]}, None),
                            ({"cleared": dict(cleared, conv="")}, None), ({"cleared": CLEARED}, None),
                            ({"cleared": None, "previous": CLEARED}, None),
-                           ({"procs": [dict(other, start=old), own]}, "me/cos-x-1@m"),
+                           ({"procs": [dict(other, start=old), own]}, None),
                            ({"harness": "claude"}, "me/cos-x-1@m"), ({}, "me/cos-x-1@m"),
                            ({"cleared": dict(cleared, conv=UPPER)}, "me/cos-x-3@m")):
             with self.subTest(fields):
@@ -187,15 +188,6 @@ class TellTests(unittest.TestCase):
                                              "again until one is reached\n")
                 self.assertEqual([s.split()[1] for s in self.sends()[len(before):]], sent)
         self.assertEqual([i["ring"] for i in self.items()], ["pending", "pending"])
-
-    def test_a_send_reason_only_queues_lets_the_conversation_before_clear_be_rung(self):
-        # The chief went offline at conv-new's address as it was rung; Reason keys its process to cleared still.
-        self.chief(conv="conv-new")
-        self.cleared()
-        (self.tmp / "queued").write_text("me/cos-x-2@m\n")
-        got = self.tell("DONE: x")
-        self.assertEqual((got.returncode, got.stdout), (0, "filed #3 in cos-x; rang its chief\n"))
-        self.assertEqual([s.split()[1] for s in self.sends()], ["me/cos-x-2@m", "me/cos-x-1@m"])
 
     def test_a_deliver_lock_that_cannot_be_opened_files_the_item_and_rings_no_one(self):
         self.chief()
@@ -226,14 +218,19 @@ class TellTests(unittest.TestCase):
                          (False, False))
         self.assertEqual((self.items(), self.sends()), ([], []))
 
-    def test_a_ledger_dir_not_made_yet_under_a_folder_is_made_and_its_item_filed_and_rung_at_once(self):
+    def test_a_ledger_dir_not_made_yet_under_a_folder_files_its_item_unrung_in_the_folder_the_ledger_makes(self):
         new = self.tmp / "state" / "cos-new"
         got = self.tell("DONE: x", env=dict(self.env, LEDGER_DIR=str(new)))
         self.assertEqual((got.returncode, got.stderr), (0, ""))
-        # Rung, not left unrung for want of its deliver.lock: the new ledger has no chief to reach.
-        self.assertEqual(got.stdout, "filed #1 in cos-new; no live chief reached, so cos watchdog --auto rings its "
-                                     "chief again until one is reached\n")
-        self.assertTrue((new / "deliver.lock").is_file())
+        # Its deliver.lock cannot be opened in a folder not made yet, so the item is filed and not rung.
+        self.assertEqual(got.stdout, f"filed #1 in cos-new; not rung: its deliver.lock: [Errno 2] No such file or "
+                                     f"directory: {str(new / 'deliver.lock')!r}, so cos watchdog --auto rings its "
+                                     f"chief once it can take the lock\n")
+        # The ledger ask made the folder and its own files; cos tell made no lock there.
+        self.assertEqual(sorted(p.name for p in new.iterdir()), ["events.jsonl", "lock"])
+        items = json.loads(subprocess.run(["ledger", "inbox", "--all", "--json"], check=True, capture_output=True,
+                                          text=True, env=dict(self.env, LEDGER_DIR=str(new))).stdout)
+        self.assertEqual([(i["status"], i["ring"]) for i in items], [("open", "pending")])
 
     def test_no_message_or_no_lead_identity_is_refused_and_writes_nothing(self):
         self.chief()

@@ -1,5 +1,6 @@
 `tests/test_watchdog.py`: `cos watchdog` (`cos/bin/watchdog.py`) with the package's `ledger` behind a stub that logs each call and fails `show` on demand,
 or `rung` a given number of times,
+or takes 5 s for a verb first,
 stub `rex`,
 `rex-agents` and `reason-network` (which logs each verb, and fails or only queues a send whose address or text a file lists),
 `gh` and `claude` stubs that log each call and fail,
@@ -48,6 +49,13 @@ prints that line with `rung again next pass` for the first and `rung next pass, 
 sends nothing,
 and the pass after Reason answers rings all three;
 a send of one item alone that Reason fails (exits nonzero) or only queues prints `Reason failed, so whether its chief got it is unknown` or `its chief went offline as it was rung (queued)` with `rung again next pass`, the next item still rings in that pass, and the next pass rings the first;
+for a Claude Code chief in the test's own process,
+its registry's conversation online and `chief.json`'s `cleared` live at an address of its own,
+a send Reason only queues at the registry's conversation sends nothing to `cleared`,
+its item stays pending with the queued line,
+and the next item rings in that pass;
+with the registry's conversation offline, `ring_item` rings `cleared` while its process runs, but once that process reads exited after the send to its own conversation (`restart.alive` patched), it sends nothing to `cleared` and returns `no live chief reached`, the item pending;
+a `ledger show` or `ledger rung` that hangs (the bound on a ring's ledger calls cut to half a second) is cut off and prints its failed line with the timeout as its cause, the item pending, and the next pass rings it;
 a `ring_item` that raises prints `ring failed, rung again next pass` with its cause, and the next item still rings;
 a pass whose `rex-agents status --all` fails prints `cos watchdog: rex-agents status --all failed` and exits 1,
 `cos watchdog` alone printing that it would ring a pending item and `--auto` ringing it,

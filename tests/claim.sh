@@ -691,13 +691,13 @@ jq -e --argjson pid $$ '.conv == "c-2" and .previous == "c-1" and .cleared == {c
   "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 [[ ! -s $log ]] || fail "claude SessionStart after /clear sent $(cat "$log")"
-# A record of two processes: cleared is owned by the one this hook runs under, listed second, never the other.
+# A record of two processes, this hook under the second: it cannot say which of them ran c-2, so the cleared the last
+# /clear left goes and none is recorded.
 jq '.procs = [{pid: 1, start: "y"}] + .procs' "$tmp/claude-ledger/chief.json" \
   >"$tmp/c.tmp" && mv "$tmp/c.tmp" "$tmp/claude-ledger/chief.json"
 LEDGER_DIR=$tmp/claude-ledger COS_ROLE=chief session "claude SessionStart after /clear, a joined record" \
   '{"hook_event_name": "SessionStart", "session_id": "c-2b", "source": "clear", "cwd": "/w"}' ""
-jq -e --argjson pid $$ '.conv == "c-2b" and .previous == "c-2" and .cleared == {conv: "c-2", pid: $pid, start: "x"}' \
-  "$tmp/claude-ledger/chief.json" >/dev/null ||
+jq -e '.conv == "c-2b" and .previous == "c-2" and .cleared == null' "$tmp/claude-ledger/chief.json" >/dev/null ||
   fail "claude SessionStart after /clear, a joined record: chief.json $(cat "$tmp/claude-ledger/chief.json")"
 jq '.procs = [.procs[1]] | .conv = "c-2" | .previous = "c-1"' "$tmp/claude-ledger/chief.json" >"$tmp/c.tmp" &&
   mv "$tmp/c.tmp" "$tmp/claude-ledger/chief.json"

@@ -8,7 +8,8 @@ sender, so the chief can reply. The item is filed with --ring, so with no live c
 and cos watchdog --auto rings the chief with it until one is reached, once. It holds the ledger's deliver.lock from
 before the ledger ask until its ring returns, so its ring is the first; with a lock it cannot open it files the item
 and does not ring, so no send runs without the lock, and says so: the watchdog rings it once it can take the lock. A
-LEDGER_DIR the ledger refuses gets no lock, folder or ring, and a ledger folder not made yet is made first (flag.hold).
+relative LEDGER_DIR, which the ledger refuses, gets no lock or ring, and a ledger folder not made yet has no lock to
+open, so its item, which the ledger ask makes the folder for, is filed unrung (flag.hold).
 Exits 0 once the item is written, 1 when the ledger refuses it, 2 with no message or no LEDGER_DIR and LEDGER_AS.
 
 Runs under the system python3 (3.9); stdlib only."""

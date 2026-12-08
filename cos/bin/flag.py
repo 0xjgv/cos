@@ -122,13 +122,13 @@ def normal(issue):
 
 def hold(held, ledger):
     """Takes the ledger's deliver.lock into held, an ExitStack, for a cos tell or cos flag about to file an item and
-    ring with it: None once held, else why not, and the item is filed unrung. A path the ledger refuses, as its
-    open_store does (not absolute, or its parent no folder), is left alone: no folder or lock file is made, and its
-    ledger ask refuses it. A ledger folder not made yet is made first, as the ledger makes it, so its item rings."""
-    if not (os.path.isabs(ledger) and Path(ledger).parent.is_dir()):
+    ring with it: None once held, else why not, and the item is filed unrung. A path that is not absolute, which its
+    ledger ask refuses, gets no lock, so no lock file lands in the caller's folder. Any lock that cannot be opened (a
+    ledger folder not made yet, which its ledger ask makes, one it cannot read, a directory at deliver.lock) is the
+    error, and cos watchdog --auto rings the item once it can take the lock."""
+    if not os.path.isabs(ledger):
         return "the ledger refuses its path"
     try:
-        Path(ledger).mkdir(exist_ok=True)
         held.enter_context(effects.deliver_lock(ledger))
     except OSError as exc:
         return exc

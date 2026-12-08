@@ -56,8 +56,8 @@ a payload with no tool call included,
 sending nothing;
 `Stop` calls `Owner.stop` on `antigravity:<id>` and prints `{"decision": "continue", "reason"}` for a reason, and a stop that continues, the human canceled, or that follows a refused one (`executionNum` 1 with `continuationActive: false`, as agy 1.5.21 sends it) sends nothing;
 `SessionStart` with `COS_ROLE=chief` writes its conversation into `<LEDGER_DIR>/chief.json` only when the hook runs under a process the record holds, keeping the rest of the record.
-A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous` and as `cleared`, owned by the recorded process the hook runs under (its pid and recorded start), and sends nothing;
-of a record of two processes, that one listed second, `cleared` is that one's, never the first's;
+A Claude Code chief's `SessionStart` after a `/clear` (source `clear`, a new session id) does the same, with the cleared conversation as `previous` and as `cleared`, owned by the record's one process, which the hook runs under (its pid and recorded start), and sends nothing;
+of a record of two processes, the hook under the one listed second, `cleared` is none, the one the last `/clear` left dropped;
 an agy chief's first `SessionStart`, its record naming no conversation, records no `cleared`;
 one from a session the chief starts from its shell (`claude -p`, or `claude --resume` of another conversation), whose nearest agent process is its own `claude`, leaves `chief.json` as it was.
 A chief process not named as an agent, as an npm install's node wrapper, counts the agent below it as its own and records.
