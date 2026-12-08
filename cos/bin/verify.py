@@ -55,7 +55,8 @@ record, unless one was published right before the interrupt).
 
 run_at runs cos land's check at the commit it lands (cos/bin/land.py): in a checkout of its own, in a session of its own
 whose group it kills at a bound in minutes and once the check's leader exits, without the GitHub token or ssh agent
-variables, the leader held on a pipe until its caller records it; it writes the record a run writes, at that commit.
+variables, the leader held on a pipe until its caller records it; it writes the record a run writes, at that commit,
+failing a check that moves HEAD from it, changes tracked files or leaves a checkout git cannot read, as a run does.
 
 read is the one reader of a record file: judge, which cos evidence runs as --judge and review_queue.py imports, and
 cos/cli.py's doctor, which reads wall_s. judge reads no record at a sha with no marker, which a run makes before it
@@ -378,12 +379,27 @@ def bounded(check, tree, log, minutes, started):
             proc.wait()
 
 
+def altered(tree, commit):
+    """Why the check run in tree, a checkout of commit, did not leave commit as it found it: it moved HEAD from commit,
+    changed tracked files, or left a checkout git cannot read or cannot start on; [] when it left it intact. A file it
+    writes that git does not track (a build, a cache) is its output, not the commit's. A git that fails is a why, never
+    raised: raising would leave an earlier record standing."""
+    try:
+        now = git("-C", tree, "rev-parse", "--verify", "HEAD")
+        return ([f"the check moved HEAD from {commit[:7]} to {now[:7]}"] if now != commit else []) \
+            + (["the check changed tracked files"]
+               if git("-C", tree, "status", "--porcelain", "--untracked-files=no") else [])
+    except (Refused, OSError) as e:
+        return [f"could not read the checkout after the check: {e}"]
+
+
 def run_at(repo, sha, base, default, check, work, minutes, started):
     """(record, its path) of check run at commit sha of git repo repo, as bounded runs it, by minutes and started, in
     a checkout of sha at work, git worktree add --detach, removed once the check's group is gone. It holds sha's marker
     as run does and publishes the record run writes, with base (also the merge-base: sha's first parent) and default,
     the branch sha lands on, units, skipped and load empty: exit null and why `the check ran past <minutes> min` at the
-    bound. Refused, with no record, while another run holds sha and when bounded refuses."""
+    bound, then altered's whys, as run's, with exit the check's own. Refused, with no record, while another run holds
+    sha and when bounded refuses."""
     root = records()
     root.mkdir(parents=True, exist_ok=True)
     held = claim(root / f"{sha}.running")
@@ -395,8 +411,8 @@ def run_at(repo, sha, base, default, check, work, minutes, started):
         check_out(repo, work, sha, added)
         start = time.monotonic()
         code = bounded(check, work, log, minutes, started)
-        why = [] if code == 0 else [f"the check ran past {minutes:g} min" if code is None else
-                                    f"the check exited {code}"]
+        why = ([] if code == 0 else [f"the check ran past {minutes:g} min" if code is None else
+                                     f"the check exited {code}"]) + altered(work, sha)
         return publish(root / f"{sha}.json", {
             "sha": sha, "base": base, "default_branch": default, "merge_base": base, "merged": sha,
             "verifier": verifier(), "command": check, "exit": code, "verdict": "fail" if why else "pass", "why": why,
@@ -506,18 +522,8 @@ def run(name):
         load.append(os.getloadavg()[0])
         text = log.read_text(errors="replace")
         units, audited = audit(lists, changed, theirs, text) if lists else (None, [])
-        # The check ran the merged commit only if it left it as it found it. A file it writes that git does not track
-        # (a build, a cache) is its output, not the commit's: the units it had to run were listed before it ran. Once
-        # it ran, a checkout git cannot read, or a git that cannot start, fails the record too: raising here would
-        # leave an earlier record standing.
-        try:
-            now = git("-C", work, "rev-parse", "--verify", "HEAD")
-            left = ([f"the check moved HEAD from {merged[:7]} to {now[:7]}"] if now != merged else []) \
-                + (["the check changed tracked files"]
-                   if git("-C", work, "status", "--porcelain", "--untracked-files=no") else [])
-        except (Refused, OSError) as e:
-            left = [f"could not read the checkout after the check: {e}"]
-        why = ([f"the check exited {code}"] if code else []) + left + audited
+        # The units were listed before the check ran, so a file it writes that git does not track adds none.
+        why = ([f"the check exited {code}"] if code else []) + altered(work, merged) + audited
         return publish(path, dict(record, exit=code, verdict="fail" if why else "pass", why=why, units=units,
                                   skipped=skipped(text), wall_s=wall, load=[round(x, 2) for x in load], log=str(log)))
     except BaseException:

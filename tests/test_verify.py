@@ -817,6 +817,23 @@ class RunAt(unittest.TestCase):
                 self.assertEqual((record["exit"], record["verdict"], record["why"]), (code, verdict, why))
                 self.assertFalse(alive(int((t / "child").read_text())))
 
+    def test_a_check_that_exits_0_but_moves_head_or_changes_a_tracked_file_fails(self):
+        repo = self.tmp / "repo"
+        parent = self.sha
+        (repo / "a.txt").write_text("b\n")
+        subprocess.run(["git", "-C", str(repo), "commit", "-qam", "b"], env=self.env, check=True)
+        self.sha = subprocess.run(["git", "-C", str(repo), "rev-parse", "HEAD"], env=self.env, check=True,
+                                  capture_output=True, text=True).stdout.strip()
+        for check, why in (("git checkout -q --detach HEAD^", f"the check moved HEAD from {self.sha[:7]} to "
+                                                              f"{parent[:7]}"),
+                           ("echo c >a.txt", "the check changed tracked files")):
+            with self.subTest(check=check):
+                done = self.run_at(check)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                record = json.loads(done.stdout)
+                self.assertEqual((record["exit"], record["verdict"], record["why"]), (0, "fail", [why]))
+                self.assertFalse(self.work.exists())
+
     def test_a_caller_that_dies_before_it_releases_the_check_runs_nothing(self):
         t = self.tmp
         done = self.run_at(f'touch "{t}/ran"', on_started="import os, signal; os.kill(os.getpid(), signal.SIGKILL)")
