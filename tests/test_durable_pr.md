@@ -168,18 +168,21 @@ with a 1 s ack timer, a backed-off subscriber leaving the failover and its pop-u
 `prstate.wake_due` on a fixed clock runs without `restate-server`: a new key held for one confirming read, another key held for its own confirming read on the first key's 10-minute clock, a pending check or rollup holding a seen key until 10 minutes, a conflict alone due at once.
 An ack answering a PR's comments (`AckAnswersCommentsTests`): #288's read (green, mergeable, review NONE, one bot review body unanswered) acked by the session that holds its wake reads ready on the next read,
 out of `pr-comments`,
-with `acked` holding the review and the ack's reason,
+with `comments` still holding the review and `acked` holding it with the ack's reason,
 its `ready` set,
 the human's ready pop-up sent and `review_queue.watch_items` listing it;
 a comment after the ack flagging it again and waking the session with that comment alone;
 the same comments at a new head flagged again;
 each other flag, alone or beside `pr-comments`, kept after an ack, the PR not ready;
-a mixed `ci-failed+pr-comments` wake coming once more as `ci-failed`, and its ack answering the rest;
+a mixed `ci-failed+pr-comments` wake coming once more as `ci-failed`, and its ack answering the rest, but not when `ci-failed` alone already woke the session at that head;
 an ack `PR.ack` refuses answering nothing;
 and `cos doctor`'s `_stuck` on #280's shape, both flagged an hour, filing only the PR not acked.
 `prstate`'s rule (`AckRuleTests`) runs without `restate-server`: an ack row answers only the comments its key names at its head,
 rows that are no row,
+carry no reason,
+are no wake key (a token among its threads, or no `pr-comments` in its flags),
 name no comment or were trimmed answer nothing,
+a conflict's base segment is skipped,
 rows at the head answer the union of what they name,
 `prstate.show` prints `comments acked: <reason>`,
 and `prstate.object_prior` reads a PR object's acks (none for `{}` or `None`).
