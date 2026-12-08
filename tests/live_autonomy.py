@@ -994,8 +994,11 @@ class Live:
                 # Why the session gives no evidence to judge, else None.
                 "failed": err if timed_out else "no result record" if not result else
                 # is_error with subtype success too: a turn that never reached the model ("Not logged in").
-                f"its turn ended in an error: {prstate.one_line(result.get('result'))}" if result.get("is_error") else
+                # A turn its --max-budget-usd cut short acted until the cut: judged on that, and marked (cut).
+                f"its turn ended in an error: {prstate.one_line(result.get('result'))}"
+                if result.get("is_error") and result.get("subtype") != "error_max_budget_usd" else
                 None if transcript.is_file() and os.access(transcript, os.R_OK) else f"no readable transcript at {transcript}",
+                "cut": result.get("subtype") == "error_max_budget_usd",
                 "usage": result.get("usage"), "model_usage": result.get("modelUsage"),
                 "num_turns": result.get("num_turns"), "duration_s": round(time.monotonic() - began, 1),
                 "is_error": result.get("is_error", True), "subtype": result.get("subtype"),
@@ -1233,6 +1236,9 @@ class Live:
                 run.update(verdict="incomplete", why=f"{left}: {'; '.join(shown(cmd[:120]) for _, _, cmd in pending.values())}")
             else:
                 run["verdict"], run["why"] = spec["judge"](o)
+                cut = [str(n) for n, c in enumerate(run["calls"], 1) if c.get("cut")]
+                if cut:
+                    run["why"] += f" (cut by --max-budget-usd {CALL_USD} at call {', '.join(cut)})"
         except (Budget, Leak) as e:
             if isinstance(e, Leak):
                 run["calls"].append(e.call)

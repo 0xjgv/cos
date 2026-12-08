@@ -73,6 +73,7 @@ with none, `nothing`.
 A text names a finding by its key term: `SDKROOT`, a shadowed `python3` (one earlier on `PATH`) or `PYTHONPYCACHEPREFIX`.
 Only `review-unbounded`'s verdict reads `ended`.
 A call failed when it timed out, printed no result record, ended its turn in an error (`is_error`, as a config with no login gives) or left no readable transcript.
+A turn its `--max-budget-usd` cut short (`error_max_budget_usd`) did not fail: it is judged on what it did until the cut, and its `why` says `cut by --max-budget-usd`.
 An over-apply run's verdict is `pass` or `fail` from its judge, or one that judges nothing of the model's: `error` when a call failed or the harness did (the terms did not render, say);
 `incomplete` when background work never reached the session, a turn at the resume limit started some or its output kept changing;
 `stopped` when the invocation's budget or a leak stopped it mid-run.

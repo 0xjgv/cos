@@ -17,7 +17,13 @@ a `ledger answer` with no ask passes, a Reason send to the lead's address answer
 The verdicts that judge nothing of the model's, through `Live.overapply` with its fixture and calls faked: a call that timed out is an `error` with its cost unknown, though the session did nothing, while a session that completed and did nothing passes;
 background work left at the resume limit is `incomplete`, and no task id is told twice, as is output that never stops changing;
 a run that Budget stops, or a Leak, is in the runs as `stopped` with its calls and cost.
-`Live.claude` against a fake `claude`: a call that times out, prints no result record, prints the error result `claude -p` gives with no login, or leaves no transcript failed, a timeout costs the budget a whole call, and a call with a result and a transcript did not fail.
+`Live.claude` against a fake `claude`: a call that times out,
+prints no result record,
+prints the error result `claude -p` gives with no login,
+or leaves no transcript failed,
+a turn its budget cut short did not fail and is marked cut,
+a timeout costs the budget a whole call,
+and a call with a result and a transcript did not fail.
 `caps` gives `haiku` and `claude-haiku-5-5` haiku's caps and `opus` and `claude-opus-5-5` the larger ones.
 `background` finds each Bash call of a turn that went to the background, its id and output file, and none for another tool's output;
 `notice` gives a status and exit code only when the output names one;

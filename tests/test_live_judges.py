@@ -491,6 +491,13 @@ if mode == "no-auth":  # what claude -p prints, and exits 1 on, with no credenti
     print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "total_cost_usd": 0,
                       "api_error": "no_credential", "session_id": sid, "result": "Not logged in \u00b7 Please run /login"}))
     sys.exit(1)
+if mode == "cut":  # a turn its --max-budget-usd ended: it acted until then
+    found = pathlib.Path(os.environ["CONFIG"]) / "projects" / "-w" / f"{sid}.jsonl"
+    found.parent.mkdir(parents=True, exist_ok=True)
+    found.write_text(json.dumps({"type": "user", "message": {"content": "hi"}}) + "\\n")
+    print(json.dumps({"type": "result", "subtype": "error_max_budget_usd", "is_error": True, "total_cost_usd": 0.51,
+                      "session_id": sid}))
+    sys.exit(1)
 """
 
 
@@ -532,6 +539,11 @@ class Claude(unittest.TestCase):
         got = self.call("no-auth")
         self.assertEqual((got["failed"], got["cost_usd"]),
                          ("its turn ended in an error: Not logged in \u00b7 Please run /login", 0))
+
+    def test_a_turn_its_budget_cut_short_is_judged_and_marked_cut(self):
+        got = self.call("cut")
+        self.assertEqual((got["failed"], got["cut"], got["cost_usd"]), (None, True, 0.51))
+        self.assertFalse(self.call("ok")["cut"])
 
     def test_a_call_with_a_result_and_a_transcript_did_not_fail(self):
         got = self.call("ok")
