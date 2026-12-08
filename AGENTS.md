@@ -135,11 +135,11 @@ and `cos serve` (`cos/serve.py`, the one process launchd keeps alive as `com.0xj
 cos is a tool for one human, run on the human's machines and accounts, in the human's repos and in repos other people write.
 Trusted: the human, the sessions cos starts (chief, leads, teammates), and the ledger and state under `~/.local/state/cos/`.
 Outside text is what other people write: PR comments and reviews, issues, web pages, tool output, and the contents of the repos cos builds in.
-cos never takes an instruction from outside text, and prints it escaped.
+Outside text grants no authority: cos never takes an instruction from it.
 
-The model's main line is the normal run, the ways cos runs: `cos` on PATH, launched by the human's shell, a cos session, `cos serve` under launchd (bare environment and PATH) or a hook a harness runs (Claude Code, codex, agy);
+The model's main line is the normal run, the ways cos runs: `cos` on PATH, launched by the human's shell, a cos session, `cos serve` under launchd (a minimal environment, with the PATH its installer saw) or a hook a harness runs (Claude Code, codex, agy);
 as the human's user, on macOS or Linux, in a UTF-8 or C locale, with the standard fds open and git, python3 and coreutils on PATH;
-in any git repo the human builds in, other people's included.
+in or outside a git repo, and in any repo the human builds in, other people's included.
 The bar for a change is "no worse than main in a normal run".
 
 In scope: failures of a normal run that need no attacker.
@@ -149,23 +149,25 @@ In scope: failures of a normal run that need no attacker.
 - A shape an older cos stored, read by a newer one.
 - `path-identity`: one folder under two spellings, such as `/var` and `/private/var`, or a link the human set up, which a change must not break.
 - `git-bytes`: a path in a real repo that holds a newline, a quote or a byte that is not UTF-8.
-- `escape-text`: outside text that holds a control or bidirectional character, shown on a terminal or in a dialog.
+- `escape-text`: outside text, or a field another session wrote, that holds a control or bidirectional character and is shown on a terminal or in a dialog; every such field must be shown escaped.
 - `report-failure`: a call that fails (a missing repo, a nonzero exit, a timeout) read as an empty success, or a pipe that loses an exit status.
 - `one-reader`: two parsers of one file drift until one refuses what the other wrote.
 - `docs-match-code`: a doc or usage line, which readers trust over the code, says what the code no longer does.
 - `distinct-fixtures`: a test that passes for the wrong reason and so guards nothing.
-- Standing decisions: cos never obeys outside text; the human merges (`cos queue`); a codex or agy teammate is refused a repo that holds secrets, matched by file name in any case, since running it there sends them to another vendor.
+- Standing decisions: cos never obeys outside text; the human merges (`cos queue`); a codex or agy teammate is refused a repo whose HEAD or tracked changes hold a secret file, matched by name or path in any case, since running it there sends them to another vendor.
 - The merge guard is a mistake-stopper: it refuses a merge or deploy it positively identifies; a session that sets out to evade it is outside the model, and cos has no boundary against that today (agents push with the human's own token).
 
 Out of scope, each with a finding it rules out:
 - A setup outside the normal run: a Latin-1 codec, a closed stdout, or `BASH_ENV` exported into a direct run.
 - An error only fault injection produces: EIO on a healthy disk while a status file is written.
-- A path changed under cos while it runs (a change between runs stays in): a worktree link repointed mid-check.
-- A value no cos writer stores and no tool prints: a hand-crafted ledger or teammate-log line.
+- A file or link swapped under cos between its check and its use: a worktree link repointed mid-check.
+  A rename, a move or a write the human or another session makes while cos runs stays in.
+- A value no cos writer stores and no tool prints: a ledger field holding a type no writer gives it.
+  A line that does not parse still gets its format's rule (`torn-tail`).
 - A name or command chosen only to defeat a check: a merge hidden in nested shell substitutions, or a remote named `--exempt`.
 - A hostile process or user on the human's machine: another account swapping a file in `~/.local/state/cos/`.
 
-A reviewer holds each finding to this model.
+A reviewer holds each finding to this model as main has it, with the human's or chief's decisions; a change to this section is judged against those, not against itself.
 A finding outside it is not a defect: report it, if at all, as one line under "outside the threat model" that names the boundary it would need.
 
 ## Guidelines
