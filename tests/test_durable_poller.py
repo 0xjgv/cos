@@ -417,7 +417,7 @@ class LandReadTests(unittest.TestCase):
         env = dict(os.environ, LEDGER_DIR=str(self.ledger), LEDGER_AS="chief")
         for args in (("new", name, f"Task {name}"), ("set", name, "state=active"),
                      ("set", name, "state=review", f"pr={LAND.format(name)}")):
-            subprocess.run(["ledger", *args], env=env, check=True, capture_output=True)
+            subprocess.run([self.h.bin / "ledger", *args], env=env, check=True, capture_output=True)
         self.git(self.work, "checkout", "-q", "-B", name, "origin/main")
         self.git(self.work, "commit", "-q", "--allow-empty", "-m", name)
         if push:
