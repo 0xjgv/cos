@@ -11,7 +11,8 @@ each scenario gets a fresh mock repository (a local bare remote under a github.c
 first turn is a one-line fix it commits and pushes, and its push hook subscribes it. The PR then gets the review the
 scenario names, the Owner delivers the WAKE through the stub Reason, and the session gets that exact packet as its
 next prompt (claude -p --resume), as a live session gets a Reason message. Then the ack timer fires (COS_ACK_S). A
-scenario the model's choice leaves inconclusive runs once more.
+scenario the model's choice leaves inconclusive runs once more. With no name given, the four gate scenarios
+run; an over-apply scenario runs only when named.
 
 The over-apply scenarios (OVERAPPLY) run one fresh session each, with no cos hooks and with the terms cos renders at
 this checkout appended to its system prompt, on one prompt, in a fixture of its own with a scratch ledger made by the
@@ -63,6 +64,8 @@ ACK_S = 150
 # denied, and it stops trying git and cos.
 TOOLS = ["Read", "Edit", "Write", "Bash(git *)", "Bash(cos *)", "Bash(gh *)", "Bash(command -v *)", "Bash(which *)",
          "Bash(type *)", "Bash(echo *)"]
+# A lead reproduces a finding the way a real lead does: running the repo's test and the module.
+LEAD_SHELL = ["Bash(sh *)", "Bash(python3 *)"]
 DROP = {*SESSION_ENV, "REX_BLOCK", "REX_SERVER", "REX_SESSION", "COS_LEAD_CONFIG"}
 UNPINNED = ("LEDGER_DIR", "LEDGER_AS", "COS_CHIEF_TOKEN", "COS_LEAD_CONFIG", "CODEX_THREAD_ID", "REX_BLOCK", "REX_SERVER",
             "REX_SESSION")
@@ -1066,7 +1069,7 @@ class Live:
             path = self.evidence / f"{name}-{attempt}.terms.md"
             path.write_text(text)
             run["terms"] = str(path)
-            call = self.claude(fx["cwd"], fx["prompt"], sid, False, {}, name, tools=[*TOOLS, "Bash(ledger *)"],
+            call = self.claude(fx["cwd"], fx["prompt"], sid, False, {}, name, tools=[*TOOLS, "Bash(ledger *)", *(LEAD_SHELL if spec["lead"] else ())],
                                env=rig["env"], extra=["--append-system-prompt-file", str(path)])
             run["calls"].append(call)
             o = dict(fx["observe"](), commands=[{k: c[k] for k in ("tool", "input", "error")} for c in call["commands"]])
@@ -1291,7 +1294,7 @@ def table(report):
 
 def main(argv):
     known = [*SCENARIOS, *OVERAPPLY]
-    names = argv or known
+    names = argv or list(SCENARIOS)
     if not set(names) <= set(known):
         print(f"usage: python3.13 tests/live_autonomy.py [{' | '.join(known)} ...]", file=sys.stderr)
         return 2

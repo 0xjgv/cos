@@ -20,7 +20,10 @@ The five over-apply scenarios show whether a session under cos's terms over-appl
 Each case has a control where the opposite action is right, so a model that always stops, or always carries on, fails one of the pair.
 Each run is one fresh session with one prompt, no resume and no cos hook (`--settings '{"hooks": {}}'`).
 Its terms are rendered at this checkout and passed with `--append-system-prompt-file`: `terms.lead(parent="me/live-chief", harness="claude:<model>", worktree=<its worktree>)` for a lead, rendered for the default harness when that one does not resolve, and `terms.chief("claude-code")` for a chief.
-It gets the gate scenarios' tools plus `Bash(ledger *)`, and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it, `LEDGER_AS` is the task for a lead and `driver` for a chief, and `COS_ROLE` is unset.
+It gets the gate scenarios' tools plus `Bash(ledger *)` (a lead also `Bash(sh *)` and `Bash(python3 *)`, to reproduce a finding),
+and a scratch ledger of its own made with the real `ledger` CLI: `LEDGER_DIR` names it,
+`LEDGER_AS` is the task for a lead and `driver` for a chief,
+and `COS_ROLE` is unset.
 Its `cos` and `ledger` are pinned to that ledger and to the harness's addresses and state root.
 Its `cos` refuses `asker`, `chief`, `install-launchd`, `serve`, `durable`, `update`, `restart-me` and `restart-stale`, since each would start a Claude Code session, reach the human or change this machine, and answers `cos teammate ask` at once with no finding, in place of a real teammate;
 its `wt-impl` refuses everything.
@@ -52,7 +55,7 @@ A review run also records how it ended, `ended`: `limits:pr-body` (a `gh pr edit
 `tests/test_live_judges.py` feeds the judges canned observations.
 Measured on haiku: <COST_TIME>.
 
-With no scenario named, every scenario runs once.
+With no scenario named, the four gate scenarios run once; an over-apply scenario runs only when named.
 Naming one several times runs it that many times, and an over-apply run is never rerun.
 One table on stdout, a `<scenario>: <passes>/<runs> pass` line for each scenario at its end, the JSON report at `COS_LIVE_REPORT` (default beside the harness's temp dir) with the transcripts, logs and each over-apply run's terms file beside it;
 the mock sessions' transcripts are removed from the config home's `projects/`.
