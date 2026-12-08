@@ -31,7 +31,7 @@ def git(wt, *args, quiet=False):
 
 
 def text(value):
-    """value as `jq -r '<field> // ""'` prints it."""
+    """value as text: "" for null and false, a string as is, else its JSON."""
     return "" if value is None or value is False else value if isinstance(value, str) else json.dumps(value)
 
 

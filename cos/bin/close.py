@@ -21,12 +21,12 @@ def die(text):
 
 
 def raw(value):
-    """value as `jq -r` prints it."""
+    """value as text: null as "null", a string as is, else its JSON."""
     return "null" if value is None else value if isinstance(value, str) else json.dumps(value)
 
 
 def text(value, default=""):
-    """value as `jq -r '<field> // <default>'` prints it: default for null and false."""
+    """value as text (raw), default in its place when it is null or false."""
     return raw(default) if value is None or value is False else raw(value)
 
 
