@@ -16,12 +16,13 @@ verbs = set(next(a for a in lcli.parser()._actions if isinstance(a, argparse._Su
 # Code: each inline span and each line of a fenced block.
 code = re.findall(r"`([^`\n]+)`", re.sub(r"^```.*?^```", "", text, flags=re.S | re.M))
 code += [line for block in re.findall(r"^```[^\n]*\n(.*?)^```", text, re.S | re.M) for line in block.split("\n")]
-# A command starts the code or follows a shell separator or VAR=value words, never prose ("and cos could").
-START = r"(?:^\s*(?:[A-Z_]+=\S*\s+)*|(?:&&|;|\||\$\(|\bcos)\s*)"
+# A command starts the code or a shell separator, after any VAR=value words, never prose ("and cos could").
+# shortcut: quotes are not parsed, so a `; cos x` inside a quoted argument counts as a command.
+START = r"(?:^\s*|(?:&&|;|\||\$\(|\bcos)\s*)(?:[A-Z_]+=\S*\s+)*"
 problems, seen = [], set()
 for span in code:
     for tool, names in (("cos", commands), ("ledger", verbs)):
-        for name in re.findall(START + tool + r" ([a-z_][\w-]*)", span):
+        for name in re.findall(START + tool + r" ([a-z_][\w.-]*\w)", span):
             seen.add((tool, name))
             if name not in names:
                 problems.append(f"unknown: {tool} {name} in `{span}`")
