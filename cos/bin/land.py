@@ -261,23 +261,26 @@ def title_at(history, q):
     return title
 
 
+def approvals(e, t):
+    """{q: {task, q, head, key, branch, at, title}} of each decision q in task t's history (ledger show's) that
+    approves its change: by the human, not standing, on a ready item, approve, at a full head, its own pr t's canonical
+    compare key; {} while keyed() refuses t."""
+    k = keyed(e, t)
+    return {ev["seq"]: {"task": t["id"], "q": ev["seq"], "head": ev["sha"], "key": k[0], "branch": k[1],
+                        "at": ev["at"], "title": title_at(t["history"], ev["seq"])}
+            for ev in t.get("history") or []
+            if ev.get("kind") == "decision" and ev.get("by") == "human" and not ev.get("standing")
+            and ev.get("item_kind") == "ready" and ev.get("verdict") == "approve"
+            and isinstance(ev.get("sha"), str) and FULL.fullmatch(ev["sha"])
+            and keys.change_key(ev.get("pr")) == k[0]} if k else {}
+
+
 def candidates(e, tasks):
     """[{task, q, head, key, branch, at, title}] of each approval that names an open task's change, in q's order."""
     found = []
     for t in tasks:
-        k = keyed(e, t) if t.get("state") not in ("done", "dropped") else None
-        if not k:
-            continue
-        full = show(e, t["id"])
-        if full is None:
-            continue
-        for ev in full.get("history") or []:
-            if ev.get("kind") == "decision" and ev.get("by") == "human" and not ev.get("standing") \
-                    and ev.get("item_kind") == "ready" and ev.get("verdict") == "approve" \
-                    and isinstance(ev.get("sha"), str) and FULL.fullmatch(ev["sha"]) \
-                    and keys.change_key(ev.get("pr")) == k[0]:
-                found.append({"task": t["id"], "q": ev["seq"], "head": ev["sha"], "key": k[0], "branch": k[1],
-                              "at": ev["at"], "title": title_at(full["history"], ev["seq"])})
+        full = show(e, t["id"]) if keyed(e, t) and t.get("state") not in ("done", "dropped") else None
+        found += approvals(e, full).values() if full else []
     return sorted(found, key=lambda c: c["q"])
 
 
@@ -386,14 +389,20 @@ def record(e, c, expected, value):
 
 
 def untold(e, tasks):
-    """Pop up each outcome whose told_<q> differs, closed tasks included."""
+    """Pop up each outcome whose told_<q> differs, closed tasks included, while q is an approval of its task's change
+    (approvals) at the head the outcome names; name any other."""
     for t in tasks:
         f = t.get("fields") or {}
-        for name, value in f.items():
-            found = FIELD.fullmatch(name)
-            if found and outcome(value) and f.get(f"told_{found[1]}") != value:
-                words = value.split()
-                tell(e, {"task": t["id"], "q": int(found[1]), "head": words[1] if len(words) > 1 else "?"}, value)
+        due = {int(found[1]): value for name, value in f.items()
+               if (found := FIELD.fullmatch(name)) and outcome(value) and f.get(f"told_{found[1]}") != value}
+        full = show(e, t["id"]) if due and keyed(e, t) else None
+        made = approvals(e, full) if full else {}
+        for q, value in sorted(due.items()):
+            c = made.get(q)
+            if c and value.split()[1:2] == [c["head"]]:
+                tell(e, c, value)
+            else:
+                print(f"cos land: {t['id']}: land_{q} answers no approval of its change at that head; not popped up")
 
 
 def write_attempt(home, attempt):
@@ -653,8 +662,9 @@ def retry(e, task):
     t = show(e, task)
     if t is None:
         return 1
-    failed = sorted((int(FIELD.fullmatch(k)[1]), v) for k, v in (t.get("fields") or {}).items()
-                    if FIELD.fullmatch(k) and outcome(v) in FAILED)
+    made = approvals(e, t)
+    failed = sorted((q, v) for k, v in (t.get("fields") or {}).items() if (found := FIELD.fullmatch(k))
+                    and outcome(v) in FAILED and (q := int(found[1])) in made and v.split()[1:2] == [made[q]["head"]])
     if not failed:
         print(f"cos land: {task} has no failed landing to retry", file=sys.stderr)
         return 1
@@ -674,14 +684,15 @@ def facts(urls, timeout=REMOTE_S):
     """{url: its change's prstate.FACTS, else None} for compare keys, read with no gh call: one git ls-remote, the
     branch's tip and the default branch fetched into this machine's clone under refs of this read's own, deleted after,
     so no pass's fetch meets them, the task's ledger show, and the record of the task's check at the tip (verify.judge).
-    A url is read while machine.json enrolls the repo and keyed() takes it as its task's change of this repo onto the
-    entry's default branch in the entry's ledger. state is MERGED once the tip, the branch's current head, is in the
+    A url is read while machine.json enrolls the repo, it names a change of this repo onto the entry's default branch
+    in the entry's ledger, and the task ledger show returns for it holds it as its own pr (keyed()). state is MERGED once the tip, the branch's current head, is in the
     default branch, CLOSED for a dropped task's tip that is not, else OPEN; mergeable is merge-tree's of the tip onto
     the default branch (UNKNOWN when git fails); checks are SUCCESS for a pass, EXPECTED for no record or a run at the
     tip, so the no-checks grace never makes it green, and FAILURE for any other record; review is REVIEW_REQUIRED, so
     derive never reads it ready; merged_at and merged_by are when cos land wrote that it pushed the tip (land_<q>
     `landed <tip> <B> <L>`) and `cos land`, else "" for a tip in the default branch another way. None, which stderr
-    names, for a repo not enrolled, a url keyed() refuses, an unreadable remote or ledger, a missing branch and a failed
+    names, for a repo not enrolled, a url keyed() refuses, a task whose pr is another change, an unreadable remote or
+    ledger, a missing branch and a failed
     fetch or git read; for every url while this machine has no clone and a pass holds the land lock, which a read takes
     to install one. Each git call to the remote may take timeout seconds, as gh may for a PR."""
     found, asked, e = dict.fromkeys(urls), {}, entry()
@@ -737,15 +748,17 @@ def change_facts(e, clone, url, ref, tips, base, into, timeout):
     """The FACTS of compare key url, its parts ref, from the remote's tips, its default branch's tip base, fetched, and
     the branch's tip fetched into ref into; Stop naming what cannot be read."""
     owner, repo, _, branch, _, task = ref
+    t = show(e, task)
+    if t is None:
+        raise Stop("its task cannot be read")
+    if (keyed(e, t) or ("",))[0] != keys.change_key(url):
+        raise Stop(f"its task {task}'s pr is another change")
     tip = tips.get(branch)
     if tip is None:
         raise Stop(f"no branch {branch} on the remote")
     ok, failed = fetch(clone, e, tip, into, timeout)
     if not ok:
         raise Stop(f"{branch} cannot be fetched: {failed}")
-    t = show(e, task)
-    if t is None:
-        raise Stop("its task cannot be read")
     committed = git(clone, "rev-list", "--no-walk", "--no-commit-header", "--format=%ct", tip)
     numstat = git(clone, "diff", "--numstat", "-z", "--no-renames", f"{base}...{tip}")
     for done in (committed, numstat):

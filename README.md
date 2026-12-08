@@ -1504,6 +1504,7 @@ A head held at H, an unmet `after=`, a task not in review, a missing branch, a f
 `cos land --retry <task>`, yours alone, releases the task's newest failed landing (a flaky check, a conflict fixed since) for the next pass as `retry <n> <H>`, n one past that failure's `#<n>`, whose outcome pops you up again.
 It writes only while `land_<q>` still holds the failure it read, so a retry that read an earlier failure never releases a later one.
 A land change reads through the one reader, from git and the land ledger and never from GitHub, on the machine that enrolls the repo: `python3 cos/bin/change.py read <compare key>`, `cos board --live`, and the Poller, whose `Poller.add` takes a compare key.
+A read takes a key only as the `pr` of the task `ledger show` returns for it, and a pop-up or `--retry` takes a `land_<q>` only where q is an approval in that task's history at the head the outcome names.
 It reads `MERGED` only once its branch's current tip is in `main`, so an older approved head in `main` never closes newer work, and `CLOSED` once its task is dropped with its tip not in `main`.
 Its durable observation ends at its first `MERGED`, as a PR's does, so new work after a change lands goes on a new task and branch, not on the landed branch.
 Its only flags are `conflict` and `ci-failed`, the latter from the `cos verify` record of the task's check at the tip, and it never reads ready to merge.

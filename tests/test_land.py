@@ -752,6 +752,46 @@ class Killed(Land):
         self.assertTrue((self.tmp / "checked").exists())
 
 
+class Bound(Land):
+    """Every claim is bound to the task ledger show returns and to a decision in its history."""
+
+    def read(self, key):
+        return subprocess.run([sys.executable, str(ROOT / "cos/bin/change.py"), "read", key], env=self.env,
+                              capture_output=True, text=True, timeout=120)
+
+    def test_a_read_takes_a_key_only_as_its_tasks_own_pr(self):
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat", state="active")
+        done = self.read(self.key("feat"))
+        self.assertEqual((done.returncode, json.loads(done.stdout or "{}").get("state")), (0, "OPEN"), done.stderr)
+        alias = self.key("feat", branch="main")
+        done = self.read(alias)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(f"cos land: {alias}: its task feat's pr is another change\n", done.stderr)
+        self.assertNotEqual(head, self.main())
+
+    def test_an_outcome_on_no_approval_of_its_task_is_never_popped_up_or_retried(self):
+        head = self.branch("feat", {"f.txt": "f\n"})
+        self.task("feat", state="active")
+        base = self.main()
+        q = self.approve("feat", head)
+        other = self.git(self.work, "rev-parse", "HEAD~1")
+        self.ledger("new", "pr", "Task pr")
+        self.ledger("set", "pr", "pr=https://github.com/0xjgv/cos/pull/5")
+        self.ledger("set", "pr", f"land_999=landed {head} {base} {head} #0")
+        self.ledger("set", "feat", f"land_1=landed {head} #0", f"land_{q}=failed:check:exit-1 {other} {base} {head} #0")
+        out = self.passed()
+        self.assertEqual(self.sent(), [])
+        for task, q_ in (("pr", 999), ("feat", 1), ("feat", q)):
+            self.assertIn(f"cos land: {task}: land_{q_} answers no approval of its change at that head; not popped "
+                          f"up\n", out)
+            self.assertNotIn(f"told_{q_}", self.fields(task))
+        for task in ("feat", "pr"):
+            done = self.land("--retry", task)
+            self.assertEqual((done.returncode, done.stderr), (1, f"cos land: {task} has no failed landing to retry\n"))
+        self.assertEqual(self.fields("feat")[f"land_{q}"], f"failed:check:exit-1 {other} {base} {head} #0")
+
+
 class Isolation(Land):
     """The harness as a caller whose environment names another gh (cos-gh runs COS_GH_BIN)."""
 
