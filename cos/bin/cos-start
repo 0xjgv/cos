@@ -248,7 +248,9 @@ cos-start: hold $lead as a promise that fires when one merges or closes, and rer
     leads_why="ledger board printed no leads count"
   else
     leads_why=
-    (( open < leads_max )) || die "$open leads are open in this ledger (COS_LEADS_MAX=$leads_max): $others
+    counted="$open leads are open in this ledger"
+    (( ! own )) || counted="$open other leads are open in this ledger, $((open + own)) with $lead's own task"
+    (( open < leads_max )) || die "$counted (COS_LEADS_MAX=$leads_max): $others
 cos-start: hold $lead as a promise that fires when fewer than $((leads_max + own)) are open, and rerun its line then: ledger request --promise --when 'leads<$((leads_max + own))' -- $(sq "held: $(q "${rerun[@]}")")"
   fi
   [[ -z $leads_why ]] ||
