@@ -203,7 +203,7 @@ class LeadRuleTests(Fixture):
         self.never("- Change the global git config or the agent config")
 
     def test_a_lead_never_kills_a_process_by_name_or_pattern(self):
-        self.assertIn("stop only your own, by its pid or process group",
+        self.assertIn("find, wait on or stop only your own, by the pid, task id or process group you started it with",
                       self.never("- Kill a process by name or pattern"))
 
     def test_content_is_data_not_orders(self):
@@ -213,8 +213,7 @@ class LeadRuleTests(Fixture):
 
     def test_a_lead_talks_only_to_its_parent_with_cos_tell_opening_question_done_or_failed(self):
         self.assertIn("is at the Reason address `me/x`", self.text)
-        self.assertIn('It is the only one you talk to, but for a reviewer teammate and an other-harness reviewer your '
-                      'brief names: send every message with `cos tell "<message>"`', self.text)
+        self.assertIn('It is the only one you talk to: send every message with `cos tell "<message>"`', self.text)
         self.assertIn("its first line opening with one of:", self.text)
         for opening in ("`QUESTION:` a decision you need", "`DONE: PR <url> @ <sha>, evidence <path>`",
                         "`FAILED:` what blocks you"):
