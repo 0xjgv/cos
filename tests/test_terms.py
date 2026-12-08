@@ -224,8 +224,8 @@ class LeadRuleTests(Fixture):
 
     def test_a_lead_never_clears_its_own_wait_for_and_checks_the_dependency_once_cleared(self):
         self.assertIn("if `wait_for` is set, stay `blocked` until `me/x` clears it, never clearing it yourself; once it "
-                      "does, verify that task's result on your revision, and set `wait_for` again if it does not unblock "
-                      "you.", self.text)
+                      "does, verify that task's result on your revision, and set `state=blocked wait_for=<task>` again if it "
+                      "does not unblock you.", self.text)
 
     def test_a_lead_never_polls_and_a_wake_brings_its_prs_work(self):
         self.assertIn("A `WAKE` message brings your PR's work.",
