@@ -68,6 +68,7 @@ Runs under the system python3 (3.9); stdlib only.
 import fcntl
 import functools
 import json
+import locale
 import os
 import re
 import shutil
@@ -198,11 +199,12 @@ def verified_on(r, wt):
 def git(*args, extra=None, raw=False):
     """git's stdout, stripped, its environment env() and extra; its bytes unstripped when raw; Refused naming its
     stderr's last line when it fails."""
-    done = subprocess.run([*GIT, *args], capture_output=True, stdin=subprocess.DEVNULL, env={**env(), **(extra or {})})
+    done = subprocess.run([*GIT, *args], capture_output=True, text=not raw, stdin=subprocess.DEVNULL,
+                          env={**env(), **(extra or {})})
     if done.returncode:
-        err = done.stderr.decode(errors="replace").strip().splitlines() or ["no output"]
-        raise Refused(f"git {' '.join(args[2:4])} failed: {err[-1]}")
-    return done.stdout if raw else done.stdout.decode().strip()
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        raise Refused(f"git {' '.join(args[2:4])} failed: {(err.strip().splitlines() or ['no output'])[-1]}")
+    return done.stdout if raw else done.stdout.strip()
 
 
 def task(name):

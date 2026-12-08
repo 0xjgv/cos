@@ -515,6 +515,21 @@ class OtherHarnessTest(RepoTest):
                  Path(snapshot) / "FACT.txt": "read", Path(snapshot) / ".git/objects/ab/cd": "read"}
         self.assert_grants(args, paths)
 
+    def test_each_object_store_is_found_whole_whatever_the_repos_core_quote_path(self):
+        # With core.quotePath=false git prints a store's name raw: a line separator (U+2028) in it is no line break,
+        # and a quote makes git quote an accented name, which a bytes literal cannot hold raw.
+        shared = self.tmp / "shared"
+        stores = [self.tmp / name / ".git/objects" for name in ("group\u2028two", 'q"caf\u00e9')]
+        for store in stores:
+            self.git("init", "-q", str(store.parent.parent), cwd=self.tmp)
+        self.git("clone", "-q", "--shared", str(self.repo), str(shared), cwd=self.tmp)
+        self.git("config", "core.quotePath", "false", cwd=shared)
+        with (shared / ".git/objects/info/alternates").open("a") as alternates:
+            alternates.write("".join(f"{store}\n" for store in stores))
+        found = teammate.git_dirs(shared)
+        for store in stores:
+            self.assertIn(store.resolve(), found)
+
     def test_a_codex_teammate_is_refused_before_it_runs_when_a_path_its_fence_denies_holds_a_char_codex_ignores(self):
         # codex's sandbox ignores a rule on a path with a control or glob character in it (measured on codex-cli
         # 0.173.0), so that path reads: a git dir or an object store with a newline in its name, a worktree with a [.

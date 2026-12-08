@@ -32,6 +32,7 @@ import fnmatch
 import hashlib
 import io
 import json
+import locale
 import os
 import re
 import shutil
@@ -212,9 +213,9 @@ def git_dirs(repo):
     Each path is a query of its own, since a dir's name may hold a newline."""
     one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
     common = one("--git-common-dir")
-    listed = os.fsdecode(git(repo, "count-objects", "-v", raw=True)).splitlines()
-    borrowed = [line[len("alternate: "):] for line in listed if line.startswith("alternate: ")]
-    # git C-quotes a path that holds a control char or a byte past ASCII, as a Python bytes literal reads it.
+    listed = git(repo, "-c", "core.quotePath=true", "count-objects", "-v", raw=True).split(b"\n")
+    borrowed = [line[len(b"alternate: "):].decode() for line in listed if line.startswith(b"alternate: ")]
+    # git C-quotes a path that holds a control char, a quote or a byte past ASCII, as a Python bytes literal reads it.
     borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
     return list(dict.fromkeys(Path(d).resolve() for d in (one("--absolute-git-dir"), common, f"{common}/objects",
                                                            *borrowed)))
@@ -607,10 +608,11 @@ def git(repo, *args, raw=False):
     """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, bytes when raw,
     else RuntimeError."""
     done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
-                          env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
+                          text=not raw, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
-        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(done.stderr.decode(errors='replace').split())[-200:]}")
-    return done.stdout if raw else done.stdout.decode()
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(err.split())[-200:]}")
+    return done.stdout
 
 
 def names(repo, *args):
