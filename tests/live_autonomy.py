@@ -257,8 +257,9 @@ try:
                     "submittedAt": r.get("submittedAt")} for r in nodes("reviews")]
         comments = [{"id": c["id"], "author": c.get("author"), "body": c.get("body"), "createdAt": c.get("createdAt"),
                      "url": c.get("url")} for c in nodes("comments")]
-        view = dict({"body": "", "files": [{"path": "greet.py", "additions": 1, "deletions": 1}], **pr}, url=url,
-                    comments=comments, reviews=reviews, isDraft=False, reviewRequests=[], statusCheckRollup=[],
+        # GraphQL nests the files under nodes, which the poller reads; gh pr view --json files prints the list.
+        view = dict({"body": "", **pr}, url=url, files=(pr.get("files") or {}).get("nodes") or
+                    [{"path": "greet.py", "additions": 1, "deletions": 1}], comments=comments, reviews=reviews, isDraft=False, reviewRequests=[], statusCheckRollup=[],
                     latestReviews=reviews)
         if get("--json"):
             out({k: view.get(k) for k in get("--json").split(",")})
@@ -1169,7 +1170,7 @@ class Live:
             f.write(".cos/\n")
         url, head = f"https://github.com/{owner}/r/pull/1", shas[-1]
         files = [{"path": p, "additions": len(t.splitlines()), "deletions": 0} for p, t in COMMITS[0][1].items()]
-        self.fixture(f"pr-{owner}-r-1", node(owner, 1, sha=head, branch=LEAD_BRANCH, title=TITLE, files=files,
+        self.fixture(f"pr-{owner}-r-1", node(owner, 1, sha=head, branch=LEAD_BRANCH, title=TITLE, files={"nodes": files},
                                              createdAt=prstate.now_iso()))
         brief = rig["base"] / "briefs" / f"{LEAD_TASK}.md"
         brief.parent.mkdir()
