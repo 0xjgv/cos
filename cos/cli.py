@@ -922,35 +922,36 @@ HELP = (
         ("land", "[--pass | --retry <task>]", "land the human's approved changes on the cos repo's main, no PR",
          "w", ("land [--pass | --retry <task>]",), (
             "plain: touches <state root>/land/wake, which has `cos serve` on the orchestrator run a pass within "
-            "seconds, and prints each candidate's state, one line each: its outcome, why it waits, that it lands "
-            "next, or that it is unknown until a pass fetches the default branch; it builds, checks, pushes and "
-            "writes nothing",
+            "seconds, and prints each candidate's state, one line each: its outcome, why it waits, that it lands next,"
+            " or that it is unknown until a pass fetches the default branch; it builds, checks, pushes and writes "
+            "nothing",
             "a candidate is the human's approval of a ready item at a full head H whose pr is the canonical compare "
             "key of an open task in machine.json's land_repos ledger, onto its default branch; each decision q gets "
             "its own land_<q> in the task, written with `ledger set --if` before the human's pop-up, and told_<q> "
             "after it; a done or dropped task's approval whose head is in the default branch with no outcome is "
             "recorded landed, and nothing else is done for it",
-            "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under "
-            "<state root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the "
-            "entry's check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) "
-            "minutes (a pass stops when that is no finite positive number), reads the branch and GitHub again, then the task's board row (key, state, hold, after= and land_<q>), the entry and the orchestrator, then pushes with "
+            "`--pass` (what `cos serve` runs, on the orchestrator alone): in its own bare clone under <state "
+            "root>/land/0xjgv-cos/, under a flock there, it builds L, B's merge of H dated at q, runs the entry's "
+            "check at L in a checkout of its own and process group bounded by COS_LAND_CHECK_MIN (12) minutes (a pass "
+            "stops when that is no finite positive number), reads the branch and GitHub again, then the task's board "
+            "row (key, state, hold, after= and land_<q>), the entry and the orchestrator, then pushes with "
             "--force-with-lease=refs/heads/<default>:<B>, so the default branch moves from B to L or not at all",
             "outcomes: landed, superseded (its branch moved), refused:pr (a pull request has its branch), "
             "failed:conflict:<paths>, failed:conflict:git:<git's error> (it goes on to the next), "
-            "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers "
-            "(#0 before any); held at H, after= not met, a task not in "
-            "review, a missing branch, a failed fetch or gh read (or one that cannot say: a row with no boolean "
-            "isCrossRepository, or 1000 rows, its limit) and a check that cannot start only wait; GitHub is asked "
-            "again right before the push",
+            "failed:check:<exit-N|timeout|altered>, each value ending in #<n>, the retry it answers (#0 before any); "
+            "held at H, after= not met, a task not in review, a missing branch, a failed fetch or gh read (or one that"
+            " cannot say: a row with no boolean isCrossRepository, or 1000 rows, its limit) and a check that cannot "
+            "start only wait; GitHub is asked again right before the push",
             "a pass stops when a url.*.insteadOf or pushInsteadOf rule rewrites the remote, or the remote's HEAD is "
-            "not the entry's default branch, both read at its start and again right before its push; plain `cos "
-            "land` and a compare key's read then show no state",
+            "not the entry's default branch, both read at its start and again right before its push; plain `cos land` "
+            "and a compare key's read then show no state",
             "`--retry <task>`, the human's alone, releases the task's newest failed landing as `retry <n> <H>`, n one "
-            "past that failure's #<n>, only while land_<q> still holds that failure, and clears told_<q>, so its next outcome pops up",
+            "past that failure's #<n>, only while land_<q> still holds that failure, and clears told_<q>, so its next "
+            "outcome pops up",
             "a killed pass's check whose leader is alive with its recorded start time, and whose recorded group is "
-            "that leader's own, is killed by its group at the next pass; any other is left alone with its checkout "
-            "and named; a checkout goes only while it is a worktree of the lander's clone directly in its work/ "
-            "dir, by git worktree remove alone")),
+            "that leader's own, is killed by its group at the next pass; any other is left alone with its checkout and"
+            " named; a checkout goes only while it is a worktree of the lander's clone directly in its work/ dir, by "
+            "git worktree remove alone")),
         ("revive", "[--all] [--dry-run]", "reopen the leads a Rex kill or restart halted", "wL",
          ("revive [--all] [--dry-run]",), (
             "`cos revive --dry-run` shows what it would reopen; `--all` covers every ledger but the solo one",

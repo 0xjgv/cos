@@ -22,7 +22,20 @@ and `verify.py` for a ready PR's record),
 `cos verify` runs `verify.py` (which imports `profiles.py`;
 its `read` is the one reader of a record, for its `judge` (a record's verdict and the record a pass read, from one read, whose notes and base `cos queue` shows) and for `cos/cli.py`, which imports `verify.py` for the doctor's stuck bound;
 `cos evidence` runs `judge` as `verify.py --judge`),
-`cos land` runs `land.py` (the lander, which imports `deliver.py` for its pop-ups, `effects.py`, `human.py`, `keys.py`, `machine.py` for `land_repos`, `prstate.py`, `review_queue.py` for a hold, and `verify.py` for `merge_tree`, `run_at`, the check at the commit it lands, and `judge`;
+`cos land` runs `land.py` (the lander,
+which imports `deliver.py` for its pop-ups,
+`effects.py`,
+`human.py`,
+`keys.py`,
+`machine.py` for `land_repos`,
+`prstate.py`,
+`review_queue.py` for a hold,
+and `verify.py` for `merge_tree`,
+`run_at`,
+the check at the commit it lands,
+`judge`,
+and `lstart` and `killed`,
+which recovery uses on a killed pass's check;
 `prstate.states` imports it for `facts`, a compare key's source of facts),
 `cos evidence` runs `covers.py` (which imports `effects.py`),
 the one rule for a later head keeping an earlier one's review,

@@ -1,14 +1,16 @@
 `cos land` lands a change the human approved on the cos repo's `main` with no PR: `cos serve` on the orchestrator runs `cos land --pass` each minute and on `cos land`'s wake, in a thread of its own.
 A pass takes each approved head H in decision order, builds L, `main`'s tip B merged with H, runs the entry's check at L, and pushes L with `--force-with-lease=refs/heads/main:<B>`, so `main` moves from B to L or not at all.
+Right before the push it reads the remote, GitHub's PRs of the branch, the task's board row (its `land_<q>` still as the pass read it), `machine.json` and git's url rewrites again, so a rewrite, a pull request, a hold or an `--off` during the check stops it.
 The opt-in is the human's, and it is not done yet, so nothing lands until the human runs `cos machine --write --land 0xjgv/cos --remote <url> --check <command> --ledger <dir>` from their own terminal on the orchestrator;
 it refuses every other repo and any agent session, and `cos machine --write --land 0xjgv/cos --off` takes the repo out.
-A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of an open task whose `pr` is the change's compare key.
-Each approval q gets its outcome in the task's `land_<q>`, written before the human's pop-up, and `told_<q>` after it.
-`cos land` prints each approval's state and wakes the loop; `cos land --retry <task>`, the human's alone, releases a failed landing for the next pass.
-`verify.run_at` runs that check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes, without `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`.
+A candidate is the human's approval (`ledger decide ... --pr <compare key>`) of a ready item at a full head of an open task whose `pr` is the change's compare key; a done or dropped task's approval whose head is in `main` with no outcome is recorded `landed`, and nothing else is done for it.
+Each approval q gets its outcome in the task's `land_<q>`, ending in `#<n>`, the retry it answers, written before the human's pop-up, and `told_<q>` after it.
+`cos land` prints each approval's state and wakes the loop; `cos land --retry <task>`, the human's alone, releases a failed landing for the next pass, and only the failure it read.
+`verify.run_at` runs that check at L in a checkout and process group of its own, bounded by `COS_LAND_CHECK_MIN` (12) minutes, without `GH_TOKEN`, `GITHUB_TOKEN`, `SSH_AUTH_SOCK` or `GIT_ASKPASS`;
+it fails a check that moves HEAD from L or changes a tracked file, as `cos verify` does, and removes the checkout only once the check's group is gone.
 `python3 cos/bin/change.py read <compare key>` now reads a land change's state, from git and the land ledger with no GitHub call, on the machine that enrolls the repo, and gives none elsewhere.
-It reads `MERGED` only once the branch's current tip is in `main`, `CLOSED` for a dropped task whose tip is not, flags `conflict` and `ci-failed` alone, and never reads ready to merge.
-`cos evidence`, `cos start --recover` and `cos board --live` read it there too, `Poller.add` takes a compare key, and the Poller's read of one survives failed GitHub reads in the same batch.
+It reads `MERGED` only once the branch's current tip is in `main`, `CLOSED` for a dropped task whose tip is not, flags `conflict` and `ci-failed` alone, and never reads ready to merge; a later read after its merge is stored, not set aside as a merged PR's is.
+`cos evidence`, `cos start --recover` and `cos board --live` read it there too, `Poller.add` takes a compare key, and the Poller reads compare keys in a step of their own, so a land read never spends or fails a PR read's retries.
 `cos close` still refuses a compare key, now before it reads one: `<key> is a compare key; cos close closes a PR's task alone`.
 One case is weaker than a PR merge: a branch push that completes between the lander's final read and its push lets the approved head land, where `cos decide`'s `--match-head-commit` refuses that merge today.
 Only the approved content lands, and the new head needs its own approval.
