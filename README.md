@@ -112,6 +112,7 @@ One install gives two commands from one wheel, `cos` and `ledger`, at one versio
 It also uninstalls a standalone `ledger` uv tool if one is left: that tool's record still claims the `ledger` command, so uninstalling it later would delete cos's `ledger`.
 It links each skill it ships, a folder of `cos/skills/` holding `SKILL.md` (`teammates`, `handoff`), into `skills/<name>` of each Claude Code config cos launches from, an up-to-date rerun included.
 Those are `${CLAUDE_CONFIG_DIR:-~/.claude}`, `~/.claude`, `$COS_LEAD_CONFIG` when set, and each account, a `~/.claude-<name>` holding `.claude.json`, so sessions and leads on any account can load them.
+It links them into `~/.agents/skills/<name>` too, the user-global skills dir Codex and agy read.
 It renews a link into a cos install or a dangling one, leaves your own directory or link there alone, and only warns when it cannot link.
 
 `make install` honours `UV_TOOL_DIR`, `UV_TOOL_BIN_DIR` (`COS_BIN_DIR` wins over it), `COS_HOME`, `CLAUDE_CONFIG_DIR`, `COS_LEAD_CONFIG` and `HOME`, so a trial install can go to a throwaway directory once `COS_BIN_DIR` and `COS_LEAD_CONFIG` are blank or point there too.
@@ -637,6 +638,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   when its profile,
   log or memory file cannot be read.
 - Find: `cos teammates` lists each teammate `ask` reaches from the current directory, with its scope and, when it has one, the machine it lives on.
+  After them it prints how to ask one, follow up on its answer and correct it, so the list alone tells a session how to use a teammate; `--all` and `--json` print the list only.
   `--all` lists every one with a `profile.json` on this machine, and `--json` prints the list as JSON.
 - Live on one machine: `machine: <name>` in `PROFILE.md` (a Reason Network machine name, as `reason-network team` prints it) keeps the teammate there.
   On that machine `ask` answers as above.
@@ -646,7 +648,7 @@ The asker decides whether a question continues an earlier answer's thread; any o
   `cos teammate host`, which `cos serve` runs, answers those questions one at a time as each teammate whose `PROFILE.md` names this machine and that has a `profile.json` here (written when its first ask or lesson starts), logged `from` the asker and its Reason address, and replies to the sender.
   A teammate without `machine:` answers wherever it is asked.
 - Tell: the skill `cos/skills/teammates/` tells an agent to do that before it guesses.
-  The install links it into Claude Code's skills (see [Install](#install)); for Codex, link the installed copy into `~/.codex/skills/` yourself.
+  The install links it into Claude Code's skills and into `~/.agents/skills/`, which Codex and agy read (see [Install](#install)).
 
 State lives in `${COS_STATE:-${XDG_STATE_HOME:-~/.local/state}/cos}/teammates/<name>/`: `runs/<i>/` (one per slot, with its run's copy of `memory/`, its snapshots, codex's `tmp/` and agy's agent folder),
 `runs/<i>.lock` (held by the slot's run and its harness),

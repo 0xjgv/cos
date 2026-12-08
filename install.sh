@@ -68,13 +68,14 @@ claude_configs() {
         if [ -f "$config/.claude.json" ]; then printf '%s\n' "$config"; fi
     done
 }
-# Link each skill the installed package ships (cos/skills/<name>/SKILL.md) into each of those configs.
+# Link each skill the installed package ships (cos/skills/<name>/SKILL.md) into each of those configs
+# and into ~/.agents, the user-global Agent Skills dir codex and agy read.
 # A link into a cos install (this one or an older one) or a dangling one is renewed; the user's own
 # directory or link is left alone. A failure warns: the install and its service refresh go on.
 link_skill() {
     skills=$("$(uv tool dir)/cos/bin/python" -I -c 'import cos, os; print(os.path.join(os.path.dirname(cos.__file__), "skills"))') ||
         { echo "cos install: cannot find the installed cos package: its skills are not linked" >&2; return 0; }
-    claude_configs | awk '!seen[$0]++' | while IFS= read -r config; do
+    { claude_configs; printf '%s\n' "$HOME/.agents"; } | awk '!seen[$0]++' | while IFS= read -r config; do
         for skill in "$skills"/*/; do
             [ -f "${skill}SKILL.md" ] || continue
             skill=${skill%/}

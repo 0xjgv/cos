@@ -195,6 +195,39 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stderr.count(f"could not link the handoff skill at {blocked}/skills/handoff"), 1, r.stderr)
 
+    def test_links_into_the_agent_skills_dir_codex_and_agy_read(self):
+        # ~/.agents/skills is no Claude Code config: CLAUDE_CONFIG_DIR stays at its own temp dir.
+        agents = self.tmp / "user/.agents/skills"
+        self.assertFalse(os.path.lexists(agents.parent))
+        self.install()
+        pkg = next((self.tmp / "tools").glob("cos/lib/python*/site-packages/cos"))
+        shipped = sorted(p.parent.name for p in (pkg / "skills").glob("*/SKILL.md"))
+        self.assertEqual(sorted(os.listdir(agents)), shipped)
+        for name in shipped:
+            self.assertEqual(os.readlink(agents / name), str(pkg / "skills" / name))
+        # A dangling link into an older cos install (one on another Python) is renewed; the user's own directory
+        # or link is left alone, while each Claude config still gets ours.
+        (agents / "teammates").unlink()
+        (agents / "teammates").symlink_to(self.tmp / "tools/cos/lib/python3.9/site-packages/cos/skills/teammates")
+        (agents / "handoff").unlink()
+        (agents / "handoff").mkdir()
+        (agents / "handoff/SKILL.md").write_text("mine")
+        (self.bin / "ledger").unlink()  # not up to date, so it installs again
+        self.install()
+        self.assertEqual(os.readlink(agents / "teammates"), str(pkg / "skills/teammates"))
+        self.assertEqual((agents / "handoff/SKILL.md").read_text(), "mine")
+        self.assertEqual(os.listdir(agents / "handoff"), ["SKILL.md"])
+        checkout = self.tmp / "Code/cos/skills/teammates"
+        checkout.mkdir(parents=True)
+        (agents / "teammates").unlink()
+        (agents / "teammates").symlink_to(checkout)
+        (self.bin / "ledger").unlink()
+        self.install()
+        self.assertEqual(os.readlink(agents / "teammates"), str(checkout))
+        for config in (self.tmp / "claude", self.tmp / "user/.claude"):
+            self.assertEqual(os.readlink(config / "skills/handoff"), str(pkg / "skills/handoff"), config)
+            self.assertEqual(os.readlink(config / "skills/teammates"), str(pkg / "skills/teammates"), config)
+
     def test_an_up_to_date_run_links_a_second_skill_of_the_package(self):
         self.private_repo()  # a release URL, so the second run finds cos up to date and installs nothing
         self.install()
