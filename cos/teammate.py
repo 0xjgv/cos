@@ -32,6 +32,7 @@ import fnmatch
 import hashlib
 import io
 import json
+import locale
 import os
 import re
 import shutil
@@ -212,10 +213,12 @@ def git_dirs(repo):
     Each path is a query of its own, since a dir's name may hold a newline."""
     one = lambda option: git(repo, "rev-parse", "--path-format=absolute", option).removesuffix("\n")
     common = one("--git-common-dir")
-    listed = git(repo, "count-objects", "-v").splitlines()
-    borrowed = [line[len("alternate: "):] for line in listed if line.startswith("alternate: ")]
-    # git C-quotes a path that holds a control char or a byte past ASCII, as a Python bytes literal reads it.
-    borrowed = [os.fsdecode(ast.literal_eval(f"b{alt}")) if alt.startswith('"') else alt for alt in borrowed]
+    listed = git(repo, "count-objects", "-v", raw=True).split(b"\n")
+    borrowed = [line[len(b"alternate: "):] for line in listed if line.startswith(b"alternate: ")]
+    # git C-quotes a path that holds a control char or a quote, and one with a byte past ASCII unless core.quotePath is
+    # false, which leaves that byte raw: with each such byte escaped, a Python bytes literal reads it.
+    borrowed = [os.fsdecode(ast.literal_eval("b" + "".join(chr(c) if c < 128 else f"\\x{c:02x}" for c in alt))
+                            if alt.startswith(b'"') else alt) for alt in borrowed]
     return list(dict.fromkeys(Path(d).resolve() for d in (one("--absolute-git-dir"), common, f"{common}/objects",
                                                            *borrowed)))
 
@@ -494,7 +497,7 @@ def codex_argv(home, run_dir, terms, harness, prompt, resume, copies):
     repos = list(map(Path, copies.values()))
     # A --separate-git-dir checkout lists its git dir as its main worktree, so each repo is named too.
     trees = [*repos, *(Path(field[len("worktree "):]) for repo in repos
-                       for field in git(repo, "worktree", "list", "--porcelain", "-z").split("\0")
+                       for field in names(repo, "worktree", "list", "--porcelain", "-z")
                        if field.startswith("worktree "))]
     closed = [*beside(Path.home(), reads), *(entry for tree in dict.fromkeys(trees)
                                              for entry in beside(tree, set(reads) - {home})),
@@ -581,7 +584,9 @@ def snapshots(home, run_dir, repos):
             snapshot = root / uuid.uuid4().hex[:12]
             made[snapshot] = repo
             # file://, since a clone of a path ignores --depth.
-            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot))
+            # raw: a failed checkout's stderr names the path as git stores it, which may be no text.
+            git(root, "clone", "-q", "--depth", "1", "--no-tags", "-o", "origin", repo.resolve().as_uri(), str(snapshot),
+                raw=True)
             if git(snapshot, "rev-parse", "HEAD").strip() != head:
                 raise profiles.Error(f"{repo}'s HEAD moved while its snapshot was made; ask again")
             git(snapshot, "remote", "remove", "origin")
@@ -603,14 +608,21 @@ def snapshots(home, run_dir, repos):
             shutil.rmtree(snapshot, ignore_errors=True)
 
 
-def git(repo, *args):
-    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, else
-    RuntimeError."""
+def git(repo, *args, raw=False):
+    """git args in repo with its hooks off (a clone runs post-checkout) and no REPO_ENV: its output, bytes when raw,
+    else RuntimeError."""
     done = subprocess.run(["git", "-C", str(repo), "-c", "core.hooksPath=/dev/null", *args], capture_output=True,
-                          text=True, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
+                          text=not raw, env={k: v for k, v in os.environ.items() if k not in REPO_ENV})
     if done.returncode:
-        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(done.stderr.split())[-200:]}")
+        err = done.stderr.decode(locale.getpreferredencoding(False), "replace") if raw else done.stderr
+        raise RuntimeError(f"git {args[0]} in {repo}: {' '.join(err.split())[-200:]}")
     return done.stdout
+
+
+def names(repo, *args):
+    """The NUL-separated paths git args prints in repo, each as os.fsdecode reads the bytes git stores, so it joins a
+    Path to the file it names."""
+    return [os.fsdecode(name) for name in git(repo, *args, raw=True).split(b"\0")[:-1]]
 
 
 def plain(top, name):
@@ -689,10 +701,10 @@ def tracked(repo):
     except RuntimeError:
         raise profiles.Error(f"{repo} has no commits yet, and a codex or agy teammate reads a snapshot of its HEAD; "
                              f"commit first, or run the teammate on claude") from None
-    fields = git(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules").split("\0")
+    fields = names(repo, "diff-index", "HEAD", "--name-status", "-z", "--no-renames", "--ignore-submodules")
     changed = list(zip(fields[::2], fields[1::2]))
-    names = git(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0") + [name for _, name in changed]
-    refuse_secrets(list(dict.fromkeys(repo / name for name in names if name and secret(name, hooks=True))))
+    paths = names(repo, "ls-tree", "-r", "--name-only", "-z", "HEAD") + [name for _, name in changed]
+    refuse_secrets(list(dict.fromkeys(repo / name for name in paths if secret(name, hooks=True))))
     return head, changed
 
 

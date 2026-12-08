@@ -515,6 +515,22 @@ class OtherHarnessTest(RepoTest):
                  Path(snapshot) / "FACT.txt": "read", Path(snapshot) / ".git/objects/ab/cd": "read"}
         self.assert_grants(args, paths)
 
+    def test_each_object_store_is_found_whole_whatever_the_repos_core_quote_path(self):
+        # With core.quotePath=false git prints a store's name raw: a line separator (U+2028) in it is no line break,
+        # and a quote makes git quote an accented name, which a bytes literal cannot hold raw.
+        # Names as UTF-8 bytes, which any file system encoding passes through.
+        shared = self.tmp / "shared"
+        repos = [os.fsencode(self.tmp) + b"/" + name for name in ("group\u2028two".encode(), 'q"caf\u00e9'.encode())]
+        for repo in repos:
+            self.git("init", "-q", repo, cwd=self.tmp)
+        self.git("clone", "-q", "--shared", str(self.repo), str(shared), cwd=self.tmp)
+        self.git("config", "core.quotePath", "false", cwd=shared)
+        with (shared / ".git/objects/info/alternates").open("ab") as alternates:
+            alternates.write(b"".join(repo + b"/.git/objects\n" for repo in repos))
+        found = teammate.git_dirs(shared)
+        for repo in repos:
+            self.assertIn(Path(os.fsdecode(repo + b"/.git/objects")).resolve(), found)
+
     def test_a_codex_teammate_is_refused_before_it_runs_when_a_path_its_fence_denies_holds_a_char_codex_ignores(self):
         # codex's sandbox ignores a rule on a path with a control or glob character in it (measured on codex-cli
         # 0.173.0), so that path reads: a git dir or an object store with a newline in its name, a worktree with a [.
@@ -884,6 +900,20 @@ class OtherHarnessTest(RepoTest):
         self.git("init", "-q", cwd=self.tmp / "plain")
         self.assertIn(f"{self.tmp / 'plain'} has no commits yet, and a codex or agy teammate reads a snapshot of its "
                       f"HEAD; commit first, or run the teammate on claude", refusal(plain))
+
+    def test_tracked_returns_each_name_as_the_bytes_git_stores_one_not_utf_8_or_with_a_newline_included(self):
+        # A name that is not UTF-8 cannot be checked out on APFS, so the index gets both by plumbing, and HEAD holds
+        # them while the work tree lacks them: ls-tree and diff-index each print both.
+        stored = [b"a\nb", b"bad\xff.bin"]
+        oid = subprocess.run(["git", "hash-object", "-w", "--stdin"], cwd=self.repo, input=b"x\n", check=True,
+                             capture_output=True).stdout.decode().strip()
+        for name in stored:
+            self.git("update-index", "--add", "--cacheinfo", f"100644,{oid},".encode() + name, cwd=self.repo)
+        self.git("commit", "-qm", "names", cwd=self.repo)
+        head, changed = teammate.tracked(self.repo)
+        self.assertEqual(head, subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, check=True,
+                                              capture_output=True, text=True).stdout.strip())
+        self.assertEqual([(status, os.fsencode(name)) for status, name in changed], [("D", n) for n in stored])
 
     def test_a_snapshot_a_killed_run_left_is_removed_by_the_next_run_and_a_failed_run_leaves_none(self):
         runs = self.tmp / "state/teammates/rv/runs"
