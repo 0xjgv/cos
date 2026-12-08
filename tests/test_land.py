@@ -8,6 +8,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -603,6 +604,11 @@ class Killed(Land):
         head, q = self.change("feat")
         self.killed("check")
         attempt = json.loads((self.home() / "attempt.json").read_text())
+        # The check outlives the pass, so on a loaded machine it may write its pids after the kill.
+        for _ in range(100):
+            if (self.tmp / "child").exists() and (self.tmp / "child").read_text().strip():
+                break
+            time.sleep(0.1)
         leader, child = int((self.tmp / "leader").read_text()), int((self.tmp / "child").read_text())
         self.assertEqual((attempt["pid"], attempt["group"], attempt["q"]), (leader, leader, q))
         self.assertTrue(alive(leader) and alive(child) and Path(attempt["checkout"]).is_dir())
